@@ -95,9 +95,9 @@ Hosting is prepared for classic Firebase Hosting and is not turned on. The site 
 - Astro’s routes stay as built files. `dist/404.html` is the not-found page. There is no single-page rewrite.
 - `.firebaserc` names Firebase project `fyi-7fa4a` (project number `314903008502`).
 - The public domain is `https://1907.fyi`.
-- GitHub Actions CI checks the site and does not deploy. A second workflow deploys Hosting previews and production only after Workload Identity Federation repository variables are set. It does not use a permanent service-account JSON key.
+- GitHub Actions CI checks the site and does not deploy. A second workflow verifies the build, then deploys Hosting with the Firebase CLI after Workload Identity Federation variables are set: preview channels for pull requests into `main`, live deploys for pushes to `main` and manual `workflow_dispatch`. Fork pull requests cannot use deploy credentials. It does not use a permanent service-account JSON key.
 
-The remaining WIF, domain, and DNS steps are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). This repository does not create cloud resources, change DNS, or store Firebase credentials.
+The WIF setup script and remaining domain steps are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Do not run the setup script or deploy without approval. This repository does not store Firebase credentials.
 
 `npm run icons` rebuilds the PWA PNGs, the 32px favicon, and `og.png` from the approved files in `public/`. It leaves the supplied logos, `favicon.svg`, `favicon.ico`, and `apple-touch-icon.png` alone.
 

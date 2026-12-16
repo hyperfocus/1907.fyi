@@ -120,7 +120,7 @@ describe('layout references', () => {
 });
 
 describe('firebase hosting prep', () => {
-  it('names project and site fyi-7fa4a and uses WIF in the deploy workflow', () => {
+  it('names project and site fyi-7fa4a and uses WIF plus the Firebase CLI', () => {
     const firebaserc = JSON.parse(readFileSync(path.join(root, '.firebaserc'), 'utf8')) as {
       projects: { default: string };
     };
@@ -129,18 +129,33 @@ describe('firebase hosting prep', () => {
     };
     const workflow = readFileSync(path.join(root, '.github', 'workflows', 'firebase-hosting.yml'), 'utf8');
     const deployment = readFileSync(path.join(root, 'docs', 'DEPLOYMENT.md'), 'utf8');
+    const setup = readFileSync(path.join(root, 'scripts', 'setup-firebase-hosting-wif.ps1'), 'utf8');
 
     expect(firebaserc.projects.default).toBe('fyi-7fa4a');
     expect(firebaseJson.hosting.site).toBe('fyi-7fa4a');
     expect(firebaseJson.hosting.ignore).toContain('**/gha-creds-*.json');
     expect(workflow).toContain('google-github-actions/auth@v3');
+    expect(workflow).toContain('firebase-tools@');
+    expect(workflow).toContain('hosting:channel:deploy');
+    expect(workflow).toContain('firebase deploy');
+    expect(workflow).toContain('workflow_dispatch');
+    expect(workflow).toContain('firebase-hosting-live');
+    expect(workflow).toContain('cancel-in-progress: false');
+    expect(workflow).toContain('head.repo.full_name == github.repository');
     expect(workflow).toContain('GCP_WORKLOAD_IDENTITY_PROVIDER');
     expect(workflow).toContain('FIREBASE_DEPLOY_SERVICE_ACCOUNT');
     expect(workflow).toContain('FIREBASE_PROJECT_ID: fyi-7fa4a');
     expect(workflow).not.toContain('FIREBASE_SERVICE_ACCOUNT');
     expect(workflow).not.toContain('firebaseServiceAccount');
+    expect(workflow).not.toContain('FirebaseExtended/action-hosting-deploy');
     expect(deployment).toContain('314903008502');
     expect(deployment).toContain('Workload Identity Federation');
+    expect(deployment).toContain('setup-firebase-hosting-wif.ps1');
     expect(deployment).not.toContain('Download its JSON key');
+    expect(setup).toContain('fyi-7fa4a');
+    expect(setup).toContain('314903008502');
+    expect(setup).toContain('hyperfocus/1907.fyi');
+    expect(setup).toContain('roles/firebasehosting.admin');
+    expect(setup).toContain('SupportsShouldProcess');
   });
 });

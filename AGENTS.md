@@ -22,7 +22,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITEC
 - Do the work on the `develop` branch.
 - Open pull requests into `main`. Do not merge those pull requests.
 - Before starting later work, fetch `origin/main` and update `develop` so it includes what has landed on `main`.
-- Do not create Firebase projects, deploy the site, change DNS, or commit credentials. The Firebase project and Hosting site are `fyi-7fa4a`. Hosting is prepared in `firebase.json` and `.github/workflows/firebase-hosting.yml` with Workload Identity Federation. Remaining console and GitHub variable steps are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+- Do not create Firebase projects, deploy the site, change DNS, run `scripts/setup-firebase-hosting-wif.ps1`, or commit credentials without explicit approval. The Firebase project and Hosting site are `fyi-7fa4a`. Hosting CI is prepared in `firebase.json` and `.github/workflows/firebase-hosting.yml` with Workload Identity Federation and the Firebase CLI. Remaining steps are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Where things go
 
