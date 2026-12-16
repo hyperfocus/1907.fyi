@@ -1,0 +1,92 @@
+name: Deploy Firestore
+
+# Reusable production-only path for firestore.rules and firestore.indexes.json.
+# Callers must pass the Firestore deploy service account (not the Hosting preview SA).
+# Never invoke from pull_request / preview jobs.
+
+on:
+  workflow_call:
+    inputs:
+      firebase_project_id:
+        description: Firebase project id
+        required: true
+        type: string
+      firebase_tools_version:
+        description: Pinned firebase-tools version
+        required: true
+        type: string
+      workload_identity_provider:
+        description: WIF provider resource for production Firestore deploys
+        required: true
+        type: string
+      service_account:
+        description: Firestore deploy service account email
+        required: true
+        type: string
+      run_emulator_tests:
+        description: Run npm run test:rules before deploy
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  deploy:
+    if: >
+      inputs.workload_identity_provider != '' &&
+      inputs.service_account != '' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: firebase-firestore-live
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        if: inputs.run_emulator_tests
+        run: npm ci
+
+      - name: Set up Java (Firestore emulator)
+        if: inputs.run_emulator_tests
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Emulator rules tests
+        if: inputs.run_emulator_tests
+        run: npm run test:rules
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ inputs.firebase_project_id }}
+          workload_identity_provider: ${{ inputs.workload_identity_provider }}
+          service_account: ${{ inputs.service_account }}
+          create_credentials_file: true
+          export_environment_variables: true
+
+      - name: Install Firebase CLI
+        run: npm install --global firebase-tools@${{ inputs.firebase_tools_version }}
+
+      - name: Deploy Firestore rules and indexes
+        run: |
+          set -euo pipefail
+          # Never deploy hosting from this reusable workflow.
+          firebase deploy \
+            --only firestore \
+            --project "${{ inputs.firebase_project_id }}" \
+            --non-interactive

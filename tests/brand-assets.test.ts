@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { contrastRatio, palette } from '../src/lib/brand';
 import { generateIcons } from '../scripts/generate-icons.mjs';
 import {
+  buildFirebaseFirestoreWifAttributeCondition,
   buildFirebaseHostingWifAttributeCondition,
   defaultWifIds,
 } from '../scripts/wif-attribute-condition.mjs';
@@ -167,6 +168,9 @@ describe('firebase hosting prep', () => {
     expect(workflow).toContain('hosting:channel:deploy');
     expect(workflow).toContain('firebase deploy');
     expect(workflow).toContain('--only hosting');
+    expect(workflow).toContain('uses: ./.github/workflows/deploy-firestore.yml');
+    expect(workflow).toContain('FIREBASE_FIRESTORE_DEPLOY_SERVICE_ACCOUNT');
+    expect(workflow).toContain('GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER');
     expect(workflow).not.toContain('--site "');
     expect(workflow).toContain('workflow_dispatch');
     expect(workflow).toContain('firebase-hosting-live');
@@ -177,16 +181,36 @@ describe('firebase hosting prep', () => {
     expect(verify).toContain('npm run test:links');
     expect(workflow).not.toContain('FIREBASE_SERVICE_ACCOUNT');
     expect(workflow).not.toContain('firebaseServiceAccount');
+    const firestoreWorkflow = readFileSync(
+      path.join(root, '.github', 'workflows', 'firebase-firestore.yml'),
+      'utf8',
+    );
+    const deployFirestore = readFileSync(
+      path.join(root, '.github', 'workflows', 'deploy-firestore.yml'),
+      'utf8',
+    );
+    expect(firestoreWorkflow).toContain('uses: ./.github/workflows/deploy-firestore.yml');
+    expect(firestoreWorkflow).toContain('workflow_dispatch');
+    expect(firestoreWorkflow).not.toMatch(/^\s*pull_request\s*:/m);
+    expect(firestoreWorkflow).not.toMatch(/^\s*push\s*:/m);
+    expect(deployFirestore).toContain('--only firestore');
+    expect(deployFirestore).toContain('firebase-firestore-live');
     expect(deployment).toContain('314903008502');
     expect(deployment).toContain('1499321256');
     expect(deployment).toContain('trust boundary');
     expect(deployment).toContain('setup-firebase-hosting-wif.ps1');
+    expect(deployment).toContain('roles/firebaserules.admin');
+    expect(deployment).toContain('roles/datastore.indexAdmin');
+    expect(deployment).toContain('FIREBASE_FIRESTORE_DEPLOY_SERVICE_ACCOUNT');
+    expect(deployment).toContain('github-actions-firestore');
     expect(setup).toContain('1499321256');
     expect(setup).toContain('969214');
-    expect(setup).toContain('assertion.repository_id');
     expect(setup).toContain('wif-attribute-condition.mjs');
-    expect(setup).toContain("TrustedWorkflowPath = '.github/workflows/firebase-hosting.yml'");
-    expect(setup).toContain('attribute.repository_id');
+    expect(setup).toContain('firebase-firestore-deploy');
+    expect(setup).toContain('github-firestore');
+    expect(setup).toContain('github-actions-firestore');
+    expect(setup).toContain('roles/firebaserules.admin');
+    expect(setup).toContain('roles/datastore.indexAdmin');
     expect(setup).toContain('attribute.workflow_ref');
     expect(setup).toContain('roles/iam.workloadIdentityUser');
     expect(setup).toContain('SupportsShouldProcess');
@@ -194,20 +218,26 @@ describe('firebase hosting prep', () => {
     expect(deployment).toContain('workflow_ref.startsWith');
   });
 
-  it('builds a valid &&-joined WIF attribute condition with workflow_ref', () => {
-    const condition = buildFirebaseHostingWifAttributeCondition();
-    const expected =
+  it('builds separate Hosting and Firestore WIF attribute conditions', () => {
+    const hosting = buildFirebaseHostingWifAttributeCondition();
+    const firestore = buildFirebaseFirestoreWifAttributeCondition();
+    const hostingExpected =
       `assertion.repository_id=='${defaultWifIds.repositoryId}' && ` +
       `assertion.repository_owner_id=='${defaultWifIds.ownerId}' && ` +
       `assertion.workflow_ref.startsWith('${defaultWifIds.repository}/${defaultWifIds.workflowPath}@') && ` +
       "(assertion.event_name=='pull_request' || (assertion.event_name=='push' && assertion.ref=='refs/heads/main') || (assertion.event_name=='workflow_dispatch' && assertion.ref=='refs/heads/main'))";
+    const firestoreExpected =
+      `assertion.repository_id=='${defaultWifIds.repositoryId}' && ` +
+      `assertion.repository_owner_id=='${defaultWifIds.ownerId}' && ` +
+      `(assertion.workflow_ref.startsWith('${defaultWifIds.repository}/${defaultWifIds.workflowPath}@') || ` +
+      `assertion.workflow_ref.startsWith('${defaultWifIds.repository}/${defaultWifIds.firestoreWorkflowPath}@')) && ` +
+      "((assertion.event_name=='push' && assertion.ref=='refs/heads/main') || (assertion.event_name=='workflow_dispatch' && assertion.ref=='refs/heads/main'))";
 
-    expect(condition).toBe(expected);
-    expect(condition).not.toMatch(/assertion\.\w+=='[^']+' assertion\./);
-    expect(condition).not.toContain("assertion.workflow=='");
-    expect(condition).toContain(' && assertion.repository_owner_id==');
-    expect(condition).toContain(' && assertion.workflow_ref.startsWith');
-    expect(condition).toContain(' && (assertion.event_name==');
+    expect(hosting).toBe(hostingExpected);
+    expect(firestore).toBe(firestoreExpected);
+    expect(hosting).toContain("assertion.event_name=='pull_request'");
+    expect(firestore).not.toContain("assertion.event_name=='pull_request'");
+    expect(firestore).toContain('firebase-firestore.yml');
 
     const setup = readFileSync(path.join(root, 'scripts', 'setup-firebase-hosting-wif.ps1'), 'utf8');
     expect(setup).toContain('wif-attribute-condition.mjs');

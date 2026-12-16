@@ -147,11 +147,33 @@ jobs:
               });
             }
 
-  production:
+  # Production Firestore before Hosting. Uses the Firestore-only identity — never the
+  # Hosting preview service account. Shared path: deploy-firestore.yml
+  firestore:
     needs: verify
+    if: >
+      vars.GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER != '' &&
+      vars.FIREBASE_FIRESTORE_DEPLOY_SERVICE_ACCOUNT != '' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy-firestore.yml
+    with:
+      firebase_project_id: fyi-7fa4a
+      firebase_tools_version: '14.12.0'
+      workload_identity_provider: ${{ vars.GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER }}
+      service_account: ${{ vars.FIREBASE_FIRESTORE_DEPLOY_SERVICE_ACCOUNT }}
+      run_emulator_tests: false
+
+  production:
+    needs: [verify, firestore]
     if: >
       vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
       vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT != '' &&
+      vars.GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER != '' &&
+      vars.FIREBASE_FIRESTORE_DEPLOY_SERVICE_ACCOUNT != '' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
@@ -192,7 +214,7 @@ jobs:
         run: |
           set -euo pipefail
           test -d dist
-          # Flags validated against firebase-tools@14.12.0.
+          # Flags validated against firebase-tools@14.12.0. Hosting only — never rules here.
           firebase deploy \
             --only hosting \
             --project "${FIREBASE_PROJECT_ID}" \

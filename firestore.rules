@@ -26,6 +26,10 @@ service cloud.firestore {
       return hasRole('administrator');
     }
 
+    function isEventManager() {
+      return hasRole('administrator') || hasRole('event-publisher');
+    }
+
     function profileKeys() {
       return ['uid', 'email', 'displayName', 'photoURL', 'role', 'createdAt', 'updatedAt'];
     }
@@ -45,9 +49,183 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Minimal account profiles. New accounts may only create themselves as members.
-    // Role elevation is never self-service; administrators (or the documented bootstrap
-    // procedure) change roles. Educational Markdown stays outside Firestore.
+    function isIsoDate(value) {
+      return value is string && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isClock(value) {
+      return value is string && value.matches('^[0-9]{2}:[0-9]{2}$');
+    }
+
+    function isHttpUrl(value) {
+      return value is string && value.matches('^https?://.+');
+    }
+
+    function publicEventStatus(status) {
+      return status in ['published', 'cancelled'];
+    }
+
+    function requiresOfficialSource(data) {
+      return data.origin == 'lodge-official' || data.category == 'official';
+    }
+
+    function officialPublishRequirements(data) {
+      return !requiresOfficialSource(data)
+        || !publicEventStatus(data.status)
+        || (
+          data.sourceUrl is string
+          && isHttpUrl(data.sourceUrl)
+          && data.verificationStatus == 'verified'
+          && data.verifiedDate is string
+          && isIsoDate(data.verifiedDate)
+        );
+    }
+
+    function memberReportedConstraints(data) {
+      return data.origin != 'member-reported'
+        || (
+          data.category != 'official'
+          && data.verificationStatus != 'verified'
+          && (data.sourceType == null || !(data.sourceType in ['lodge-notice', 'moose-international']))
+        );
+    }
+
+    function validEventShape(data) {
+      return data.keys().hasOnly([
+          'title', 'description', 'category', 'origin', 'startDate', 'endDate',
+          'timeKnown', 'startTime', 'endTime', 'location', 'timezone',
+          'repeats', 'repeatUntil', 'weekday', 'ordinalWeek', 'exceptionDates',
+          'status', 'cancellationNotice', 'demonstration',
+          'sourceUrl', 'sourceType', 'verificationStatus', 'verifiedDate',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'title', 'description', 'category', 'origin', 'startDate', 'timeKnown',
+          'timezone', 'repeats', 'exceptionDates', 'status', 'demonstration',
+          'verificationStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string
+        && data.title.size() >= 3
+        && data.description is string
+        && data.description.size() >= 8
+        && data.category in ['official', 'social', 'volunteer', 'committee']
+        && data.origin in ['lodge-official', 'independent', 'member-reported']
+        && isIsoDate(data.startDate)
+        && (data.endDate == null || (isIsoDate(data.endDate) && data.endDate >= data.startDate))
+        && data.timeKnown is bool
+        && (
+          (data.timeKnown == true && data.startTime is string && isClock(data.startTime)
+            && (data.endTime == null || (data.endTime is string && isClock(data.endTime))))
+          || (data.timeKnown == false && data.startTime == null && data.endTime == null)
+        )
+        && (data.location == null || data.location is string)
+        && data.timezone == 'America/New_York'
+        && data.repeats in ['none', 'weekly', 'monthly', 'monthly-weekday']
+        && (
+          (data.repeats == 'none' && data.repeatUntil == null)
+          || (data.repeats != 'none' && data.repeatUntil is string && isIsoDate(data.repeatUntil) && data.repeatUntil >= data.startDate)
+        )
+        && (data.weekday == null || (data.weekday is int && data.weekday >= 0 && data.weekday <= 6))
+        && (data.ordinalWeek == null || data.ordinalWeek in [1, 2, 3, 4, -1])
+        && data.exceptionDates is list
+        && data.status in ['draft', 'published', 'cancelled', 'archived']
+        && (data.cancellationNotice == null || data.cancellationNotice is string)
+        && data.demonstration == false
+        && (data.sourceUrl == null || (data.sourceUrl is string && isHttpUrl(data.sourceUrl)))
+        && (data.sourceType == null || data.sourceType in [
+          'lodge-notice', 'moose-international', 'member-report', 'independent-editor', 'other'
+        ])
+        && data.verificationStatus in ['unverified', 'verified', 'needs-review']
+        && (data.verifiedDate == null || (data.verifiedDate is string && isIsoDate(data.verifiedDate)))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && !data.keys().hasAny(['email', 'displayName', 'createdByUid', 'updatedByUid', 'lastAuditId'])
+        && memberReportedConstraints(data)
+        && officialPublishRequirements(data)
+        && (data.status != 'cancelled' || (data.cancellationNotice is string && data.cancellationNotice.size() >= 8));
+    }
+
+    function privatePath(eventId) {
+      return /databases/$(database)/documents/calendarEventPrivate/$(eventId);
+    }
+
+    function auditPath(auditId) {
+      return /databases/$(database)/documents/calendarEventAudits/$(auditId);
+    }
+
+    // !exists + existsAfter/getAfter: the audit must be newly created in this batch
+    // (rejects reuse of a prior audit id). Companion private/event writes are required too.
+    function newlyCreatedAudit(auditId) {
+      return !exists(auditPath(auditId)) && existsAfter(auditPath(auditId));
+    }
+
+    function matchingCreateAudit(eventId) {
+      return newlyCreatedAudit(eventId)
+        && getAfter(auditPath(eventId)).data.eventId == eventId
+        && getAfter(auditPath(eventId)).data.byUid == request.auth.uid
+        && getAfter(auditPath(eventId)).data.action == 'create';
+    }
+
+    function matchingPrivateCreate(eventId) {
+      return existsAfter(privatePath(eventId))
+        && getAfter(privatePath(eventId)).data.eventId == eventId
+        && getAfter(privatePath(eventId)).data.lastAuditId == eventId
+        && getAfter(privatePath(eventId)).data.createdByUid == request.auth.uid
+        && getAfter(privatePath(eventId)).data.updatedByUid == request.auth.uid;
+    }
+
+    function matchingUpdateAudit(eventId, auditId, afterStatus) {
+      return newlyCreatedAudit(auditId)
+        && getAfter(auditPath(auditId)).data.eventId == eventId
+        && getAfter(auditPath(auditId)).data.byUid == request.auth.uid
+        && getAfter(auditPath(auditId)).data.afterStatus == afterStatus;
+    }
+
+    function privateAuditPointerMoved(eventId) {
+      return exists(privatePath(eventId))
+        && existsAfter(privatePath(eventId))
+        && getAfter(privatePath(eventId)).data.lastAuditId is string
+        && getAfter(privatePath(eventId)).data.lastAuditId != get(privatePath(eventId)).data.lastAuditId
+        && getAfter(privatePath(eventId)).data.updatedByUid == request.auth.uid;
+    }
+
+    function validEventUpdate(eventId, data) {
+      return validEventShape(data)
+        && data.createdAt == resource.data.createdAt
+        && privateAuditPointerMoved(eventId)
+        && matchingUpdateAudit(eventId, getAfter(privatePath(eventId)).data.lastAuditId, data.status);
+    }
+
+    function auditPairedWithEventMutation(auditId, data) {
+      return data.eventId is string
+        && existsAfter(privatePath(data.eventId))
+        && getAfter(privatePath(data.eventId)).data.lastAuditId == auditId
+        && existsAfter(/databases/$(database)/documents/calendarEvents/$(data.eventId))
+        && (
+          (data.action == 'create'
+            && auditId == data.eventId
+            && getAfter(privatePath(data.eventId)).data.createdByUid == request.auth.uid)
+          || (data.action != 'create'
+            && getAfter(/databases/$(database)/documents/calendarEvents/$(data.eventId)).data.status == data.afterStatus)
+        );
+    }
+
+    function auditKeys() {
+      return ['eventId', 'action', 'at', 'byUid', 'summary', 'beforeStatus', 'afterStatus'];
+    }
+
+    function validAuditShape(data) {
+      return data.keys().hasOnly(auditKeys())
+        && data.eventId is string
+        && data.action is string
+        && data.at is timestamp
+        && data.byUid == request.auth.uid
+        && data.summary is string
+        && (data.beforeStatus == null || data.beforeStatus in ['draft', 'published', 'cancelled', 'archived'])
+        && (data.afterStatus == null || data.afterStatus in ['draft', 'published', 'cancelled', 'archived'])
+        && !data.keys().hasAny(['email', 'displayName']);
+    }
+
     match /users/{userId} {
       allow get: if isSelf(userId) || isAdministrator();
       allow list: if isAdministrator();
@@ -73,7 +251,66 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Operational collections arrive in later increments. Deny by default.
+    // Public operational events. No administrative UIDs.
+    // Create/update require a matching audit (+ private metadata) in the same batch.
+    match /calendarEvents/{eventId} {
+      allow get: if isEventManager()
+        || (resource.data.keys().hasAll(['status']) && publicEventStatus(resource.data.status));
+      allow list: if isEventManager()
+        || (resource.data.keys().hasAll(['status']) && publicEventStatus(resource.data.status));
+
+      allow create: if isEventManager()
+        && validEventShape(request.resource.data)
+        && matchingCreateAudit(eventId)
+        && matchingPrivateCreate(eventId);
+      allow update: if isEventManager() && validEventUpdate(eventId, request.resource.data);
+      allow delete: if false;
+    }
+
+    // Manager-only UID + audit pointer. Never public.
+    match /calendarEventPrivate/{eventId} {
+      allow get, list: if isEventManager();
+
+      allow create: if isEventManager()
+        && request.resource.data.keys().hasOnly(['eventId', 'createdByUid', 'updatedByUid', 'lastAuditId', 'createdAt', 'updatedAt'])
+        && request.resource.data.eventId == eventId
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.updatedByUid == request.auth.uid
+        && request.resource.data.lastAuditId == eventId
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp
+        && matchingCreateAudit(eventId);
+
+      allow update: if isEventManager()
+        && request.resource.data.keys().hasOnly(['eventId', 'createdByUid', 'updatedByUid', 'lastAuditId', 'createdAt', 'updatedAt'])
+        && request.resource.data.eventId == eventId
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && request.resource.data.updatedByUid == request.auth.uid
+        && request.resource.data.lastAuditId is string
+        && request.resource.data.lastAuditId != resource.data.lastAuditId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt is timestamp
+        && existsAfter(/databases/$(database)/documents/calendarEvents/$(eventId))
+        && matchingUpdateAudit(
+          eventId,
+          request.resource.data.lastAuditId,
+          getAfter(/databases/$(database)/documents/calendarEvents/$(eventId)).data.status
+        );
+
+      allow delete: if false;
+    }
+
+    // Append-only administrative history. Never public.
+    // Audits may only be created when paired with the event + private mutation in the same batch.
+    match /calendarEventAudits/{auditId} {
+      allow get, list: if isEventManager();
+      allow create: if isEventManager()
+        && validAuditShape(request.resource.data)
+        && newlyCreatedAudit(auditId)
+        && auditPairedWithEventMutation(auditId, request.resource.data);
+      allow update, delete: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+﻿import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   assertFails,
@@ -6,7 +6,16 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, collection, getDocs, Timestamp } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const PROJECT_ID = 'demo-1907-fyi';
@@ -126,4 +135,268 @@ describe('firestore security rules', () => {
     await assertFails(getDoc(doc(member, 'secrets/alpha')));
     await assertFails(getDocs(collection(member, 'users')));
   });
+
+  async function seedPublisher() {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(
+        doc(db, 'users/user-publisher'),
+        profile({
+          uid: 'user-publisher',
+          email: 'publisher@example.com',
+          displayName: 'Publisher',
+          role: 'event-publisher',
+        }),
+      );
+    });
+  }
+
+  function commitEventBatch(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    db: any,
+    eventId: string,
+    event: Record<string, unknown>,
+    uid: string,
+    auditId: string,
+  ) {
+    const now = Timestamp.now();
+    // Single batch: rules enforce audit + private via getAfter/existsAfter.
+    const batch = writeBatch(db);
+    batch.set(doc(db, `calendarEventAudits/${auditId}`), {
+      eventId,
+      action: 'create',
+      at: now,
+      byUid: uid,
+      summary: 'Created event.',
+      beforeStatus: null,
+      afterStatus: event.status ?? 'draft',
+    });
+    batch.set(doc(db, `calendarEventPrivate/${eventId}`), {
+      eventId,
+      createdByUid: uid,
+      updatedByUid: uid,
+      lastAuditId: auditId,
+      createdAt: now,
+      updatedAt: now,
+    });
+    batch.set(doc(db, `calendarEvents/${eventId}`), event);
+    return batch.commit();
+  }
+
+  it('lets publishers create drafts atomically with audits and keeps drafts private', async () => {
+    await seedPublisher();
+    const publisher = testEnv.authenticatedContext('user-publisher', { email: 'publisher@example.com' }).firestore();
+    await assertSucceeds(commitEventBatch(publisher, 'evt1', calendarEvent(), 'user-publisher', 'evt1'));
+
+    const anon = testEnv.unauthenticatedContext().firestore();
+    await assertFails(getDoc(doc(anon, 'calendarEvents/evt1')));
+    await assertFails(getDoc(doc(anon, 'calendarEventPrivate/evt1')));
+    await assertFails(getDoc(doc(anon, 'calendarEventAudits/evt1')));
+
+    const member = testEnv.authenticatedContext('user-member', { email: 'member@example.com' }).firestore();
+    await assertFails(getDoc(doc(member, 'calendarEvents/evt1')));
+  });
+
+  it('rejects private metadata or public creates without a matching same-batch audit', async () => {
+    await seedPublisher();
+    const publisher = testEnv.authenticatedContext('user-publisher', { email: 'publisher@example.com' }).firestore();
+    const now = Timestamp.now();
+    await assertFails(
+      setDoc(doc(publisher, 'calendarEventPrivate/evt-orphan'), {
+        eventId: 'evt-orphan',
+        createdByUid: 'user-publisher',
+        updatedByUid: 'user-publisher',
+        lastAuditId: 'evt-orphan',
+        createdAt: now,
+        updatedAt: now,
+      }),
+    );
+    await assertFails(setDoc(doc(publisher, 'calendarEvents/evt-no-audit'), calendarEvent()));
+  });
+
+  it('rejects orphan audit creation, standalone event updates, and reuse of previous audits', async () => {
+    await seedPublisher();
+    const publisher = testEnv.authenticatedContext('user-publisher', { email: 'publisher@example.com' }).firestore();
+    const now = Timestamp.now();
+
+    await assertFails(
+      setDoc(doc(publisher, 'calendarEventAudits/evt-orphan-audit'), {
+        eventId: 'evt-orphan-audit',
+        action: 'create',
+        at: now,
+        byUid: 'user-publisher',
+        summary: 'Orphan audit.',
+        beforeStatus: null,
+        afterStatus: 'draft',
+      }),
+    );
+
+    await assertSucceeds(commitEventBatch(publisher, 'evt-guard', calendarEvent(), 'user-publisher', 'evt-guard'));
+
+    let eventData: Record<string, unknown> = {};
+    let privateData: Record<string, unknown> = {};
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      eventData = (await getDoc(doc(db, 'calendarEvents/evt-guard'))).data() as Record<string, unknown>;
+      privateData = (await getDoc(doc(db, 'calendarEventPrivate/evt-guard'))).data() as Record<string, unknown>;
+      await setDoc(doc(db, 'calendarEventAudits/preexisting-audit'), {
+        eventId: 'evt-guard',
+        action: 'update',
+        at: now,
+        byUid: 'user-publisher',
+        summary: 'Pre-seeded audit to attempt reuse.',
+        beforeStatus: 'draft',
+        afterStatus: 'draft',
+      });
+    });
+
+    await assertFails(
+      updateDoc(doc(publisher, 'calendarEvents/evt-guard'), {
+        title: 'Standalone update without audit',
+        updatedAt: Timestamp.now(),
+      }),
+    );
+
+    // Point private+event at an audit that already exists (!exists fails) — no new audit write.
+    const reuseBatch = writeBatch(publisher);
+    reuseBatch.set(doc(publisher, 'calendarEventPrivate/evt-guard'), {
+      ...privateData,
+      lastAuditId: 'preexisting-audit',
+      updatedByUid: 'user-publisher',
+      updatedAt: Timestamp.now(),
+    });
+    reuseBatch.set(doc(publisher, 'calendarEvents/evt-guard'), {
+      ...eventData,
+      title: 'Reuse preexisting audit',
+      updatedAt: Timestamp.now(),
+    });
+    await assertFails(reuseBatch.commit());
+  });
+
+  it('allows anonymous reads of published and cancelled events only and hides private metadata', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, 'calendarEvents/pub1'), calendarEvent({ status: 'published' }));
+      await setDoc(
+        doc(db, 'calendarEvents/can1'),
+        calendarEvent({
+          status: 'cancelled',
+          cancellationNotice: 'Cancelled for weather.',
+        }),
+      );
+      await setDoc(doc(db, 'calendarEvents/arch1'), calendarEvent({ status: 'archived' }));
+      await setDoc(doc(db, 'calendarEventPrivate/pub1'), {
+        eventId: 'pub1',
+        createdByUid: 'user-publisher',
+        updatedByUid: 'user-publisher',
+        lastAuditId: 'x',
+        createdAt: Timestamp.now(),
+        updatedAt: Timestamp.now(),
+      });
+    });
+
+    const anon = testEnv.unauthenticatedContext().firestore();
+    await assertSucceeds(getDoc(doc(anon, 'calendarEvents/pub1')));
+    await assertSucceeds(getDoc(doc(anon, 'calendarEvents/can1')));
+    await assertFails(getDoc(doc(anon, 'calendarEvents/arch1')));
+    await assertFails(getDoc(doc(anon, 'calendarEventPrivate/pub1')));
+  });
+
+  it('denies members from writing events and keeps audits append-only', async () => {
+    await seedPublisher();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, 'users/user-member'), profile());
+    });
+
+    const member = testEnv.authenticatedContext('user-member', { email: 'member@example.com' }).firestore();
+    await assertFails(commitEventBatch(member, 'evt2', calendarEvent(), 'user-member', 'evt2'));
+
+    const publisher = testEnv.authenticatedContext('user-publisher', { email: 'publisher@example.com' }).firestore();
+    await assertSucceeds(commitEventBatch(publisher, 'evt3', calendarEvent(), 'user-publisher', 'evt3'));
+    await assertFails(
+      updateDoc(doc(publisher, 'calendarEventAudits/evt3'), {
+        summary: 'tamper',
+      }),
+    );
+  });
+
+  it('rejects publishing official events without source verification and rejects verified member-reported labels', async () => {
+    await seedPublisher();
+    const publisher = testEnv.authenticatedContext('user-publisher', { email: 'publisher@example.com' }).firestore();
+
+    await assertFails(
+      commitEventBatch(
+        publisher,
+        'evt-official-bad',
+        calendarEvent({
+          status: 'published',
+          sourceUrl: null,
+          verificationStatus: 'unverified',
+          verifiedDate: null,
+        }),
+        'user-publisher',
+        'evt-official-bad',
+      ),
+    );
+
+    await assertFails(
+      commitEventBatch(
+        publisher,
+        'evt-member-verified',
+        calendarEvent({
+          origin: 'member-reported',
+          category: 'social',
+          verificationStatus: 'verified',
+          sourceType: 'member-report',
+          sourceUrl: 'https://example.com/member',
+        }),
+        'user-publisher',
+        'evt-member-verified',
+      ),
+    );
+
+    await assertSucceeds(
+      commitEventBatch(
+        publisher,
+        'evt-official-ok',
+        calendarEvent({ status: 'published' }),
+        'user-publisher',
+        'evt-official-ok',
+      ),
+    );
+  });
 });
+
+function calendarEvent(overrides: Record<string, unknown> = {}) {
+  const now = Timestamp.now();
+  return {
+    title: 'Membership meeting',
+    description: 'Regular general membership meeting.',
+    category: 'official',
+    origin: 'lodge-official',
+    startDate: '2027-01-12',
+    endDate: null,
+    timeKnown: true,
+    startTime: '19:30',
+    endTime: null,
+    location: 'Lodge hall',
+    timezone: 'America/New_York',
+    repeats: 'none',
+    repeatUntil: null,
+    weekday: null,
+    ordinalWeek: null,
+    exceptionDates: [],
+    status: 'draft',
+    cancellationNotice: null,
+    demonstration: false,
+    sourceUrl: 'https://example.com/notice',
+    sourceType: 'lodge-notice',
+    verificationStatus: 'verified',
+    verifiedDate: '2026-12-16',
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+

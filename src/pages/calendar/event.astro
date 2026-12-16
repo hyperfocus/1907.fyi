@@ -1,0 +1,163 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+---
+
+<BaseLayout
+  title="Calendar event"
+  description="Published lodge calendar event details, cancellation notices, sources, and ICS download."
+  noindex
+>
+  <div class="mx-auto max-w-3xl px-4 py-10" data-live-event-page>
+    <p class="text-sm font-bold uppercase tracking-wide text-muted dark:text-mist">
+      <a href="/calendar/">Calendar</a>
+    </p>
+    <div data-live-event-loading class="mt-6">
+      <p class="font-bold">Loading event…</p>
+    </div>
+    <div data-live-event-missing hidden class="mt-6">
+      <h1 class="font-sans text-3xl text-navy-900 dark:text-fog">Event not available</h1>
+      <p class="mt-3 text-muted dark:text-mist">
+        This listing is missing, still a draft, or archived. Public visitors only see published or cancelled events.
+      </p>
+    </div>
+    <article data-live-event-ready hidden class="mt-6">
+      <p class="text-sm font-bold uppercase tracking-wide text-muted dark:text-mist" data-live-event-meta></p>
+      <h1 class="mt-2 font-sans text-4xl text-navy-900 dark:text-fog" data-live-event-title></h1>
+      <p class="mt-4 text-lg" data-live-event-when></p>
+      <p class="mt-2 text-muted dark:text-mist" data-live-event-location></p>
+      <p class="mt-4 callout" data-live-event-cancelled hidden></p>
+      <div class="prose mt-6 max-w-none" data-live-event-description></div>
+      <p class="mt-6" data-live-event-source hidden>
+        <a data-live-event-source-link href="#">Source</a>
+      </p>
+      <p class="mt-4 text-sm text-muted dark:text-mist" data-live-event-verification></p>
+      <div class="mt-8 flex flex-wrap gap-3">
+        <button
+          type="button"
+          data-live-event-ics
+          class="inline-flex min-h-12 items-center rounded-xl bg-navy-800 px-4 font-bold text-white dark:bg-sand dark:text-navy-950"
+        >
+          Download ICS
+        </button>
+        <a class="inline-flex min-h-12 items-center rounded-xl border border-line px-4 font-bold dark:border-line-dark" href="/calendar/">
+          Back to calendar
+        </a>
+      </div>
+    </article>
+  </div>
+</BaseLayout>
+
+<script>
+  import { occurrencesFor } from '../../lib/calendar';
+  import { formatWhen } from '../../lib/dates';
+  import { eventToSchedulable, getCalendarEvent } from '../../lib/firebase/calendar-events';
+  import { safeSourceHref } from '../../lib/events/validate';
+  import { buildIcs } from '../../lib/ics';
+  import { isFirebaseConfigured } from '../../lib/firebase/config';
+
+  const params = new URLSearchParams(location.search);
+  const id = params.get('id');
+  const requestedDate = params.get('date');
+  const loading = document.querySelector('[data-live-event-loading]');
+  const missing = document.querySelector('[data-live-event-missing]');
+  const ready = document.querySelector('[data-live-event-ready]');
+
+  const show = (node: Element | null, visible: boolean) => {
+    if (node instanceof HTMLElement) node.hidden = !visible;
+  };
+
+  async function run() {
+    if (!id || !isFirebaseConfigured()) {
+      show(loading, false);
+      show(missing, true);
+      return;
+    }
+    try {
+      const event = await getCalendarEvent(id);
+      if (!event || (event.status !== 'published' && event.status !== 'cancelled')) {
+        show(loading, false);
+        show(missing, true);
+        return;
+      }
+      const schedulable = eventToSchedulable(event);
+      const all = occurrencesFor(schedulable);
+      const occurrence =
+        (requestedDate ? all.find((item) => item.occurrenceDate === requestedDate) : null) ?? all[0] ?? null;
+      if (requestedDate && !all.some((item) => item.occurrenceDate === requestedDate)) {
+        show(loading, false);
+        show(missing, true);
+        return;
+      }
+
+      const title = document.querySelector('[data-live-event-title]');
+      const meta = document.querySelector('[data-live-event-meta]');
+      const when = document.querySelector('[data-live-event-when]');
+      const location = document.querySelector('[data-live-event-location]');
+      const description = document.querySelector('[data-live-event-description]');
+      const cancelled = document.querySelector('[data-live-event-cancelled]');
+      const source = document.querySelector('[data-live-event-source]');
+      const sourceLink = document.querySelector('[data-live-event-source-link]');
+      const verification = document.querySelector('[data-live-event-verification]');
+
+      if (title) title.textContent = event.title;
+      if (meta) {
+        const official =
+          event.origin === 'lodge-official' || event.category === 'official' ? ' · official lodge information' : '';
+        const member = event.origin === 'member-reported' ? ' · member-reported (not official)' : '';
+        meta.textContent = `${event.category} · ${event.origin}${official}${member}${event.status === 'cancelled' ? ' · cancelled' : ''}`;
+      }
+      if (when) {
+        when.textContent = occurrence
+          ? `${formatWhen(occurrence.occurrenceDate, occurrence.startTime, event.endDate ?? undefined, occurrence.endTime)}${event.timeKnown ? '' : ' · Time not stated'}`
+          : event.startDate;
+      }
+      if (location) location.textContent = event.location || '';
+      if (description) description.textContent = event.description;
+      if (cancelled instanceof HTMLElement) {
+        cancelled.hidden = event.status !== 'cancelled';
+        cancelled.textContent = event.cancellationNotice || 'This event has been cancelled.';
+      }
+      if (source instanceof HTMLElement && sourceLink instanceof HTMLAnchorElement) {
+        const href = safeSourceHref(event.sourceUrl);
+        if (href) {
+          source.hidden = false;
+          sourceLink.href = href;
+          sourceLink.rel = 'noopener noreferrer';
+        } else {
+          source.hidden = true;
+        }
+      }
+      if (verification) {
+        const verifiedOfficial =
+          event.verificationStatus === 'verified' &&
+          (event.origin === 'lodge-official' || event.category === 'official');
+        verification.textContent = verifiedOfficial
+          ? `Verified official information · ${event.verifiedDate ?? ''} · Zone ${event.timezone}`
+          : `Verification: ${event.verificationStatus}${event.verifiedDate ? ` · ${event.verifiedDate}` : ''} · Zone ${event.timezone}`;
+      }
+
+      document.querySelector('[data-live-event-ics]')?.addEventListener('click', () => {
+        const items = occurrence ? [occurrence] : all.slice(0, 1);
+        const ics = buildIcs(items, {
+          name: event.title,
+          description: event.cancellationNotice || event.description,
+        });
+        const blob = new Blob([ics], { type: 'text/calendar' });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = `${event.id}-${occurrence?.occurrenceDate ?? event.startDate}.ics`;
+        anchor.click();
+        URL.revokeObjectURL(url);
+      });
+
+      show(loading, false);
+      show(ready, true);
+    } catch {
+      show(loading, false);
+      show(missing, true);
+    }
+  }
+
+  void run();
+</script>

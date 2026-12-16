@@ -1,4 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../src/lib/firebase/config', () => ({
+  isFirebaseConfigured: vi.fn(() => false),
+}));
+
+import { isFirebaseConfigured } from '../src/lib/firebase/config';
 import { canEditOfficialListing, permissionsFor, persistenceAvailable } from '../src/lib/access';
 import { expandDates, filterByCategories, listingsForFeed, monthCells, occurrencesFor, type CalendarOccurrence } from '../src/lib/calendar';
 import { capacitySummary, describeSignupAttempt, publicContact } from '../src/lib/coordination';
@@ -69,14 +75,27 @@ describe('calendar model', () => {
 });
 
 describe('roles and sign-up', () => {
-  it('describes publisher rights without turning them on', () => {
+  afterEach(() => {
+    vi.mocked(isFirebaseConfigured).mockReturnValue(false);
+  });
+
+  it('keeps volunteer persistence off in both Firebase configurations', () => {
     expect(persistenceAvailable()).toBe(false);
     expect(permissionsFor('member').editOfficialListings).toBe(false);
     expect(permissionsFor('event-publisher').editOfficialListings).toBe(true);
     expect(permissionsFor('administrator').manageSite).toBe(true);
     expect(permissionsFor('volunteer-organizer').recordVolunteerHours).toBe(true);
+
+    vi.mocked(isFirebaseConfigured).mockReturnValue(false);
+    expect(persistenceAvailable()).toBe(false);
     expect(canEditOfficialListing('event-publisher')).toBe(false);
     expect(canEditOfficialListing('administrator')).toBe(false);
+
+    vi.mocked(isFirebaseConfigured).mockReturnValue(true);
+    expect(persistenceAvailable()).toBe(false);
+    expect(canEditOfficialListing('event-publisher')).toBe(true);
+    expect(canEditOfficialListing('administrator')).toBe(true);
+    expect(canEditOfficialListing('member')).toBe(false);
   });
 
   it('refuses to describe a demonstration sign-up as a commitment', () => {

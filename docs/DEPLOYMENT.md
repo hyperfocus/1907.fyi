@@ -33,36 +33,47 @@ The production domain is `https://1907.fyi`. The Firebase project ID and Hosting
 
 | Trigger | What runs |
 | --- | --- |
-| Pull request into `main` from `hyperfocus/1907.fyi` | Verify → temporary Hosting preview channel `pr-<number>` → PR comment |
-| Push to `main` | Verify → live Hosting |
-| Manual `workflow_dispatch` on `main` | Verify → live Hosting |
+| Pull request into `main` from `hyperfocus/1907.fyi` | Verify → temporary Hosting preview channel `pr-<number>` → PR comment (Hosting only; never Firestore) |
+| Push to `main` | Verify → production Firestore (`deploy-firestore.yml`) → live Hosting |
+| Manual `workflow_dispatch` on `main` | Verify → production Firestore → live Hosting |
 
-Authentication uses [google-github-actions/auth@v3](https://github.com/google-github-actions/auth) with Workload Identity Federation and service-account impersonation (`create_credentials_file` / ADC). The credentials-file path does **not** use a `token_lifetime` input (that input is not supported on auth@v3; access-token lifetime only applies when `token_format: access_token`). Deploys use **firebase-tools@14.12.0**. Channel deploy flags validated for that version: `hosting:channel:deploy <id> --expires --project --non-interactive --json` (site comes from `firebase.json`; there is no `--site` flag on channel deploy). Live deploy: `firebase deploy --only hosting --project --non-interactive`.
+Authentication uses [google-github-actions/auth@v3](https://github.com/google-github-actions/auth) with Workload Identity Federation and service-account impersonation (`create_credentials_file` / ADC). The credentials-file path does **not** use a `token_lifetime` input (that input is not supported on auth@v3; access-token lifetime only applies when `token_format: access_token`). Deploys use **firebase-tools@14.12.0**. Channel deploy flags validated for that version: `hosting:channel:deploy <id> --expires --project --non-interactive --json` (site comes from `firebase.json`; there is no `--site` flag on channel deploy). Live Hosting: `firebase deploy --only hosting --project --non-interactive`. Production Firestore (before Hosting): reusable `.github/workflows/deploy-firestore.yml` runs `firebase deploy --only firestore`.
 
 Security controls:
 
 - Workflow default permissions are empty; each job grants only what it needs.
 - Deploy jobs request `id-token: write` only when they authenticate.
 - Preview deploy runs only when `github.event.pull_request.head.repo.full_name == github.repository`, so fork pull requests never reach auth or deploy.
-- Preview and production deploy jobs stay skipped until repository variables `GCP_WORKLOAD_IDENTITY_PROVIDER` and `FIREBASE_DEPLOY_SERVICE_ACCOUNT` are set.
-- Production uses concurrency group `firebase-hosting-live` with `cancel-in-progress: false` so overlapping live deploys queue instead of racing.
+- Preview Hosting uses `GCP_WORKLOAD_IDENTITY_PROVIDER` + `FIREBASE_DEPLOY_SERVICE_ACCOUNT` (Hosting SA only).
+- Production Firestore uses `GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER` + `FIREBASE_FIRESTORE_DEPLOY_SERVICE_ACCOUNT` (Firestore SA only). Hosting production waits on that job.
+- Preview channels never modify production Firestore rules or indexes.
+- Client calendar mutations are blocked on Hosting preview hostnames; write testing uses Auth/Firestore emulators (`demo-1907-fyi`).
+- Production Hosting uses concurrency group `firebase-hosting-live`; production Firestore uses `firebase-firestore-live`. Both set `cancel-in-progress: false`.
 
 The workflow does not merge pull requests.
 
-### Shared Hosting identity trust boundary
+### Dedicated Firestore rules workflow
 
-Preview channels and the live channel use the **same** Google service account in project `fyi-7fa4a`. A second GCP project is intentionally not introduced at this stage.
+Automatic production Firestore deploys run only from `firebase-hosting.yml` (before Hosting) via reusable `.github/workflows/deploy-firestore.yml`. `.github/workflows/firebase-firestore.yml` is `workflow_dispatch` only (manual rules/indexes deploy with emulator tests). It never runs on `push` or pull requests.
 
-That means anyone who can run the trusted `Firebase Hosting` workflow with a successful WIF exchange can deploy either a preview channel or the live site if they can change the workflow commands. Mitigations in place now:
+### Separate Hosting and Firestore deploy identities (trust boundary)
 
-1. OIDC attribute condition limited to immutable GitHub repository id `1499321256` and owner id `969214`
-2. Condition requires `assertion.workflow_ref.startsWith('hyperfocus/1907.fyi/.github/workflows/firebase-hosting.yml@')` (file path + ref, not the mutable workflow display name)
-3. Condition allows only `pull_request`, or `push`/`workflow_dispatch` on `refs/heads/main`
-4. Top-level CEL predicates are joined with `&&` (validated by tests via `-PrintAttributeCondition`)
-5. Workflow job `if` conditions still block forks and require WIF variables
-6. Production concurrency serializes live deploys
+Preview Hosting credentials must not be able to change production Firestore rules. The setup script prepares two service accounts and two Workload Identity Pools (still one GCP project):
 
-Treat merge access to `main` (and the ability to change `.github/workflows/firebase-hosting.yml`) as production deploy access. Split preview vs production identities only when a later increment introduces a second service account in this same project—not a second GCP project.
+| Identity | WIF pool | Used by | OIDC provider attribute condition |
+| --- | --- | --- | --- |
+| `firebase-hosting-deploy@…` | `github-actions` | Hosting preview + live Hosting | `workflow_ref.startsWith(…/firebase-hosting.yml@)` including `pull_request` |
+| `firebase-firestore-deploy@…` | `github-actions-firestore` | Production Firestore only | Hosting or Firestore workflow refs, but only `push` / `workflow_dispatch` on `refs/heads/main` (no `pull_request`) |
+
+Mitigations:
+
+1. Immutable GitHub repository id `1499321256` and owner id `969214`
+2. Separate WIF pools, provider resources, and GitHub variables for Hosting vs Firestore
+3. Top-level CEL predicates joined with `&&` (validated by tests via `-PrintAttributeCondition`)
+4. Workflow `if` conditions still block forks and require the matching variables
+5. Production concurrency serializes live Hosting and live Firestore deploys
+
+Treat merge access to `main` (and the ability to change trusted workflow files) as production deploy access. Do not provision these IAM changes from an automated contributor session.
 
 ## Setup procedure (requires approval)
 
@@ -95,13 +106,15 @@ The script is idempotent. It:
 
 1. Verifies the gcloud project number is `314903008502`
 2. Enables IAM, STS, Resource Manager, Firebase, and Firebase Hosting APIs
-3. Creates (or reuses) service account `firebase-hosting-deploy@fyi-7fa4a.iam.gserviceaccount.com`
-4. Grants `roles/firebasehosting.admin`, `roles/serviceusage.serviceUsageConsumer`, and `roles/firebase.viewer`
-5. Creates (or updates) Workload Identity Pool `github-actions` and OIDC provider `github` with the hardened `&&`-joined attribute condition above (`workflow_ref` + immutable ids + trusted events)
-6. Binds `principalSet` for `attribute.repository_id/1499321256` as `roles/iam.workloadIdentityUser` on the deploy service account
+3. Creates (or reuses) Hosting SA `firebase-hosting-deploy@fyi-7fa4a.iam.gserviceaccount.com` with `roles/firebasehosting.admin`, `roles/serviceusage.serviceUsageConsumer`, `roles/firebase.viewer`
+4. Creates (or reuses) Firestore SA `firebase-firestore-deploy@fyi-7fa4a.iam.gserviceaccount.com` with `roles/firebaserules.admin`, `roles/datastore.indexAdmin`, `roles/serviceusage.serviceUsageConsumer`, `roles/firebase.viewer` (not `roles/firebase.admin`)
+5. Creates (or updates) separate Workload Identity Pools `github-actions` (Hosting provider `github`, includes PR) and `github-actions-firestore` (Firestore provider `github-firestore`, main-branch only)
+6. Binds each pool’s `principalSet` for `attribute.repository_id/1499321256` as `roles/iam.workloadIdentityUser` on the matching SA
 7. Sets GitHub repository variables:
-   - `GCP_WORKLOAD_IDENTITY_PROVIDER` — `projects/314903008502/locations/global/workloadIdentityPools/github-actions/providers/github`
-   - `FIREBASE_DEPLOY_SERVICE_ACCOUNT` — `firebase-hosting-deploy@fyi-7fa4a.iam.gserviceaccount.com`
+   - `GCP_WORKLOAD_IDENTITY_PROVIDER` — Hosting provider resource
+   - `FIREBASE_DEPLOY_SERVICE_ACCOUNT` — Hosting SA email
+   - `GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER` — Firestore provider resource
+   - `FIREBASE_FIRESTORE_DEPLOY_SERVICE_ACCOUNT` — Firestore SA email
    - `FIREBASE_PROJECT_ID` — `fyi-7fa4a`
    - `FIREBASE_HOSTING_SITE` — `fyi-7fa4a`
 
@@ -156,6 +169,10 @@ Locally, copy `.env.example` to `.env` (never commit `.env`).
 
 ### Deploy Firestore rules separately from Hosting
 
+Production CI deploys Firestore with `--only firestore` before live Hosting so public event reads match the new shell. Preview Hosting jobs never run that step.
+
+**IAM prerequisites (owner approval required before granting):** create/update the dedicated Firestore deploy SA and `github-firestore` OIDC provider via `scripts/setup-firebase-hosting-wif.ps1` after approval. Preview Hosting must keep using the Hosting-only identity. Do not provision IAM from an automated contributor session.
+
 After approval, from a machine with Firebase CLI access to `fyi-7fa4a`:
 
 ```bash
@@ -171,7 +188,7 @@ Hosting deploys remain:
 firebase deploy --only hosting --project fyi-7fa4a
 ```
 
-The GitHub Hosting workflow must stay `--only hosting`. Do not fold rules into preview/live Hosting deploys without an explicit later decision. Keeping them separate prevents a Hosting preview from silently widening data access.
+The GitHub Hosting **production** job stays `--only hosting`. The Firestore job in `firebase-hosting.yml` is the automated path that changes rules or indexes; `firebase-firestore.yml` is manual (`workflow_dispatch`) only. Preview workflows must never modify production Firestore.
 
 ### Administrator bootstrap (no self-service elevation)
 

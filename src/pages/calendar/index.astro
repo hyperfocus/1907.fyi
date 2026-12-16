@@ -17,13 +17,13 @@ const items = await getCalendarOccurrences();
 >
   <div class="prose mb-8 max-w-3xl">
     <p>
-      Official lodge business is labeled, cites its source, and is read-only for members. Only an authorized event publisher
-      will be able to create, change, or cancel a published official listing. That permission is not turned on.
+      Official lodge business is labeled, cites its source, and is read-only for members. Authorized event publishers manage
+      live listings from <a href="/admin/calendar/">calendar administration</a>. Demonstration Markdown entries stay labeled
+      separately from published Firestore events.
     </p>
     <p>
-      Volunteer opportunities on this calendar do not require a committee seat. Open the
-      <a href="/volunteer/">volunteer board</a> for the full request, or the
-      <a href="/volunteer/dashboard/">organizer preview</a> to see the dashboard that is not live yet.
+      Origins are marked as official lodge, independent, or member-reported. Volunteer opportunities on this calendar do not
+      require a committee seat. Open the <a href="/volunteer/">volunteer board</a> for the full request.
     </p>
   </div>
   <CalendarBoard items={items} />

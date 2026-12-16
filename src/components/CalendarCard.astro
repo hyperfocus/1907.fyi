@@ -2,6 +2,7 @@
 import CategoryMark from './CategoryMark.astro';
 import { formatWhen } from '../lib/dates';
 import type { CalendarOccurrence } from '../lib/calendar';
+import { safeSourceHref } from '../lib/events/validate';
 import { volunteerStatusLabels } from '../lib/site';
 
 interface Props {
@@ -10,6 +11,7 @@ interface Props {
 
 const { item } = Astro.props;
 const when = formatWhen(item.occurrenceDate, item.startTime, item.occurrenceDate, item.endTime);
+const sourceHref = safeSourceHref(item.sourceUrl);
 ---
 
 <article
@@ -20,7 +22,13 @@ const when = formatWhen(item.occurrenceDate, item.startTime, item.occurrenceDate
     <CategoryMark category={item.category} />
     {item.official && <span class="text-sm font-bold">Official — read only</span>}
     {item.demonstration && <span class="text-sm font-bold text-copper">Demonstration</span>}
-    {item.status && <span class="text-sm font-bold">{volunteerStatusLabels[item.status]}</span>}
+    {
+      item.status === 'cancelled' ? (
+        <span class="text-sm font-bold">Cancelled</span>
+      ) : item.status && item.status in volunteerStatusLabels ? (
+        <span class="text-sm font-bold">{volunteerStatusLabels[item.status as keyof typeof volunteerStatusLabels]}</span>
+      ) : null
+    }
   </div>
   <a class="mt-2 block font-sans text-2xl text-navy-900 no-underline dark:text-fog" href={item.href}>{item.title}</a>
   <p class="mt-1">{when}</p>
@@ -28,7 +36,7 @@ const when = formatWhen(item.occurrenceDate, item.startTime, item.occurrenceDate
   {
     item.official && item.sourceTitle && (
       <p class="mt-2 text-sm">
-        Source: {item.sourceUrl ? <a href={item.sourceUrl}>{item.sourceTitle}</a> : item.sourceTitle}
+        Source: {sourceHref ? <a href={sourceHref} rel="noopener noreferrer">{item.sourceTitle}</a> : item.sourceTitle}
       </p>
     )
   }

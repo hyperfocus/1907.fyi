@@ -8,9 +8,11 @@ import {
   type Auth,
 } from 'firebase/auth';
 import {
+  collection,
   connectFirestoreEmulator,
   doc,
   getDoc,
+  getDocs,
   getFirestore,
   type Firestore,
 } from 'firebase/firestore';
@@ -217,6 +219,136 @@ test.describe('auth, profiles, and admin gates', () => {
     await page.goto('/admin/users/');
     await expect(page.locator('[data-admin-denied]')).toBeVisible();
     await page.goto('/admin/');
+    await expect(page.locator('[data-admin-denied]')).toBeVisible();
+  });
+
+  test('publisher calendar lifecycle: draft privacy, publish, month nav, occurrence detail, cancel, archive, revoke', async ({
+    page,
+  }) => {
+    const email = `cal-publisher-${Date.now()}@example.com`;
+    await signInAs(page, email, 'Calendar Publisher');
+    await waitForRole(page, 'member');
+    const userCred = await emulatorSignIn(email, 'Calendar Publisher');
+    const uid = userCred.user.uid;
+    await setRoleViaEmulator(uid, 'event-publisher');
+    await page.waitForFunction(() => window.__1907AuthSession?.role === 'event-publisher', null, {
+      timeout: 15_000,
+    });
+
+    await page.goto('/admin/calendar/');
+    await expect(page.locator('[data-admin-ready]')).toBeVisible();
+    await expect(page.locator('[data-admin-calendar]')).toBeVisible();
+    await page.locator('#ev-new').click();
+    await page.locator('#ev-title').fill('Emulator lodge social');
+    await page.locator('#ev-description').fill('Recurring social for browser calendar coverage.');
+    await page.locator('#ev-category').selectOption('social');
+    await page.locator('#ev-origin').selectOption('independent');
+    await page.locator('#ev-startDate').fill('2027-02-02');
+    await page.locator('#ev-repeats').selectOption('weekly');
+    await page.locator('#ev-repeatUntil').fill('2027-02-16');
+    await page.locator('#ev-status').selectOption('draft');
+    await page.locator('#ev-verification').selectOption('unverified');
+    await page.locator('#ev-save').click();
+    await expect(page.locator('#calendar-admin-status')).toContainText('Saved', { timeout: 15_000 });
+
+    const events = await getDocs(collection(db, 'calendarEvents'));
+    const draft = events.docs.find((row) => row.data().title === 'Emulator lodge social');
+    expect(draft).toBeTruthy();
+    expect(draft?.data().status).toBe('draft');
+    expect(draft?.data().createdByUid).toBeUndefined();
+    const eventId = draft!.id;
+    const privateSnap = await getDoc(doc(db, 'calendarEventPrivate', eventId));
+    expect(privateSnap.exists()).toBe(true);
+    expect(privateSnap.data()?.createdByUid).toBe(uid);
+
+    await page.goto('/account/');
+    await page.waitForFunction(() => Boolean(window.__1907TestAuth));
+    await signOut(page);
+
+    await page.goto(`/calendar/event/?id=${eventId}`);
+    await expect(page.locator('[data-live-event-missing]')).toBeVisible({ timeout: 15_000 });
+
+    await signInAs(page, email, 'Calendar Publisher');
+    await page.waitForFunction(() => window.__1907AuthSession?.role === 'event-publisher', null, {
+      timeout: 15_000,
+    });
+    await page.goto('/admin/calendar/');
+    await expect(page.locator(`[data-event-id="${eventId}"]`)).toBeVisible({ timeout: 15_000 });
+    await page.locator(`[data-event-id="${eventId}"]`).click();
+    await page.locator('#ev-sourceUrl').fill('https://example.com/social-notice');
+    await page.locator('#ev-sourceType').selectOption('independent-editor');
+    await page.locator('#ev-verification').selectOption('needs-review');
+    await page.locator('#ev-publish').click();
+    await expect(page.locator('#calendar-admin-status')).toContainText('Published', { timeout: 15_000 });
+
+    await page.goto('/account/');
+    await page.waitForFunction(() => Boolean(window.__1907TestAuth));
+    await signOut(page);
+
+    await page.goto('/calendar/?view=agenda');
+    await expect(page.locator('[data-live-status]')).toContainText(/live occurrence/i, { timeout: 15_000 });
+    await expect(page.getByRole('link', { name: 'Emulator lodge social' }).first()).toBeVisible();
+
+    await page.goto('/calendar/?view=month');
+    // Wait for live merge to finish before month nav; static-only panels omit February 2027.
+    await expect(page.locator('[data-calendar][data-calendar-ready="true"]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[data-live-status]')).toContainText(/live occurrence/i);
+    await expect(page.locator('[data-month-panel][data-month-key="2027-02"]')).toBeAttached();
+    await expect(page.locator('[data-month-next]')).toBeEnabled();
+
+    // Step by key so a mid-navigation rebuild cannot leave the suite asserting the wrong month.
+    for (let step = 0; step < 24; step += 1) {
+      if (await page.locator('[data-month-panel][data-month-key="2027-02"]:not([hidden])').count()) break;
+      await page.locator('[data-month-next]').click();
+    }
+    await expect(page.locator('[data-month-panel][data-month-key="2027-02"]:not([hidden])')).toBeVisible();
+    await expect(page.locator('[data-month-label]')).toContainText('February');
+    await expect(page.locator('[data-month-panel][data-month-key="2027-02"]:not([hidden]) a[data-date="2027-02-02"]')).toBeVisible();
+
+    await page.goto(`/calendar/event/?id=${eventId}&date=2027-02-09`);
+    await expect(page.locator('[data-live-event-ready]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[data-live-event-title]')).toHaveText('Emulator lodge social');
+    await expect(page.locator('[data-live-event-when]')).toContainText('February 9');
+
+    await signInAs(page, email, 'Calendar Publisher');
+    await page.waitForFunction(() => window.__1907AuthSession?.role === 'event-publisher', null, {
+      timeout: 15_000,
+    });
+    await page.goto('/admin/calendar/');
+    await page.locator(`[data-event-id="${eventId}"]`).click();
+    await page.locator('#ev-cancelNotice').fill('Cancelled for emulator coverage testing.');
+    await page.locator('#ev-cancel').click();
+    await expect(page.locator('#calendar-admin-status')).toContainText('Cancelled', { timeout: 15_000 });
+
+    await page.goto('/account/');
+    await signOut(page);
+    await page.goto(`/calendar/event/?id=${eventId}&date=2027-02-02`);
+    await expect(page.locator('[data-live-event-ready]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[data-live-event-cancelled]')).toBeVisible();
+
+    await signInAs(page, email, 'Calendar Publisher');
+    await page.waitForFunction(() => window.__1907AuthSession?.role === 'event-publisher', null, {
+      timeout: 15_000,
+    });
+    await page.goto('/admin/calendar/');
+    await page.locator(`[data-event-id="${eventId}"]`).click();
+    await page.locator('#ev-archive').click();
+    await expect(page.locator('#calendar-admin-status')).toContainText('Archived', { timeout: 15_000 });
+
+    await page.goto('/account/');
+    await signOut(page);
+    await page.goto(`/calendar/event/?id=${eventId}`);
+    await expect(page.locator('[data-live-event-missing]')).toBeVisible({ timeout: 15_000 });
+
+    await signInAs(page, email, 'Calendar Publisher');
+    await page.waitForFunction(() => window.__1907AuthSession?.role === 'event-publisher', null, {
+      timeout: 15_000,
+    });
+    await setRoleViaEmulator(uid, 'member');
+    await page.waitForFunction(() => window.__1907AuthSession?.role === 'member', null, {
+      timeout: 15_000,
+    });
+    await page.goto('/admin/calendar/');
     await expect(page.locator('[data-admin-denied]')).toBeVisible();
   });
 

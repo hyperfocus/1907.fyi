@@ -28,21 +28,21 @@ Keep educational and governance material separate from operational lodge data. C
 | Plane | Source of truth | Examples | Who changes it |
 | --- | --- | --- | --- |
 | Static educational and governance | Markdown in `src/content/`, schemas in `src/lib/schemas.ts`, built into `dist/` | Learning articles, meeting explainers, election guides, resource links, site-editorial pages | Editors through git pull requests |
-| Dynamic operational | Firestore (profiles live now; calendar/volunteer/announcement collections arrive later) | User profiles and roles; later calendar events, volunteer opportunities, registrations, short-lived announcements | Organizers, editors, and administrators through `/admin` and member-facing forms |
+| Dynamic operational | Firestore | User profiles and roles; calendar events and administrative audits (live); volunteer opportunities, registrations, and short-lived announcements (later) | Organizers, editors, and administrators through `/admin` and member-facing forms |
 
-Verified educational and governance Markdown stays source-controlled forever. Operational records that need live capacity, rosters, or frequent edits move to Firestore in later increments. Do not rewrite lasting governance text into the database.
+Verified educational and governance Markdown stays source-controlled forever. Operational records that need live capacity, rosters, or frequent edits move to Firestore. Do not rewrite lasting governance text into the database.
 
 ## Authentication, roles, and `/admin`
 
-- **Public access.** Educational pages and published listings remain readable while signed out.
-- **Firebase Authentication.** Google sign-in with `browserLocalPersistence`. Sign-in unlocks `/admin` and future write actions. It is not lodge membership verification and must not copy membership rolls.
+- **Public access.** Educational pages and published calendar events remain readable while signed out.
+- **Firebase Authentication.** Google sign-in with `browserLocalPersistence`. Sign-in unlocks `/admin` and write actions. It is not lodge membership verification and must not copy membership rolls.
 - **Profiles.** `users/{uid}` documents hold `uid`, `email`, `displayName`, `photoURL`, `role`, `createdAt`, and `updatedAt`. First sign-in creates `role: "member"` only.
 - **Roles.** Map through `src/lib/access.ts`: registered user → `member`, organizer → `volunteer-organizer`, editor → `event-publisher`, administrator → `administrator`. UI asks permission helpers; Firestore rules enforce the same boundaries.
 - **Bootstrap.** `scripts/bootstrap-admin.mjs` promotes an existing profile to administrator using Application Default Credentials or the Auth/Firestore emulators. There is no self-service elevation in the browser.
-- **`/admin`.** Role-aware shell with placeholders for calendar, volunteers, announcements, and users. Unauthenticated or under-privileged visitors see a denial state. Sitemap omits `/admin` and `/account`.
+- **`/admin`.** Role-aware shell. Calendar event management is live for `event-publisher` and `administrator`. Volunteers, announcements, and users remain placeholders except administrator user-role tools. Unauthenticated or under-privileged visitors see a denial state. Sitemap omits `/admin` and `/account`.
 - **Client config.** Public web config uses `PUBLIC_FIREBASE_*` environment variables (see `.env.example`). Builds without those variables keep public pages working and show “sign-in not configured” states.
 
-`firebaseConfigured()` returns true when the public Firebase web config is present. `persistenceAvailable()` stays false until calendar/volunteer operational writes exist—Firebase Auth alone must not unlock those controls. Demonstration volunteer and calendar forms still do not write commitments.
+`firebaseConfigured()` returns true when the public Firebase web config is present. `calendarPersistenceAvailable()` follows that config so calendar CRUD can ship independently. `persistenceAvailable()` stays false until volunteer and announcement operational writes exist—Firebase Auth alone must not unlock those controls. Demonstration volunteer forms still do not write commitments.
 
 ## Reusable components and data interfaces
 
@@ -51,12 +51,13 @@ Pages and components should depend on plain TypeScript contracts, not on a stora
 | Module | Responsibility |
 | --- | --- |
 | `src/lib/calendar.ts` | `Schedulable`, `CalendarOccurrence`, month grouping, and occurrence expansion used by calendar and ICS views |
+| `src/lib/events/*` | Firestore calendar event schema, America/New_York recurrence (including ordinal weekdays), validation, and audit shapes |
 | `src/lib/coordination.ts` | Volunteer request, sign-up, hours, and reminder shapes, plus the “nothing was recorded” attempt messages used while operational writes are off |
-| `src/lib/access.ts` | Role permission matrix and helpers such as `canEditOfficialListing()`, `canAccessAdminPortal()`, `persistenceAvailable()` |
-| `src/lib/firebase/*` | Public config, client init, session helpers, and profile helpers |
-| `src/lib/schemas.ts` / content collections | Front-matter validation for Markdown educational and (today) demonstration operational files |
+| `src/lib/access.ts` | Role permission matrix and helpers such as `canManageCalendarEvents()`, `canEditOfficialListing()`, `canAccessAdminPortal()`, `calendarPersistenceAvailable()`, `persistenceAvailable()` |
+| `src/lib/firebase/*` | Public config, client init, session helpers, profile helpers, and `calendar-events` Firestore adapter |
+| `src/lib/schemas.ts` / content collections | Front-matter validation for Markdown educational and demonstration operational files |
 
-A later Firestore adapter should map operational documents into the calendar and coordination shapes so boards, cards, forms, and permission checks do not need a redesign. Markdown-backed educational routes continue to use Astro content collections and never go through that adapter.
+`src/lib/firebase/calendar-events.ts` maps Firestore documents into the calendar shapes so boards, cards, and ICS downloads reuse existing UI. Markdown-backed educational routes continue to use Astro content collections and never go through that adapter.
 
 ## Content and publication
 
@@ -96,9 +97,11 @@ Pagefind is the production search engine. The dev server and a failed Pagefind l
 
 ## Calendar and volunteers
 
-The calendar is one list built at build time from two collections. Events use the categories official lodge business, social, volunteer, and committee. Volunteer requests are a separate collection and are added to that list as the volunteer category, including each date of a weekly or monthly series. A volunteer page does not require a committee seat.
+The public calendar merges build-time Markdown demonstration listings with live Firestore events when Firebase is configured. Categories remain official lodge business, social, volunteer, and committee. Event origin labels distinguish lodge-official, independent, and member-reported information. Volunteer requests stay a separate Markdown collection for now and still join the board as the volunteer category, including each date of a weekly or monthly series.
 
-Official listings are the `official` category. The page says they are read-only for members and shows the source. `canEditOfficialListing()` still depends on role plus `persistenceAvailable()`. Demonstration content remains labeled. Sign-up, cancellation, and member-request forms call `preventDefault` and show a sentence from `src/lib/coordination.ts` until operational Firestore collections land.
+Firestore events use `America/New_York`, support unknown times without inventing them, and expand weekly, monthly, and ordinal-weekday recurrence with bounded series and per-occurrence exceptions. Drafts and archives are manager-only. Anonymous clients may read published and cancelled records only. Public documents never include personal account fields; audits live in `calendarEventAudits` and are append-only for managers.
+
+`/admin/calendar/` supports create, edit, preview, publish, cancel, and archive. Demonstration Markdown listings remain labeled and never write commitments. Volunteer sign-up, cancellation, and member-request forms still call `preventDefault` and show a sentence from `src/lib/coordination.ts` until those Firestore collections land.
 
 Interfaces in `src/lib/coordination.ts` reserve shapes for a later request queue, sign-up, hour entry, and reminder preference. The organizer page at `/volunteer/dashboard/` renders the current listings and states that approval, reminders, and hours are not connected.
 
@@ -110,6 +113,10 @@ Authorization is enforced in `firestore.rules`:
 - A user may create only their own document with `role == "member"`.
 - A user may update their own display fields but cannot change `role` or `email`.
 - Only `administrator` may list users or change roles.
+- `calendarEvents` are public fields only (no administrative UIDs). Anonymous clients may read published/cancelled records; create/update require `event-publisher` or `administrator`, schema validation, and a matching audit + private metadata in the same batch (`getAfter` / `existsAfter`).
+- `calendarEventPrivate` holds UIDs and the latest audit pointer; manager-only.
+- `calendarEventAudits` are manager-read and append-only create; never public.
+- Hosting preview domains cannot mutate calendar records in the client; emulator writes remain available for tests.
 - Unknown collections deny all access until a later increment adds them deliberately.
 
 Emulator tests in `tests/firestore.rules.test.ts` cover allowed and denied operations. Run `npm run test:rules` (requires Java for the Firestore emulator).

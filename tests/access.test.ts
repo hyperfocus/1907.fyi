@@ -9,7 +9,9 @@ import {
   adminNavFor,
   canAccessAdminPath,
   canAccessAdminPortal,
+  calendarPersistenceAvailable,
   canEditOfficialListing,
+  canManageCalendarEvents,
   canManageUserRoles,
   firebaseConfigured,
   matchAdminRoute,
@@ -22,11 +24,14 @@ describe('access helpers', () => {
     vi.mocked(isFirebaseConfigured).mockReturnValue(false);
   });
 
-  it('keeps operational persistence off even when Firebase is configured', () => {
+  it('enables calendar persistence independently of volunteer persistence', () => {
     vi.mocked(isFirebaseConfigured).mockReturnValue(true);
     expect(firebaseConfigured()).toBe(true);
     expect(persistenceAvailable()).toBe(false);
-    expect(canEditOfficialListing('event-publisher')).toBe(false);
+    expect(calendarPersistenceAvailable()).toBe(true);
+    expect(canEditOfficialListing('event-publisher')).toBe(true);
+    expect(canManageCalendarEvents('event-publisher')).toBe(true);
+    expect(canManageCalendarEvents('member')).toBe(false);
   });
 
   it('reports firebaseConfigured from public web config', () => {

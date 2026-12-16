@@ -1,0 +1,34 @@
+name: Firebase Firestore
+
+# Manual production rules/indexes deploy only.
+# Automatic Firestore deploys run from firebase-hosting.yml on main (before Hosting).
+# Preview / pull_request must never run this workflow.
+# Uses the dedicated Firestore deploy identity (not Hosting preview credentials).
+# Shared implementation: deploy-firestore.yml
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  FIREBASE_PROJECT_ID: fyi-7fa4a
+  FIREBASE_TOOLS_VERSION: 14.12.0
+
+jobs:
+  deploy-firestore:
+    if: >
+      github.ref == 'refs/heads/main' &&
+      vars.GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER != '' &&
+      vars.FIREBASE_FIRESTORE_DEPLOY_SERVICE_ACCOUNT != '' &&
+      github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy-firestore.yml
+    with:
+      firebase_project_id: fyi-7fa4a
+      firebase_tools_version: '14.12.0'
+      workload_identity_provider: ${{ vars.GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER }}
+      service_account: ${{ vars.FIREBASE_FIRESTORE_DEPLOY_SERVICE_ACCOUNT }}
+      run_emulator_tests: true
