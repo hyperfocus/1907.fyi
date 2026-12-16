@@ -19,6 +19,25 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITEC
 - Do not create Firebase projects, deploy, change DNS, or commit credentials.
 - Do not use Moose International logos or trademarks as the site brand.
 
+## Editorial workflow (pre-launch and post-launch)
+
+The site uses two editorial modes. **Scott must explicitly declare when the website transitions from pre-launch to post-launch.** Until that declaration, treat every contribution as pre-launch work.
+
+### Pre-launch
+
+- Publish only complete, source-checked educational pages. Set `draft: false` and `verifiedDate` only when citations and authority labels are verified.
+- Leave incomplete placeholders, unverified claims, and empty templates in `draft: true`.
+- Keep the election communications hold: do not publish election-campaign or candidate-discussion pages, and do not add them to production navigation, until separate compliance approval is recorded.
+- Do not invent dates, section numbers, or local requirements to “finish” a page for launch.
+- Production builds must still omit drafts. Clearing `draft` on a verified page is intentional launch preparation, not a bypass of the draft rule.
+
+### Post-launch
+
+- Begins only after Scott’s explicit declaration.
+- New or revised pages stay in `draft: true` until sources are opened and checked, then set `draft: false` with `verifiedDate`.
+- Election, candidate, and campaign-communication content remains subject to any holds or compliance approvals still in force; do not treat launch as blanket clearance for that material.
+- Do not publish incomplete placeholders or unverified content in either mode.
+
 ## Workflow
 
 - Do the work on the `develop` branch.

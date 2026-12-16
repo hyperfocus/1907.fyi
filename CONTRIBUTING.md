@@ -27,13 +27,31 @@ These are requirements, not preferences.
 
 If two official documents conflict, say so and link both. Do not pick a winner the documents do not pick.
 
+## Pre-launch and post-launch workflow
+
+The project uses two editorial modes. **Scott will explicitly declare when the website transitions to the post-launch workflow.** Until that declaration, follow the pre-launch rules.
+
+### Pre-launch
+
+- Clear `draft` only on complete pages whose citations, authority labels, and source qualifications have been verified.
+- Leave incomplete placeholders, stub templates, and unverified material in `draft: true`.
+- Keep election-communication and campaign-discussion content on hold (draft, and off production navigation) until separate compliance approval is recorded.
+- Do not invent missing facts to make a page “ready” for launch.
+
+### Post-launch
+
+- Starts only after Scott’s explicit declaration.
+- New and revised pages remain drafts until sources are checked; then set `draft: false` and `verifiedDate`.
+- Holds that are still in force (including election communications until compliance approval) continue to apply. Launch is not blanket clearance.
+- Never publish incomplete placeholders or unverified content.
+
 ## Add an article
 
 1. Copy `content-templates/article.md` into `src/content/articles/your-slug.md`.
 2. Set `section` to `learning`, `meetings`, `elections`, `get-involved`, or `about`.
 3. Keep `draft: true` until the sources have been opened and checked.
 4. Run `npm run dev` and read the page at the section URL, for example `/meetings/your-slug/`.
-5. When it is ready, set `draft: false` and `verifiedDate`, then run `npm test` and `npm run build`.
+5. When it is ready under the current editorial mode (pre-launch or post-launch), set `draft: false` and `verifiedDate`, then run `npm test` and `npm run build`.
 
 The same pattern applies to:
 
