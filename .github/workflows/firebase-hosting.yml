@@ -1,9 +1,11 @@
 name: Firebase Hosting
 
 # Classic Firebase Hosting for the static dist/ site.
-# Authenticates with google-github-actions/auth (Workload Identity Federation).
-# Deploys with the Firebase CLI. No permanent service-account JSON key.
+# Authenticates with google-github-actions/auth (Workload Identity Federation +
+# service-account impersonation). Deploys with the Firebase CLI.
+# No permanent service-account JSON key.
 # Preview deploys run only for pull requests from this repository into main.
+# Fork / untrusted PRs never reach the auth or deploy steps.
 # See docs/DEPLOYMENT.md and scripts/setup-firebase-hosting-wif.ps1.
 
 on:
@@ -12,6 +14,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+
+# Deny all scopes by default; each job grants the minimum it needs.
+permissions: {}
 
 env:
   FIREBASE_PROJECT_ID: fyi-7fa4a
@@ -64,6 +69,7 @@ jobs:
 
   preview:
     needs: verify
+    # Same-repo PRs into main only. Forks never receive deploy credentials here.
     if: >
       github.event_name == 'pull_request' &&
       github.base_ref == 'main' &&
@@ -97,6 +103,7 @@ jobs:
           project_id: ${{ env.FIREBASE_PROJECT_ID }}
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT }}
+          token_lifetime: 1800s
           create_credentials_file: true
           export_environment_variables: true
 
@@ -109,6 +116,7 @@ jobs:
           CHANNEL_ID: pr-${{ github.event.number }}
         run: |
           set -euo pipefail
+          test -d dist
           firebase hosting:channel:deploy "${CHANNEL_ID}" \
             --project "${FIREBASE_PROJECT_ID}" \
             --site "${FIREBASE_HOSTING_SITE}" \
@@ -201,6 +209,7 @@ jobs:
           project_id: ${{ env.FIREBASE_PROJECT_ID }}
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT }}
+          token_lifetime: 1800s
           create_credentials_file: true
           export_environment_variables: true
 
@@ -208,8 +217,10 @@ jobs:
         run: npm install --global firebase-tools@${{ env.FIREBASE_TOOLS_VERSION }}
 
       - name: Deploy live Hosting
-        run: >
-          firebase deploy
-          --only hosting:${{ env.FIREBASE_HOSTING_SITE }}
-          --project ${{ env.FIREBASE_PROJECT_ID }}
-          --non-interactive
+        run: |
+          set -euo pipefail
+          test -d dist
+          firebase deploy \
+            --only hosting \
+            --project "${FIREBASE_PROJECT_ID}" \
+            --non-interactive

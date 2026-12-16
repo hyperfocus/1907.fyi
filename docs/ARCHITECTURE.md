@@ -2,7 +2,7 @@
 
 1907.fyi is a static site today. The browser is the client. There is no application server, database, or member account in the foundation build.
 
-Authentication, Firestore, and the `/admin` portal are planned later. They are not part of the current pull request. Public browsing stays available without signing in. See [ROADMAP.md](../ROADMAP.md) for the increment order.
+**Public browsing does not require authentication.** Firebase Authentication, Firestore, and the protected portal at `/admin` are planned later and are **not** part of the current pull request. See [ROADMAP.md](../ROADMAP.md) for increment order.
 
 ## Stack
 
@@ -23,14 +23,33 @@ Color roles live in `src/styles/global.css` and `src/lib/brand.ts`. Text and int
 
 ## Two content planes
 
-Keep educational and governance material separate from operational lodge data.
+Keep educational and governance material separate from operational lodge data. Components must not mix the two sources of truth.
 
 | Plane | Source of truth | Examples | Who changes it |
 | --- | --- | --- | --- |
 | Static educational and governance | Markdown in `src/content/`, schemas in `src/lib/schemas.ts`, built into `dist/` | Learning articles, meeting explainers, election guides, resource links, site-editorial pages | Editors through git pull requests |
-| Dynamic operational | Planned Firestore collections (not implemented yet) | Calendar events, volunteer opportunities, registrations, short-lived announcements | Organizers, editors, and administrators through `/admin` and member-facing forms |
+| Dynamic operational | Planned Firestore collections (**not implemented**) | Calendar events, volunteer opportunities, registrations, short-lived announcements | Organizers, editors, and administrators through `/admin` and member-facing forms |
 
-Reusable UI (calendar board, volunteer cards, forms, permission matrix) should keep taking plain TypeScript shapes from `src/lib/calendar.ts`, `src/lib/coordination.ts`, and `src/lib/access.ts`. A later Firestore adapter can fill those shapes without redesigning the pages. Markdown-backed educational pages continue to use content collections and do not move into the database.
+Verified educational and governance Markdown stays source-controlled forever. Operational records that need live capacity, rosters, or frequent edits move to Firestore in a later increment. Do not rewrite lasting governance text into the database.
+
+## Reusable components and data interfaces
+
+Pages and components should depend on plain TypeScript contracts, not on a storage technology.
+
+| Module | Responsibility |
+| --- | --- |
+| `src/lib/calendar.ts` | `Schedulable`, `CalendarOccurrence`, month grouping, and occurrence expansion used by calendar and ICS views |
+| `src/lib/coordination.ts` | Volunteer request, sign-up, hours, and reminder shapes, plus the “nothing was recorded” attempt messages used while persistence is off |
+| `src/lib/access.ts` | Role permission matrix and helpers such as `canEditOfficialListing()` / `persistenceAvailable()` |
+| `src/lib/schemas.ts` / content collections | Front-matter validation for Markdown educational and (today) demonstration operational files |
+
+A later Firestore adapter should map documents into those same shapes so calendar boards, volunteer cards, forms, and permission checks do not need a redesign. Markdown-backed educational routes continue to use Astro content collections and never go through that adapter.
+
+Until Authentication and Firestore exist:
+
+- `persistenceAvailable()` remains `false`
+- Every visitor is treated as an unauthenticated member
+- Forms call `preventDefault` and show coordination messages; they do not write `localStorage` or create commitments
 
 ## Content and publication
 
@@ -60,9 +79,11 @@ Firebase Hosting, when it is used, sends `Cache-Control: no-cache` for HTML and 
 
 Each page sets a title, description, canonical URL, Open Graph tags, and a WebSite or Article JSON-LD object. `@astrojs/sitemap` writes the sitemap from the built routes and omits `/offline/`. The 404 page is `noindex`.
 
+`/admin` is reserved for a later protected portal. It is not implemented and must not appear in primary public navigation until that increment ships.
+
 ## Search
 
-Pagefind is the production search engine. The dev server and a failed Pagefind load fall back to a title-and-description list embedded in the search page. That list is built from the same visibility rules as the rest of the site, so production HTML does not include draft titles.
+Pagefind is the production search engine. The dev server and a failed Pagefind load fall back to a title-and-description list embedded in the search page. That list is built from the same visibility rules as the rest of the site, so production HTML does not include draft titles. Pagefind indexes the static educational shell; operational Firestore records are not part of that index today and would need an explicit search design if they should be findable later.
 
 ## Calendar and volunteers
 
@@ -74,17 +95,19 @@ Demonstration content is published on purpose so the month, agenda, and upcoming
 
 Interfaces in `src/lib/coordination.ts` reserve shapes for a later request queue, sign-up, hour entry, and reminder preference. The organizer page at `/volunteer/dashboard/` renders the current listings and states that approval, reminders, and hours are not connected.
 
-When Firestore arrives, the same list views should read operational records through those interfaces. Verified educational Markdown stays in git.
+When Firestore arrives, the same list views should read operational records through the calendar and coordination interfaces. Verified educational Markdown stays in git.
 
-## Planned: authentication, roles, and `/admin`
+## Planned: authentication, roles, Firestore, and `/admin`
 
-Not implemented in the foundation pull request.
+**Not implemented in the foundation pull request.** Separate increments should deliver:
 
-- **Public access.** Anyone can read the educational site and published operational listings without signing in.
-- **Firebase Authentication.** Sign-in is for write actions and for the administrative portal. It is not a Moose International membership directory.
-- **Roles.** Registered user, organizer, editor, and administrator. Extend or map `src/lib/access.ts` so UI components keep asking the permission helpers instead of hard-coding role names.
-- **`/admin`.** A protected route for organizers, editors, and administrators. Unauthenticated visitors do not enter. Public navigation does not treat `/admin` as a primary destination.
-- **Firestore.** Holds calendar events, volunteer opportunities, registrations, and operational announcements. Educational and governance Markdown remains source-controlled.
+1. **Public access without authentication.** Educational pages and published operational listings remain readable while signed out.
+2. **Firebase Authentication.** Sign-in unlocks write actions and `/admin`. It is not lodge membership verification.
+3. **Role-based authorization.** Registered user, organizer, editor, and administrator. Map to `src/lib/access.ts` (`member`, `volunteer-organizer`, `event-publisher`, `administrator`) so components keep using permission helpers.
+4. **Protected `/admin`.** Organizers, editors, and administrators only. Unauthenticated visitors are refused. Public chrome does not promote the portal.
+5. **Firestore for operational data.** Calendar events, volunteer opportunities, registrations, and short-lived announcements. Educational and governance Markdown remains source-controlled in `src/content/`.
+
+Hosting stays classic Firebase Hosting for the static shell. Auth and Firestore attach in later increments without replacing that model with a custom application server.
 
 ## What this design refuses
 

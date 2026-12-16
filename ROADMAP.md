@@ -2,7 +2,7 @@
 
 The public site is a foundation: navigation, publishing rules, search, and an installable app shell. It does not yet hold verified lodge operations. That is intentional.
 
-Public pages stay readable without signing in. Accounts, Firestore, and `/admin` are later increments. Do not implement them in the current foundation work.
+**Public browsing stays available without authentication.** Firebase Authentication, Firestore, and the protected administrative portal at `/admin` are later increments. Do not implement them in the current foundation pull request. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the split between static educational content and dynamic operational data.
 
 ## Next content, in order
 
@@ -22,40 +22,47 @@ Public pages stay readable without signing in. Accounts, Firestore, and `/admin`
 - Upgrade Node.js and Astro together when the local and CI environments meet Astro’s newer engine requirement. Astro is pinned to 7.3.8 so the site builds on Node 22.12 through 22.21.
 - Finish classic Firebase Hosting go-live for project and site `fyi-7fa4a`. Follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): configure Workload Identity Federation, set `GCP_WORKLOAD_IDENTITY_PROVIDER` and `FIREBASE_DEPLOY_SERVICE_ACCOUNT`, then let merges to `main` deploy. Attach `https://1907.fyi` in the Firebase console. Do not store service-account keys in the repository. Preview channels need the Blaze plan.
 
-## Planned increments (not in the current PR)
+## Planned increments (separate pull requests)
 
-These arrive as separate pull requests after the foundation is trusted. Each increment should reuse the calendar, volunteer, access, and coordination interfaces already in the repository. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the split between static educational content and dynamic operational data.
+Ship these only after the foundation is trusted, each as its own reviewable pull request. Reuse the calendar, volunteer, access, and coordination interfaces already in the repository. Do not fold Authentication, Firestore, or `/admin` into the current PR.
 
 ### 1. Public site stays open
 
-Browsing, search, educational pages, and published calendar or volunteer listings remain available without authentication. Signing in is only for actions that write operational data or open the administrative portal.
+Anyone can read educational pages, search, resource links, and published calendar or volunteer listings without signing in. Authentication is required only for write actions (sign-up, cancellation, request submission) and for the administrative portal.
 
 ### 2. Firebase Authentication and Firestore
 
-Add Firebase Authentication and Firestore in a dedicated increment. Hosting remains classic Firebase Hosting for the static shell. Do not introduce a separate application server. Do not store service-account keys or member credentials in the repository.
+Add Firebase Authentication and Firestore in a dedicated increment. The browser remains the client. Classic Firebase Hosting continues to serve the static shell. Do not introduce a separate application server. Do not store service-account keys or member credentials in the repository. Authentication is not a Moose International membership directory and must not copy lodge membership rolls.
 
 ### 3. Role-based authorization
 
-Registered users receive roles. The intended roles are:
+Registered accounts receive one of these roles:
 
 | Role | Purpose |
 | --- | --- |
 | Registered user | Sign up for volunteer opportunities, cancel a commitment, and submit a request for review |
 | Organizer | Manage assigned volunteer opportunities, capacity, and hours |
-| Editor | Publish and revise operational calendar events, volunteer listings, and announcements that live in Firestore |
+| Editor | Publish and revise operational calendar events, volunteer listings, and announcements stored in Firestore |
 | Administrator | Manage roles, moderate the queue, and administer the site through `/admin` |
 
-Map these onto the permission helpers in `src/lib/access.ts` when that increment lands. Until then `persistenceAvailable()` stays false and every visitor is treated as an unauthenticated member.
+Map these onto the permission helpers in `src/lib/access.ts` when that increment lands (today’s labels are `member`, `volunteer-organizer`, `event-publisher`, and `administrator`). UI components should keep asking those helpers instead of hard-coding role names. Until then `persistenceAvailable()` stays false and every visitor is treated as an unauthenticated member.
 
 ### 4. Protected administrative portal at `/admin`
 
-Build `/admin` as a separate increment. Unauthenticated visitors are sent away. Only organizers, editors, and administrators see the tools their role allows. The public chrome does not expose admin controls.
+Build `/admin` as a separate increment. Unauthenticated visitors are refused. Only organizers, editors, and administrators see the tools their role allows. Public navigation and the installable app shell do not treat `/admin` as a primary destination.
 
 ### 5. Database-backed operational data
 
-Move calendar events, volunteer opportunities, registrations (sign-ups and cancellations), and time-sensitive announcements into Firestore. Keep confirmed counts and rosters out of git. Demonstration listings stay labeled until real records replace them.
+Move these into Firestore (not git):
 
-Prepared product surfaces that wait on that store:
+- Calendar events
+- Volunteer opportunities
+- Registrations (sign-ups and cancellations)
+- Time-sensitive announcements
+
+Confirmed counts and rosters stay out of the repository. Demonstration listings remain labeled until real records replace them.
+
+Surfaces that wait on that store:
 
 - Member-submitted volunteer requests and moderator approval
 - Sign-up and cancellation that create a real commitment
@@ -67,7 +74,13 @@ Sharing a page and downloading ICS files already work because they do not store 
 
 ### 6. Source-controlled Markdown for educational and governance content
 
-Verified educational articles, meeting and election explainers, resource descriptions, and site-editorial pages remain Markdown in `src/content/`, reviewed through pull requests. They are not rewritten into Firestore. Operational notices that change often may live in Firestore; lasting governance text stays in git.
+Verified educational articles, meeting and election explainers, resource descriptions, and site-editorial pages remain Markdown in `src/content/`, validated by `src/lib/schemas.ts`, and reviewed through pull requests. They are not rewritten into Firestore. Operational notices that change often may live in Firestore; lasting governance text stays in git.
+
+## Design constraints for those increments
+
+- Keep the two content planes separate: Markdown for verified educational and governance text; Firestore for operational coordination.
+- Feed reusable UI (calendar board, volunteer cards, forms, permission checks) through plain TypeScript shapes in `src/lib/calendar.ts`, `src/lib/coordination.ts`, and `src/lib/access.ts`. A Firestore adapter should fill those shapes without redesigning the pages.
+- Educational routes continue to use Astro content collections. Operational list views should eventually read the same `Schedulable` / coordination interfaces whether the row came from Markdown (today) or Firestore (later).
 
 ## Out of scope until a dedicated increment says otherwise
 

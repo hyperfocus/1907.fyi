@@ -2,7 +2,7 @@
 
 1907.fyi is a static site. Production hosting is classic Firebase Hosting, not Firebase App Hosting. There is no `apphosting.yaml`, no Cloud Run service, and no server runtime.
 
-The production domain is `https://1907.fyi`. The Firebase project ID and Hosting site ID are both `fyi-7fa4a` (project number `314903008502`). Those identifiers are recorded in `.firebaserc` and `firebase.json`. This repository still does not create cloud resources, change DNS, or run `firebase deploy` from a contributor machine.
+The production domain is `https://1907.fyi`. The Firebase project ID and Hosting site ID are both `fyi-7fa4a` (project number `314903008502`). Those identifiers are recorded in `.firebaserc` and `firebase.json`. This repository does not create cloud resources, change DNS, or run `firebase deploy` from an automated contributor session.
 
 ## What is already configured
 
@@ -18,24 +18,81 @@ The production domain is `https://1907.fyi`. The Firebase project ID and Hosting
 
 `.firebaserc` sets the default project to `fyi-7fa4a`. Do not commit a service-account key, a token, or a `.env` file.
 
-GitHub Actions CI (`.github/workflows/ci.yml`) runs on pull requests and on pushes to `main` and `develop`. It typechecks, lints, tests, builds, and checks links. It does not deploy.
+### CI (no deploy)
 
-`.github/workflows/firebase-hosting.yml` is the deploy workflow. On pull requests into `main`, pushes to `main`, and manual `workflow_dispatch` from `main`, it first runs the same verify suite and uploads `dist/`. Deploy jobs then authenticate with [Workload Identity Federation](https://github.com/google-github-actions/auth) through `google-github-actions/auth@v3` and deploy with the Firebase CLI. There is no `FIREBASE_SERVICE_ACCOUNT` JSON secret and no permanent service-account key in GitHub. Preview and production deploy jobs are skipped until the repository variables `GCP_WORKLOAD_IDENTITY_PROVIDER` and `FIREBASE_DEPLOY_SERVICE_ACCOUNT` are set. Pull requests from this repository into `main` get a Hosting preview channel. A push to `main` (or a manual run from `main`) deploys the live channel. The workflow does not merge pull requests.
+`.github/workflows/ci.yml` runs on pull requests and on pushes to `main` and `develop`. It typechecks, lints, tests, builds, and checks links. It does not deploy.
 
-`scripts/setup-firebase-hosting-wif.ps1` is an optional operator script that can create the Workload Identity Pool, GitHub OIDC provider, deploy service account bindings, and GitHub repository variables. It does not deploy the site or change DNS. Do not run it from an automated contributor session; review it and run it only with explicit human approval.
+### Hosting deploy workflow
 
-## Remaining setup
+`.github/workflows/firebase-hosting.yml` is the Hosting deploy workflow.
 
-Do these in Google Cloud, the Firebase console, and GitHub — or by carefully running the setup script above after review. Do not put long-lived credentials in the repository.
+| Trigger | What runs |
+| --- | --- |
+| Pull request into `main` from `hyperfocus/1907.fyi` | Verify (`check`, `lint`, `test`, `build`, `test:links`), upload `dist/`, deploy a temporary Hosting preview channel `pr-<number>`, comment the URL on the PR |
+| Push to `main` | Verify, upload `dist/`, deploy the live Hosting channel |
+| Manual `workflow_dispatch` on `main` | Same as a production deploy (verify, then live Hosting) |
 
-1. In Google Cloud project `fyi-7fa4a` (number `314903008502`), create a Workload Identity Pool and a GitHub Actions OIDC provider for `hyperfocus/1907.fyi`. Prefer binding the pool to a dedicated deploy service account rather than granting roles directly to a `principalSet` for the Firebase CLI deploy path.
-2. Grant that service account the Firebase Hosting Admin role (and any related roles required to deploy Hosting). Do **not** download or store a service-account JSON key.
-3. Set the GitHub repository variables:
-   - `GCP_WORKLOAD_IDENTITY_PROVIDER` — full provider resource name, for example `projects/314903008502/locations/global/workloadIdentityPools/…/providers/…`
-   - `FIREBASE_DEPLOY_SERVICE_ACCOUNT` — the deploy service account email, for example `firebase-hosting-deploy@fyi-7fa4a.iam.gserviceaccount.com`
-4. Confirm a pull request into `main` opens a preview URL, and that a merge to `main` is what updates the live site.
-5. In Hosting, connect the custom domain `1907.fyi` and accept the DNS records at the registrar. Do not change DNS from this repository.
+Authentication uses [google-github-actions/auth@v3](https://github.com/google-github-actions/auth) with Workload Identity Federation and service-account impersonation. Credentials are short-lived (`token_lifetime: 1800s`). Deploys use the Firebase CLI. There is no `FIREBASE_SERVICE_ACCOUNT` JSON secret and no permanent service-account key in GitHub.
 
-Preview channels require the Blaze plan. The Spark plan can serve the live site, but it will not create the pull-request previews.
+Security controls:
 
-The live site should be deployed only from `main` after a pull request lands. Local `firebase deploy` is not part of the normal path, and this repository does not run it from automated contributors.
+- Workflow default permissions are empty; each job grants only what it needs.
+- Deploy jobs request `id-token: write` only when they authenticate.
+- Preview deploy runs only when `github.event.pull_request.head.repo.full_name == github.repository`, so fork pull requests never reach auth or deploy.
+- Preview and production deploy jobs stay skipped until repository variables `GCP_WORKLOAD_IDENTITY_PROVIDER` and `FIREBASE_DEPLOY_SERVICE_ACCOUNT` are set.
+- Production uses concurrency group `firebase-hosting-live` with `cancel-in-progress: false` so overlapping live deploys queue instead of racing.
+
+The workflow does not merge pull requests.
+
+## Setup procedure (requires approval)
+
+Do **not** run these steps from an automated contributor session without explicit approval. The script can create IAM resources and set GitHub variables; it does not deploy the site or change DNS.
+
+### Prerequisites
+
+1. Firebase project `fyi-7fa4a` (number `314903008502`) exists with classic Hosting site `fyi-7fa4a`.
+2. Local `gcloud` is authenticated with permission to administer that project.
+3. Local `gh` is authenticated with admin access to `hyperfocus/1907.fyi` (unless you will set GitHub variables by hand).
+4. Preview channels need the Blaze plan. Spark can serve the live site but will not create pull-request previews.
+
+### Dry run
+
+From the repository root:
+
+```powershell
+pwsh -File scripts/setup-firebase-hosting-wif.ps1 -WhatIf
+```
+
+Confirm the printed project, site, repository, service account, provider resource, APIs, and roles.
+
+### Apply (after approval)
+
+```powershell
+pwsh -File scripts/setup-firebase-hosting-wif.ps1
+```
+
+The script is idempotent. It:
+
+1. Verifies the gcloud project number is `314903008502`
+2. Enables IAM, STS, Resource Manager, Firebase, and Firebase Hosting APIs
+3. Creates (or reuses) service account `firebase-hosting-deploy@fyi-7fa4a.iam.gserviceaccount.com`
+4. Grants `roles/firebasehosting.admin`, `roles/serviceusage.serviceUsageConsumer`, and `roles/firebase.viewer`
+5. Creates (or updates) Workload Identity Pool `github-actions` and OIDC provider `github` limited to `assertion.repository=='hyperfocus/1907.fyi'`
+6. Binds that repository’s principal set as `roles/iam.workloadIdentityUser` on the deploy service account (impersonation)
+7. Sets GitHub repository variables:
+   - `GCP_WORKLOAD_IDENTITY_PROVIDER` — `projects/314903008502/locations/global/workloadIdentityPools/github-actions/providers/github`
+   - `FIREBASE_DEPLOY_SERVICE_ACCOUNT` — `firebase-hosting-deploy@fyi-7fa4a.iam.gserviceaccount.com`
+   - `FIREBASE_PROJECT_ID` — `fyi-7fa4a`
+   - `FIREBASE_HOSTING_SITE` — `fyi-7fa4a`
+
+Use `-SkipGitHubVariables` if you will set the GitHub variables yourself.
+
+### Verify deploys
+
+1. Open a pull request from this repository into `main` and confirm the preview channel comment appears.
+2. Merge to `main` (or run **Firebase Hosting** → **Run workflow** on `main`) and confirm the live site updates.
+3. In Hosting, connect the custom domain `1907.fyi` and accept the DNS records at the registrar. Do not change DNS from this repository.
+
+## Local deploys
+
+Local `firebase deploy` is not part of the normal path. Prefer the GitHub Actions workflow after a pull request lands on `main`.
