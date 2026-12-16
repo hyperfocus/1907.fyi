@@ -1,0 +1,49 @@
+---
+---
+
+<aside
+  id="install-banner"
+  class="no-print border-b border-navy-800/20 bg-navy-900 text-fog"
+  hidden
+  role="region"
+  aria-label="Install 1907.fyi"
+>
+  <div class="shell flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
+    <div class="min-w-0">
+      <p class="font-bold">Install 1907.fyi</p>
+      <div data-install-android hidden>
+        <p class="mt-1 text-sm text-mist">
+          Add the site to your home screen for quick access. Public pages stay available without signing in.
+        </p>
+      </div>
+      <div data-install-ios hidden>
+        <p class="mt-1 text-sm text-mist">
+          On iPhone or iPad: open in Safari, tap Share, then <strong class="text-cream">Add to Home Screen</strong>.
+        </p>
+      </div>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        data-install-prompt
+        hidden
+        class="inline-flex min-h-12 items-center justify-center rounded-xl bg-cream px-4 font-bold text-navy-900"
+      >
+        Install
+      </button>
+      <a
+        href="/install/"
+        class="inline-flex min-h-12 items-center justify-center rounded-xl px-3 font-bold text-cream underline decoration-white/30 underline-offset-4"
+      >
+        Instructions
+      </a>
+      <button
+        type="button"
+        data-install-dismiss
+        class="inline-flex min-h-12 items-center justify-center rounded-xl px-3 font-bold text-mist hover:bg-white/10 hover:text-cream"
+      >
+        Not now
+      </button>
+    </div>
+  </div>
+</aside>

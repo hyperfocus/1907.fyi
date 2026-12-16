@@ -1,0 +1,19 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+---
+
+<AdminLayout
+  title="User management"
+  description="Placeholder for reviewing accounts. New Google accounts always start as members. There is no self-service privilege elevation."
+>
+  <div class="max-w-3xl space-y-4 text-muted dark:text-mist">
+    <p>
+      Role changes are performed only by an existing administrator through the documented bootstrap or Admin SDK
+      procedure. This page does not offer a self-serve promote control.
+    </p>
+    <p>
+      See <code>scripts/bootstrap-admin.mjs</code> and the deployment documentation for the one-time first-administrator
+      step. Do not commit service-account keys.
+    </p>
+  </div>
+</AdminLayout>

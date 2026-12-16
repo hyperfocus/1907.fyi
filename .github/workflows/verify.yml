@@ -2,15 +2,55 @@ name: Verify
 
 # Shared verification for CI and Hosting deploy workflows.
 # Builds dist/ and uploads it so deploy jobs can reuse the same artifact.
+# Public Firebase web config is passed as workflow_call inputs from repository variables
+# (not secrets). Callers must forward vars.PUBLIC_FIREBASE_*.
 
 on:
   workflow_call:
+    inputs:
+      firebase_api_key:
+        description: Public Firebase web API key (repository variable)
+        type: string
+        required: false
+        default: ''
+      firebase_auth_domain:
+        description: Public Firebase auth domain
+        type: string
+        required: false
+        default: ''
+      firebase_project_id:
+        description: Public Firebase project id
+        type: string
+        required: false
+        default: ''
+      firebase_storage_bucket:
+        description: Public Firebase storage bucket
+        type: string
+        required: false
+        default: ''
+      firebase_messaging_sender_id:
+        description: Public Firebase messaging sender id
+        type: string
+        required: false
+        default: ''
+      firebase_app_id:
+        description: Public Firebase app id
+        type: string
+        required: false
+        default: ''
 
 jobs:
   verify:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    env:
+      PUBLIC_FIREBASE_API_KEY: ${{ inputs.firebase_api_key }}
+      PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ inputs.firebase_auth_domain }}
+      PUBLIC_FIREBASE_PROJECT_ID: ${{ inputs.firebase_project_id }}
+      PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ inputs.firebase_storage_bucket }}
+      PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ inputs.firebase_messaging_sender_id }}
+      PUBLIC_FIREBASE_APP_ID: ${{ inputs.firebase_app_id }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -24,6 +64,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Set up Java for Firestore emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
       - name: Type check
         run: npm run check
 
@@ -33,8 +82,57 @@ jobs:
       - name: Test
         run: npm test
 
-      - name: Build
-        run: npm run build
+      - name: Emulator rules tests
+        run: npm run test:rules
+
+      - name: Browser integration tests (Auth/Firestore emulators)
+        # run-browser-tests.mjs forces demo-1907-fyi and ignores repository production vars.
+        run: npm run test:browser
+        env:
+          # Deliberately set production-like values to prove the browser runner overwrites them.
+          PUBLIC_FIREBASE_API_KEY: ${{ inputs.firebase_api_key || 'should-be-overwritten-prod-key' }}
+          PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ inputs.firebase_auth_domain || 'fyi-7fa4a.firebaseapp.com' }}
+          PUBLIC_FIREBASE_PROJECT_ID: ${{ inputs.firebase_project_id || 'fyi-7fa4a' }}
+          PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ inputs.firebase_storage_bucket || 'fyi-7fa4a.appspot.com' }}
+          PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ inputs.firebase_messaging_sender_id || '999' }}
+          PUBLIC_FIREBASE_APP_ID: ${{ inputs.firebase_app_id || '1:999:web:prod' }}
+          PUBLIC_FIREBASE_USE_EMULATORS: 'false'
+
+      - name: Build and assert unconfigured production output
+        run: |
+          npm run build:unconfigured
+          node scripts/assert-firebase-build.mjs --mode unconfigured
+        env:
+          PUBLIC_FIREBASE_API_KEY: ''
+          PUBLIC_FIREBASE_AUTH_DOMAIN: ''
+          PUBLIC_FIREBASE_PROJECT_ID: ''
+          PUBLIC_FIREBASE_STORAGE_BUCKET: ''
+          PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ''
+          PUBLIC_FIREBASE_APP_ID: ''
+          PUBLIC_FIREBASE_USE_EMULATORS: ''
+
+      - name: Build and assert configured production output
+        run: |
+          if [ -n "${PUBLIC_FIREBASE_API_KEY}" ] && [ -n "${PUBLIC_FIREBASE_PROJECT_ID}" ] && [ -n "${PUBLIC_FIREBASE_APP_ID}" ]; then
+            echo "Using repository variable Firebase config"
+          else
+            echo "Repository variables absent; using CI placeholder config for the configured-build assertion"
+            export PUBLIC_FIREBASE_API_KEY='ci-test-api-key'
+            export PUBLIC_FIREBASE_AUTH_DOMAIN='demo-1907-fyi.firebaseapp.com'
+            export PUBLIC_FIREBASE_PROJECT_ID='demo-1907-fyi'
+            export PUBLIC_FIREBASE_STORAGE_BUCKET='demo-1907-fyi.appspot.com'
+            export PUBLIC_FIREBASE_MESSAGING_SENDER_ID='1234567890'
+            export PUBLIC_FIREBASE_APP_ID='1:1234567890:web:ciabcdef'
+          fi
+          unset PUBLIC_FIREBASE_USE_EMULATORS || true
+          npm run build
+          node scripts/assert-firebase-build.mjs --mode configured
+
+      - name: Build deploy artifact
+        run: |
+          unset PUBLIC_FIREBASE_USE_EMULATORS || true
+          npm run build
+          node scripts/assert-firebase-build.mjs --mode deploy
 
       - name: Validate production output and Hosting headers
         run: npm run test:links

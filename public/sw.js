@@ -1,9 +1,10 @@
 /* STRATEGY: network-first for documents.
    Online visits always prefer a fresh response so governance pages do not stay stale.
    Previously opened pages remain available if the network fails.
-   Hashed build assets are cache-first. The search index is revalidated. */
+   Hashed build assets are cache-first. The search index is revalidated.
+   Authenticated shells (/account/, /admin/) and credentialed responses are never cached. */
 
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v3';
 const PRECACHE = `1907-precache-${CACHE_VERSION}`;
 const PAGES = `1907-pages-${CACHE_VERSION}`;
 const ASSETS = `1907-assets-${CACHE_VERSION}`;
@@ -49,6 +50,13 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  // Never cache account/admin shells or Authorization-bearing requests.
+  // Firebase Auth keeps ID tokens in IndexedDB, not in these document responses.
+  if (isPrivatePath(url.pathname) || request.headers.has('Authorization')) {
+    event.respondWith(networkOnly(request));
+    return;
+  }
+
   if (request.mode === 'navigate') {
     event.respondWith(networkFirstDocument(request));
     return;
@@ -66,6 +74,25 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith(staleWhileRevalidate(request));
 });
+
+function isPrivatePath(pathname) {
+  return pathname === '/account' || pathname.startsWith('/account/') || pathname === '/admin' || pathname.startsWith('/admin/');
+}
+
+async function networkOnly(request) {
+  try {
+    return await fetch(request);
+  } catch {
+    if (request.mode === 'navigate') {
+      const offline = await caches.match('/offline/');
+      if (offline) return offline;
+    }
+    return new Response('This page requires a network connection and is not cached.', {
+      status: 503,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+  }
+}
 
 async function networkFirstDocument(request) {
   const cache = await caches.open(PAGES);

@@ -1,0 +1,95 @@
+---
+import BaseLayout from './BaseLayout.astro';
+import { adminRoutes } from '../lib/access';
+
+interface Props {
+  title: string;
+  description: string;
+}
+
+const { title, description } = Astro.props;
+const pathname = Astro.url.pathname.endsWith('/') ? Astro.url.pathname : `${Astro.url.pathname}/`;
+---
+
+<BaseLayout title={title} description={description} noindex fullTitle>
+  <div data-admin-shell data-admin-path={pathname}>
+    <div data-admin-loading class="rounded-xl border border-line bg-cream p-6 dark:border-line-dark dark:bg-night-2">
+      <p class="font-bold">Checking access…</p>
+      <p class="mt-2 text-muted dark:text-mist">Administrative tools require a signed-in account with an elevated role.</p>
+    </div>
+
+    <div data-admin-unconfigured hidden class="rounded-xl border border-line bg-cream p-6 dark:border-line-dark dark:bg-night-2">
+      <h1 class="font-sans text-3xl text-navy-900 dark:text-fog">Administration unavailable</h1>
+      <p class="mt-3 max-w-2xl text-muted dark:text-mist">
+        Firebase Authentication is not configured in this build. Public pages still work without signing in.
+        See the deployment documentation for enabling Auth and Firestore on project <code>fyi-7fa4a</code>.
+      </p>
+    </div>
+
+    <div data-admin-denied hidden class="rounded-xl border border-line bg-cream p-6 dark:border-line-dark dark:bg-night-2">
+      <h1 class="font-sans text-3xl text-navy-900 dark:text-fog">Access denied</h1>
+      <p class="mt-3 max-w-2xl text-muted dark:text-mist" data-admin-denied-reason>
+        You do not have permission to open this page.
+      </p>
+      <p class="mt-4">
+        <a class="font-bold text-navy-800 underline underline-offset-4 dark:text-river" href="/account/">Go to account</a>
+      </p>
+    </div>
+
+    <div data-admin-error hidden class="rounded-xl border border-line bg-cream p-6 dark:border-line-dark dark:bg-night-2">
+      <h1 class="font-sans text-3xl text-navy-900 dark:text-fog">Account error</h1>
+      <p class="mt-3 max-w-2xl text-muted dark:text-mist" data-admin-error-reason>
+        Authentication could not be initialized.
+      </p>
+      <button
+        type="button"
+        data-admin-retry
+        class="mt-4 inline-flex min-h-12 items-center justify-center rounded-xl bg-navy-900 px-4 font-bold text-cream dark:bg-fog dark:text-night"
+      >
+        Retry
+      </button>
+    </div>
+
+    <div data-admin-ready hidden>
+      <header class="mb-8 border-b border-line pb-6 dark:border-line-dark">
+        <p class="text-sm font-bold uppercase tracking-wide text-muted dark:text-mist">Administration</p>
+        <h1 class="mt-2 font-sans text-4xl text-navy-900 dark:text-fog">{title}</h1>
+        <p class="mt-3 max-w-3xl text-muted dark:text-mist">{description}</p>
+        <p class="mt-4 text-sm text-muted dark:text-mist">
+          Signed in as <span class="font-bold text-ink dark:text-fog" data-admin-user-label></span>
+          · role <span class="font-bold text-ink dark:text-fog" data-admin-role-label></span>
+        </p>
+      </header>
+
+      <nav aria-label="Admin" class="mb-8 flex flex-wrap gap-2">
+        {
+          adminRoutes.map((item) => {
+            const current = pathname === item.href || (item.href !== '/admin/' && pathname.startsWith(item.href));
+            return (
+              <a
+                href={item.href}
+                data-admin-nav-item
+                aria-current={current ? 'page' : undefined}
+                class:list={[
+                  'inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-bold',
+                  current
+                    ? 'bg-navy-900 text-cream dark:bg-fog dark:text-night'
+                    : 'bg-paper-2 text-navy-900 hover:bg-cream dark:bg-night-3 dark:text-fog dark:hover:bg-night-2',
+                ]}
+              >
+                {item.label}
+              </a>
+            );
+          })
+        }
+      </nav>
+
+      <slot />
+    </div>
+  </div>
+
+  <script>
+    import { initAdminGate } from '../scripts/admin-gate';
+    initAdminGate();
+  </script>
+</BaseLayout>

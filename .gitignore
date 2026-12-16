@@ -7,6 +7,9 @@ firestore-debug.log
 ui-debug.log
 public/pagefind/
 coverage/
+playwright-report/
+test-results/
+blob-report/
 *.log
 .DS_Store
 Thumbs.db
@@ -18,3 +21,6 @@ gha-creds-*.json
 tmp-icon-check/
 tmp-validate-logos.mjs
 tmp-fix-typography.mjs
+firestore-debug.log
+ui-debug.log
+firebase-debug.log

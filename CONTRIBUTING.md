@@ -52,11 +52,13 @@ Dates in front matter are calendar dates, not timestamps. Quote them: `"2026-12-
 npm run check
 npm run lint
 npm test
+npm run test:rules
+npm run test:browser
 npm run build
 npm run test:links
 ```
 
-GitHub Actions runs the same steps on pull requests.
+`npm run test:rules` and `npm run test:browser` need Java for the Firestore emulator. Browser tests also need Playwright Chromium (`npx playwright install chromium`). GitHub Actions runs the same steps on pull requests.
 
 ## Service worker
 

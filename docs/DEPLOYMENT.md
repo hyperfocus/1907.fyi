@@ -13,15 +13,17 @@ The production domain is `https://1907.fyi`. The Firebase project ID and Hosting
 - `dist/404.html` is Astro’s not-found page. Firebase Hosting serves that file for unknown paths.
 - The default cache header is `no-cache`, which covers HTML, the sitemap, and other pages that change when content changes.
 - `/sw.js`, `/pagefind/**`, and `**/*.ics` stay `no-cache` so a new service worker, search index, or calendar file is not stuck behind a long cache.
+- `/account/**` and `/admin/**` use `Cache-Control: no-store`.
 - `/_astro/**` is cached for a year and marked immutable. Those files are fingerprinted.
-- Content-Security-Policy allows Pagefind’s WebAssembly with `'wasm-unsafe-eval'` only. It does not allow unrestricted `'unsafe-eval'`.
+- Content-Security-Policy allows Pagefind’s WebAssembly with `'wasm-unsafe-eval'` only. It does not allow unrestricted `'unsafe-eval'`. It also allows the Google / Firebase origins required for Google sign-in and Firestore.
+- `firestore.rules` and `firestore.indexes.json` are version-controlled. Emulator ports for Auth and Firestore are declared under `emulators` in `firebase.json`.
 - `**/gha-creds-*.json` is ignored so a Workload Identity Federation credential file written into the workspace is never uploaded with the site.
 
-`.firebaserc` sets the default project to `fyi-7fa4a`. Do not commit a service-account key, a token, or a `.env` file.
+`.firebaserc` sets the default project to `fyi-7fa4a`. Do not commit a service-account key, a token, or a `.env` file. Copy `.env.example` locally when testing Auth against emulators or a configured web app.
 
 ### CI (shared verify)
 
-`.github/workflows/verify.yml` is the single verification workflow: typecheck, lint, test, build, and `npm run test:links` (including service-worker precache checks and Hosting-equivalent header checks for search and `sw.js`). It uploads `dist/` as the `site-dist` artifact.
+`.github/workflows/verify.yml` is the single verification workflow: typecheck, lint, unit tests, Firebase Emulator Suite rules tests, Playwright browser tests against Auth/Firestore emulators, configured and unconfigured production builds (plus a deploy-artifact assertion that rejects emulator hooks), and `npm run test:links` (including service-worker precache checks and Hosting-equivalent header checks for search and `sw.js`). Callers pass `PUBLIC_FIREBASE_*` repository **variables** as `workflow_call` inputs. Browser tests always force project `demo-1907-fyi` via `scripts/emulator-browser-env.mjs` and ignore production variables so emulator config cannot leak into the Hosting artifact. It uploads `dist/` as the `site-dist` artifact.
 
 `.github/workflows/ci.yml` calls that reusable workflow on pull requests and on pushes to `main` and `develop`. It does not deploy.
 
@@ -111,6 +113,111 @@ Use `-SkipGitHubVariables` if you will set the GitHub variables yourself.
 2. Merge to `main` (or run **Firebase Hosting** → **Run workflow** on `main`) and confirm the live site updates.
 3. In Hosting, connect the custom domain `1907.fyi` and accept the DNS records at the registrar. Do not change DNS from this repository.
 
+## Authentication and Firestore (requires approval)
+
+Do **not** enable these products or deploy rules from an automated contributor session without explicit approval. Stay on the Spark plan unless a documented quota or product requirement mandates Blaze.
+
+### Exact Firebase console prerequisites
+
+In [Firebase console](https://console.firebase.google.com/) → project **`fyi-7fa4a`**:
+
+1. **Authentication → Get started** (if unused) → **Sign-in method → Google → Enable → Save**.
+2. **Authentication → Settings → Authorized domains** — ensure at least:
+   - `localhost`
+   - `1907.fyi`
+   - `fyi-7fa4a.web.app` / `fyi-7fa4a.firebaseapp.com`
+   - Hosting preview domains as needed (`*.web.app`)
+3. **Build → Firestore Database → Create database**
+   - Start in **production mode** (rules are deployed from this repository; do not leave open test rules in production).
+   - Choose a location (for example `nam5`); record it. This is a one-time cloud change and needs approval.
+4. **Project settings → Your apps → Add app → Web** (if no web app exists). Copy the firebaseConfig object.
+5. **Google Cloud Console** → APIs & Services → Credentials → browser API key for that web app → Application restrictions → **HTTP referrers**, for example:
+   - `https://1907.fyi/*`
+   - `https://*.web.app/*`
+   - `http://localhost:*`
+   - `http://127.0.0.1:*`
+
+### GitHub repository Variables (public web config)
+
+Set these as **repository Variables** (Settings → Secrets and variables → Actions → Variables), not secrets. They are public client values:
+
+| Variable | Example |
+| --- | --- |
+| `PUBLIC_FIREBASE_API_KEY` | from web app config |
+| `PUBLIC_FIREBASE_AUTH_DOMAIN` | `fyi-7fa4a.firebaseapp.com` |
+| `PUBLIC_FIREBASE_PROJECT_ID` | `fyi-7fa4a` |
+| `PUBLIC_FIREBASE_STORAGE_BUCKET` | `fyi-7fa4a.appspot.com` |
+| `PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | from web app config |
+| `PUBLIC_FIREBASE_APP_ID` | from web app config |
+
+`.github/workflows/ci.yml` and `firebase-hosting.yml` pass those variables into the reusable `verify.yml` workflow as `workflow_call` inputs. Astro reads them through explicit `import.meta.env.PUBLIC_FIREBASE_*` references at build time. Builds without them still publish the public site; `/account/` and `/admin/` show an unconfigured state.
+
+Locally, copy `.env.example` to `.env` (never commit `.env`).
+
+### Deploy Firestore rules separately from Hosting
+
+After approval, from a machine with Firebase CLI access to `fyi-7fa4a`:
+
+```bash
+firebase deploy --only firestore:rules --project fyi-7fa4a
+firebase deploy --only firestore:indexes --project fyi-7fa4a
+# or both:
+firebase deploy --only firestore --project fyi-7fa4a
+```
+
+Hosting deploys remain:
+
+```bash
+firebase deploy --only hosting --project fyi-7fa4a
+```
+
+The GitHub Hosting workflow must stay `--only hosting`. Do not fold rules into preview/live Hosting deploys without an explicit later decision. Keeping them separate prevents a Hosting preview from silently widening data access.
+
+### Administrator bootstrap (no self-service elevation)
+
+New Google accounts always create `users/{uid}` with `role: "member"`. Deleting an Authentication user does **not** automatically delete the Firestore profile (and the reverse is also true).
+
+To appoint the first administrator:
+
+1. Sign in once on the live or preview site so the member profile exists.
+2. Authenticate with Application Default Credentials — do **not** download a permanent service-account JSON key:
+
+```bash
+gcloud auth application-default login
+gcloud config set project fyi-7fa4a
+```
+
+3. Run with an explicit production project (required):
+
+```bash
+node scripts/bootstrap-admin.mjs --email you@example.com --confirm --project fyi-7fa4a
+```
+
+The script prints the resolved identity and project, refuses mixed emulator/production environments, and refuses `--project fyi-7fa4a` while emulator hosts are set.
+
+Against emulators (both hosts required):
+
+```bash
+# terminal 1
+npm run emulators
+
+# terminal 2 (PowerShell)
+$env:FIRESTORE_EMULATOR_HOST='127.0.0.1:8080'
+$env:FIREBASE_AUTH_EMULATOR_HOST='127.0.0.1:9099'
+node scripts/bootstrap-admin.mjs --email you@example.com --confirm --project demo-1907-fyi
+```
+
+Only existing administrators (or this bootstrap path) may change roles. The `/admin/users/` page does not offer self-serve promotion.
+
+### Emulator tests
+
+```bash
+npm run test:rules
+npm run test:browser
+```
+
+Both require Java for the Firestore emulator. `test:browser` builds with `PUBLIC_FIREBASE_USE_EMULATORS=true`, serves `dist/` via Astro preview, and runs Playwright against Auth/Firestore emulators. CI installs Temurin and Chromium before those scripts.
+
 ## Local deploys
 
-Local `firebase deploy` is not part of the normal path. Prefer the GitHub Actions workflow after a pull request lands on `main`.
+Local `firebase deploy` is not part of the normal path. Prefer the GitHub Actions Hosting workflow after a pull request lands on `main`. Deploy Firestore rules only after explicit approval, using `--only firestore` as above.
