@@ -1,38 +1,51 @@
 ---
-title: General membership meetings
-description: A draft outline for explaining general membership meetings after the governing documents are checked.
+title: Your first general membership meeting
+description: Find out who can attend, what happens to a proposal and which questions to ask before a vote.
 section: meetings
 category: meetings
 tags:
-  - draft
-pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
+- meetings
+- general membership meetings
+pubDate: '2026-12-16'
+updatedDate: '2026-12-16'
+verifiedDate: '2026-12-16'
 author: 1907.fyi Editors
-draft: true
+draft: false
 authority: moose-international
+authorityNotes:
+- level: moose-international
+  summary: The cited General Laws govern the lodge rules described here.
+- level: recommended-practice
+  summary: Examples, checklists and suggested questions are independent editorial guidance.
 featured: false
-sources: []
-related: []
+sources:
+- title: The General Laws, effective August 1, 2025
+  publisher: Moose International
+  url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
+  note: §§42.1–42.2, pp. 71–72 • §§42.6–42.8, pp. 73–74 (printed pages).
+related:
+- membership-rights-and-responsibilities
+- quorum-requirements
 ---
 
-**Draft template.** This page is not published. It does not state a lodge requirement.
+The general membership meeting is where active members can hear reports and vote on lodge business. The General Laws call for at least two regular membership meetings each month. The lodge bylaws specify the schedule.
 
-## Purpose
+## Who can attend?
 
-What a general membership meeting is for, who may attend, and what business it can conduct.
+Active members may attend their own lodge’s regular membership meetings. Active members of another lodge need an invitation. Authorized Moose International representatives may attend all lodge meetings. A Board meeting has separate attendance rules.
 
-## Questions a reviewer must answer from a source
+## Follow one proposal
 
-- Which document defines a general membership meeting?
-- How members are notified, and where that rule is written.
-- What business must wait for the membership, rather than an officer meeting.
+Imagine a member suggests a book drive. A written proposal goes to the Board first. The Board considers it and reports at the next regular lodge meeting. Listen for whether members are hearing an update or being asked to decide something. A report alone tells you little about what spending, if any, has been authorized.
 
-## Before this page can be published
+## Three useful questions
 
-- Open the official document. Do not write from memory.
-- Add a source with a URL for every outside authority the page uses.
-- Separate Moose International requirements, parliamentary procedure, New Jersey law, lodge bylaws, and recommendations.
-- Set `verifiedDate` and change `draft` to `false`.
-- Do not add section numbers, page numbers, quorum figures, election dates, or local deadlines that are not copied from the document you have open.
+- Has the chair confirmed a quorum?
+- What is the exact wording of the proposal?
+- If it passes, who will follow up?
 
-Slug: `general-membership-meetings`
+These are suggested questions. Check the current lodge notice for the meeting time before making plans.
+
+## Check the source
+
+[Moose International General Laws, August 2025](https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf), §§42.1–42.2, pp. 71–72 • §§42.6–42.8, pp. 73–74 (printed pages).

@@ -1,38 +1,49 @@
 ---
-title: Parliamentary procedure
-description: A draft outline that points editors to the adopted parliamentary authority. It states no rules.
+title: How can I ask a procedural question?
+description: Learn who decides questions of procedure and how to ask for clarification without taking a position on the proposal.
 section: meetings
 category: procedure
 tags:
-  - draft
-pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
+- procedure
+- parliamentary procedure
+pubDate: '2026-12-16'
+updatedDate: '2026-12-16'
+verifiedDate: '2026-12-16'
 author: 1907.fyi Editors
-draft: true
-authority: parliamentary
+draft: false
+authority: moose-international
+authorityNotes:
+- level: moose-international
+  summary: The cited General Laws govern the lodge rules described here.
+- level: recommended-practice
+  summary: Examples, checklists and suggested questions are independent editorial guidance.
 featured: false
-sources: []
-related: []
+sources:
+- title: The General Laws, effective August 1, 2025
+  publisher: Moose International
+  url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
+  note: §35.3, p. 59 • §42.8, p. 74 • §42.9, p. 74 (printed pages).
+related:
+- written-new-business
+- motions-and-voting
 ---
 
-**Draft template.** This page is not published. It does not state a lodge requirement.
+If you lose track of what the meeting is deciding, ask the chair to clarify the procedure. You can do that without arguing for or against the proposal.
 
-## Purpose
+## Which rules govern?
 
-Where parliamentary procedure for lodge meetings comes from.
+Section 35.3 gives the President responsibility for deciding parliamentary questions, subject to appeal. It also adopts Robert’s Rules of Order Newly Revised except where the General Laws provide otherwise.
 
-## Questions a reviewer must answer from a source
+For example, a general explanation of making a motion cannot replace the Moose requirement to put new business in writing and refer it to the Board first.
 
-- The section of the current General Laws that adopts a parliamentary authority.
-- The edition members are expected to use.
-- Which lodge rules, if any, vary that authority.
+## Words you can use
 
-## Before this page can be published
+- “Are we discussing the change or the proposal as a whole?”
+- “Which rule sets the vote needed for this decision?”
+- “Could you explain the ruling and how an appeal would work?”
 
-- Open the official document. Do not write from memory.
-- Add a source with a URL for every outside authority the page uses.
-- Separate Moose International requirements, parliamentary procedure, New Jersey law, lodge bylaws, and recommendations.
-- Set `verifiedDate` and change `draft` to `false`.
-- Do not add section numbers, page numbers, quorum figures, election dates, or local deadlines that are not copied from the document you have open.
+These are examples of respectful questions. Asking for an explanation does not by itself start a formal appeal.
 
-Slug: `parliamentary-procedure`
+## Check the source
+
+[Moose International General Laws, August 2025](https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf), §35.3, p. 59 • §42.8, p. 74 • §42.9, p. 74 (printed pages).

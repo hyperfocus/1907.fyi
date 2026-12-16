@@ -1,38 +1,59 @@
 ---
-title: Motions and voting
-description: A draft outline for motions and voting. It does not describe a method as if it were already confirmed.
+title: What exactly are we voting on?
+description: Follow a motion, distinguish it from an amendment and see how abstentions affect a majority vote.
 section: meetings
 category: procedure
 tags:
-  - draft
-pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
+- procedure
+- motions and voting
+pubDate: '2026-12-16'
+updatedDate: '2026-12-16'
+verifiedDate: '2026-12-16'
 author: 1907.fyi Editors
-draft: true
+draft: false
 authority: parliamentary
+authorityNotes:
+- level: moose-international
+  summary: The cited General Laws govern the lodge rules described here.
+- level: recommended-practice
+  summary: Examples, checklists and suggested questions are independent editorial guidance.
+- level: parliamentary
+  summary: The examples use ordinary parliamentary rules subject to Moose provisions.
 featured: false
-sources: []
-related: []
+sources:
+- title: The General Laws, effective August 1, 2025
+  publisher: Moose International
+  url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
+  note: §35.3, p. 59 • §42.1, p. 71 • §42.8, p. 74 (printed pages).
+- title: Frequently Asked Questions
+  publisher: Robert’s Rules Association
+  url: https://robertsrules.com/frequently-asked-questions/
+  note: Abstentions and friendly amendments. RONR, 12th edition, 44:1, 44:3 and 44:9(a) for votes.
+related:
+- written-new-business
+- parliamentary-procedure
 ---
 
-**Draft template.** This page is not published. It does not state a lodge requirement.
+A motion asks the meeting to take a specific action. Before voting, make sure you can describe what a yes vote would do.
 
-## Purpose
+## Follow the wording
 
-How a proposal gets before the meeting and how a vote is taken.
+Suppose a written proposal has gone through Board review and a motion to spend up to $100 on supplies is properly before the membership. Someone proposes changing the limit to $75.
 
-## Questions a reviewer must answer from a source
+Voting on that amendment decides which amount belongs in the motion. If the amendment passes, the group still needs to decide whether to approve the purchase at the revised limit.
 
-- Who may make a motion at each kind of meeting.
-- What vote is required for ordinary business, and where that is written.
-- Whether ballots, voice votes, or another method are specified.
+## Count the votes
 
-## Before this page can be published
+Under the usual parliamentary rule for a majority of votes cast, 6 yes, 4 no and 2 abstentions means the motion passes. Six is more than half of the ten votes cast.
 
-- Open the official document. Do not write from memory.
-- Add a source with a URL for every outside authority the page uses.
-- Separate Moose International requirements, parliamentary procedure, New Jersey law, lodge bylaws, and recommendations.
-- Set `verifiedDate` and change `draft` to `false`.
-- Do not add section numbers, page numbers, quorum figures, election dates, or local deadlines that are not copied from the document you have open.
+If a specific rule instead requires a majority of all 12 members present, seven yes votes are needed. An abstention is never a no vote, but the required number of yes votes depends on the rule.
 
-Slug: `motions-and-voting`
+## Which rule applies?
+
+Moose rules take precedence where they address the question. Section 35.3 directs lodges to Robert’s Rules of Order Newly Revised for remaining procedural questions. Ask the chair to state the threshold before voting. Officer elections have separate rules.
+
+## Check the source
+
+[Moose International General Laws, August 2025](https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf), §35.3, p. 59 • §42.1, p. 71 • §42.8, p. 74 (printed pages).
+
+[Robert’s Rules FAQ](https://robertsrules.com/frequently-asked-questions/) covers abstentions and amendments.
