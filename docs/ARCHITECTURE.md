@@ -55,6 +55,7 @@ Pages and components should depend on plain TypeScript contracts, not on a stora
 | `src/lib/coordination.ts` | Volunteer request, sign-up, hours, and reminder shapes, plus the “nothing was recorded” attempt messages used while operational writes are off |
 | `src/lib/access.ts` | Role permission matrix and helpers such as `canManageCalendarEvents()`, `canEditOfficialListing()`, `canAccessAdminPortal()`, `calendarPersistenceAvailable()`, `persistenceAvailable()` |
 | `src/lib/firebase/*` | Public config, client init, session helpers, profile helpers, and `calendar-events` Firestore adapter |
+| `src/lib/ui/*` | Reusable form validation feedback, async-action loading/dedupe, and accessible notifications (calendar admin first consumer) |
 | `src/lib/schemas.ts` / content collections | Front-matter validation for Markdown educational and demonstration operational files |
 
 `src/lib/firebase/calendar-events.ts` maps Firestore documents into the calendar shapes so boards, cards, and ICS downloads reuse existing UI. Markdown-backed educational routes continue to use Astro content collections and never go through that adapter.
@@ -101,7 +102,7 @@ The public calendar merges build-time Markdown demonstration listings with live 
 
 Firestore events use `America/New_York`, support unknown times without inventing them, and expand weekly, monthly, and ordinal-weekday recurrence with bounded series and per-occurrence exceptions. Drafts and archives are manager-only. Anonymous clients may read published and cancelled records only. Public documents never include personal account fields; audits live in `calendarEventAudits` and are append-only for managers.
 
-`/admin/calendar/` supports create, edit, preview, publish, cancel, and archive. Demonstration Markdown listings remain labeled and never write commitments. Volunteer sign-up, cancellation, and member-request forms still call `preventDefault` and show a sentence from `src/lib/coordination.ts` until those Firestore collections land.
+`/admin/calendar/` supports create, edit, preview, publish, cancel, archive, CSV template/import/export, and bulk publish/cancel/archive. CSV import stays in the browser, validates through the same event schema, defaults new rows to unpublished unverified drafts, preserves publication status on updates, and never silently overwrites or auto-verifies. Format details: [calendar-csv.md](./calendar-csv.md). Shared UI helpers under `src/lib/ui/` cover operation locking, async button states, inline validation, and toasts. Demonstration Markdown listings remain labeled and never write commitments. Volunteer sign-up, cancellation, and member-request forms still call `preventDefault` and show a sentence from `src/lib/coordination.ts` until those Firestore collections land.
 
 Interfaces in `src/lib/coordination.ts` reserve shapes for a later request queue, sign-up, hour entry, and reminder preference. The organizer page at `/volunteer/dashboard/` renders the current listings and states that approval, reminders, and hours are not connected.
 

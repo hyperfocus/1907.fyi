@@ -12,88 +12,131 @@ import { EVENT_TIMEZONE } from '../../../lib/events/types';
       Times use <strong>{EVENT_TIMEZONE}</strong>. Leave “Time known” unchecked when a notice does not state a clock time —
       do not invent one. Demonstration listings stay in Markdown. Election-related listings remain on publication hold.
     </p>
-    <p id="calendar-admin-status" class="mt-4 font-bold" role="status">Loading calendar tools…</p>
+    <p id="calendar-admin-status" class="mt-4 font-bold" role="status" data-calendar-status>Loading calendar tools…</p>
 
-    <div class="mt-8 grid gap-8 lg:grid-cols-[16rem_1fr]">
+    <section
+      class="mt-8 rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2 sm:p-5"
+      aria-labelledby="bulk-title"
+      data-calendar-bulk
+    >
+      <h2 id="bulk-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Bulk management</h2>
+      <p class="mt-2 max-w-3xl text-sm text-muted dark:text-mist">
+        Download a CSV template, import drafts, export existing events, or act on selected rows.
+        Format details live in <code class="text-xs">docs/calendar-csv.md</code>. New imports stay unpublished
+        and unverified. Election-related listings remain on publication hold.
+      </p>
+      <div class="form-actions mt-4">
+        <button type="button" id="csv-template" class="btn btn-secondary" data-action="csv-template">Download CSV template</button>
+        <button type="button" id="csv-export" class="btn btn-secondary" data-action="csv-export">Export CSV</button>
+        <label class="btn btn-secondary cursor-pointer">
+          Import CSV
+          <input id="csv-import-file" type="file" accept=".csv,text/csv" class="sr-only" />
+        </label>
+        <button type="button" id="bulk-publish" class="btn btn-secondary" data-action="bulk-publish">Publish selected drafts</button>
+        <button type="button" id="bulk-cancel" class="btn btn-secondary" data-action="bulk-cancel">Cancel selected</button>
+        <button type="button" id="bulk-archive" class="btn btn-secondary" data-action="bulk-archive">Archive selected</button>
+      </div>
+      <p id="bulk-status" class="mt-3 text-sm" role="status" data-bulk-status></p>
+      <div id="csv-import-preview" class="mt-4 hidden" data-csv-preview>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="font-sans text-lg text-navy-900 dark:text-fog">Import preview</h3>
+          <div class="form-actions">
+            <button type="button" id="csv-import-confirm" class="btn btn-primary" data-action="csv-import">Import included rows</button>
+            <button type="button" id="csv-import-dismiss" class="btn btn-secondary">Dismiss</button>
+          </div>
+        </div>
+        <label class="mt-3 flex min-h-11 items-center gap-2 text-sm">
+          <input id="csv-confirm-public" type="checkbox" class="h-5 w-5" />
+          I confirm updates to published or cancelled public events in this import
+        </label>
+        <div id="csv-import-table" class="mt-3 overflow-x-auto"></div>
+      </div>
+    </section>
+
+    <div class="mt-8 grid gap-8 lg:grid-cols-[18rem_1fr]">
       <aside>
         <div class="flex items-center justify-between gap-2">
           <h2 class="font-sans text-xl text-navy-900 dark:text-fog">Events</h2>
-          <button type="button" id="ev-new" class="rounded-lg border border-line px-3 py-2 text-sm font-bold dark:border-line-dark">
-            New
-          </button>
+          <button type="button" id="ev-new" class="btn btn-secondary text-sm">New</button>
         </div>
+        <p class="mt-2 text-sm text-muted dark:text-mist">Check rows for bulk actions.</p>
         <div id="calendar-event-list" class="mt-3 grid gap-2"></div>
       </aside>
 
       <div class="grid gap-6">
-        <section class="rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2" aria-labelledby="edit-title">
+        <section
+          class="rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2 sm:p-5"
+          aria-labelledby="edit-title"
+        >
           <h2 id="edit-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Edit event</h2>
-          <div class="mt-4 grid gap-3 sm:grid-cols-2">
-            <label class="grid gap-1 sm:col-span-2">
-              <span class="font-bold">Title</span>
-              <input id="ev-title" class="min-h-12 rounded-xl border border-line px-3 dark:border-line-dark dark:bg-night" />
+          <form id="calendar-event-form" class="mt-4 grid gap-4 sm:grid-cols-2" novalidate data-calendar-form>
+            <label class="field sm:col-span-2">
+              <span class="field-label field-required">Title</span>
+              <input id="ev-title" name="title" required class="field-control" autocomplete="off" />
             </label>
-            <label class="grid gap-1 sm:col-span-2">
-              <span class="font-bold">Description</span>
-              <textarea id="ev-description" rows="4" class="rounded-xl border border-line px-3 py-2 dark:border-line-dark dark:bg-night"></textarea>
+            <label class="field sm:col-span-2">
+              <span class="field-label field-required">Description</span>
+              <textarea id="ev-description" name="description" required rows="4" class="field-control"></textarea>
             </label>
-            <label class="grid gap-1">
-              <span class="font-bold">Category</span>
-              <select id="ev-category" class="min-h-12 rounded-xl border border-line px-3 dark:border-line-dark dark:bg-night">
+            <label class="field">
+              <span class="field-label field-required">Category</span>
+              <select id="ev-category" name="category" required class="field-control">
                 <option value="official">Official</option>
                 <option value="social">Social</option>
                 <option value="volunteer">Volunteer</option>
                 <option value="committee">Committee</option>
               </select>
             </label>
-            <label class="grid gap-1">
-              <span class="font-bold">Origin</span>
-              <select id="ev-origin" class="min-h-12 rounded-xl border border-line px-3 dark:border-line-dark dark:bg-night">
+            <label class="field">
+              <span class="field-label field-required">Origin</span>
+              <select id="ev-origin" name="origin" required class="field-control">
                 <option value="lodge-official">Official lodge</option>
                 <option value="independent">Independent</option>
                 <option value="member-reported">Member-reported</option>
               </select>
             </label>
-            <label class="grid gap-1">
-              <span class="font-bold">Start date</span>
-              <input id="ev-startDate" type="date" class="min-h-12 rounded-xl border border-line px-3 dark:border-line-dark dark:bg-night" />
+            <label class="field">
+              <span class="field-label field-required">Start date</span>
+              <input id="ev-startDate" name="startDate" type="date" required class="field-control" />
             </label>
-            <label class="grid gap-1">
-              <span class="font-bold">End date (optional)</span>
-              <input id="ev-endDate" type="date" class="min-h-12 rounded-xl border border-line px-3 dark:border-line-dark dark:bg-night" />
+            <label class="field">
+              <span class="field-label field-optional">End date</span>
+              <input id="ev-endDate" name="endDate" type="date" class="field-control" />
             </label>
-            <label class="flex min-h-12 items-center gap-2 sm:col-span-2">
-              <input id="ev-timeKnown" type="checkbox" />
-              <span class="font-bold">Time known (uncheck if the notice has no clock time)</span>
+            <label class="flex min-h-12 items-center gap-3 sm:col-span-2">
+              <input id="ev-timeKnown" name="timeKnown" type="checkbox" class="h-5 w-5" />
+              <span class="font-bold">Time known <span class="font-normal text-muted dark:text-mist">(uncheck if the notice has no clock time)</span></span>
             </label>
-            <label class="grid gap-1">
-              <span class="font-bold">Start time</span>
-              <input id="ev-startTime" type="time" class="min-h-12 rounded-xl border border-line px-3 dark:border-line-dark dark:bg-night" />
+            <label class="field">
+              <span class="field-label" id="ev-startTime-label">Start time</span>
+              <input id="ev-startTime" name="startTime" type="time" class="field-control" aria-describedby="ev-time-hint" />
             </label>
-            <label class="grid gap-1">
-              <span class="font-bold">End time</span>
-              <input id="ev-endTime" type="time" class="min-h-12 rounded-xl border border-line px-3 dark:border-line-dark dark:bg-night" />
+            <label class="field">
+              <span class="field-label field-optional">End time</span>
+              <input id="ev-endTime" name="endTime" type="time" class="field-control" aria-describedby="ev-time-hint" />
             </label>
-            <label class="grid gap-1 sm:col-span-2">
-              <span class="font-bold">Location</span>
-              <input id="ev-location" class="min-h-12 rounded-xl border border-line px-3 dark:border-line-dark dark:bg-night" />
+            <p id="ev-time-hint" class="field-hint sm:col-span-2">Required only when “Time known” is checked.</p>
+            <label class="field sm:col-span-2">
+              <span class="field-label field-optional">Location</span>
+              <input id="ev-location" name="location" class="field-control" />
             </label>
-            <label class="grid gap-1">
-              <span class="font-bold">Repeats</span>
-              <select id="ev-repeats" class="min-h-12 rounded-xl border border-line px-3 dark:border-line-dark dark:bg-night">
+            <label class="field">
+              <span class="field-label field-required">Repeats</span>
+              <select id="ev-repeats" name="repeats" required class="field-control">
                 <option value="none">Does not repeat</option>
                 <option value="weekly">Weekly</option>
                 <option value="monthly">Monthly (same date)</option>
                 <option value="monthly-weekday">Monthly (ordinal weekday)</option>
               </select>
             </label>
-            <label class="grid gap-1">
-              <span class="font-bold">Repeat until</span>
-              <input id="ev-repeatUntil" type="date" class="min-h-12 rounded-xl border border-line px-3 dark:border-line-dark dark:bg-night" />
+            <label class="field">
+              <span class="field-label" id="ev-repeatUntil-label">Repeat until</span>
+              <input id="ev-repeatUntil" name="repeatUntil" type="date" class="field-control" aria-describedby="ev-repeat-hint" />
             </label>
-            <label class="grid gap-1">
-              <span class="font-bold">Weekday</span>
-              <select id="ev-weekday" class="min-h-12 rounded-xl border border-line px-3 dark:border-line-dark dark:bg-night">
+            <p id="ev-repeat-hint" class="field-hint sm:col-span-2">Required for recurring events.</p>
+            <label class="field">
+              <span class="field-label" id="ev-weekday-label">Weekday</span>
+              <select id="ev-weekday" name="weekday" class="field-control">
                 <option value="0">Sunday</option>
                 <option value="1">Monday</option>
                 <option value="2">Tuesday</option>
@@ -103,9 +146,9 @@ import { EVENT_TIMEZONE } from '../../../lib/events/types';
                 <option value="6">Saturday</option>
               </select>
             </label>
-            <label class="grid gap-1">
-              <span class="font-bold">Ordinal</span>
-              <select id="ev-ordinal" class="min-h-12 rounded-xl border border-line px-3 dark:border-line-dark dark:bg-night">
+            <label class="field">
+              <span class="field-label" id="ev-ordinal-label">Ordinal</span>
+              <select id="ev-ordinal" name="ordinalWeek" class="field-control">
                 <option value="1">First</option>
                 <option value="2">Second</option>
                 <option value="3">Third</option>
@@ -113,34 +156,41 @@ import { EVENT_TIMEZONE } from '../../../lib/events/types';
                 <option value="-1">Last</option>
               </select>
             </label>
-            <label class="grid gap-1 sm:col-span-2">
-              <span class="font-bold">Exception dates (comma-separated YYYY-MM-DD)</span>
-              <input id="ev-exceptions" class="min-h-12 rounded-xl border border-line px-3 dark:border-line-dark dark:bg-night" />
+            <label class="field sm:col-span-2">
+              <span class="field-label field-optional">Exception dates</span>
+              <input
+                id="ev-exceptions"
+                name="exceptionDates"
+                class="field-control"
+                placeholder="YYYY-MM-DD, YYYY-MM-DD"
+                aria-describedby="ev-exceptions-hint"
+              />
+              <span id="ev-exceptions-hint" class="field-hint">Comma-separated dates to skip in a series.</span>
             </label>
-            <label class="grid gap-1">
-              <span class="font-bold">Status</span>
-              <select id="ev-status" class="min-h-12 rounded-xl border border-line px-3 dark:border-line-dark dark:bg-night">
+            <label class="field">
+              <span class="field-label field-required">Status</span>
+              <select id="ev-status" name="status" required class="field-control">
                 <option value="draft">Draft</option>
                 <option value="published">Published</option>
                 <option value="cancelled">Cancelled</option>
                 <option value="archived">Archived</option>
               </select>
             </label>
-            <label class="grid gap-1">
-              <span class="font-bold">Verification</span>
-              <select id="ev-verification" class="min-h-12 rounded-xl border border-line px-3 dark:border-line-dark dark:bg-night">
+            <label class="field">
+              <span class="field-label field-required">Verification</span>
+              <select id="ev-verification" name="verificationStatus" required class="field-control">
                 <option value="unverified">Unverified</option>
                 <option value="verified">Verified</option>
                 <option value="needs-review">Needs review</option>
               </select>
             </label>
-            <label class="grid gap-1">
-              <span class="font-bold">Verified date</span>
-              <input id="ev-verifiedDate" type="date" class="min-h-12 rounded-xl border border-line px-3 dark:border-line-dark dark:bg-night" />
+            <label class="field">
+              <span class="field-label" id="ev-verifiedDate-label">Verified date</span>
+              <input id="ev-verifiedDate" name="verifiedDate" type="date" class="field-control" />
             </label>
-            <label class="grid gap-1">
-              <span class="font-bold">Source type</span>
-              <select id="ev-sourceType" class="min-h-12 rounded-xl border border-line px-3 dark:border-line-dark dark:bg-night">
+            <label class="field">
+              <span class="field-label field-optional">Source type</span>
+              <select id="ev-sourceType" name="sourceType" class="field-control">
                 <option value="lodge-notice">Lodge notice</option>
                 <option value="moose-international">Moose International</option>
                 <option value="member-report">Member report</option>
@@ -148,22 +198,25 @@ import { EVENT_TIMEZONE } from '../../../lib/events/types';
                 <option value="other">Other</option>
               </select>
             </label>
-            <label class="grid gap-1 sm:col-span-2">
-              <span class="font-bold">Source URL</span>
-              <input id="ev-sourceUrl" type="url" class="min-h-12 rounded-xl border border-line px-3 dark:border-line-dark dark:bg-night" />
+            <label class="field sm:col-span-2">
+              <span class="field-label" id="ev-sourceUrl-label">Source URL</span>
+              <input id="ev-sourceUrl" name="sourceUrl" type="url" class="field-control" inputmode="url" />
             </label>
-            <label class="grid gap-1 sm:col-span-2">
-              <span class="font-bold">Cancellation notice</span>
-              <textarea id="ev-cancelNotice" rows="2" class="rounded-xl border border-line px-3 py-2 dark:border-line-dark dark:bg-night"></textarea>
+            <label class="field sm:col-span-2">
+              <span class="field-label" id="ev-cancelNotice-label">Cancellation notice</span>
+              <textarea id="ev-cancelNotice" name="cancellationNotice" rows="2" class="field-control"></textarea>
             </label>
-          </div>
-          <div class="mt-4 flex flex-wrap gap-2">
-            <button type="button" id="ev-preview" class="rounded-xl border border-line px-4 py-3 font-bold dark:border-line-dark">Preview</button>
-            <button type="button" id="ev-save" class="rounded-xl bg-navy-800 px-4 py-3 font-bold text-white dark:bg-sand dark:text-navy-950">Save</button>
-            <button type="button" id="ev-publish" class="rounded-xl border border-line px-4 py-3 font-bold dark:border-line-dark">Publish</button>
-            <button type="button" id="ev-cancel" class="rounded-xl border border-line px-4 py-3 font-bold dark:border-line-dark">Cancel event</button>
-            <button type="button" id="ev-archive" class="rounded-xl border border-line px-4 py-3 font-bold dark:border-line-dark">Archive</button>
-          </div>
+
+            <div id="calendar-form-summary" class="form-summary sm:col-span-2" hidden data-form-summary></div>
+
+            <div class="form-actions sm:col-span-2">
+              <button type="button" id="ev-preview" class="btn btn-secondary">Preview</button>
+              <button type="submit" id="ev-save" class="btn btn-primary" data-action="save">Save</button>
+              <button type="button" id="ev-publish" class="btn btn-secondary" data-action="publish">Publish</button>
+              <button type="button" id="ev-cancel" class="btn btn-secondary" data-action="cancel">Cancel event</button>
+              <button type="button" id="ev-archive" class="btn btn-secondary" data-action="archive">Archive</button>
+            </div>
+          </form>
           <pre id="calendar-preview" class="mt-4 whitespace-pre-wrap rounded-xl border border-line bg-white p-3 text-sm dark:border-line-dark dark:bg-night"></pre>
         </section>
 

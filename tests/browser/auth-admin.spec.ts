@@ -111,6 +111,19 @@ async function setRoleViaEmulator(uid: string, role: string) {
   }
 }
 
+async function deleteDocViaEmulator(collectionName: string, docId: string) {
+  const [host, port] = FIRESTORE_HOST.split(':');
+  const url = `http://${host}:${port}/v1/projects/${PROJECT_ID}/databases/(default)/documents/${collectionName}/${docId}`;
+  const response = await fetch(url, {
+    method: 'DELETE',
+    headers: { Authorization: 'Bearer owner' },
+  });
+  if (!response.ok && response.status !== 404) {
+    const text = await response.text();
+    throw new Error(`Emulator delete failed (${response.status}): ${text}`);
+  }
+}
+
 test.describe('auth, profiles, and admin gates', () => {
   test.beforeAll(() => {
     requireEmulators();
@@ -275,6 +288,7 @@ test.describe('auth, profiles, and admin gates', () => {
     await page.goto('/admin/calendar/');
     await expect(page.locator(`[data-event-id="${eventId}"]`)).toBeVisible({ timeout: 15_000 });
     await page.locator(`[data-event-id="${eventId}"]`).click();
+    await expect(page.locator('#calendar-admin-status')).toContainText('Editing', { timeout: 15_000 });
     await page.locator('#ev-sourceUrl').fill('https://example.com/social-notice');
     await page.locator('#ev-sourceType').selectOption('independent-editor');
     await page.locator('#ev-verification').selectOption('needs-review');
@@ -316,7 +330,9 @@ test.describe('auth, profiles, and admin gates', () => {
     });
     await page.goto('/admin/calendar/');
     await page.locator(`[data-event-id="${eventId}"]`).click();
+    await expect(page.locator('#calendar-admin-status')).toContainText('Editing', { timeout: 15_000 });
     await page.locator('#ev-cancelNotice').fill('Cancelled for emulator coverage testing.');
+    page.once('dialog', (dialog) => dialog.accept());
     await page.locator('#ev-cancel').click();
     await expect(page.locator('#calendar-admin-status')).toContainText('Cancelled', { timeout: 15_000 });
 
@@ -350,6 +366,252 @@ test.describe('auth, profiles, and admin gates', () => {
     });
     await page.goto('/admin/calendar/');
     await expect(page.locator('[data-admin-denied]')).toBeVisible();
+  });
+
+  test('calendar form UX: invalid feedback, successful save, duplicate submit guard, mobile targets', async ({
+    page,
+  }) => {
+    const email = `ux-publisher-${Date.now()}@example.com`;
+    await signInAs(page, email, 'UX Publisher');
+    await waitForRole(page, 'member');
+    const userCred = await emulatorSignIn(email, 'UX Publisher');
+    await setRoleViaEmulator(userCred.user.uid, 'event-publisher');
+    await page.waitForFunction(() => window.__1907AuthSession?.role === 'event-publisher', null, {
+      timeout: 15_000,
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/admin/calendar/');
+    await expect(page.locator('[data-admin-ready]')).toBeVisible();
+    await expect(page.locator('[data-admin-calendar]')).toBeVisible();
+    await page.locator('#ev-new').click();
+
+    const saveBox = await page.locator('#ev-save').boundingBox();
+    expect(saveBox).toBeTruthy();
+    expect(saveBox!.height).toBeGreaterThanOrEqual(44);
+
+    await page.locator('#ev-title').fill('Hi');
+    await page.locator('#ev-description').fill('Too short');
+    await page.locator('#ev-startDate').fill('2027-03-01');
+    await page.locator('#ev-save').click();
+
+    await expect(page.locator('#calendar-form-summary')).toBeVisible();
+    await expect(page.locator('#calendar-form-summary')).toContainText(/fix/i);
+    await expect(page.locator('#ev-title')).toHaveClass(/field-invalid/);
+    await expect(page.locator('#ev-title-error')).toBeVisible();
+    await expect(page.locator('#ev-title')).toHaveValue('Hi');
+    await expect(page.locator('#ev-description')).toHaveValue('Too short');
+    await expect(page.locator('#app-notifications .app-toast-error')).toBeVisible();
+    // Validation must not auto-focus the first invalid field (summary links still can on click).
+    await expect(page.locator('#ev-title')).not.toBeFocused();
+
+    await page.locator('#ev-timeKnown').check();
+    await expect(page.locator('#ev-startTime')).toHaveAttribute('aria-required', 'true');
+    await page.locator('#ev-timeKnown').uncheck();
+    await expect(page.locator('#ev-startTime')).not.toHaveAttribute('aria-required', 'true');
+
+    await page.locator('#ev-origin').selectOption('lodge-official');
+    await page.locator('#ev-status').selectOption('draft');
+    await page.locator('#ev-verification').selectOption('verified');
+    await expect(page.locator('#ev-sourceUrl')).toHaveAttribute('aria-required', 'true');
+    await page.locator('#ev-verification').selectOption('unverified');
+    await expect(page.locator('#ev-sourceUrl')).not.toHaveAttribute('aria-required', 'true');
+
+    await page.locator('#ev-title').fill('UX polish lodge social');
+    await expect(page.locator('#ev-title')).not.toHaveClass(/field-invalid/);
+    await page.locator('#ev-description').fill('Valid description for the UI polish browser coverage.');
+    await page.locator('#ev-category').selectOption('social');
+    await page.locator('#ev-origin').selectOption('independent');
+    await page.locator('#ev-status').selectOption('draft');
+    await page.locator('#ev-verification').selectOption('unverified');
+
+    const saveClicks = page.locator('#ev-save');
+    await Promise.all([saveClicks.click(), saveClicks.click()]);
+    await expect(page.locator('#calendar-admin-status')).toContainText('Saved', { timeout: 15_000 });
+    await expect(page.locator('#app-notifications .app-toast-success')).toBeVisible();
+
+    const events = await getDocs(collection(db, 'calendarEvents'));
+    const matches = events.docs.filter((row) => row.data().title === 'UX polish lodge social');
+    expect(matches).toHaveLength(1);
+  });
+
+  test('calendar bulk CSV import/export, bulk publish, and concurrent action lock', async ({ page }) => {
+    const email = `bulk-publisher-${Date.now()}@example.com`;
+    await signInAs(page, email, 'Bulk Publisher');
+    await waitForRole(page, 'member');
+    const userCred = await emulatorSignIn(email, 'Bulk Publisher');
+    await setRoleViaEmulator(userCred.user.uid, 'event-publisher');
+    await page.waitForFunction(() => window.__1907AuthSession?.role === 'event-publisher', null, {
+      timeout: 15_000,
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/admin/calendar/');
+    await expect(page.locator('[data-admin-ready]')).toBeVisible();
+    await expect(page.locator('[data-calendar-bulk]')).toBeVisible();
+
+    const templateDownload = page.waitForEvent('download');
+    await page.locator('#csv-template').click();
+    const template = await templateDownload;
+    expect(template.suggestedFilename()).toMatch(/template\.csv$/i);
+
+    const csv = [
+      'eventId,title,description,category,origin,startDate,endDate,timeKnown,startTime,endTime,location,repeats,repeatUntil,weekday,ordinalWeek,exceptionDates,sourceUrl,sourceType,verificationStatus,verifiedDate',
+      ',Bulk CSV social alpha,Imported through browser bulk CSV coverage row.,social,independent,2027-09-01,,false,,,,none,,,,,,independent-editor,unverified,',
+      ',Bulk CSV social beta,Second imported through browser bulk CSV coverage.,social,independent,2027-09-02,,false,,,,none,,,,,,independent-editor,verified,',
+    ].join('\n');
+
+    await page.locator('#csv-import-file').setInputFiles({
+      name: 'bulk-import.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(csv, 'utf8'),
+    });
+    await expect(page.locator('#csv-import-preview')).toBeVisible();
+    await expect(page.locator('#csv-import-table')).toContainText('Bulk CSV social alpha');
+    await expect(page.locator('#csv-import-table')).toContainText(/unverified|verified/i);
+
+    await page.locator('#csv-import-confirm').click();
+    await expect(page.locator('#bulk-status')).toContainText(/succeeded/i, { timeout: 20_000 });
+
+    const afterImport = await getDocs(collection(db, 'calendarEvents'));
+    const imported = afterImport.docs.filter((row) => String(row.data().title).startsWith('Bulk CSV social'));
+    expect(imported.length).toBe(2);
+    expect(imported.every((row) => row.data().status === 'draft')).toBe(true);
+    expect(imported.every((row) => row.data().verificationStatus === 'unverified')).toBe(true);
+
+    const exportDownload = page.waitForEvent('download');
+    await page.locator('#csv-export').click();
+    const exported = await exportDownload;
+    expect(exported.suggestedFilename()).toMatch(/export\.csv$/i);
+
+    for (const row of imported) {
+      await page.locator(`[data-bulk-id="${row.id}"]`).check();
+    }
+    await page.locator('#bulk-publish').click();
+    await expect(page.locator('#bulk-status')).toContainText(/Bulk publish/i, { timeout: 20_000 });
+
+    const published = await getDocs(collection(db, 'calendarEvents'));
+    const publishedImported = published.docs.filter((row) =>
+      String(row.data().title).startsWith('Bulk CSV social'),
+    );
+    expect(publishedImported.every((row) => row.data().status === 'published')).toBe(true);
+
+    await page.locator('#ev-new').click();
+    await page.locator('#ev-title').fill('Concurrent lock event title');
+    await page.locator('#ev-description').fill('Used to ensure save and publish cannot race.');
+    await page.locator('#ev-category').selectOption('social');
+    await page.locator('#ev-origin').selectOption('independent');
+    await page.locator('#ev-startDate').fill('2027-09-10');
+    await page.locator('#ev-status').selectOption('draft');
+    await page.locator('#ev-verification').selectOption('unverified');
+
+    // Hold Save in flight, attempt Publish against the shared lock, then release.
+    await page.evaluate(() => {
+      const target = window as Window & {
+        __1907TestHoldAdminMutation?: Promise<void>;
+        __1907TestReleaseAdminMutation?: () => void;
+      };
+      target.__1907TestHoldAdminMutation = new Promise<void>((resolve) => {
+        target.__1907TestReleaseAdminMutation = resolve;
+      });
+    });
+    const saveFinished = page.locator('#ev-save').click();
+    await expect(page.locator('#ev-save')).toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('#ev-publish')).toBeDisabled();
+    await page.locator('#ev-publish').click({ force: true });
+    await page.evaluate(() => {
+      const target = window as Window & {
+        __1907TestHoldAdminMutation?: Promise<void>;
+        __1907TestReleaseAdminMutation?: () => void;
+      };
+      target.__1907TestReleaseAdminMutation?.();
+      delete target.__1907TestHoldAdminMutation;
+      delete target.__1907TestReleaseAdminMutation;
+    });
+    await saveFinished;
+    await expect(page.locator('#calendar-admin-status')).toContainText('Saved', { timeout: 15_000 });
+    await expect(page.locator('#ev-save')).toHaveAttribute('aria-busy', 'false');
+
+    const concurrent = await getDocs(collection(db, 'calendarEvents'));
+    const concurrentMatches = concurrent.docs.filter(
+      (row) => row.data().title === 'Concurrent lock event title',
+    );
+    expect(concurrentMatches).toHaveLength(1);
+    expect(concurrentMatches[0]?.data().status).toBe('draft');
+    const concurrentId = concurrentMatches[0]!.id;
+
+    // Failed event switch keeps the current selection and dirty form values.
+    await page.locator(`[data-event-id="${concurrentId}"]`).click();
+    await expect(page.locator('#calendar-admin-status')).toContainText('Editing', { timeout: 15_000 });
+    await page.locator('#ev-title').fill('Concurrent lock event title (dirty)');
+    await deleteDocViaEmulator('calendarEvents', concurrentId);
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.locator(`[data-event-id="${concurrentId}"]`).click();
+    await expect(page.locator('#calendar-admin-status')).toContainText(/not found|unchanged/i, {
+      timeout: 15_000,
+    });
+    await expect(page.locator('#ev-title')).toHaveValue('Concurrent lock event title (dirty)');
+  });
+
+  test('stale editor blocks Save/Publish until the selected event is reloaded', async ({ page }) => {
+    const email = `stale-publisher-${Date.now()}@example.com`;
+    await signInAs(page, email, 'Stale Publisher');
+    await waitForRole(page, 'member');
+    const userCred = await emulatorSignIn(email, 'Stale Publisher');
+    await setRoleViaEmulator(userCred.user.uid, 'event-publisher');
+    await page.waitForFunction(() => window.__1907AuthSession?.role === 'event-publisher', null, {
+      timeout: 15_000,
+    });
+
+    await page.goto('/admin/calendar/');
+    await expect(page.locator('[data-admin-ready]')).toBeVisible();
+    await page.locator('#ev-new').click();
+    await page.locator('#ev-title').fill('Stale editor guard event');
+    await page.locator('#ev-description').fill('Coverage for declined bulk reload protection.');
+    await page.locator('#ev-category').selectOption('social');
+    await page.locator('#ev-origin').selectOption('independent');
+    await page.locator('#ev-startDate').fill('2027-10-01');
+    await page.locator('#ev-status').selectOption('draft');
+    await page.locator('#ev-verification').selectOption('unverified');
+    await page.locator('#ev-save').click();
+    await expect(page.locator('#calendar-admin-status')).toContainText('Saved', { timeout: 15_000 });
+
+    const events = await getDocs(collection(db, 'calendarEvents'));
+    const saved = events.docs.find((row) => row.data().title === 'Stale editor guard event');
+    expect(saved).toBeTruthy();
+    const eventId = saved!.id;
+
+    await page.locator('#ev-title').fill('Stale editor guard event (local edit)');
+    await page.locator(`[data-bulk-id="${eventId}"]`).check();
+    const bulkDialogs = (dialog: { message: () => string; accept: () => Promise<void>; dismiss: () => Promise<void> }) => {
+      const message = dialog.message();
+      if (/Continue archive/i.test(message)) void dialog.accept();
+      else if (/Reload the editor/i.test(message)) void dialog.dismiss();
+      else void dialog.dismiss();
+    };
+    page.on('dialog', bulkDialogs);
+    await page.locator('#bulk-archive').click();
+    await expect(page.locator('#bulk-status')).toContainText(/Bulk archive/i, { timeout: 20_000 });
+    await expect(page.locator('#calendar-admin-status')).toContainText(/Save and Publish stay blocked/i, {
+      timeout: 15_000,
+    });
+    page.off('dialog', bulkDialogs);
+    await expect(page.locator('#ev-title')).toHaveValue('Stale editor guard event (local edit)');
+
+    await page.locator('#ev-save').click();
+    await expect(page.locator('#calendar-admin-status')).toContainText(/Save and Publish stay blocked/i);
+    await page.locator('#ev-publish').click();
+    await expect(page.locator('#calendar-admin-status')).toContainText(/Save and Publish stay blocked/i);
+
+    const afterBlocked = await getDoc(doc(db, 'calendarEvents', eventId));
+    expect(afterBlocked.data()?.status).toBe('archived');
+    expect(afterBlocked.data()?.title).toBe('Stale editor guard event');
+
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.locator(`[data-event-id="${eventId}"]`).click();
+    await expect(page.locator('#calendar-admin-status')).toContainText('Editing', { timeout: 15_000 });
+    await expect(page.locator('#ev-title')).toHaveValue('Stale editor guard event');
+    await expect(page.locator('#ev-status')).toHaveValue('archived');
   });
 
   test('authentication recovery after persistence failure', async ({ page }) => {
