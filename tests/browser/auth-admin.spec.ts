@@ -111,6 +111,19 @@ async function setRoleViaEmulator(uid: string, role: string) {
   }
 }
 
+async function deleteDocViaEmulator(collectionName: string, docId: string) {
+  const [host, port] = FIRESTORE_HOST.split(':');
+  const url = `http://${host}:${port}/v1/projects/${PROJECT_ID}/databases/(default)/documents/${collectionName}/${docId}`;
+  const response = await fetch(url, {
+    method: 'DELETE',
+    headers: { Authorization: 'Bearer owner' },
+  });
+  if (!response.ok && response.status !== 404) {
+    const text = await response.text();
+    throw new Error(`Emulator delete failed (${response.status}): ${text}`);
+  }
+}
+
 test.describe('auth, profiles, and admin gates', () => {
   test.beforeAll(() => {
     requireEmulators();
@@ -397,6 +410,13 @@ test.describe('auth, profiles, and admin gates', () => {
     await page.locator('#ev-timeKnown').uncheck();
     await expect(page.locator('#ev-startTime')).not.toHaveAttribute('aria-required', 'true');
 
+    await page.locator('#ev-origin').selectOption('lodge-official');
+    await page.locator('#ev-status').selectOption('draft');
+    await page.locator('#ev-verification').selectOption('verified');
+    await expect(page.locator('#ev-sourceUrl')).toHaveAttribute('aria-required', 'true');
+    await page.locator('#ev-verification').selectOption('unverified');
+    await expect(page.locator('#ev-sourceUrl')).not.toHaveAttribute('aria-required', 'true');
+
     await page.locator('#ev-title').fill('UX polish lodge social');
     await expect(page.locator('#ev-title')).not.toHaveClass(/field-invalid/);
     await page.locator('#ev-description').fill('Valid description for the UI polish browser coverage.');
@@ -485,15 +505,28 @@ test.describe('auth, profiles, and admin gates', () => {
     await page.locator('#ev-status').selectOption('draft');
     await page.locator('#ev-verification').selectOption('unverified');
 
+    // Publish without a saved selection returns early; Save is the only intended write.
     await Promise.all([page.locator('#ev-save').click(), page.locator('#ev-publish').click()]);
-    await expect(page.locator('#calendar-admin-status')).toContainText(/Saved|Please fix|Save the event/i, {
-      timeout: 15_000,
-    });
+    await expect(page.locator('#calendar-admin-status')).toContainText('Saved', { timeout: 15_000 });
     const concurrent = await getDocs(collection(db, 'calendarEvents'));
     const concurrentMatches = concurrent.docs.filter(
       (row) => row.data().title === 'Concurrent lock event title',
     );
-    expect(concurrentMatches.length).toBeLessThanOrEqual(1);
+    expect(concurrentMatches).toHaveLength(1);
+    expect(concurrentMatches[0]?.data().status).toBe('draft');
+    const concurrentId = concurrentMatches[0]!.id;
+
+    // Failed event switch keeps the current selection and dirty form values.
+    await page.locator(`[data-event-id="${concurrentId}"]`).click();
+    await expect(page.locator('#calendar-admin-status')).toContainText('Editing', { timeout: 15_000 });
+    await page.locator('#ev-title').fill('Concurrent lock event title (dirty)');
+    await deleteDocViaEmulator('calendarEvents', concurrentId);
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.locator(`[data-event-id="${concurrentId}"]`).click();
+    await expect(page.locator('#calendar-admin-status')).toContainText(/not found|unchanged/i, {
+      timeout: 15_000,
+    });
+    await expect(page.locator('#ev-title')).toHaveValue('Concurrent lock event title (dirty)');
   });
 
   test('authentication recovery after persistence failure', async ({ page }) => {

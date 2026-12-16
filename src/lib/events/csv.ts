@@ -48,6 +48,27 @@ export const CALENDAR_CSV_IMPORT_BATCH_SIZE = 5;
 /** Pause between batches to stay within Spark read/write comfort. */
 export const CALENDAR_CSV_BATCH_PAUSE_MS = 250;
 
+/** Fields that affect what was verified — changes require re-verification. */
+export const VERIFICATION_MATERIAL_FIELDS = [
+  'title',
+  'description',
+  'category',
+  'origin',
+  'startDate',
+  'endDate',
+  'timeKnown',
+  'startTime',
+  'endTime',
+  'location',
+  'repeats',
+  'repeatUntil',
+  'weekday',
+  'ordinalWeek',
+  'exceptionDates',
+  'sourceUrl',
+  'sourceType',
+] as const;
+
 export interface CalendarCsvRowInput {
   eventId?: string;
   title: string;
@@ -76,6 +97,8 @@ export type CalendarCsvOperation = 'create' | 'update' | 'skip';
 export interface CalendarCsvPreviewRow {
   rowNumber: number;
   included: boolean;
+  /** Successfully committed during this preview session — cannot be reselected. */
+  imported: boolean;
   operation: CalendarCsvOperation;
   eventId?: string;
   title: string;
@@ -86,13 +109,18 @@ export interface CalendarCsvPreviewRow {
   payload?: CalendarEventInput;
   fieldErrors: FieldError[];
   warnings: string[];
+  /** Last import attempt failure for this row (retryable when included). */
+  importError?: string;
   existing?: CalendarEventDoc;
   touchesPublic: boolean;
 }
 
 export interface CalendarCsvPreview {
   rows: CalendarCsvPreviewRow[];
+  /** Blocking structural problems (missing/duplicate headers, empty file, parse failure). */
   headerErrors: string[];
+  /** Nonblocking notes (unknown columns ignored). */
+  headerWarnings: string[];
 }
 
 export interface CalendarCsvImportResult {
@@ -114,6 +142,11 @@ function blankToNull(value: string | undefined): string | null {
   return trimmed ? trimmed : null;
 }
 
+/** Strip a leading apostrophe Excel may keep after formula-safe export of numbers. */
+function stripLeadingApostrophe(value: string): string {
+  return value.startsWith("'") ? value.slice(1) : value;
+}
+
 function parseBoolean(value: string | undefined, field: string, errors: FieldError[]): boolean {
   const raw = (value ?? '').trim().toLowerCase();
   if (raw === 'true' || raw === '1' || raw === 'yes') return true;
@@ -123,7 +156,7 @@ function parseBoolean(value: string | undefined, field: string, errors: FieldErr
 }
 
 function parseOptionalInt(value: string | undefined, field: string, errors: FieldError[]): number | null {
-  const raw = (value ?? '').trim();
+  const raw = stripLeadingApostrophe((value ?? '').trim());
   if (!raw) return null;
   const num = Number(raw);
   if (!Number.isInteger(num)) {
@@ -137,7 +170,18 @@ function parseExceptionDates(value: string | undefined): string[] {
   return (value ?? '')
     .split(/[\s,|]+/)
     .map((part) => part.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .sort();
+}
+
+function normalizeNullable(value: string | null | undefined): string | null {
+  if (value == null) return null;
+  const trimmed = String(value).trim();
+  return trimmed ? trimmed : null;
+}
+
+function normalizeExceptions(values: string[] | null | undefined): string {
+  return [...(values ?? [])].map((item) => item.trim()).filter(Boolean).sort().join(',');
 }
 
 /** Convert a CSV record into typed row fields without schema validation. */
@@ -183,8 +227,14 @@ function cell(value: string | number | boolean | null | undefined): string {
   return String(value);
 }
 
-function exportCell(value: string | number | boolean | null | undefined): string {
+function exportTextCell(value: string | number | boolean | null | undefined): string {
   return neutralizeSpreadsheetFormula(cell(value));
+}
+
+/** Export known integers without formula neutralization so ordinalWeek -1 round-trips. */
+function exportNumericCell(value: number | null | undefined): string {
+  if (value == null) return '';
+  return String(value);
 }
 
 /** Example rows for the downloadable template — not production seed data. */
@@ -227,7 +277,7 @@ export function calendarCsvTemplateRows(): string[][] {
     'monthly-weekday',
     '2027-12-31',
     '2',
-    '1',
+    '-1',
     '2027-09-07',
     'https://example.com/official-notice',
     'lodge-notice',
@@ -245,26 +295,26 @@ export function eventsToCsv(events: CalendarEventDoc[]): string {
   const rows: string[][] = [[...CALENDAR_CSV_COLUMNS]];
   for (const event of events) {
     rows.push([
-      exportCell(event.id),
-      exportCell(event.title),
-      exportCell(event.description),
-      exportCell(event.category),
-      exportCell(event.origin),
-      exportCell(event.startDate),
-      exportCell(event.endDate),
-      exportCell(event.timeKnown),
-      exportCell(event.startTime),
-      exportCell(event.endTime),
-      exportCell(event.location),
-      exportCell(event.repeats),
-      exportCell(event.repeatUntil),
-      exportCell(event.weekday),
-      exportCell(event.ordinalWeek),
-      exportCell((event.exceptionDates ?? []).join(', ')),
-      exportCell(event.sourceUrl),
-      exportCell(event.sourceType),
-      exportCell(event.verificationStatus),
-      exportCell(event.verifiedDate),
+      exportTextCell(event.id),
+      exportTextCell(event.title),
+      exportTextCell(event.description),
+      exportTextCell(event.category),
+      exportTextCell(event.origin),
+      exportTextCell(event.startDate),
+      exportTextCell(event.endDate),
+      exportTextCell(event.timeKnown),
+      exportTextCell(event.startTime),
+      exportTextCell(event.endTime),
+      exportTextCell(event.location),
+      exportTextCell(event.repeats),
+      exportTextCell(event.repeatUntil),
+      exportNumericCell(event.weekday),
+      exportNumericCell(event.ordinalWeek),
+      exportTextCell((event.exceptionDates ?? []).join(', ')),
+      exportTextCell(event.sourceUrl),
+      exportTextCell(event.sourceType),
+      exportTextCell(event.verificationStatus),
+      exportTextCell(event.verifiedDate),
     ]);
   }
   return stringifyCsv(rows);
@@ -274,27 +324,105 @@ function isPublicStatus(status: EventPublicationStatus): boolean {
   return status === 'published' || status === 'cancelled';
 }
 
+function isOfficial(origin: string, category: string): boolean {
+  return origin === 'lodge-official' || category === 'official';
+}
+
+function materialSnapshot(input: {
+  title: string;
+  description: string;
+  category: string;
+  origin: string;
+  startDate: string;
+  endDate?: string | null;
+  timeKnown: boolean;
+  startTime?: string | null;
+  endTime?: string | null;
+  location?: string | null;
+  repeats: string;
+  repeatUntil?: string | null;
+  weekday?: number | null;
+  ordinalWeek?: number | null;
+  exceptionDates?: string[];
+  sourceUrl?: string | null;
+  sourceType?: string | null;
+}): string {
+  return JSON.stringify({
+    title: input.title.trim(),
+    description: input.description.trim(),
+    category: input.category,
+    origin: input.origin,
+    startDate: input.startDate,
+    endDate: normalizeNullable(input.endDate),
+    timeKnown: input.timeKnown,
+    startTime: input.timeKnown ? normalizeNullable(input.startTime) : null,
+    endTime: input.timeKnown ? normalizeNullable(input.endTime) : null,
+    location: normalizeNullable(input.location),
+    repeats: input.repeats,
+    repeatUntil: input.repeats === 'none' ? null : normalizeNullable(input.repeatUntil),
+    weekday: input.repeats === 'monthly-weekday' ? (input.weekday ?? null) : null,
+    ordinalWeek: input.repeats === 'monthly-weekday' ? (input.ordinalWeek ?? null) : null,
+    exceptionDates: normalizeExceptions(input.exceptionDates),
+    sourceUrl: normalizeNullable(input.sourceUrl),
+    sourceType: normalizeNullable(input.sourceType),
+  });
+}
+
+/** True when CSV content differs from the existing event in verification-material fields. */
+export function hasMaterialVerificationChange(
+  row: CalendarCsvRowInput,
+  existing: CalendarEventDoc,
+): boolean {
+  return materialSnapshot(row) !== materialSnapshot(existing);
+}
+
 /**
  * Build a validated import payload.
- * Creates always draft + unverified. Updates preserve publication status and never
- * silently upgrade verification to verified from CSV.
+ * Creates always draft + unverified. Updates preserve publication status.
+ * Verified status is kept only for unchanged round-trips; material changes require re-verification.
  */
 export function buildImportPayload(
   row: CalendarCsvRowInput,
   existing: CalendarEventDoc | undefined,
 ): { payload?: CalendarEventInput; fieldErrors: FieldError[]; warnings: string[] } {
   const warnings: string[] = [];
+  const fieldErrors: FieldError[] = [];
   const status: EventPublicationStatus = existing?.status ?? 'draft';
   let verificationStatus: EventVerificationStatus = 'unverified';
   let verifiedDate: string | null = null;
 
   if (existing) {
-    verificationStatus = existing.verificationStatus;
-    verifiedDate = existing.verifiedDate ?? null;
-    if (row.verificationStatus === 'verified' && existing.verificationStatus !== 'verified') {
+    const materialChanged = hasMaterialVerificationChange(row, existing);
+    if (existing.verificationStatus === 'verified' && !materialChanged) {
+      verificationStatus = 'verified';
+      verifiedDate = existing.verifiedDate ?? null;
+      warnings.push('Unchanged verified fields: verification preserved for this round-trip update.');
+      if (row.verificationStatus !== 'verified') {
+        warnings.push(
+          `CSV listed verification as ${row.verificationStatus}; preserved existing verified status because event content is unchanged.`,
+        );
+      }
+    } else if (existing.verificationStatus === 'verified' && materialChanged) {
+      if (isPublicStatus(existing.status) && isOfficial(existing.origin, existing.category)) {
+        fieldErrors.push({
+          field: 'verificationStatus',
+          message:
+            'Material changes to a verified public official event require re-verification in the editor. CSV cannot keep or grant verified status after those changes.',
+        });
+        return { fieldErrors, warnings };
+      }
+      verificationStatus = 'needs-review';
+      verifiedDate = null;
+      warnings.push(
+        'Verified information or its source changed. Verification cleared to needs-review; re-verify in the editor after checking the source.',
+      );
+    } else if (row.verificationStatus === 'verified' && existing.verificationStatus !== 'verified') {
       warnings.push(
         'CSV asked for verified; import will not mark information verified. Use the editor after checking the source.',
       );
+      verificationStatus =
+        existing.verificationStatus === 'needs-review' ? 'needs-review' : 'unverified';
+      verifiedDate = null;
     } else if (row.verificationStatus === 'needs-review') {
       verificationStatus = 'needs-review';
       verifiedDate = null;
@@ -302,12 +430,18 @@ export function buildImportPayload(
     } else if (row.verificationStatus === 'unverified') {
       verificationStatus = 'unverified';
       verifiedDate = null;
+    } else {
+      verificationStatus =
+        existing.verificationStatus === 'needs-review' ? 'needs-review' : 'unverified';
+      verifiedDate = null;
     }
   } else if (row.verificationStatus === 'verified') {
     warnings.push('New imports stay unverified even when CSV says verified.');
   } else if (row.verificationStatus === 'needs-review') {
     verificationStatus = 'needs-review';
   }
+
+  if (fieldErrors.length) return { fieldErrors, warnings };
 
   const candidate = {
     title: row.title,
@@ -347,31 +481,56 @@ export function previewCalendarCsv(
   existingEvents: CalendarEventDoc[],
 ): CalendarCsvPreview {
   const headerErrors: string[] = [];
+  const headerWarnings: string[] = [];
   let rows: string[][];
   try {
     rows = parseCsv(csvText);
   } catch (error) {
     return {
       headerErrors: [error instanceof Error ? error.message : 'Could not parse CSV.'],
+      headerWarnings: [],
       rows: [],
     };
   }
 
   if (rows.length === 0) {
-    return { headerErrors: ['CSV is empty.'], rows: [] };
+    return { headerErrors: ['CSV is empty.'], headerWarnings: [], rows: [] };
   }
 
-  const { headers, records } = rowsToObjects(rows);
+  const { headers, records, malformedRowNumbers } = rowsToObjects(rows);
   const normalizedHeaders = headers.map((header) => header.trim());
+
+  const blankHeaders = normalizedHeaders.filter((header) => !header);
+  if (blankHeaders.length) {
+    headerErrors.push('Header row contains blank column names.');
+  }
+
+  const seen = new Set<string>();
+  const duplicates: string[] = [];
+  for (const header of normalizedHeaders) {
+    if (!header) continue;
+    if (seen.has(header)) duplicates.push(header);
+    else seen.add(header);
+  }
+  if (duplicates.length) {
+    headerErrors.push(`Duplicate headers: ${[...new Set(duplicates)].join(', ')}.`);
+  }
+
   const missing = CALENDAR_CSV_COLUMNS.filter((column) => !normalizedHeaders.includes(column));
   if (missing.length) {
     headerErrors.push(`Missing required columns: ${missing.join(', ')}.`);
   }
+
   const unknown = normalizedHeaders.filter(
     (header) => header && !(CALENDAR_CSV_COLUMNS as readonly string[]).includes(header),
   );
   if (unknown.length) {
-    headerErrors.push(`Unknown columns will be ignored: ${unknown.join(', ')}.`);
+    headerWarnings.push(`Unknown columns will be ignored: ${unknown.join(', ')}.`);
+  }
+
+  // Structural header problems block the whole import preview of data rows.
+  if (headerErrors.length) {
+    return { headerErrors, headerWarnings, rows: [] };
   }
 
   const byId = new Map(existingEvents.map((event) => [event.id, event]));
@@ -386,10 +545,36 @@ export function previewCalendarCsv(
   const csvKeyCounts = new Map<string, number[]>();
   const previewRows: CalendarCsvPreviewRow[] = [];
 
-  records.forEach((record, index) => {
-    const rowNumber = index + 2; // 1-based file line for data (header is 1)
-    const empty = Object.values(record).every((value) => !String(value).trim());
-    if (empty) return;
+  for (const lineNumber of malformedRowNumbers) {
+    previewRows.push({
+      rowNumber: lineNumber,
+      included: false,
+      imported: false,
+      operation: 'skip',
+      title: `(row ${lineNumber})`,
+      startDate: '',
+      raw: {},
+      fieldErrors: [
+        {
+          field: '_form',
+          message: `Row has ${rows[lineNumber - 1]?.length ?? 0} columns; expected ${normalizedHeaders.length}. Import will not pad or truncate.`,
+        },
+      ],
+      warnings: [],
+      touchesPublic: false,
+    });
+  }
+
+  // Map records back to line numbers: rowsToObjects skipped malformed and empty rows.
+  let recordIndex = 0;
+  for (let index = 1; index < rows.length; index += 1) {
+    const lineNumber = index + 1;
+    if (malformedRowNumbers.includes(lineNumber)) continue;
+    const rawRow = rows[index]!;
+    const empty = rawRow.every((value) => !String(value).trim());
+    if (empty) continue;
+    const record = records[recordIndex++];
+    if (!record) continue;
 
     const { row, fieldErrors: coerceErrors } = coerceCalendarCsvRecord(record);
     const warnings: string[] = [];
@@ -411,7 +596,7 @@ export function previewCalendarCsv(
 
     const key = duplicateKey(row.title, row.startDate, row.startTime);
     const keyRows = csvKeyCounts.get(key) ?? [];
-    keyRows.push(rowNumber);
+    keyRows.push(lineNumber);
     csvKeyCounts.set(key, keyRows);
 
     if (!row.eventId) {
@@ -433,11 +618,12 @@ export function previewCalendarCsv(
     const touchesPublic = Boolean(existing && isPublicStatus(existing.status));
 
     previewRows.push({
-      rowNumber,
+      rowNumber: lineNumber,
       included: allErrors.length === 0 && Boolean(built.payload),
+      imported: false,
       operation: allErrors.length || !built.payload ? 'skip' : operation,
       eventId: row.eventId,
-      title: row.title || `(row ${rowNumber})`,
+      title: row.title || `(row ${lineNumber})`,
       startDate: row.startDate,
       raw: record,
       parsed: row,
@@ -447,7 +633,7 @@ export function previewCalendarCsv(
       existing,
       touchesPublic,
     });
-  });
+  }
 
   for (const [, lineNumbers] of csvKeyCounts) {
     if (lineNumbers.length < 2) continue;
@@ -460,7 +646,8 @@ export function previewCalendarCsv(
     }
   }
 
-  return { headerErrors, rows: previewRows };
+  previewRows.sort((a, b) => a.rowNumber - b.rowNumber);
+  return { headerErrors, headerWarnings, rows: previewRows };
 }
 
 export function calendarCsvEnumerations() {
@@ -502,7 +689,7 @@ export async function runBoundedImport(
     batchSize?: number;
   },
 ): Promise<CalendarCsvImportResult> {
-  const included = rows.filter((row) => row.included);
+  const included = rows.filter((row) => row.included && !row.imported);
   const results: CalendarCsvImportResult['results'] = [];
   let succeeded = 0;
   let failed = 0;
@@ -511,7 +698,7 @@ export async function runBoundedImport(
   const pauseMs = options.pauseMs ?? CALENDAR_CSV_BATCH_PAUSE_MS;
 
   for (const row of rows) {
-    if (!row.included) {
+    if (!row.included || row.imported) {
       results.push({ rowNumber: row.rowNumber, ok: false, skipped: true });
     }
   }

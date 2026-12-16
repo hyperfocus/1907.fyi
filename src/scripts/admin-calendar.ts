@@ -200,6 +200,9 @@ function syncConditionalLabels() {
   const category = el<HTMLSelectElement>('ev-category').value;
   const official = origin === 'lodge-official' || category === 'official';
   const publicStatus = status === 'published' || status === 'cancelled';
+  // Match calendarEventInputSchema: official publish/cancel, or verified lodge-official drafts.
+  const sourceUrlRequired =
+    (publicStatus && official) || (verification === 'verified' && origin === 'lodge-official');
 
   setRequired('ev-startTime', 'ev-startTime-label', timeKnown);
   setRequired('ev-repeatUntil', 'ev-repeatUntil-label', repeats !== 'none');
@@ -210,7 +213,7 @@ function syncConditionalLabels() {
     'ev-verifiedDate-label',
     verification === 'verified' || (publicStatus && official),
   );
-  setRequired('ev-sourceUrl', 'ev-sourceUrl-label', publicStatus && official);
+  setRequired('ev-sourceUrl', 'ev-sourceUrl-label', sourceUrlRequired);
   setRequired('ev-cancelNotice', 'ev-cancelNotice-label', status === 'cancelled');
 }
 
@@ -359,7 +362,11 @@ function collectSelectedIds(): string[] {
   );
 }
 
-function renderCsvPreview(preview: CalendarCsvPreview, stateRows: CalendarCsvPreviewRow[]) {
+function renderCsvPreview(
+  preview: CalendarCsvPreview,
+  stateRows: CalendarCsvPreviewRow[],
+  options: { selectionLocked?: boolean } = {},
+) {
   const wrap = el<HTMLElement>('csv-import-preview');
   const tableHost = el<HTMLElement>('csv-import-table');
   wrap.classList.remove('hidden');
@@ -376,10 +383,23 @@ function renderCsvPreview(preview: CalendarCsvPreview, stateRows: CalendarCsvPre
     tableHost.appendChild(errors);
   }
 
+  if (preview.headerWarnings.length) {
+    const warnings = document.createElement('ul');
+    warnings.className = 'mb-3 list-disc pl-5 text-sm text-muted dark:text-mist';
+    for (const message of preview.headerWarnings) {
+      const item = document.createElement('li');
+      item.textContent = message;
+      warnings.appendChild(item);
+    }
+    tableHost.appendChild(warnings);
+  }
+
   if (stateRows.length === 0) {
     const empty = document.createElement('p');
     empty.className = 'text-sm text-muted dark:text-mist';
-    empty.textContent = 'No data rows found.';
+    empty.textContent = preview.headerErrors.length
+      ? 'Fix the CSV structure and load the file again.'
+      : 'No data rows found.';
     tableHost.appendChild(empty);
     return;
   }
@@ -399,8 +419,12 @@ function renderCsvPreview(preview: CalendarCsvPreview, stateRows: CalendarCsvPre
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
     checkbox.className = 'h-5 w-5';
-    checkbox.checked = row.included;
-    checkbox.disabled = row.fieldErrors.length > 0;
+    checkbox.checked = row.included && !row.imported;
+    checkbox.disabled =
+      Boolean(options.selectionLocked) ||
+      row.imported ||
+      row.fieldErrors.length > 0 ||
+      !row.payload;
     checkbox.setAttribute('data-csv-row', String(row.rowNumber));
     checkbox.setAttribute('aria-label', `Include row ${row.rowNumber}`);
     includeTd.appendChild(checkbox);
@@ -411,7 +435,8 @@ function renderCsvPreview(preview: CalendarCsvPreview, stateRows: CalendarCsvPre
 
     const opTd = document.createElement('td');
     opTd.className = 'py-2 pr-2';
-    opTd.textContent = row.operation + (row.touchesPublic ? ' (public)' : '');
+    opTd.textContent =
+      (row.imported ? 'imported' : row.operation) + (row.touchesPublic ? ' (public)' : '');
 
     const titleTd = document.createElement('td');
     titleTd.className = 'py-2 pr-2';
@@ -422,6 +447,8 @@ function renderCsvPreview(preview: CalendarCsvPreview, stateRows: CalendarCsvPre
     const bits = [
       ...row.fieldErrors.map((error) => `${error.field}: ${error.message}`),
       ...row.warnings,
+      ...(row.importError ? [`Import failed: ${row.importError}`] : []),
+      ...(row.imported ? ['Imported — excluded from retry.'] : []),
     ];
     issuesTd.textContent = bits.length ? bits.join(' · ') : 'Ready';
 
@@ -536,6 +563,15 @@ export function initAdminCalendarPage() {
       for (const check of document.querySelectorAll<HTMLInputElement>('[data-bulk-id]')) {
         check.disabled = busy;
       }
+      for (const check of document.querySelectorAll<HTMLInputElement>('[data-csv-row]')) {
+        if (busy) {
+          check.disabled = true;
+          continue;
+        }
+        const rowNumber = Number(check.getAttribute('data-csv-row'));
+        const row = csvRows.find((item) => item.rowNumber === rowNumber);
+        check.disabled = !row || row.imported || row.fieldErrors.length > 0 || !row.payload;
+      }
       for (const button of document.querySelectorAll<HTMLButtonElement>('[data-event-id]')) {
         button.disabled = busy;
       }
@@ -570,10 +606,36 @@ export function initAdminCalendarPage() {
       const button = target.closest('[data-event-id]');
       if (!(button instanceof HTMLElement)) return;
       void opLock.run(async () => {
+        const requestedId = button.getAttribute('data-event-id');
+        if (!requestedId) return;
         if (formUi.isDirty() && !window.confirm('Discard unsaved changes to this event?')) return;
-        selectedId = button.getAttribute('data-event-id');
-        if (!selectedId) return;
-        const doc = await getCalendarEvent(selectedId);
+
+        let doc: CalendarEventDoc | null;
+        try {
+          doc = await getCalendarEvent(requestedId);
+        } catch (error) {
+          setStatus(
+            `Could not load that event (${humanizeError(error)}). Your previous selection and edits are unchanged.`,
+            true,
+          );
+          notify('Could not load the selected event. Previous selection kept.', 'error');
+          return;
+        }
+        if (!doc) {
+          setStatus(
+            'That event was not found. Your previous selection and edits are unchanged. Refresh the list and try again.',
+            true,
+          );
+          notify('Event not found. Previous selection kept.', 'error');
+          try {
+            cachedEvents = await refreshList(selectedId, selectedIds);
+          } catch {
+            // Keep prior list if refresh also fails.
+          }
+          return;
+        }
+
+        selectedId = requestedId;
         fillForm(doc);
         formUi.clearErrors();
         formUi.markClean();
@@ -581,10 +643,13 @@ export function initAdminCalendarPage() {
           cachedEvents = await refreshList(selectedId, selectedIds);
           await refreshAudits(selectedId);
         } catch (error) {
-          setStatus(`Loaded editor, but refresh failed: ${humanizeError(error)}`, true);
+          setStatus(
+            `Editing “${doc.title}”, but the list or audit history could not refresh (${humanizeError(error)}).`,
+            true,
+          );
           return;
         }
-        setStatus(`Editing “${doc?.title ?? selectedId}”.`);
+        setStatus(`Editing “${doc.title}”.`);
       });
     });
 
@@ -724,53 +789,126 @@ export function initAdminCalendarPage() {
       notify('CSV template downloaded.', 'success');
     });
 
+    const resetPublicConfirm = () => {
+      el<HTMLInputElement>('csv-confirm-public').checked = false;
+    };
+
+    const reconcileEditorAfterBulk = async (changedIds: string[]) => {
+      if (!selectedId || !changedIds.includes(selectedId)) return;
+      if (formUi.isDirty()) {
+        const reload = window.confirm(
+          'A bulk action changed the event open in the editor. Reload the editor and discard unsaved edits?',
+        );
+        if (!reload) {
+          setStatus(
+            'Bulk write succeeded. The editor still has unsaved local edits that can overwrite committed changes if you save.',
+            true,
+          );
+          return;
+        }
+      }
+      try {
+        const doc = await getCalendarEvent(selectedId);
+        if (!doc) {
+          selectedId = null;
+          fillForm(null);
+          formUi.clearErrors();
+          formUi.markClean();
+          await refreshAudits(null);
+          setStatus('The selected event is no longer available after the bulk action.');
+          return;
+        }
+        fillForm(doc);
+        formUi.clearErrors();
+        formUi.markClean();
+        await refreshAudits(selectedId);
+        setStatus(`Editor reloaded “${doc.title}” after the bulk action.`);
+      } catch (error) {
+        setStatus(
+          `Bulk write succeeded, but the open editor could not be reloaded (${humanizeError(error)}). Do not save stale values.`,
+          true,
+        );
+      }
+    };
+
     el<HTMLButtonElement>('csv-export').addEventListener('click', () => {
       void opLock.run(async () => {
-        cachedEvents = await listManagedCalendarEvents();
-        downloadTextFile('1907-calendar-export.csv', eventsToCsv(cachedEvents));
-        setBulkStatus(`Exported ${cachedEvents.length} event(s).`);
-        notify('Calendar CSV exported.', 'success');
+        try {
+          cachedEvents = await listManagedCalendarEvents();
+          downloadTextFile('1907-calendar-export.csv', eventsToCsv(cachedEvents));
+          setBulkStatus(`Exported ${cachedEvents.length} event(s).`);
+          notify('Calendar CSV exported.', 'success');
+        } catch (error) {
+          setBulkStatus(`Export failed: ${humanizeError(error)}`, true);
+          notify(humanizeError(error), 'error');
+        }
       });
     });
 
-    el<HTMLInputElement>('csv-import-file').addEventListener('change', async (event) => {
+    el<HTMLInputElement>('csv-import-file').addEventListener('change', (event) => {
       const input = event.target as HTMLInputElement;
       const file = input.files?.[0];
       input.value = '';
       if (!file) return;
-      const text = await file.text();
-      cachedEvents = await listManagedCalendarEvents();
-      csvPreview = previewCalendarCsv(text, cachedEvents);
-      csvRows = csvPreview.rows.map((row) => ({ ...row }));
-      renderCsvPreview(csvPreview, csvRows);
-      const ready = csvRows.filter((row) => row.included).length;
-      const blocked = csvRows.length - ready;
-      setBulkStatus(
-        csvPreview.headerErrors.length
+      void opLock.run(async () => {
+        resetPublicConfirm();
+        let text: string;
+        try {
+          text = await file.text();
+        } catch (error) {
+          setBulkStatus(`Could not read that CSV file (${humanizeError(error)}).`, true);
+          notify('Could not read the CSV file.', 'error');
+          return;
+        }
+        try {
+          cachedEvents = await listManagedCalendarEvents();
+        } catch (error) {
+          setBulkStatus(
+            `Could not load existing events for duplicate checks (${humanizeError(error)}).`,
+            true,
+          );
+          notify('Could not load existing events for import preview.', 'error');
+          return;
+        }
+        csvPreview = previewCalendarCsv(text, cachedEvents);
+        csvRows = csvPreview.rows.map((row) => ({ ...row }));
+        renderCsvPreview(csvPreview, csvRows);
+        const ready = csvRows.filter((row) => row.included && !row.imported).length;
+        const blocked = csvRows.length - ready;
+        const structural = csvPreview.headerErrors.length
           ? csvPreview.headerErrors.join(' ')
-          : `Preview ready: ${ready} includable, ${blocked} need attention.`,
-        Boolean(csvPreview.headerErrors.length),
-      );
+          : csvPreview.headerWarnings.length
+            ? `${csvPreview.headerWarnings.join(' ')} Preview ready: ${ready} includable, ${blocked} need attention.`
+            : `Preview ready: ${ready} includable, ${blocked} need attention.`;
+        setBulkStatus(structural, Boolean(csvPreview.headerErrors.length));
+      });
     });
 
     el<HTMLElement>('csv-import-table').addEventListener('change', (event) => {
       const target = event.target;
       if (!(target instanceof HTMLInputElement) || !target.hasAttribute('data-csv-row')) return;
+      if (opLock.isBusy) {
+        target.checked = !target.checked;
+        return;
+      }
       const rowNumber = Number(target.getAttribute('data-csv-row'));
       const row = csvRows.find((item) => item.rowNumber === rowNumber);
-      if (!row || row.fieldErrors.length) {
+      if (!row || row.imported || row.fieldErrors.length || !row.payload) {
         target.checked = false;
         return;
       }
       row.included = target.checked;
+      row.importError = undefined;
+      resetPublicConfirm();
     });
 
     el<HTMLButtonElement>('csv-import-dismiss').addEventListener('click', () => {
+      if (opLock.isBusy) return;
       csvPreview = null;
       csvRows = [];
       el<HTMLElement>('csv-import-preview').classList.add('hidden');
       el<HTMLElement>('csv-import-table').replaceChildren();
-      el<HTMLInputElement>('csv-confirm-public').checked = false;
+      resetPublicConfirm();
       setBulkStatus('Import preview dismissed.');
     });
 
@@ -780,13 +918,20 @@ export function initAdminCalendarPage() {
           setBulkStatus('Load a CSV preview first.', true);
           return;
         }
+        if (csvPreview?.headerErrors.length) {
+          setBulkStatus(csvPreview.headerErrors.join(' '), true);
+          return;
+        }
         const confirmPublic = el<HTMLInputElement>('csv-confirm-public').checked;
-        const publicUpdates = csvRows.filter((row) => row.included && row.touchesPublic);
+        const publicUpdates = csvRows.filter(
+          (row) => row.included && !row.imported && row.touchesPublic,
+        );
         if (publicUpdates.length && !confirmPublic) {
           setBulkStatus('Confirm public event updates before importing those rows.', true);
           notify('Confirm public updates before importing.', 'error');
           return;
         }
+        if (csvPreview) renderCsvPreview(csvPreview, csvRows, { selectionLocked: true });
         const result = await runBoundedImport(csvRows, {
           uid,
           confirmPublicUpdates: confirmPublic,
@@ -796,24 +941,42 @@ export function initAdminCalendarPage() {
             setBulkStatus(`Importing row ${rowNumber} (${done}/${total})…`);
           },
         });
+        const changedIds: string[] = [];
         for (const item of result.results) {
-          if (!item.ok || item.skipped) continue;
           const row = csvRows.find((entry) => entry.rowNumber === item.rowNumber);
-          if (row) {
+          if (!row || item.skipped) continue;
+          if (item.ok) {
             row.included = false;
-            row.operation = 'skip';
+            row.imported = true;
+            row.importError = undefined;
             row.warnings = [...row.warnings, `Imported as ${item.eventId ?? 'event'}.`];
+            if (item.eventId) changedIds.push(item.eventId);
+          } else {
+            row.importError = item.error ?? 'Import failed for this row.';
+            row.included = Boolean(row.payload) && row.fieldErrors.length === 0;
           }
         }
-        if (csvPreview) renderCsvPreview(csvPreview, csvRows);
+        if (csvPreview) renderCsvPreview(csvPreview, csvRows, { selectionLocked: false });
+        const failures = result.results.filter((item) => !item.ok && !item.skipped);
+        const failureDetail = failures.length
+          ? ` Failed rows: ${failures
+              .map((item) => `${item.rowNumber} (${item.error ?? 'unknown error'})`)
+              .join('; ')}.`
+          : '';
+        const summary = `Import finished: ${result.succeeded} succeeded, ${result.skipped} skipped, ${result.failed} failed.${failureDetail}`;
+        let refreshNote = '';
         try {
           cachedEvents = await refreshList(selectedId, selectedIds);
-        } catch {
-          // Commit counts still stand.
+          await reconcileEditorAfterBulk(changedIds);
+        } catch (error) {
+          refreshNote = ` List refresh failed (${humanizeError(error)}). Counts above are from committed writes — do not re-import succeeded rows.`;
         }
-        const summary = `Import finished: ${result.succeeded} succeeded, ${result.skipped} skipped, ${result.failed} failed.`;
-        setBulkStatus(summary, result.failed > 0);
-        notify(summary, result.failed > 0 ? 'error' : 'success');
+        setBulkStatus(summary + refreshNote, result.failed > 0 || Boolean(refreshNote));
+        notify(
+          `Import: ${result.succeeded} succeeded, ${result.failed} failed.`,
+          result.failed > 0 ? 'error' : 'success',
+        );
+        resetPublicConfirm();
       });
     });
 
@@ -832,14 +995,17 @@ export function initAdminCalendarPage() {
           notify(`Select events to ${label}.`, 'error');
           return;
         }
+        let ok = 0;
+        let failed = 0;
+        const changedIds: string[] = [];
+        const failureNotes: string[] = [];
+
         if (nextStatus === 'published') {
           const drafts = cachedEvents.filter((event) => ids.includes(event.id) && event.status === 'draft');
           if (drafts.length === 0) {
             setBulkStatus('No selected drafts to publish.', true);
             return;
           }
-          let ok = 0;
-          let failed = 0;
           for (const event of drafts) {
             try {
               const payload = {
@@ -870,39 +1036,48 @@ export function initAdminCalendarPage() {
               const checked = calendarEventInputSchema.safeParse(payload);
               if (!checked.success) {
                 failed += 1;
+                failureNotes.push(`${event.title}: ${fieldErrorsFromZod(checked.error)[0]?.message ?? 'invalid'}`);
                 continue;
               }
               await updateCalendarEvent(event.id, checked.data, uid);
               ok += 1;
-            } catch {
+              changedIds.push(event.id);
+            } catch (error) {
               failed += 1;
+              failureNotes.push(`${event.title}: ${humanizeError(error)}`);
             }
           }
-          cachedEvents = await refreshList(selectedId, selectedIds);
-          setBulkStatus(`Bulk publish: ${ok} succeeded, ${failed} failed.`);
-          notify(`Published ${ok} draft(s).`, failed ? 'error' : 'success');
-          return;
+        } else {
+          for (const id of ids) {
+            try {
+              if (nextStatus === 'cancelled') {
+                await setCalendarEventStatus(id, 'cancelled', uid, {
+                  cancellationNotice: 'This event has been cancelled.',
+                });
+              } else {
+                await setCalendarEventStatus(id, 'archived', uid);
+              }
+              ok += 1;
+              changedIds.push(id);
+            } catch (error) {
+              failed += 1;
+              failureNotes.push(`${id}: ${humanizeError(error)}`);
+            }
+          }
         }
 
-        let ok = 0;
-        let failed = 0;
-        for (const id of ids) {
-          try {
-            if (nextStatus === 'cancelled') {
-              await setCalendarEventStatus(id, 'cancelled', uid, {
-                cancellationNotice: 'This event has been cancelled.',
-              });
-            } else {
-              await setCalendarEventStatus(id, 'archived', uid);
-            }
-            ok += 1;
-          } catch {
-            failed += 1;
-          }
+        const summary = `Bulk ${label}: ${ok} succeeded, ${failed} failed.${
+          failureNotes.length ? ` ${failureNotes.join('; ')}` : ''
+        }`;
+        let refreshNote = '';
+        try {
+          cachedEvents = await refreshList(selectedId, selectedIds);
+          await reconcileEditorAfterBulk(changedIds);
+        } catch (error) {
+          refreshNote = ` List refresh failed (${humanizeError(error)}). Counts above are from committed writes.`;
         }
-        cachedEvents = await refreshList(selectedId, selectedIds);
-        setBulkStatus(`Bulk ${label}: ${ok} succeeded, ${failed} failed.`);
-        notify(`${label} finished for ${ok} event(s).`, failed ? 'error' : 'success');
+        setBulkStatus(summary + refreshNote, failed > 0 || Boolean(refreshNote));
+        notify(`${label} finished: ${ok} succeeded, ${failed} failed.`, failed ? 'error' : 'success');
       });
     };
 

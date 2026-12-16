@@ -106,10 +106,14 @@ export function escapeCsvCell(value: string): string {
 
 /**
  * Prefix spreadsheet formula-like values so Excel/Sheets do not execute them on open.
- * Applies to leading = + - @ and tab/CR.
+ * Applies to leading = + - @ and tab/CR for untrusted text.
+ * Does not alter bare signed integers (for example ordinalWeek -1) — call sites that
+ * export free text should use this; numeric exporters should write numbers directly.
  */
 export function neutralizeSpreadsheetFormula(value: string): string {
   if (!value) return value;
+  // Bare integers (including negatives) are not treated as formulas.
+  if (/^-?\d+$/.test(value)) return value;
   const first = value[0];
   if (first === '=' || first === '+' || first === '-' || first === '@' || first === '\t' || first === '\r') {
     return `'${value}`;
@@ -117,17 +121,40 @@ export function neutralizeSpreadsheetFormula(value: string): string {
   return value;
 }
 
-export function rowsToObjects(rows: string[][]): { headers: string[]; records: Record<string, string>[] } {
-  if (rows.length === 0) return { headers: [], records: [] };
+export interface RowsToObjectsResult {
+  headers: string[];
+  records: Record<string, string>[];
+  /** 1-based file line numbers with a column count that does not match the header. */
+  malformedRowNumbers: number[];
+}
+
+/**
+ * Map CSV rows to objects. Rows whose cell count differs from the header are reported
+ * in malformedRowNumbers and omitted from records (no silent pad/truncate).
+ */
+export function rowsToObjects(rows: string[][]): RowsToObjectsResult {
+  if (rows.length === 0) return { headers: [], records: [], malformedRowNumbers: [] };
   const headers = rows[0]!.map((header) => header.trim());
-  const records = rows.slice(1).map((row) => {
-    const record: Record<string, string> = {};
-    for (let index = 0; index < headers.length; index += 1) {
-      const key = headers[index]!;
-      if (!key) continue;
-      record[key] = row[index] ?? '';
+  const expected = headers.length;
+  const records: Record<string, string>[] = [];
+  const malformedRowNumbers: number[] = [];
+
+  for (let index = 1; index < rows.length; index += 1) {
+    const row = rows[index]!;
+    const lineNumber = index + 1;
+    const empty = row.every((value) => !String(value).trim());
+    if (empty) continue;
+    if (row.length !== expected) {
+      malformedRowNumbers.push(lineNumber);
+      continue;
     }
-    return record;
-  });
-  return { headers, records };
+    const record: Record<string, string> = {};
+    for (let col = 0; col < headers.length; col += 1) {
+      const key = headers[col]!;
+      if (!key) continue;
+      record[key] = row[col] ?? '';
+    }
+    records.push(record);
+  }
+  return { headers, records, malformedRowNumbers };
 }

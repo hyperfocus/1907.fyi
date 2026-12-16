@@ -22,24 +22,34 @@ Timezone for all dates and times: **America/New_York**. Dates are ISO `YYYY-MM-D
 | `repeats` | Yes | `none` \| `weekly` \| `monthly` \| `monthly-weekday` |
 | `repeatUntil` | When recurring | `YYYY-MM-DD` |
 | `weekday` | When `monthly-weekday` | `0` (Sunday) … `6` (Saturday) |
-| `ordinalWeek` | When `monthly-weekday` | `1`, `2`, `3`, `4`, or `-1` (last) |
+| `ordinalWeek` | When `monthly-weekday` | `1`, `2`, `3`, `4`, or `-1` (last). Exported as a bare integer so `-1` round-trips. |
 | `exceptionDates` | No | Comma-separated `YYYY-MM-DD` values |
-| `sourceUrl` | Conditional | `http://` or `https://` when schema rules require it |
+| `sourceUrl` | Conditional | `http://` or `https://` when schema rules require it (official publish/cancel, or verified lodge-official drafts) |
 | `sourceType` | No | `lodge-notice` \| `moose-international` \| `member-report` \| `independent-editor` \| `other` |
 | `verificationStatus` | Yes on export | `unverified` \| `verified` \| `needs-review` — see import rules below |
 | `verifiedDate` | Conditional | `YYYY-MM-DD` when verification is `verified` in the editor |
 
 Publication `status` is **not** a CSV column. Creates always import as **draft**. Updates **preserve** the existing publication status. Use Publish (or bulk publish) as the authorized publication action.
 
+## Header and row structure
+
+- **Blocking errors:** empty file, parse failure, blank header names, **missing** required columns, **duplicate** headers. These stop the import preview of data rows.
+- **Nonblocking warnings:** unknown columns are listed and ignored; import can continue.
+- **Malformed rows:** a data row whose column count does not match the header is rejected. The importer does **not** pad or truncate cells (which could silently misalign updates).
+
 ## Import rules
 
-- Parse in the browser (quoted fields, multiline descriptions, UTF-8 BOM, Excel CSV).
+- Parse in the browser (quoted fields, multiline descriptions, UTF-8 BOM, Excel CSV). File read, existing-event retrieval, and preview generation run under the shared admin operation lock.
 - Validate every included row through `calendarEventInputSchema`.
 - New rows default to **draft** and **unverified**. CSV cannot auto-mark information verified.
-- Updates never silently overwrite: preview shows create vs update, duplicates, and field errors; users exclude rows before import.
-- Updating **published** or **cancelled** public events requires an explicit confirmation checkbox.
+- **Verification on updates:**
+  - Unchanged round-trip of a verified event **preserves** `verified` / `verifiedDate`.
+  - Material changes to verified content or its source (title, description, schedule, location, recurrence, source URL/type, origin, category, etc.) clear verification to **needs-review** and explain that in the preview.
+  - Material changes to a **verified public official** event are **blocked** — re-verify in the editor; CSV cannot keep or grant verified status after those changes.
+- Updates never silently overwrite: preview shows create vs update, duplicates, field errors, and verification resolution; users exclude rows before import.
+- Updating **published** or **cancelled** public events requires an explicit confirmation checkbox. That checkbox resets whenever a new file is loaded or the set of included public rows changes.
 - Duplicate warnings: same title + startDate + startTime within the CSV, and against existing events.
-- Partial failures are safe to retry: successful rows are unmarked in the preview; failed rows keep their `eventId` when known.
+- Partial failures are safe to retry: succeeded rows are marked imported and cannot be reselected; failed rows keep a human-readable reason and stay available for retry. Committed success/failure counts remain visible even if list refresh fails.
 - Processing is bounded (small batches with a short pause) for Firestore Spark quotas.
 - Election-related listings remain on publication hold — do not invent election dates in CSV files.
 - Not supported: AI extraction, Facebook scraping, native XLSX, or PDF parsing.
@@ -47,17 +57,18 @@ Publication `status` is **not** a CSV column. Creates always import as **draft**
 ## Export rules
 
 - Exports include `eventId` so a round-trip update works.
-- Cell values that look like spreadsheet formulas (`=`, `+`, `-`, `@`, leading tab/CR) are prefixed with `'` to prevent formula injection when opened in Excel or Sheets.
+- Free-text cells that look like spreadsheet formulas (`=`, `+`, `-` on non-integer text, `@`, leading tab/CR) are prefixed with `'` to prevent formula injection.
+- Known numeric fields (`weekday`, `ordinalWeek`) export as bare integers so values like `-1` survive export/reimport without weakening text formula protection.
 
 ## Template
 
-Use **Download CSV template** on Calendar Administration. Example rows are labeled as template-only and must not be treated as production seed data.
+Use **Download CSV template** on Calendar Administration. Example rows are labeled as template-only and must not be treated as production seed data. The monthly-weekday example uses `ordinalWeek=-1` (last).
 
 ## ChatGPT / generator prompt sketch
 
 When asking a model to produce a compatible file:
 
-> Produce a UTF-8 CSV with a header row exactly matching: eventId,title,description,category,origin,startDate,endDate,timeKnown,startTime,endTime,location,repeats,repeatUntil,weekday,ordinalWeek,exceptionDates,sourceUrl,sourceType,verificationStatus,verifiedDate. Use America/New_York, ISO dates, 24-hour times. Leave eventId blank for creates. Set verificationStatus to unverified. Do not invent lodge election dates. Quote fields that contain commas or newlines.
+> Produce a UTF-8 CSV with a header row exactly matching: eventId,title,description,category,origin,startDate,endDate,timeKnown,startTime,endTime,location,repeats,repeatUntil,weekday,ordinalWeek,exceptionDates,sourceUrl,sourceType,verificationStatus,verifiedDate. Every data row must have the same number of columns as the header. Use America/New_York, ISO dates, 24-hour times. Leave eventId blank for creates. Set verificationStatus to unverified for new rows. For monthly-weekday last-week patterns use ordinalWeek -1. Do not invent lodge election dates. Quote fields that contain commas or newlines.
 
 ## Related code
 
