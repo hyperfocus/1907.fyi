@@ -1,6 +1,7 @@
 import { canManageCalendarEvents, type SiteRole } from '../lib/access';
 import { EVENT_TIMEZONE } from '../lib/events/types';
 import type { CalendarEventDoc } from '../lib/events/types';
+import { calendarMutationsAllowed } from '../lib/firebase/calendar-env';
 import {
   createCalendarEvent,
   getCalendarEvent,
@@ -179,42 +180,75 @@ function previewText(data: ReturnType<typeof readForm>): string {
     .join('\n\n');
 }
 
-async function refreshList(selectedId: string | null) {
+function renderEventList(events: CalendarEventDoc[], selectedId: string | null) {
   const list = el<HTMLElement>('calendar-event-list');
-  const events = await listManagedCalendarEvents();
+  list.replaceChildren();
   if (events.length === 0) {
-    list.innerHTML = '<p class="text-muted dark:text-mist">No Firestore events yet.</p>';
-    return events;
+    const empty = document.createElement('p');
+    empty.className = 'text-muted dark:text-mist';
+    empty.textContent = 'No Firestore events yet.';
+    list.appendChild(empty);
+    return;
   }
-  list.innerHTML = events
-    .map((event) => {
-      const active = event.id === selectedId ? 'border-navy-800 dark:border-sand' : 'border-line dark:border-line-dark';
-      return `<button type="button" class="block w-full rounded-xl border ${active} bg-cream p-3 text-left dark:bg-night-2" data-event-id="${event.id}">
-        <span class="font-bold text-navy-900 dark:text-fog">${event.title}</span>
-        <span class="mt-1 block text-sm text-muted dark:text-mist">${event.startDate} · ${event.status} · ${event.origin}</span>
-      </button>`;
-    })
-    .join('');
+  for (const event of events) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    const active = event.id === selectedId ? 'border-navy-800 dark:border-sand' : 'border-line dark:border-line-dark';
+    button.className = `block w-full rounded-xl border ${active} bg-cream p-3 text-left dark:bg-night-2`;
+    button.setAttribute('data-event-id', event.id);
+    const title = document.createElement('span');
+    title.className = 'font-bold text-navy-900 dark:text-fog';
+    title.textContent = event.title;
+    const meta = document.createElement('span');
+    meta.className = 'mt-1 block text-sm text-muted dark:text-mist';
+    meta.textContent = `${event.startDate} · ${event.status} · ${event.origin}`;
+    button.appendChild(title);
+    button.appendChild(meta);
+    list.appendChild(button);
+  }
+}
+
+async function refreshList(selectedId: string | null) {
+  const events = await listManagedCalendarEvents();
+  renderEventList(events, selectedId);
   return events;
 }
 
 async function refreshAudits(eventId: string | null) {
   const box = el<HTMLElement>('calendar-audit-list');
+  box.replaceChildren();
   if (!eventId) {
-    box.innerHTML = '<p class="text-muted dark:text-mist">Select an event to see its audit history.</p>';
+    const hint = document.createElement('p');
+    hint.className = 'text-muted dark:text-mist';
+    hint.textContent = 'Select an event to see its audit history.';
+    box.appendChild(hint);
     return;
   }
   const audits = await listEventAudits(eventId);
   if (audits.length === 0) {
-    box.innerHTML = '<p class="text-muted dark:text-mist">No audit entries yet.</p>';
+    const empty = document.createElement('p');
+    empty.className = 'text-muted dark:text-mist';
+    empty.textContent = 'No audit entries yet.';
+    box.appendChild(empty);
     return;
   }
-  box.innerHTML = `<ul class="grid gap-2">${audits
-    .map((audit) => {
-      const row = audit as { summary?: string; action?: string; byUid?: string };
-      return `<li class="rounded-lg border border-line p-3 text-sm dark:border-line-dark"><strong>${row.action ?? 'change'}</strong> — ${row.summary ?? ''} <span class="text-muted dark:text-mist">(uid ${row.byUid ?? 'unknown'})</span></li>`;
-    })
-    .join('')}</ul>`;
+  const list = document.createElement('ul');
+  list.className = 'grid gap-2';
+  for (const audit of audits) {
+    const row = audit as { summary?: string; action?: string; byUid?: string };
+    const item = document.createElement('li');
+    item.className = 'rounded-lg border border-line p-3 text-sm dark:border-line-dark';
+    const strong = document.createElement('strong');
+    strong.textContent = row.action ?? 'change';
+    item.appendChild(strong);
+    item.appendChild(document.createTextNode(` — ${row.summary ?? ''} `));
+    const uid = document.createElement('span');
+    uid.className = 'text-muted dark:text-mist';
+    uid.textContent = `(uid ${row.byUid ?? 'unknown'})`;
+    item.appendChild(uid);
+    list.appendChild(item);
+  }
+  box.appendChild(list);
 }
 
 export function initAdminCalendarPage() {
@@ -224,6 +258,13 @@ export function initAdminCalendarPage() {
     if (!(ready instanceof HTMLElement) || ready.hidden) return;
     if (!session.user || !session.profile || !canManageCalendarEvents(session.profile.role as SiteRole)) {
       setStatus('Calendar management requires an event publisher or administrator role, with Firebase configured.', true);
+      return;
+    }
+    if (!calendarMutationsAllowed()) {
+      setStatus(
+        'Calendar writes are disabled on Hosting preview domains. Use Auth/Firestore emulators for write testing.',
+        true,
+      );
       return;
     }
     if (started) return;
@@ -267,6 +308,7 @@ export function initAdminCalendarPage() {
           ? await updateCalendarEvent(selectedId, payload, uid)
           : await createCalendarEvent(payload, uid);
         selectedId = saved.id;
+        fillForm(saved);
         await refreshList(selectedId);
         await refreshAudits(selectedId);
         setStatus(`Saved “${saved.title}” (${saved.status}).`);
@@ -300,7 +342,7 @@ export function initAdminCalendarPage() {
       try {
         const notice = el<HTMLTextAreaElement>('ev-cancelNotice').value || 'This event has been cancelled.';
         const saved = await setCalendarEventStatus(selectedId, 'cancelled', uid, { cancellationNotice: notice });
-        fillForm(await getCalendarEvent(selectedId));
+        fillForm(saved);
         await refreshList(selectedId);
         await refreshAudits(selectedId);
         setStatus(`Cancelled “${saved.title}”.`);
@@ -316,7 +358,7 @@ export function initAdminCalendarPage() {
       }
       try {
         const saved = await setCalendarEventStatus(selectedId, 'archived', uid);
-        fillForm(await getCalendarEvent(selectedId));
+        fillForm(saved);
         await refreshList(selectedId);
         await refreshAudits(selectedId);
         setStatus(`Archived “${saved.title}”.`);

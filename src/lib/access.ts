@@ -39,8 +39,8 @@ const roleLabels: Record<SiteRole, string> = {
  * Public browsing stays open without sign-in. `activeRole` is the anonymous default
  * used at build time. Signed-in roles come from Firestore profiles at runtime.
  *
- * `persistenceAvailable` stays false until calendar/volunteer operational writes exist.
- * Firebase Auth/Firestore configuration alone must not unlock those controls.
+ * `persistenceAvailable` stays false until volunteer/announcement operational writes exist.
+ * Calendar persistence is independent via `calendarPersistenceAvailable()`.
  */
 export const activeRole: SiteRole = 'member';
 

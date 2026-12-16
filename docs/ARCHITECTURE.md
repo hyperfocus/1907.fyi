@@ -113,8 +113,10 @@ Authorization is enforced in `firestore.rules`:
 - A user may create only their own document with `role == "member"`.
 - A user may update their own display fields but cannot change `role` or `email`.
 - Only `administrator` may list users or change roles.
-- `calendarEvents` allow anonymous read of published/cancelled records; create/update require `event-publisher` or `administrator` with schema validation.
+- `calendarEvents` are public fields only (no administrative UIDs). Anonymous clients may read published/cancelled records; create/update require `event-publisher` or `administrator`, schema validation, and a matching audit that already exists (client writes the audit first, then commits private metadata and the public event together).
+- `calendarEventPrivate` holds UIDs and the latest audit pointer; manager-only.
 - `calendarEventAudits` are manager-read and append-only create; never public.
+- Hosting preview domains cannot mutate calendar records in the client; emulator writes remain available for tests.
 - Unknown collections deny all access until a later increment adds them deliberately.
 
 Emulator tests in `tests/firestore.rules.test.ts` cover allowed and denied operations. Run `npm run test:rules` (requires Java for the Firestore emulator).

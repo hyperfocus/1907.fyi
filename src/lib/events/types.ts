@@ -32,6 +32,10 @@ export type OrdinalWeek = (typeof ordinalWeeks)[number];
 /** 0 = Sunday … 6 = Saturday (matches JS Date#getDay). */
 export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
+/**
+ * Public calendar event document. Never includes administrative UIDs or audit metadata.
+ * Timestamps are operational publication metadata, not personal account fields.
+ */
 export interface CalendarEventRecord {
   title: string;
   description: string;
@@ -60,8 +64,16 @@ export interface CalendarEventRecord {
   verifiedDate?: string | null;
   createdAt: unknown;
   updatedAt: unknown;
+}
+
+/** Manager-only companion document. Holds UIDs and the audit pointer for rule checks. */
+export interface CalendarEventPrivateRecord {
+  eventId: string;
   createdByUid: string;
   updatedByUid: string;
+  lastAuditId: string;
+  createdAt: unknown;
+  updatedAt: unknown;
 }
 
 export interface CalendarEventAuditRecord {

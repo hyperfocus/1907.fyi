@@ -12,8 +12,39 @@ import {
   type Weekday,
 } from './types';
 
-const calendarDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const calendarDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine(isRealCalendarDate, { message: 'Must be a real calendar date' });
+
 const clockTime = z.string().regex(/^\d{2}:\d{2}$/);
+
+const httpUrl = z
+  .url()
+  .refine((value) => /^https?:\/\//i.test(value), { message: 'Source URL must be http or https' });
+
+export function isRealCalendarDate(iso: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+}
+
+export function isHttpOrHttpsUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function requiresOfficialSource(origin: string, category: string): boolean {
+  return origin === 'lodge-official' || category === 'official';
+}
 
 export const calendarEventInputSchema = z
   .object({
@@ -36,7 +67,7 @@ export const calendarEventInputSchema = z
     status: z.enum(eventPublicationStatuses),
     cancellationNotice: z.string().max(1000).nullable().optional(),
     demonstration: z.literal(false),
-    sourceUrl: z.url().nullable().optional(),
+    sourceUrl: httpUrl.nullable().optional(),
     sourceType: z.enum(eventSourceTypes).nullable().optional(),
     verificationStatus: z.enum(eventVerificationStatuses),
     verifiedDate: calendarDate.nullable().optional(),
@@ -46,6 +77,13 @@ export const calendarEventInputSchema = z
       if (!data.startTime) {
         ctx.addIssue({ code: 'custom', message: 'startTime is required when timeKnown is true', path: ['startTime'] });
       }
+      if (data.startTime && data.endTime && data.startTime > data.endTime && (!data.endDate || data.endDate === data.startDate)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'endTime must be after startTime on the same day',
+          path: ['endTime'],
+        });
+      }
     } else if (data.startTime || data.endTime) {
       ctx.addIssue({
         code: 'custom',
@@ -53,16 +91,26 @@ export const calendarEventInputSchema = z
         path: ['startTime'],
       });
     }
+
     if (data.endDate && data.endDate < data.startDate) {
       ctx.addIssue({ code: 'custom', message: 'endDate cannot be before startDate', path: ['endDate'] });
     }
+
     if (data.repeats !== 'none') {
       if (!data.repeatUntil) {
         ctx.addIssue({ code: 'custom', message: 'repeatUntil is required for recurring events', path: ['repeatUntil'] });
       } else if (data.repeatUntil < data.startDate) {
         ctx.addIssue({ code: 'custom', message: 'repeatUntil cannot be before startDate', path: ['repeatUntil'] });
       }
+      if (data.endDate && data.endDate !== data.startDate) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Recurring events use a single-day span; set endDate equal to startDate or omit it',
+          path: ['endDate'],
+        });
+      }
     }
+
     if (data.repeats === 'monthly-weekday') {
       if (data.weekday == null) {
         ctx.addIssue({ code: 'custom', message: 'weekday is required for monthly-weekday', path: ['weekday'] });
@@ -71,14 +119,62 @@ export const calendarEventInputSchema = z
         ctx.addIssue({ code: 'custom', message: 'ordinalWeek is required for monthly-weekday', path: ['ordinalWeek'] });
       }
     }
-    if ((data.status === 'published' || data.status === 'cancelled') && data.verificationStatus === 'verified') {
+
+    for (const exception of data.exceptionDates) {
+      if (!isRealCalendarDate(exception)) {
+        ctx.addIssue({ code: 'custom', message: `Invalid exception date ${exception}`, path: ['exceptionDates'] });
+      }
+    }
+
+    // Member-reported information is never verified official lodge information.
+    if (data.origin === 'member-reported') {
+      if (data.category === 'official') {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Member-reported listings cannot use the official category',
+          path: ['category'],
+        });
+      }
+      if (data.verificationStatus === 'verified') {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Member-reported information cannot be marked verified',
+          path: ['verificationStatus'],
+        });
+      }
+      if (data.sourceType === 'lodge-notice' || data.sourceType === 'moose-international') {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Member-reported events cannot claim lodge or Moose International source types',
+          path: ['sourceType'],
+        });
+      }
+    }
+
+    const publicStatus = data.status === 'published' || data.status === 'cancelled';
+    if (publicStatus && requiresOfficialSource(data.origin, data.category)) {
+      if (!data.sourceUrl || !isHttpOrHttpsUrl(data.sourceUrl)) {
+        ctx.addIssue({ code: 'custom', message: 'Official events need an http(s) source URL', path: ['sourceUrl'] });
+      }
+      if (data.verificationStatus !== 'verified') {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Official events must be verified before publish/cancel',
+          path: ['verificationStatus'],
+        });
+      }
+      if (!data.verifiedDate) {
+        ctx.addIssue({ code: 'custom', message: 'verifiedDate required for official publish/cancel', path: ['verifiedDate'] });
+      }
+    } else if (data.verificationStatus === 'verified') {
       if (!data.verifiedDate) {
         ctx.addIssue({ code: 'custom', message: 'verifiedDate required when verified', path: ['verifiedDate'] });
       }
-      if (data.origin === 'lodge-official' && !data.sourceUrl) {
-        ctx.addIssue({ code: 'custom', message: 'Official events need a source URL', path: ['sourceUrl'] });
+      if (data.origin === 'lodge-official' && (!data.sourceUrl || !isHttpOrHttpsUrl(data.sourceUrl))) {
+        ctx.addIssue({ code: 'custom', message: 'Verified lodge-official events need a source URL', path: ['sourceUrl'] });
       }
     }
+
     if (data.status === 'cancelled' && !(data.cancellationNotice && data.cancellationNotice.trim().length >= 8)) {
       ctx.addIssue({
         code: 'custom',
@@ -94,10 +190,10 @@ export function parseCalendarEventInput(raw: unknown): CalendarEventInput {
   return calendarEventInputSchema.parse(raw);
 }
 
-/** Shape stored in Firestore (timestamps and uids added by the writer). */
+/** Public Firestore payload — no administrative UIDs. */
 export function toFirestorePayload(
   input: CalendarEventInput,
-  meta: { createdByUid: string; updatedByUid: string; createdAt: unknown; updatedAt: unknown },
+  meta: { createdAt: unknown; updatedAt: unknown },
 ): Omit<CalendarEventRecord, 'createdAt' | 'updatedAt'> & {
   createdAt: unknown;
   updatedAt: unknown;
@@ -128,7 +224,10 @@ export function toFirestorePayload(
     verifiedDate: input.verifiedDate ?? null,
     createdAt: meta.createdAt,
     updatedAt: meta.updatedAt,
-    createdByUid: meta.createdByUid,
-    updatedByUid: meta.updatedByUid,
   };
+}
+
+export function safeSourceHref(url: string | null | undefined): string | null {
+  if (!url || !isHttpOrHttpsUrl(url)) return null;
+  return url;
 }

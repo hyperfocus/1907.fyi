@@ -51,11 +51,13 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
   import { occurrencesFor } from '../../lib/calendar';
   import { formatWhen } from '../../lib/dates';
   import { eventToSchedulable, getCalendarEvent } from '../../lib/firebase/calendar-events';
+  import { safeSourceHref } from '../../lib/events/validate';
   import { buildIcs } from '../../lib/ics';
   import { isFirebaseConfigured } from '../../lib/firebase/config';
 
   const params = new URLSearchParams(location.search);
   const id = params.get('id');
+  const requestedDate = params.get('date');
   const loading = document.querySelector('[data-live-event-loading]');
   const missing = document.querySelector('[data-live-event-missing]');
   const ready = document.querySelector('[data-live-event-ready]');
@@ -78,7 +80,15 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
         return;
       }
       const schedulable = eventToSchedulable(event);
-      const occurrence = occurrencesFor(schedulable)[0];
+      const all = occurrencesFor(schedulable);
+      const occurrence =
+        (requestedDate ? all.find((item) => item.occurrenceDate === requestedDate) : null) ?? all[0] ?? null;
+      if (requestedDate && !all.some((item) => item.occurrenceDate === requestedDate)) {
+        show(loading, false);
+        show(missing, true);
+        return;
+      }
+
       const title = document.querySelector('[data-live-event-title]');
       const meta = document.querySelector('[data-live-event-meta]');
       const when = document.querySelector('[data-live-event-when]');
@@ -91,11 +101,14 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 
       if (title) title.textContent = event.title;
       if (meta) {
-        meta.textContent = `${event.category} · ${event.origin}${event.status === 'cancelled' ? ' · cancelled' : ''}`;
+        const official =
+          event.origin === 'lodge-official' || event.category === 'official' ? ' · official lodge information' : '';
+        const member = event.origin === 'member-reported' ? ' · member-reported (not official)' : '';
+        meta.textContent = `${event.category} · ${event.origin}${official}${member}${event.status === 'cancelled' ? ' · cancelled' : ''}`;
       }
       if (when) {
         when.textContent = occurrence
-          ? `${formatWhen(occurrence.occurrenceDate, occurrence.startTime, undefined, occurrence.endTime)}${event.timeKnown ? '' : ' · Time not stated'}`
+          ? `${formatWhen(occurrence.occurrenceDate, occurrence.startTime, event.endDate ?? undefined, occurrence.endTime)}${event.timeKnown ? '' : ' · Time not stated'}`
           : event.startDate;
       }
       if (location) location.textContent = event.location || '';
@@ -105,19 +118,26 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
         cancelled.textContent = event.cancellationNotice || 'This event has been cancelled.';
       }
       if (source instanceof HTMLElement && sourceLink instanceof HTMLAnchorElement) {
-        if (event.sourceUrl) {
+        const href = safeSourceHref(event.sourceUrl);
+        if (href) {
           source.hidden = false;
-          sourceLink.href = event.sourceUrl;
+          sourceLink.href = href;
+          sourceLink.rel = 'noopener noreferrer';
         } else {
           source.hidden = true;
         }
       }
       if (verification) {
-        verification.textContent = `Verification: ${event.verificationStatus}${event.verifiedDate ? ` · ${event.verifiedDate}` : ''} · Zone ${event.timezone}`;
+        const verifiedOfficial =
+          event.verificationStatus === 'verified' &&
+          (event.origin === 'lodge-official' || event.category === 'official');
+        verification.textContent = verifiedOfficial
+          ? `Verified official information · ${event.verifiedDate ?? ''} · Zone ${event.timezone}`
+          : `Verification: ${event.verificationStatus}${event.verifiedDate ? ` · ${event.verifiedDate}` : ''} · Zone ${event.timezone}`;
       }
 
       document.querySelector('[data-live-event-ics]')?.addEventListener('click', () => {
-        const items = occurrencesFor(schedulable);
+        const items = occurrence ? [occurrence] : all.slice(0, 1);
         const ics = buildIcs(items, {
           name: event.title,
           description: event.cancellationNotice || event.description,
@@ -126,7 +146,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement('a');
         anchor.href = url;
-        anchor.download = `${event.id}.ics`;
+        anchor.download = `${event.id}-${occurrence?.occurrenceDate ?? event.startDate}.ics`;
         anchor.click();
         URL.revokeObjectURL(url);
       });

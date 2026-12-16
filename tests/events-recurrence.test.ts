@@ -66,6 +66,7 @@ describe('calendar event validation', () => {
       startDate: '2027-01-12',
       timeKnown: true,
       startTime: '19:30',
+      endTime: '21:00',
       timezone: EVENT_TIMEZONE,
       repeats: 'none',
       exceptionDates: [],
@@ -78,5 +79,62 @@ describe('calendar event validation', () => {
     });
     expect(parsed.startTime).toBe('19:30');
     expect(parsed.timezone).toBe(EVENT_TIMEZONE);
+  });
+
+  it('rejects impossible calendar dates, bad time ranges, and verified member-reported labels', () => {
+    expect(() =>
+      parseCalendarEventInput({
+        title: 'Bad date',
+        description: 'Should fail calendar date validation.',
+        category: 'social',
+        origin: 'independent',
+        startDate: '2027-02-30',
+        timeKnown: false,
+        timezone: EVENT_TIMEZONE,
+        repeats: 'none',
+        exceptionDates: [],
+        status: 'draft',
+        demonstration: false,
+        verificationStatus: 'unverified',
+      }),
+    ).toThrow();
+
+    expect(() =>
+      parseCalendarEventInput({
+        title: 'Bad range',
+        description: 'End time before start time.',
+        category: 'social',
+        origin: 'independent',
+        startDate: '2027-01-12',
+        timeKnown: true,
+        startTime: '20:00',
+        endTime: '19:00',
+        timezone: EVENT_TIMEZONE,
+        repeats: 'none',
+        exceptionDates: [],
+        status: 'draft',
+        demonstration: false,
+        verificationStatus: 'unverified',
+      }),
+    ).toThrow();
+
+    expect(() =>
+      parseCalendarEventInput({
+        title: 'Member report',
+        description: 'Must not be labeled verified official.',
+        category: 'social',
+        origin: 'member-reported',
+        startDate: '2027-01-12',
+        timeKnown: false,
+        timezone: EVENT_TIMEZONE,
+        repeats: 'none',
+        exceptionDates: [],
+        status: 'draft',
+        demonstration: false,
+        sourceType: 'member-report',
+        verificationStatus: 'verified',
+        verifiedDate: '2026-12-16',
+      }),
+    ).toThrow();
   });
 });

@@ -24,6 +24,7 @@ const views = [
 ---
 
 <div data-calendar>
+  <script type="application/json" data-static-occurrences set:html={JSON.stringify(items)} />
   {
     hasDemonstration && (
       <p class="callout callout-verify">
@@ -33,6 +34,9 @@ const views = [
   }
   <p class="mt-4 text-sm text-muted dark:text-mist" data-live-status role="status">
     Checking for published lodge events…
+  </p>
+  <p class="mt-2 text-sm text-muted dark:text-mist" data-month-empty hidden>
+    No events in this month for the selected categories.
   </p>
   {
     !hasVerified && (
@@ -167,14 +171,10 @@ const views = [
 
   const root = document.querySelector('[data-calendar]');
   if (root instanceof HTMLElement) {
-    void enhanceCalendarWithLiveEvents(root);
     const panels = [...root.querySelectorAll('[data-view-panel]')];
-    const monthPanels = [...root.querySelectorAll('[data-month-panel]')];
     const filters = [...root.querySelectorAll('[data-category-filter]')];
     const empty = root.querySelector('[data-filter-empty]');
-    const upcomingEmpty = root.querySelector('[data-upcoming-empty]');
-    let monthIndex = monthPanels.findIndex((panel) => !panel.hasAttribute('hidden'));
-    if (monthIndex < 0) monthIndex = 0;
+    let monthIndex = 0;
 
     const params = new URLSearchParams(location.search);
     const requestedShow = params.get('show');
@@ -187,6 +187,8 @@ const views = [
 
     const selectedCategories = () =>
       new Set(filters.flatMap((filter) => (filter instanceof HTMLInputElement && filter.checked ? [filter.value] : [])));
+
+    const monthPanels = () => [...root.querySelectorAll('[data-month-panel]')];
 
     const markPastUpcoming = () => {
       const today = new Date();
@@ -209,6 +211,7 @@ const views = [
         item.toggleAttribute('hidden', past || categoryOff);
       }
       if (empty instanceof HTMLElement) empty.hidden = allowed.size > 0;
+      const upcomingEmpty = root.querySelector('[data-upcoming-empty]');
       if (upcomingEmpty instanceof HTMLElement) {
         const visible = [...root.querySelectorAll('[data-upcoming-item]')].some((item) => !item.hasAttribute('hidden'));
         upcomingEmpty.hidden = visible;
@@ -225,13 +228,17 @@ const views = [
     };
 
     const showMonth = (index: number) => {
-      if (monthPanels.length === 0) return;
-      monthIndex = (index + monthPanels.length) % monthPanels.length;
-      monthPanels.forEach((panel, position) => {
+      const panelsForMonth = monthPanels();
+      if (panelsForMonth.length === 0) {
+        monthIndex = 0;
+        return;
+      }
+      monthIndex = ((index % panelsForMonth.length) + panelsForMonth.length) % panelsForMonth.length;
+      panelsForMonth.forEach((panel, position) => {
         panel.toggleAttribute('hidden', position !== monthIndex);
       });
       const label = root.querySelector('[data-month-label]');
-      const current = monthPanels[monthIndex];
+      const current = panelsForMonth[monthIndex];
       if (label && current) label.textContent = current.getAttribute('data-label') ?? '';
     };
 
@@ -248,7 +255,6 @@ const views = [
 
     for (const filter of filters) {
       filter.addEventListener('change', () => {
-        applyFilters();
         writeUrl();
       });
     }
@@ -267,11 +273,19 @@ const views = [
       showMonth(monthIndex + 1);
     });
 
+    root.addEventListener('calendar-rebuilt', () => {
+      markPastUpcoming();
+      showMonth(Math.min(monthIndex, Math.max(monthPanels().length - 1, 0)));
+      applyFilters();
+    });
+
     const requestedView = params.get('view');
     const initialView = requestedView === 'agenda' || requestedView === 'upcoming' || requestedView === 'month' ? requestedView : 'month';
-    markPastUpcoming();
     showView(initialView);
-    showMonth(monthIndex);
-    applyFilters();
+    void enhanceCalendarWithLiveEvents(root).then(() => {
+      markPastUpcoming();
+      showMonth(0);
+      applyFilters();
+    });
   }
 </script>
