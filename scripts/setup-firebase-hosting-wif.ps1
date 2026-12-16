@@ -42,8 +42,11 @@ param(
   [string] $ProviderId = 'github',
   [string] $PoolDisplayName = 'GitHub Actions',
   [string] $ProviderDisplayName = 'GitHub',
-  [string] $TrustedWorkflowName = 'Firebase Hosting',
-  [switch] $SkipGitHubVariables
+  # Path inside the repo; paired with workflow_ref (immutable file path), not the mutable workflow display name.
+  [string] $TrustedWorkflowPath = '.github/workflows/firebase-hosting.yml',
+  [switch] $SkipGitHubVariables,
+  # Emit the CEL attribute condition and exit (used by regression tests).
+  [switch] $PrintAttributeCondition
 )
 
 Set-StrictMode -Version Latest
@@ -70,30 +73,58 @@ function Test-GCloudResource {
   return ($LASTEXITCODE -eq 0)
 }
 
-Assert-Command gcloud
-if (-not $SkipGitHubVariables) {
-  Assert-Command gh
+function Get-FirebaseHostingWifAttributeCondition {
+  param(
+    [Parameter(Mandatory = $true)][string] $RepositoryId,
+    [Parameter(Mandatory = $true)][string] $OwnerId,
+    [Parameter(Mandatory = $true)][string] $Repository,
+    [Parameter(Mandatory = $true)][string] $WorkflowPath
+  )
+
+  # Prefer the shared Node builder so Linux CI and this script cannot drift.
+  $builder = Join-Path $PSScriptRoot 'wif-attribute-condition.mjs'
+  if (-not (Test-Path -LiteralPath $builder)) {
+    throw "Missing CEL builder: $builder"
+  }
+  $printed = & node $builder --print
+  if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($printed)) {
+    throw 'Failed to build WIF attribute condition via scripts/wif-attribute-condition.mjs'
+  }
+  $condition = ($printed | Select-Object -Last 1).ToString().Trim()
+
+  $expectedPrefix = "assertion.repository_id=='$RepositoryId' && assertion.repository_owner_id=='$OwnerId' && assertion.workflow_ref.startsWith('$Repository/$WorkflowPath@')"
+  if (-not $condition.StartsWith($expectedPrefix)) {
+    throw "WIF attribute condition does not match the requested repository/workflow ids.`nExpected prefix: $expectedPrefix`nActual: $condition"
+  }
+  if ($condition -notmatch ' && ') {
+    throw 'WIF attribute condition is missing && operators between CEL predicates'
+  }
+  return $condition
 }
 
 $serviceAccountEmail = "$ServiceAccountId@$ProjectId.iam.gserviceaccount.com"
 $poolResource = "projects/$ProjectNumber/locations/global/workloadIdentityPools/$PoolId"
 $providerResource = "$poolResource/providers/$ProviderId"
-# Immutable repo/owner IDs + explicit trusted workflow/events. One Hosting deploy
+# Immutable repo/owner IDs + workflow_ref + trusted events. One Hosting deploy
 # service account is shared by preview channels and live deploys — see docs/DEPLOYMENT.md.
-$attributeCondition = @(
-  "assertion.repository_id=='$GitHubRepositoryId'",
-  "assertion.repository_owner_id=='$GitHubOwnerId'",
-  "assertion.workflow=='$TrustedWorkflowName'",
-  "(",
-  "assertion.event_name=='pull_request'",
-  "||",
-  "(assertion.event_name=='push' && assertion.ref=='refs/heads/main')",
-  "||",
-  "(assertion.event_name=='workflow_dispatch' && assertion.ref=='refs/heads/main')",
-  ")"
-) -join ' '
+$attributeCondition = Get-FirebaseHostingWifAttributeCondition `
+  -RepositoryId $GitHubRepositoryId `
+  -OwnerId $GitHubOwnerId `
+  -Repository $GitHubRepository `
+  -WorkflowPath $TrustedWorkflowPath
+
+if ($PrintAttributeCondition) {
+  Write-Output $attributeCondition
+  return
+}
+
+Assert-Command gcloud
+if (-not $SkipGitHubVariables) {
+  Assert-Command gh
+}
+
 $member = "principalSet://iam.googleapis.com/$poolResource/attribute.repository_id/$GitHubRepositoryId"
-$attributeMapping = 'google.subject=assertion.sub,attribute.actor=assertion.actor,attribute.repository=assertion.repository,attribute.repository_id=assertion.repository_id,attribute.repository_owner=assertion.repository_owner,attribute.repository_owner_id=assertion.repository_owner_id,attribute.ref=assertion.ref,attribute.event_name=assertion.event_name,attribute.workflow=assertion.workflow'
+$attributeMapping = 'google.subject=assertion.sub,attribute.actor=assertion.actor,attribute.repository=assertion.repository,attribute.repository_id=assertion.repository_id,attribute.repository_owner=assertion.repository_owner,attribute.repository_owner_id=assertion.repository_owner_id,attribute.ref=assertion.ref,attribute.event_name=assertion.event_name,attribute.workflow=assertion.workflow,attribute.workflow_ref=assertion.workflow_ref'
 
 $roles = @(
   'roles/firebasehosting.admin',
@@ -117,7 +148,7 @@ Write-Host "  Hosting site:         $HostingSite"
 Write-Host "  GitHub repository:    $GitHubRepository (id $GitHubRepositoryId, owner id $GitHubOwnerId)"
 Write-Host "  Service account:      $serviceAccountEmail"
 Write-Host "  Workload Identity:    $providerResource"
-Write-Host "  Trusted workflow:     $TrustedWorkflowName"
+Write-Host "  Trusted workflow_ref: $GitHubRepository/$TrustedWorkflowPath@"
 Write-Host "  Attribute condition:  $attributeCondition"
 Write-Host '  Trust boundary:       one SA for preview + live Hosting (no second GCP project)'
 Write-Host "  IAM roles:            $($roles -join ', ')"

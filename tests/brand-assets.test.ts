@@ -6,6 +6,10 @@ import sharp from 'sharp';
 import { afterEach, describe, expect, it } from 'vitest';
 import { contrastRatio, palette } from '../src/lib/brand';
 import { generateIcons } from '../scripts/generate-icons.mjs';
+import {
+  buildFirebaseHostingWifAttributeCondition,
+  defaultWifIds,
+} from '../scripts/wif-attribute-condition.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const publicDir = path.join(root, 'public');
@@ -180,10 +184,33 @@ describe('firebase hosting prep', () => {
     expect(setup).toContain('1499321256');
     expect(setup).toContain('969214');
     expect(setup).toContain('assertion.repository_id');
-    expect(setup).toContain('assertion.workflow==');
-    expect(setup).toContain("TrustedWorkflowName = 'Firebase Hosting'");
+    expect(setup).toContain('wif-attribute-condition.mjs');
+    expect(setup).toContain("TrustedWorkflowPath = '.github/workflows/firebase-hosting.yml'");
     expect(setup).toContain('attribute.repository_id');
+    expect(setup).toContain('attribute.workflow_ref');
     expect(setup).toContain('roles/iam.workloadIdentityUser');
     expect(setup).toContain('SupportsShouldProcess');
+    expect(deployment).not.toMatch(/Preview channels need the Blaze plan/i);
+    expect(deployment).toContain('workflow_ref.startsWith');
+  });
+
+  it('builds a valid &&-joined WIF attribute condition with workflow_ref', () => {
+    const condition = buildFirebaseHostingWifAttributeCondition();
+    const expected =
+      `assertion.repository_id=='${defaultWifIds.repositoryId}' && ` +
+      `assertion.repository_owner_id=='${defaultWifIds.ownerId}' && ` +
+      `assertion.workflow_ref.startsWith('${defaultWifIds.repository}/${defaultWifIds.workflowPath}@') && ` +
+      "(assertion.event_name=='pull_request' || (assertion.event_name=='push' && assertion.ref=='refs/heads/main') || (assertion.event_name=='workflow_dispatch' && assertion.ref=='refs/heads/main'))";
+
+    expect(condition).toBe(expected);
+    expect(condition).not.toMatch(/assertion\.\w+=='[^']+' assertion\./);
+    expect(condition).not.toContain("assertion.workflow=='");
+    expect(condition).toContain(' && assertion.repository_owner_id==');
+    expect(condition).toContain(' && assertion.workflow_ref.startsWith');
+    expect(condition).toContain(' && (assertion.event_name==');
+
+    const setup = readFileSync(path.join(root, 'scripts', 'setup-firebase-hosting-wif.ps1'), 'utf8');
+    expect(setup).toContain('wif-attribute-condition.mjs');
+    expect(setup).toContain('missing && operators');
   });
 });

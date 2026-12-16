@@ -54,10 +54,11 @@ Preview channels and the live channel use the **same** Google service account in
 That means anyone who can run the trusted `Firebase Hosting` workflow with a successful WIF exchange can deploy either a preview channel or the live site if they can change the workflow commands. Mitigations in place now:
 
 1. OIDC attribute condition limited to immutable GitHub repository id `1499321256` and owner id `969214`
-2. Condition requires `assertion.workflow=='Firebase Hosting'`
+2. Condition requires `assertion.workflow_ref.startsWith('hyperfocus/1907.fyi/.github/workflows/firebase-hosting.yml@')` (file path + ref, not the mutable workflow display name)
 3. Condition allows only `pull_request`, or `push`/`workflow_dispatch` on `refs/heads/main`
-4. Workflow job `if` conditions still block forks and require WIF variables
-5. Production concurrency serializes live deploys
+4. Top-level CEL predicates are joined with `&&` (validated by tests via `-PrintAttributeCondition`)
+5. Workflow job `if` conditions still block forks and require WIF variables
+6. Production concurrency serializes live deploys
 
 Treat merge access to `main` (and the ability to change `.github/workflows/firebase-hosting.yml`) as production deploy access. Split preview vs production identities only when a later increment introduces a second service account in this same project—not a second GCP project.
 
@@ -70,7 +71,7 @@ Do **not** run these steps from an automated contributor session without explici
 1. Firebase project `fyi-7fa4a` (number `314903008502`) exists with classic Hosting site `fyi-7fa4a`.
 2. Local `gcloud` is authenticated with permission to administer that project.
 3. Local `gh` is authenticated with admin access to `hyperfocus/1907.fyi` (unless you will set GitHub variables by hand).
-4. Preview channels need the Blaze plan. Spark can serve the live site but will not create pull-request previews.
+4. Preview channels are a Firebase Hosting feature and do **not** require upgrading to Blaze by themselves ([manage hosting resources](https://firebase.google.com/docs/hosting/manage-hosting-resources), [test/preview/deploy](https://firebase.google.com/docs/hosting/test-preview-deploy)). Stay on Spark unless Hosting storage or transfer exceeds the no-cost quotas described in [Hosting usage and pricing](https://firebase.google.com/docs/hosting/usage-quotas-pricing).
 
 ### Dry run
 
@@ -94,7 +95,7 @@ The script is idempotent. It:
 2. Enables IAM, STS, Resource Manager, Firebase, and Firebase Hosting APIs
 3. Creates (or reuses) service account `firebase-hosting-deploy@fyi-7fa4a.iam.gserviceaccount.com`
 4. Grants `roles/firebasehosting.admin`, `roles/serviceusage.serviceUsageConsumer`, and `roles/firebase.viewer`
-5. Creates (or updates) Workload Identity Pool `github-actions` and OIDC provider `github` with the hardened attribute condition above
+5. Creates (or updates) Workload Identity Pool `github-actions` and OIDC provider `github` with the hardened `&&`-joined attribute condition above (`workflow_ref` + immutable ids + trusted events)
 6. Binds `principalSet` for `attribute.repository_id/1499321256` as `roles/iam.workloadIdentityUser` on the deploy service account
 7. Sets GitHub repository variables:
    - `GCP_WORKLOAD_IDENTITY_PROVIDER` — `projects/314903008502/locations/global/workloadIdentityPools/github-actions/providers/github`
