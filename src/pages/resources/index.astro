@@ -1,0 +1,58 @@
+---
+import EmptyState from '../../components/EmptyState.astro';
+import SectionLayout from '../../layouts/SectionLayout.astro';
+import { getResources } from '../../lib/content';
+import { formatDate } from '../../lib/dates';
+import { resourceGroups } from '../../lib/site';
+
+const resources = await getResources();
+---
+
+<SectionLayout
+  title="Resource Center"
+  description="Links to official documents and public legal references. This site does not reprint the General Laws, handbooks, or copyrighted procedure manuals."
+  crumbs={[
+    { label: 'Home', href: '/' },
+    { label: 'Resources' },
+  ]}
+  section="Resource Center"
+>
+  <div class="grid gap-8">
+    {
+      resourceGroups.map((group) => {
+        const items = resources.filter((resource) => resource.entry.data.category === group.id);
+        return (
+          <section id={group.id} aria-labelledby={`resource-${group.id}`} class="scroll-mt-24">
+            <h2 id={`resource-${group.id}`} class="font-serif text-3xl text-navy-900 dark:text-fog">
+              {group.title}
+            </h2>
+            {items.length === 0 ? (
+              <p class="mt-3 text-muted dark:text-mist">{group.empty}</p>
+            ) : (
+              <ul class="mt-4 grid gap-3">
+                {items.map((resource) => (
+                  <li>
+                    <a class="block rounded-2xl border border-line bg-cream p-4 no-underline dark:border-line-dark dark:bg-night-2" href={resource.href}>
+                      <span class="font-serif text-2xl text-navy-900 dark:text-fog">{resource.entry.data.title}</span>
+                      <span class="mt-1 block text-muted dark:text-mist">{resource.entry.data.description}</span>
+                      {resource.entry.data.verifiedDate && (
+                        <span class="mt-2 block text-sm">Verified {formatDate(resource.entry.data.verifiedDate)}</span>
+                      )}
+                      {resource.entry.data.draft && <span class="mt-2 block text-sm font-bold text-copper">Draft</span>}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        );
+      })
+    }
+  </div>
+  <div class="mt-8">
+    <EmptyState
+      title="Local documents stay offline until they are verified"
+      text="Lodge bylaws, forms, and officer handbooks are not published from memory or from an unofficial copy. When an official file is available, it will be linked and dated."
+    />
+  </div>
+</SectionLayout>

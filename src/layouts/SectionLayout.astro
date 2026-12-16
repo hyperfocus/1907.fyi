@@ -1,0 +1,29 @@
+---
+import Breadcrumbs from '../components/Breadcrumbs.astro';
+import BaseLayout from './BaseLayout.astro';
+
+interface Crumb {
+  label: string;
+  href?: string;
+}
+
+interface Props {
+  title: string;
+  description: string;
+  crumbs: Crumb[];
+  section?: string;
+}
+
+const { title, description, crumbs, section } = Astro.props;
+---
+
+<BaseLayout title={title} description={description} section={section}>
+  <Breadcrumbs items={crumbs} />
+  <header class="max-w-3xl">
+    <h1 class="font-serif text-4xl leading-tight text-navy-900 sm:text-5xl dark:text-fog">{title}</h1>
+    <p class="mt-4 text-lg text-muted dark:text-mist">{description}</p>
+  </header>
+  <div class="mt-8">
+    <slot />
+  </div>
+</BaseLayout>

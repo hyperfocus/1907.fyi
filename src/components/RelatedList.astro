@@ -1,0 +1,33 @@
+---
+interface Item {
+  href: string;
+  title: string;
+  description: string;
+}
+
+interface Props {
+  items: Item[];
+  title?: string;
+  headingId?: string;
+}
+
+const { items, title = 'Related', headingId = 'related-title' } = Astro.props;
+---
+
+{
+  items.length > 0 && (
+    <section class="mt-10" aria-labelledby={headingId}>
+      <h2 id={headingId} class="font-serif text-2xl text-navy-900 dark:text-fog">{title}</h2>
+      <ul class="mt-4 grid gap-3">
+        {items.map((item) => (
+          <li>
+            <a class="block rounded-2xl border border-line bg-cream p-4 no-underline dark:border-line-dark dark:bg-night-2" href={item.href}>
+              <span class="font-serif text-xl text-navy-900 dark:text-fog">{item.title}</span>
+              <span class="mt-1 block text-muted dark:text-mist">{item.description}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}

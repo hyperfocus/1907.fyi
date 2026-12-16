@@ -1,0 +1,64 @@
+# Architecture
+
+1907.fyi is a static site. The browser is the client. There is no application server, database, or member account.
+
+## Stack
+
+- Astro 7.3.8 renders pages at build time. Astro 7.4 and later require Node.js 22.22 or newer. This project stays on 7.3.8 so it builds on Node 22.12 and above, including the 22.16 environment used while it was created. Upgrade Astro and Node together.
+- TypeScript, checked with `astro check`.
+- Tailwind CSS 4, configured in `src/styles/global.css`.
+- Content collections in `src/content.config.ts`, with Zod schemas in `src/lib/schemas.ts`.
+- Pagefind indexes `dist/` after `astro build`. Search runs in the browser.
+- A hand-written service worker in `public/sw.js` provides the installable app shell and offline fallback.
+- Vitest covers rules that do not need a browser. `scripts/validate-links.mjs` checks the built HTML.
+- GitHub Actions runs those checks. Classic Firebase Hosting config is ready and unused. See [DEPLOYMENT.md](DEPLOYMENT.md).
+
+Fonts are Source Sans 3 and Source Serif 4, self-hosted through Fontsource so the public site does not depend on a third-party font host. The wordmark is `src/assets/brand/wordmark.svg`, a temporary pine-and-river mark. Replace that file. It is not a Moose emblem.
+
+Color roles live in `src/styles/global.css` and `src/lib/brand.ts`. Text and interface pairs are checked against WCAG AA. Brand amber and river blue are not used as small text on the sand background, because those pairs do not pass.
+
+## Content and publication
+
+Components do not contain lodge rules. Rules, notices, and resource descriptions are Markdown files with typed front matter.
+
+`isVisible()` in `src/lib/publish.ts` drops drafts when `import.meta.env.PROD` is true. Dynamic routes call that helper, so draft URLs are not generated, not listed, and not indexed by Pagefind. In development, drafts render with a banner so editors can read them.
+
+Schemas reject a published entry that has no `verifiedDate`. They also reject a published external-authority article, official announcement, event, or resource that has no source URL. Tests repeat that check on disk so a schema bypass is still caught.
+
+Dates are `YYYY-MM-DD` strings. They are formatted in local calendar arithmetic so a date does not slip backward by a day in United States time zones.
+
+## Freshness and the service worker
+
+Governance pages go stale if a cache is allowed to win. The service worker uses **network-first** for document navigations, with a four-second timeout and then a cached copy. If neither is available, it serves `/offline/`, a self-contained page that does not depend on hashed CSS.
+
+Hashed files under `/_astro/` are cache-first. The Pagefind index and `sw.js` are network-first. Other static files use stale-while-revalidate.
+
+`CACHE_VERSION` namespaces those caches. Activating a new worker deletes caches from older versions. The update banner appears when a new worker is installed and a previous one was already controlling the page. It asks the member to refresh. It does not reload the page by itself.
+
+The service worker is registered only in production builds, so `npm run dev` is not cached.
+
+Firebase Hosting, when it is used, sends `Cache-Control: no-cache` for HTML and the service worker, and a long immutable cache for `/_astro/**`. That matches the worker: online readers revalidate documents; fingerprinted assets can stay cached.
+
+## URLs and metadata
+
+`trailingSlash` is `always`, matching Firebase’s `trailingSlash: true`. Article URLs follow the section: `/learn/…/`, `/meetings/…/`, `/elections/…/`, `/get-involved/…/`, `/about/…/`, plus `/updates/…/`, `/calendar/…/`, `/volunteer/…/`, and `/resources/…/`.
+
+Each page sets a title, description, canonical URL, Open Graph tags, and a WebSite or Article JSON-LD object. `@astrojs/sitemap` writes the sitemap from the built routes and omits `/offline/`. The 404 page is `noindex`.
+
+## Search
+
+Pagefind is the production search engine. The dev server and a failed Pagefind load fall back to a title-and-description list embedded in the search page. That list is built from the same visibility rules as the rest of the site, so production HTML does not include draft titles.
+
+## Calendar and volunteers
+
+The calendar is one list built at build time from two collections. Events use the categories official lodge business, social, volunteer, and committee. Volunteer requests are a separate collection and are added to that list as the volunteer category, including each date of a weekly or monthly series. A volunteer page does not require a committee seat.
+
+Official listings are the `official` category. The page says they are read-only for members and shows the source. `canEditOfficialListing()` in `src/lib/access.ts` is false for every role because `persistenceAvailable()` is false. The permission table still records that website administrators and authorized event publishers will be the roles allowed to create, change, or cancel a published official listing once accounts exist. Volunteer organizers and participating members are the other two roles.
+
+Demonstration content is published on purpose so the month, agenda, and upcoming views can be tried. It is labeled in the schema, on the page, and in the demonstration ICS file. The lodge ICS file omits it. Confirmed volunteer counts on demonstrations are required to be zero. Sign-up, cancellation, and member-request forms call `preventDefault` and show a sentence from `src/lib/coordination.ts` that says nothing was recorded. They do not write `localStorage`, and they do not add calendar attendees.
+
+Interfaces in `src/lib/coordination.ts` reserve shapes for a later request queue, sign-up, hour entry, and reminder preference. The organizer page at `/volunteer/dashboard/` renders the current listings and states that approval, reminders, and hours are not connected.
+
+## What this design refuses
+
+A database would imply member data this site should not hold. Authentication would imply an official membership system. Rendering rules from memory would imply certainty the editors do not have. Those are product decisions, not missing features. See [ROADMAP.md](../ROADMAP.md) for the content that should be added once it can be sourced.

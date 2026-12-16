@@ -1,0 +1,123 @@
+---
+import { render } from 'astro:content';
+import RelatedList from '../../components/RelatedList.astro';
+import SharePage from '../../components/SharePage.astro';
+import Sources from '../../components/Sources.astro';
+import DocumentLayout from '../../layouts/DocumentLayout.astro';
+import { canEditOfficialListing } from '../../lib/access';
+import { repeatSummary } from '../../lib/calendar';
+import { getEvent, getEvents, getVolunteers } from '../../lib/content';
+import { formatDate, formatWhen } from '../../lib/dates';
+import { freshnessNote } from '../../lib/freshness';
+import { eventCategoryLabels } from '../../lib/site';
+
+export async function getStaticPaths() {
+  const events = await getEvents();
+  return events.map((event) => ({ params: { slug: event.slug } }));
+}
+
+const event = await getEvent(Astro.params.slug);
+if (!event) throw new Error(`Missing event: ${Astro.params.slug}`);
+const data = event.entry.data;
+const { Content, headings } = await render(event.entry);
+const official = data.category === 'official';
+const editable = canEditOfficialListing();
+const cadence = repeatSummary(data.repeats, data.repeatUntil);
+const relatedVolunteers = (await getVolunteers()).filter((item) => item.entry.data.relatedEvent === event.slug);
+const others = (await getEvents())
+  .filter((item) => item.slug !== event.slug)
+  .slice(0, 3)
+  .map((item) => ({ href: item.href, title: item.entry.data.title, description: item.entry.data.description }));
+const shareNote = data.demonstration
+  ? 'Demonstration page. This is not a lodge event and not a volunteer commitment.'
+  : data.description;
+---
+
+<DocumentLayout
+  title={data.title}
+  description={data.description}
+  crumbs={[
+    { label: 'Home', href: '/' },
+    { label: 'Calendar', href: '/calendar/' },
+    { label: data.title },
+  ]}
+  section="Calendar"
+  draft={data.draft}
+  author={data.author}
+  pubDate={data.pubDate}
+  updatedDate={data.updatedDate}
+  verifiedDate={data.verifiedDate}
+  freshness={
+    data.demonstration
+      ? `Marked as a demonstration on ${data.verifiedDate ? formatDate(data.verifiedDate) : 'an unverified date'}. The date on this page is sample data, not a date confirmed from a lodge notice.`
+      : data.verifiedDate
+        ? `Last verified ${formatDate(data.verifiedDate)}. This date is published only because the sources below support it.`
+        : freshnessNote(undefined, undefined)
+  }
+  headings={headings}
+  kicker={eventCategoryLabels[data.category]}
+>
+  {
+    data.demonstration && (
+      <p class="callout callout-verify">
+        Demonstration. This date is not a lodge event. Nothing on this page is a volunteer commitment.
+      </p>
+    )
+  }
+  {
+    official && (
+      <p class="callout">
+        Official lodge business. Members can read this listing. Only an authorized event publisher can create, change, or cancel
+        a published official listing. You are not signed in, and that permission is not turned on.
+      </p>
+    )
+  }
+  <p>
+    <strong>When:</strong> {formatWhen(data.startDate, data.startTime, data.endDate, data.endTime)}
+    {cadence ? ` ${cadence}` : ''}
+  </p>
+  {
+    data.location && (
+      <p>
+        <strong>Where:</strong> {data.location}
+      </p>
+    )
+  }
+  <Content />
+  {
+    official && (
+      <div class="no-print">
+        <p>
+          These controls stay disabled.
+          {editable ? ' A publisher session would still need a place to save.' : ' There is no publisher session, and there is no place to save.'}
+        </p>
+        <div class="mt-3 flex flex-wrap gap-3">
+          <button type="button" class="inline-flex min-h-12 items-center rounded-xl border border-line px-4 font-bold opacity-60 dark:border-line-dark" disabled>
+            Change listing
+          </button>
+          <button type="button" class="inline-flex min-h-12 items-center rounded-xl border border-line px-4 font-bold opacity-60 dark:border-line-dark" disabled>
+            Cancel listing
+          </button>
+        </div>
+      </div>
+    )
+  }
+  <Fragment slot="after">
+    {
+      relatedVolunteers.length > 0 && (
+        <RelatedList
+          title="Volunteer opportunities"
+          headingId="related-volunteer-title"
+          items={relatedVolunteers.map((item) => ({
+            href: item.href,
+            title: item.entry.data.title,
+            description: item.entry.data.description,
+          }))}
+        />
+      )
+    }
+    <SharePage note={shareNote} />
+    <Sources sources={data.sources} />
+    <RelatedList items={others} />
+  </Fragment>
+</DocumentLayout>

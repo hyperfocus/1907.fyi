@@ -1,0 +1,54 @@
+---
+interface Props {
+  note: string;
+}
+
+const { note } = Astro.props;
+---
+
+<div class="no-print mt-6">
+  <button
+    type="button"
+    class="inline-flex min-h-12 items-center rounded-xl border border-line bg-cream px-4 font-bold dark:border-line-dark dark:bg-night-2"
+    data-share-page
+    data-share-text={note}
+  >
+    Share this page
+  </button>
+  <p class="mt-3 text-muted dark:text-mist" data-share-status hidden>{note}</p>
+</div>
+
+<script>
+  document.querySelectorAll('[data-share-page]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const url = location.href;
+      const title = document.title;
+      const noteText = button.getAttribute('data-share-text') ?? '';
+      const status = button.parentElement?.querySelector('[data-share-status]');
+      const show = (text: string) => {
+        if (status instanceof HTMLElement) {
+          status.hidden = false;
+          status.textContent = text;
+        }
+      };
+      if (typeof navigator.share === 'function') {
+        try {
+          await navigator.share({ title, url, text: noteText });
+          show('The share sheet closed. This site did not post for you.');
+          return;
+        } catch (error) {
+          if (error instanceof DOMException && error.name === 'AbortError') {
+            show('Share cancelled. Nothing was posted.');
+            return;
+          }
+        }
+      }
+      try {
+        await navigator.clipboard.writeText(`${title} ${url}`);
+        show('Link copied. This does not post to a social network.');
+      } catch {
+        show(`Copy the address from the browser bar. Nothing was posted. ${url}`);
+      }
+    });
+  });
+</script>

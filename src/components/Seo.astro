@@ -1,0 +1,70 @@
+---
+import { site } from '../lib/site';
+
+interface Props {
+  title: string;
+  description: string;
+  fullTitle?: boolean;
+  type?: 'website' | 'article';
+  published?: string;
+  updated?: string;
+  noindex?: boolean;
+  section?: string;
+  image?: string;
+}
+
+const {
+  title,
+  description,
+  fullTitle = false,
+  type = 'website',
+  published,
+  updated,
+  noindex = false,
+  section,
+  image = '/og.png',
+} = Astro.props;
+
+const documentTitle = fullTitle ? title : `${title} · ${site.name}`;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+const imageUrl = new URL(image, Astro.site);
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': type === 'article' ? 'Article' : 'WebSite',
+  name: type === 'article' ? title : site.name,
+  headline: type === 'article' ? title : undefined,
+  description,
+  url: canonical.href,
+  datePublished: published,
+  dateModified: updated ?? published,
+  author: type === 'article' ? { '@type': 'Organization', name: '1907.fyi Editors' } : undefined,
+  publisher: { '@type': 'Organization', name: site.name, url: site.url },
+  potentialAction:
+    type === 'website'
+      ? {
+          '@type': 'SearchAction',
+          target: `${site.url}/search/?q={search_term_string}`,
+          'query-input': 'required name=search_term_string',
+        }
+      : undefined,
+};
+const json = JSON.stringify(jsonLd).replace(/</g, '\\u003c');
+---
+
+<title>{documentTitle}</title>
+<meta name="description" content={description} />
+<link rel="canonical" href={canonical.href} />
+{noindex && <meta name="robots" content="noindex" />}
+{section && <meta data-pagefind-filter={`section:${section}`} />}
+<meta property="og:site_name" content={site.name} />
+<meta property="og:title" content={documentTitle} />
+<meta property="og:description" content={description} />
+<meta property="og:type" content={type === 'article' ? 'article' : 'website'} />
+<meta property="og:url" content={canonical.href} />
+<meta property="og:image" content={imageUrl.href} />
+<meta property="og:locale" content={site.locale} />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content={documentTitle} />
+<meta name="twitter:description" content={description} />
+<meta name="twitter:image" content={imageUrl.href} />
+<script type="application/ld+json" set:html={json} />

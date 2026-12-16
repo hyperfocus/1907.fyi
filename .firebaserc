@@ -1,0 +1,5 @@
+{
+  "projects": {
+    "default": "set-firebase-project-id"
+  }
+}

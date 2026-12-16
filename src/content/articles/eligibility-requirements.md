@@ -1,0 +1,38 @@
+---
+title: Eligibility requirements
+description: A draft outline of who may run or serve. It states no eligibility rule.
+section: elections
+category: elections
+tags:
+  - draft
+pubDate: "2026-12-16"
+updatedDate: "2026-12-16"
+author: 1907.fyi Editors
+draft: true
+authority: moose-international
+featured: false
+sources: []
+related: []
+---
+
+**Draft template.** This page is not published. It does not state a lodge requirement.
+
+## Purpose
+
+Eligibility to be nominated and to serve, after the rules are checked.
+
+## Questions a reviewer must answer from a source
+
+- Membership status or tenure requirements in the General Laws.
+- Any stricter lodge bylaw.
+- Any disqualification the official text actually states.
+
+## Before this page can be published
+
+- Open the official document. Do not write from memory.
+- Add a source with a URL for every outside authority the page uses.
+- Separate Moose International requirements, parliamentary procedure, New Jersey law, lodge bylaws, and recommendations.
+- Set `verifiedDate` and change `draft` to `false`.
+- Do not add section numbers, page numbers, quorum figures, election dates, or local deadlines that are not copied from the document you have open.
+
+Slug: `eligibility-requirements`

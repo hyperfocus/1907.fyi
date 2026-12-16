@@ -1,0 +1,140 @@
+---
+import '../styles/global.css';
+import BottomNav from '../components/BottomNav.astro';
+import Footer from '../components/Footer.astro';
+import Header from '../components/Header.astro';
+import Seo from '../components/Seo.astro';
+import UpdateBanner from '../components/UpdateBanner.astro';
+
+interface Props {
+  title: string;
+  description: string;
+  fullTitle?: boolean;
+  type?: 'website' | 'article';
+  published?: string;
+  updated?: string;
+  noindex?: boolean;
+  section?: string;
+}
+
+const props = Astro.props;
+---
+
+<!doctype html>
+<html lang="en" data-theme="system">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <script is:inline>
+      (function () {
+        const key = 'theme';
+        function resolve(mode) {
+          if (mode === 'light' || mode === 'dark') return mode;
+          return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        function apply(mode) {
+          const resolved = resolve(mode);
+          document.documentElement.dataset.theme = mode;
+          document.documentElement.classList.toggle('dark', resolved === 'dark');
+          document.documentElement.style.colorScheme = resolved;
+          const meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', resolved === 'dark' ? '#1f2933' : '#16324f');
+        }
+        const stored = localStorage.getItem(key);
+        const mode = stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system';
+        apply(mode);
+        window.__1907ApplyTheme = apply;
+        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+          if ((document.documentElement.dataset.theme || 'system') === 'system') apply('system');
+        });
+      })();
+    </script>
+    <Seo {...props} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#16324f" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="1907.fyi" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  </head>
+  <body class="min-h-dvh bg-paper text-ink dark:bg-night dark:text-fog" data-pagefind-ignore={props.noindex ? 'all' : undefined}>
+    <Header />
+    <UpdateBanner />
+    <main id="main" class="shell py-6 pb-28 lg:pb-12" data-pagefind-body>
+      <slot />
+    </main>
+    <Footer />
+    <BottomNav />
+    <script is:inline>
+      (function () {
+        function label(mode) {
+          if (mode === 'light') return 'Color theme: light. Activate to use dark.';
+          if (mode === 'dark') return 'Color theme: dark. Activate to use the system setting.';
+          return 'Color theme: system. Activate to use light.';
+        }
+        function syncTheme() {
+          const mode = document.documentElement.dataset.theme || 'system';
+          document.querySelectorAll('[data-theme-toggle]').forEach(function (button) {
+            button.setAttribute('aria-label', label(mode));
+          });
+        }
+        syncTheme();
+        document.addEventListener('click', function (event) {
+          const target = event.target;
+          if (!(target instanceof Element)) return;
+          const button = target.closest('[data-theme-toggle]');
+          if (!button) return;
+          const order = ['system', 'light', 'dark'];
+          const current = document.documentElement.dataset.theme || 'system';
+          const next = order[(order.indexOf(current) + 1) % order.length];
+          localStorage.setItem('theme', next);
+          window.__1907ApplyTheme(next);
+          syncTheme();
+        });
+        const opener = document.getElementById('open-more');
+        const dialog = document.getElementById('more-menu');
+        if (opener && dialog && typeof dialog.showModal === 'function') {
+          opener.addEventListener('click', function () {
+            dialog.showModal();
+          });
+        }
+        const refresh = document.getElementById('update-refresh');
+        if (refresh) {
+          refresh.addEventListener('click', function () {
+            window.location.reload();
+          });
+        }
+        document.querySelectorAll('[data-print]').forEach(function (button) {
+          button.addEventListener('click', function () {
+            window.print();
+          });
+        });
+      })();
+    </script>
+    {
+      import.meta.env.PROD && (
+        <script is:inline>
+          if ('serviceWorker' in navigator) {
+            window.addEventListener('load', function () {
+              navigator.serviceWorker.register('/sw.js').then(function (registration) {
+                registration.addEventListener('updatefound', function () {
+                  const worker = registration.installing;
+                  if (!worker) return;
+                  worker.addEventListener('statechange', function () {
+                    if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+                      const banner = document.getElementById('update-banner');
+                      if (banner) banner.hidden = false;
+                    }
+                  });
+                });
+              });
+            });
+          }
+        </script>
+      )
+    }
+  </body>
+</html>

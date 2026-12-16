@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://1907.fyi/sitemap-index.xml

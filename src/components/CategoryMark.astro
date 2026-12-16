@@ -1,0 +1,15 @@
+---
+import type { EventCategory } from '../lib/schemas';
+import { eventCategoryLabels } from '../lib/site';
+
+interface Props {
+  category: EventCategory;
+}
+
+const { category } = Astro.props;
+---
+
+<span class:list={['inline-flex items-center gap-2 font-bold', `cat-${category}`]}>
+  <span class:list={['cat-shape', `cat-shape-${category}`]} aria-hidden="true"></span>
+  <span>{eventCategoryLabels[category]}</span>
+</span>

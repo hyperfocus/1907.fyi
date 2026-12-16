@@ -1,0 +1,15 @@
+---
+import { authorityInfo } from '../lib/authority';
+import type { AuthorityLevel } from '../lib/schemas';
+
+interface Props {
+  level: AuthorityLevel;
+}
+
+const { level } = Astro.props;
+const info = authorityInfo[level];
+---
+
+<span class="inline-flex min-h-8 items-center rounded-full border border-line bg-paper-2 px-3 py-1 text-sm font-bold text-navy-900 dark:border-line-dark dark:bg-night-3 dark:text-fog">
+  {info.shortLabel}
+</span>

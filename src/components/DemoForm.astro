@@ -1,0 +1,60 @@
+---
+import { describeCancellationAttempt, describeRequestAttempt, describeSignupAttempt } from '../lib/coordination';
+import { volunteerKinds } from '../lib/schemas';
+import { volunteerKindLabels } from '../lib/site';
+
+interface Props {
+  intent: 'signup' | 'cancel' | 'request';
+}
+
+const { intent } = Astro.props;
+const result =
+  intent === 'signup' ? describeSignupAttempt() : intent === 'cancel' ? describeCancellationAttempt() : describeRequestAttempt();
+const heading =
+  intent === 'signup' ? 'Preview a sign-up' : intent === 'cancel' ? 'Preview a cancellation' : 'Preview a member request';
+const button =
+  intent === 'signup' ? 'Preview sign-up' : intent === 'cancel' ? 'Preview cancellation' : 'Preview request';
+---
+
+<form id={`${intent}-demo`} class="no-print mt-8 rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2" action={`#${intent}-demo`} method="get" data-demo-form>
+  <h2 class="font-serif text-2xl text-navy-900 dark:text-fog">{heading}</h2>
+  <p class="mt-2">
+    This form is a demonstration. It is not sent to the lodge. It does not create a listing, a reminder, or a volunteer commitment.
+  </p>
+  {
+    intent === 'request' && (
+      <div class="mt-4 grid gap-3">
+        <label class="grid gap-1 font-bold">
+          Title
+          <input class="min-h-12 rounded-xl border border-line bg-paper px-3 font-normal dark:border-line-dark dark:bg-night" autocomplete="off" />
+        </label>
+        <label class="grid gap-1 font-bold">
+          Date
+          <input class="min-h-12 rounded-xl border border-line bg-paper px-3 font-normal dark:border-line-dark dark:bg-night" type="date" autocomplete="off" />
+        </label>
+        <label class="grid gap-1 font-bold">
+          Kind of help
+          <select class="min-h-12 rounded-xl border border-line bg-paper px-3 font-normal dark:border-line-dark dark:bg-night">
+            {volunteerKinds.map((kind) => (
+              <option>{volunteerKindLabels[kind]}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+    )
+  }
+  <button type="submit" class="mt-4 inline-flex min-h-12 items-center rounded-xl bg-navy-800 px-4 font-bold text-white dark:bg-sand dark:text-navy-950">
+    {button}
+  </button>
+  <p class="mt-3 font-bold" data-demo-result hidden>{result.message}</p>
+</form>
+
+<script>
+  document.querySelectorAll('[data-demo-form]').forEach((form) => {
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const message = form.querySelector('[data-demo-result]');
+      if (message instanceof HTMLElement) message.hidden = false;
+    });
+  });
+</script>

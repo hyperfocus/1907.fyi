@@ -1,0 +1,65 @@
+---
+import { render } from 'astro:content';
+import DocumentLayout from '../layouts/DocumentLayout.astro';
+import AuthorityBadge from './AuthorityBadge.astro';
+import RelatedList from './RelatedList.astro';
+import Sources from './Sources.astro';
+import { getArticles, type ArticleItem } from '../lib/content';
+import { freshnessNote } from '../lib/freshness';
+import { sectionMeta } from '../lib/site';
+
+interface Props {
+  article: ArticleItem;
+}
+
+const { article } = Astro.props;
+const data = article.entry.data;
+const section = sectionMeta[data.section];
+const { Content, headings } = await render(article.entry);
+const all = await getArticles();
+const related = data.related.flatMap((slug) => {
+  const match = all.find((item) => item.slug === slug);
+  if (!match) return [];
+  return [{ href: match.href, title: match.entry.data.title, description: match.entry.data.description }];
+});
+---
+
+<DocumentLayout
+  title={data.title}
+  description={data.description}
+  crumbs={[
+    { label: 'Home', href: '/' },
+    { label: section.label, href: section.href },
+    { label: data.title },
+  ]}
+  section={section.label}
+  draft={data.draft}
+  authority={data.authority}
+  author={data.author}
+  pubDate={data.pubDate}
+  updatedDate={data.updatedDate}
+  verifiedDate={data.verifiedDate}
+  freshness={freshnessNote(data.authority, data.verifiedDate)}
+  headings={headings}
+>
+  <Content />
+  <Fragment slot="after">
+    {
+      data.authorityNotes.length > 0 && (
+        <section class="mt-10" aria-labelledby="labels-title">
+          <h2 id="labels-title" class="font-serif text-2xl text-navy-900 dark:text-fog">Other labels on this page</h2>
+          <ul class="mt-4 grid gap-3">
+            {data.authorityNotes.map((note) => (
+              <li class="rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2">
+                <AuthorityBadge level={note.level} />
+                <p class="mt-2">{note.summary}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )
+    }
+    <Sources sources={data.sources} />
+    <RelatedList items={related} />
+  </Fragment>
+</DocumentLayout>

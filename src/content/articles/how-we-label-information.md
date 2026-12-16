@@ -1,0 +1,55 @@
+---
+title: How this site labels information
+description: How to tell a Moose International requirement, a parliamentary practice, New Jersey law, a lodge bylaw, and a recommendation apart.
+section: learning
+category: orientation
+tags:
+  - labels
+  - authority
+  - editorial
+pubDate: "2026-12-16"
+updatedDate: "2026-12-16"
+verifiedDate: "2026-12-16"
+author: 1907.fyi Editors
+draft: false
+authority: site-editorial
+featured: true
+related:
+  - how-to-use-this-site
+  - editorial-standards
+  - frequently-asked-questions
+---
+
+Every educational page on 1907.fyi carries a label. The label tells you what kind of statement you are reading. It does not make the statement official, and it does not replace the document it points to.
+
+## The labels
+
+**Moose International requirement.** The point comes from the current General Laws or another official Moose International document. This site links to that document. It does not retype the book.
+
+**Parliamentary procedure.** The point comes from the parliamentary authority the organization has adopted. Confirm that authority in the current General Laws before you rely on a procedure page.
+
+**New Jersey law.** The point comes from a New Jersey statute or from official state guidance. Whether it applies to the lodge depends on how the lodge is organized and on the facts. This site will not decide that for you.
+
+**Depends on lodge bylaws.** The point can be changed by the lodge’s own bylaws or house rules. Confirm the current adopted text. An old photocopy is not enough.
+
+**Recommended practice.** The editors think the step is useful. It is not a rule unless an official source says so.
+
+**About this website.** The page explains 1907.fyi. It is not a lodge rule and it is not a Moose International requirement.
+
+A page can carry more than one label when a single topic mixes those sources. Each extra label says, in plain language, which part of the page it covers.
+
+## What a label is not
+
+A label is not a citation by itself. Published pages that rely on an outside authority also list the source, with a link, and a date when an editor last checked it.
+
+<aside class="callout callout-verify">
+  <p><strong>Example of a label, not a lodge rule.</strong> If a future article says members must be told about a meeting a certain number of days ahead, the page will name the document that number comes from and link to it. Until an editor has opened that document, the article stays in draft and does not appear on the public site.</p>
+</aside>
+
+## Drafts stay off the public site
+
+Unverified pages remain drafts. The production build omits them. You will not find them in search, in the sitemap, or in the section lists on the public site. Editors can still open drafts while working on the site locally, and those copies are marked as drafts.
+
+## When something changes
+
+Laws, bylaws, and notices change. The “Last verified” date is the day an editor last compared the page with the sources listed on it. If that date is old, treat the page as a starting point and read the source.

@@ -1,0 +1,37 @@
+---
+interface Source {
+  title: string;
+  url?: string;
+  publisher?: string;
+  note?: string;
+}
+
+interface Props {
+  sources: Source[];
+}
+
+const { sources } = Astro.props;
+---
+
+{
+  sources.length > 0 && (
+    <section class="mt-10 border-t border-line pt-6 dark:border-line-dark" aria-labelledby="sources-title">
+      <h2 id="sources-title" class="font-serif text-2xl text-navy-900 dark:text-fog">Sources</h2>
+      <ul class="mt-4 grid gap-3">
+        {sources.map((source) => (
+          <li class="rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2">
+            {source.url ? (
+              <a class="font-bold text-navy-800 underline underline-offset-4 dark:text-sand" href={source.url}>
+                {source.title}
+              </a>
+            ) : (
+              <p class="font-bold">{source.title}</p>
+            )}
+            {source.publisher && <p class="mt-1 text-sm text-muted dark:text-mist">{source.publisher}</p>}
+            {source.note && <p class="mt-2 text-muted dark:text-mist">{source.note}</p>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}

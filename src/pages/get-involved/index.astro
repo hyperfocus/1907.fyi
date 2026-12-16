@@ -1,0 +1,32 @@
+---
+import TopicList from '../../components/TopicList.astro';
+import SectionLayout from '../../layouts/SectionLayout.astro';
+import { getArticlesBySection } from '../../lib/content';
+import { involvementTopics, sectionMeta } from '../../lib/site';
+
+const articles = await getArticlesBySection('get-involved');
+const meta = sectionMeta['get-involved'];
+---
+
+<SectionLayout
+  title={meta.label}
+  description={meta.lede}
+  crumbs={[
+    { label: 'Home', href: '/' },
+    { label: meta.label },
+  ]}
+  section={meta.label}
+>
+  <div class="prose mb-8 max-w-3xl">
+    <p>
+      Members take part through meetings, committees, service, and volunteer work. Helping with a request does not
+      require a committee seat. Real opportunities are added when a lodge notice confirms them. This section does not
+      invent a committee roster or a shift schedule.
+    </p>
+    <p>
+      <a href="/volunteer/">Volunteer opportunities</a> and the <a href="/calendar/">calendar</a> currently show
+      demonstration listings. A demonstration sign-up is not a commitment.
+    </p>
+  </div>
+  <TopicList topics={involvementTopics} articles={articles} />
+</SectionLayout>

@@ -1,0 +1,68 @@
+---
+import Disclaimer from '../../components/Disclaimer.astro';
+import SectionLayout from '../../layouts/SectionLayout.astro';
+import { site, values } from '../../lib/site';
+
+const policies = [
+  {
+    href: '/about/editorial-standards/',
+    title: 'Editorial standards',
+    text: 'How pages are checked, labeled, and kept separate from official lodge announcements.',
+  },
+  {
+    href: '/about/corrections/',
+    title: 'Corrections',
+    text: 'How to ask for a fix, and what this site will not publish.',
+  },
+  {
+    href: '/about/privacy/',
+    title: 'Privacy',
+    text: 'What the site stores on your device, and what it does not collect.',
+  },
+];
+---
+
+<SectionLayout
+  title="About 1907.fyi"
+  description="An independent educational and community resource for members of Lacey Moose Lodge #1907."
+  crumbs={[
+    { label: 'Home', href: '/' },
+    { label: 'About' },
+  ]}
+  section="About"
+>
+  <Disclaimer />
+  <div class="prose mt-8 max-w-3xl">
+    <h2>Purpose</h2>
+    <p>{site.mission}</p>
+    <p>
+      It is a reading room and a bulletin of verified information. It is not a system of record for the lodge.
+    </p>
+    <p>The work of the site is to inform, educate, connect, and help members participate.</p>
+    <ul>
+      {values.map((value) => <li><strong>{value.title}.</strong> {value.text}</li>)}
+    </ul>
+    <h2>Independence</h2>
+    <p>
+      The people who edit this site do so independently of lodge leadership. A page here is not an instruction from an
+      officer unless it is clearly labeled as an official lodge announcement and tied to a source. Educational articles
+      are labeled by the kind of authority they rely on, and unpublished drafts never appear on the public site.
+    </p>
+    <p>
+      The name 1907.fyi refers to the lodge number so members can find the site. It is an original wordmark. The site
+      does not use Moose International logos or trademarks as its brand.
+    </p>
+  </div>
+  <ul class="mt-8 grid gap-3">
+    {
+      policies.map((policy) => (
+        <li>
+          <a class="block rounded-2xl border border-line bg-cream p-4 no-underline dark:border-line-dark dark:bg-night-2" href={policy.href}>
+            <span class="font-serif text-2xl text-navy-900 dark:text-fog">{policy.title}</span>
+            <span class="mt-1 block text-muted dark:text-mist">{policy.text}</span>
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+</SectionLayout>

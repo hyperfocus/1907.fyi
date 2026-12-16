@@ -1,0 +1,49 @@
+---
+import type { CollectionEntry } from 'astro:content';
+import type { Topic } from '../lib/site';
+
+interface ArticleLink {
+  slug: string;
+  href: string;
+  entry: CollectionEntry<'articles'>;
+}
+
+interface Props {
+  topics: Topic[];
+  articles: ArticleLink[];
+}
+
+const { topics, articles } = Astro.props;
+---
+
+<ul class="grid gap-3">
+  {
+    topics.map((topic) => {
+      const article = articles.find((item) => item.slug === topic.slug);
+      const published = Boolean(article && !article.entry.data.draft);
+      return (
+        <li class="rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2">
+          {published && article ? (
+            <a class="font-serif text-2xl text-navy-900 underline decoration-copper/40 underline-offset-4 dark:text-fog" href={article.href}>
+              {topic.title}
+            </a>
+          ) : (
+            <p class="font-serif text-2xl text-navy-900 dark:text-fog">{topic.title}</p>
+          )}
+          <p class="mt-2 text-muted dark:text-mist">{topic.summary}</p>
+          {published && article ? (
+            <a class="mt-4 inline-flex min-h-12 items-center font-bold text-navy-800 underline dark:text-sand" href={article.href}>
+              Read article
+            </a>
+          ) : article?.entry.data.draft ? (
+            <a class="mt-4 inline-flex min-h-12 items-center font-bold text-copper underline" href={article.href}>
+              Draft — open in local development
+            </a>
+          ) : (
+            <p class="mt-4 text-sm font-bold tracking-wide text-copper uppercase">Not yet published</p>
+          )}
+        </li>
+      );
+    })
+  }
+</ul>
