@@ -13,7 +13,7 @@ Authentication, Firestore, and the `/admin` portal are planned later. They are n
 - Pagefind indexes `dist/` after `astro build`. Search runs in the browser.
 - A hand-written service worker in `public/sw.js` provides the installable app shell and offline fallback.
 - Vitest covers rules that do not need a browser. `scripts/validate-links.mjs` checks the built HTML.
-- GitHub Actions runs those checks. Classic Firebase Hosting config is ready and unused. See [DEPLOYMENT.md](DEPLOYMENT.md).
+- GitHub Actions runs those checks. Classic Firebase Hosting is configured for project and site `fyi-7fa4a`, with deploy authentication prepared for Workload Identity Federation. Live deploys stay off until the remaining steps in [DEPLOYMENT.md](DEPLOYMENT.md) are finished.
 
 Fonts are Source Sans 3 and Source Serif 4, self-hosted through Fontsource so the public site does not depend on a third-party font host. The approved logos live in `public/brand/`: `logo-light.svg` for light backgrounds, `logo-dark.svg` for dark backgrounds, and `logo-navy.svg` for a navy plate. Matching PNG files sit beside them. The header and footer use `logo-dark.svg` because those bars stay navy in both themes. Do not redraw these files. They are not a Moose emblem.
 

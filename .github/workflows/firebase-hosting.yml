@@ -1,48 +1,215 @@
 name: Firebase Hosting
 
 # Classic Firebase Hosting for the static dist/ site.
-# This workflow does nothing until a repository variable names the Firebase project.
-# It does not create a project, and it does not store credentials in the repo.
-# See docs/DEPLOYMENT.md.
+# Authenticates with google-github-actions/auth (Workload Identity Federation).
+# Deploys with the Firebase CLI. No permanent service-account JSON key.
+# Preview deploys run only for pull requests from this repository into main.
+# See docs/DEPLOYMENT.md and scripts/setup-firebase-hosting-wif.ps1.
 
 on:
   pull_request:
+    branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
+
+env:
+  FIREBASE_PROJECT_ID: fyi-7fa4a
+  FIREBASE_HOSTING_SITE: fyi-7fa4a
+  FIREBASE_TOOLS_VERSION: 14.12.0
 
 jobs:
-  preview:
-    if: github.event_name == 'pull_request' && vars.FIREBASE_PROJECT_ID != ''
+  verify:
+    if: >
+      (github.event_name == 'pull_request' && github.base_ref == 'main') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:
-      checks: write
       contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Validate internal links
+        run: npm run test:links
+
+      - name: Upload dist for deploy jobs
+        uses: actions/upload-artifact@v4
+        with:
+          name: site-dist
+          path: dist/
+          retention-days: 1
+
+  preview:
+    needs: verify
+    if: >
+      github.event_name == 'pull_request' &&
+      github.base_ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
+      vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
       pull-requests: write
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Deploy a preview channel
-        uses: FirebaseExtended/action-hosting-deploy@v0
+      - name: Download dist
+        uses: actions/download-artifact@v4
         with:
-          repoToken: ${{ secrets.GITHUB_TOKEN }}
-          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          projectId: ${{ vars.FIREBASE_PROJECT_ID }}
+          name: site-dist
+          path: dist
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Authenticate to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ env.FIREBASE_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT }}
+          create_credentials_file: true
+          export_environment_variables: true
+
+      - name: Install Firebase CLI
+        run: npm install --global firebase-tools@${{ env.FIREBASE_TOOLS_VERSION }}
+
+      - name: Deploy preview channel
+        id: deploy
+        env:
+          CHANNEL_ID: pr-${{ github.event.number }}
+        run: |
+          set -euo pipefail
+          firebase hosting:channel:deploy "${CHANNEL_ID}" \
+            --project "${FIREBASE_PROJECT_ID}" \
+            --site "${FIREBASE_HOSTING_SITE}" \
+            --expires 14d \
+            --non-interactive \
+            --json > preview-deploy.json
+          cat preview-deploy.json
+          PREVIEW_URL="$(node -e "
+            const fs = require('fs');
+            const report = JSON.parse(fs.readFileSync('preview-deploy.json', 'utf8'));
+            const result = report.result || {};
+            const site = result['${FIREBASE_HOSTING_SITE}'] || Object.values(result)[0] || {};
+            const url = site.url || site.hostedUrl || '';
+            if (!url) {
+              console.error('Preview URL missing from Firebase CLI JSON output');
+              process.exit(1);
+            }
+            process.stdout.write(url);
+          ")"
+          echo "preview_url=${PREVIEW_URL}" >> "${GITHUB_OUTPUT}"
+          echo "Preview URL: ${PREVIEW_URL}"
+
+      - name: Comment preview URL on the pull request
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const url = '${{ steps.deploy.outputs.preview_url }}';
+            const body = [
+              '## Firebase Hosting preview',
+              '',
+              `Temporary channel for this pull request: ${url}`,
+              '',
+              'This channel expires in 14 days or when replaced by a later preview deploy for the same PR.',
+            ].join('\n');
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            const marker = '## Firebase Hosting preview';
+            const existing = comments.find((comment) => comment.user?.type === 'Bot' && comment.body?.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }
 
   production:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.FIREBASE_PROJECT_ID != ''
+    needs: verify
+    if: >
+      vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
+      vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT != '' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
+    concurrency:
+      group: firebase-hosting-live
+      cancel-in-progress: false
     permissions:
-      checks: write
       contents: read
+      id-token: write
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Deploy to the live channel
-        uses: FirebaseExtended/action-hosting-deploy@v0
+      - name: Download dist
+        uses: actions/download-artifact@v4
         with:
-          repoToken: ${{ secrets.GITHUB_TOKEN }}
-          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          projectId: ${{ vars.FIREBASE_PROJECT_ID }}
-          channelId: live
+          name: site-dist
+          path: dist
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ env.FIREBASE_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT }}
+          create_credentials_file: true
+          export_environment_variables: true
+
+      - name: Install Firebase CLI
+        run: npm install --global firebase-tools@${{ env.FIREBASE_TOOLS_VERSION }}
+
+      - name: Deploy live Hosting
+        run: >
+          firebase deploy
+          --only hosting:${{ env.FIREBASE_HOSTING_SITE }}
+          --project ${{ env.FIREBASE_PROJECT_ID }}
+          --non-interactive

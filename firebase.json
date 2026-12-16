@@ -1,7 +1,8 @@
 {
   "hosting": {
+    "site": "fyi-7fa4a",
     "public": "dist",
-    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**", "**/gha-creds-*.json"],
     "trailingSlash": true,
     "cleanUrls": true,
     "headers": [

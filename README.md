@@ -91,13 +91,13 @@ This writes the static site to `dist/` and then runs Pagefind so `/search/` can 
 
 Hosting is prepared for classic Firebase Hosting and is not turned on. The site is the static `dist/` directory. Firebase App Hosting is not used.
 
-- `firebase.json` serves `dist/`, keeps HTML, the service worker, search index, and calendar files revalidated, and caches hashed `/_astro/` assets.
+- `firebase.json` serves `dist/` for Hosting site `fyi-7fa4a`, keeps HTML, the service worker, search index, and calendar files revalidated, and caches hashed `/_astro/` assets.
 - Astro’s routes stay as built files. `dist/404.html` is the not-found page. There is no single-page rewrite.
-- `.firebaserc` contains the placeholder project id `set-firebase-project-id`. The real Firebase project ID will be provided separately.
+- `.firebaserc` names Firebase project `fyi-7fa4a` (project number `314903008502`).
 - The public domain is `https://1907.fyi`.
-- GitHub Actions CI checks the site and does not deploy. A second workflow deploys Hosting previews and production only after `FIREBASE_PROJECT_ID` and a service-account secret exist.
+- GitHub Actions CI checks the site and does not deploy. A second workflow deploys Hosting previews and production only after Workload Identity Federation repository variables are set. It does not use a permanent service-account JSON key.
 
-The remaining console, secret, and DNS steps are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). This repository does not create cloud resources, change DNS, or store Firebase credentials.
+The remaining WIF, domain, and DNS steps are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). This repository does not create cloud resources, change DNS, or store Firebase credentials.
 
 `npm run icons` rebuilds the PWA PNGs, the 32px favicon, and `og.png` from the approved files in `public/`. It leaves the supplied logos, `favicon.svg`, `favicon.ico`, and `apple-touch-icon.png` alone.
 

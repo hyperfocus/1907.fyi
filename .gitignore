@@ -13,4 +13,7 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+gha-creds-*.json
 *.tsbuildinfo
+tmp-icon-check/
+tmp-validate-logos.mjs
