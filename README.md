@@ -99,7 +99,7 @@ Hosting is prepared for classic Firebase Hosting and is not turned on. The site 
 
 The remaining console, secret, and DNS steps are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). This repository does not create cloud resources, change DNS, or store Firebase credentials.
 
-Application icons can be regenerated from `src/assets/` with `npm run icons`.
+`npm run icons` rebuilds the PWA PNGs, the 32px favicon, and `og.png` from the approved files in `public/`. It leaves the supplied logos, `favicon.svg`, `favicon.ico`, and `apple-touch-icon.png` alone.
 
 ## Further reading
 

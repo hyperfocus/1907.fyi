@@ -31,7 +31,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITEC
 - Routes and layout: `src/pages/`, `src/layouts/`, `src/components/`
 - Site copy that is not an article, including navigation: `src/lib/site.ts`
 - The mission statement is `mission` in `src/lib/brand.ts`, re-exported as `site.mission`. Use that constant. Do not rephrase it.
-- The temporary wordmark is `src/assets/brand/wordmark.svg`. Replace that file when a final mark is ready. Do not draw a Moose emblem.
+- The approved logos are `public/brand/logo-light.svg`, `public/brand/logo-dark.svg`, and `public/brand/logo-navy.svg`, with matching PNG files. Use those files. Do not redraw them, and do not draw a Moose emblem.
 - The independence disclaimer string is `independenceDisclaimer` in `src/lib/site.ts`. Use that constant. Do not rephrase it in the footer or on the About page.
 
 ## Verify

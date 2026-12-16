@@ -21,7 +21,7 @@ These are requirements, not preferences.
    - Requirements that depend on lodge bylaws
    - Explanations of this website (`site-editorial`)
 7. Set `verifiedDate` when you change `draft` to `false`. Use `YYYY-MM-DD`.
-8. Do not add Moose International logos or trademarks as the site’s brand. The wordmark is “1907.fyi”.
+8. Do not add Moose International logos or trademarks as the site’s brand. Use the pine-and-river logos in `public/brand/`. Do not redraw them.
 9. Mark sample calendar and volunteer listings with `demonstration: true`, say “demonstration” in the title or description, and keep `confirmedCount` at 0. Do not mark a demonstration filled or completed.
 10. Do not put a personal email address or phone number in a volunteer listing. Use `contactVisibility` so organizer-only notes stay off the public page.
 

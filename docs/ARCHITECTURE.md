@@ -13,7 +13,9 @@
 - Vitest covers rules that do not need a browser. `scripts/validate-links.mjs` checks the built HTML.
 - GitHub Actions runs those checks. Classic Firebase Hosting config is ready and unused. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
-Fonts are Source Sans 3 and Source Serif 4, self-hosted through Fontsource so the public site does not depend on a third-party font host. The wordmark is `src/assets/brand/wordmark.svg`, a temporary pine-and-river mark. Replace that file. It is not a Moose emblem.
+Fonts are Source Sans 3 and Source Serif 4, self-hosted through Fontsource so the public site does not depend on a third-party font host. The approved logos live in `public/brand/`: `logo-light.svg` for light backgrounds, `logo-dark.svg` for dark backgrounds, and `logo-navy.svg` for a navy plate. Matching PNG files sit beside them. The header and footer use `logo-dark.svg` because those bars stay navy in both themes. Do not redraw these files. They are not a Moose emblem.
+
+`public/favicon.svg`, `public/favicon.ico`, the 16px and 48px favicons, and `public/apple-touch-icon.png` are the supplied icon files. `npm run icons` rebuilds only the files that are derived from those sources: `favicon-32x32.png` (taken from the 32px frame inside `favicon.ico`), the PWA PNGs in `public/icons/`, and `og.png` at 1200 by 630. The social image places `logo-dark.svg` on deep navy and adds the site description in a system sans-serif, because the SVG rasterizer cannot load the self-hosted Source Sans 3 WOFF. The live pages still use Source Sans 3. The manifest points at the 192px icon, the 512px icon, and the maskable 512px icon.
 
 Color roles live in `src/styles/global.css` and `src/lib/brand.ts`. Text and interface pairs are checked against WCAG AA. Brand amber and river blue are not used as small text on the sand background, because those pairs do not pass.
 

@@ -120,10 +120,14 @@
     margin-inline: auto;
   }
 
-  .wordmark svg {
+  .wordmark {
     display: block;
-    height: 2.4rem;
+    height: 4.5rem;
     width: auto;
+  }
+
+  footer .wordmark {
+    height: 5.5rem;
   }
 
   .prose {
