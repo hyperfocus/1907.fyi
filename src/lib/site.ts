@@ -119,8 +119,8 @@ export const learningTopics: Topic[] = [
   },
   {
     slug: 'officer-training',
-    title: 'Officer training',
-    summary: 'Training material for members who hold or may hold an office.',
+    title: 'Understanding Officer Training',
+    summary: 'What Moose International training policy and the General Laws say about officer courses and alcohol server certification.',
   },
   {
     slug: 'committee-leadership',
