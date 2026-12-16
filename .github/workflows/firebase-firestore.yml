@@ -1,19 +1,12 @@
 name: Firebase Firestore
 
-# Production rules/indexes only. Preview / pull_request must never run this workflow.
+# Manual production rules/indexes deploy only.
+# Automatic Firestore deploys run from firebase-hosting.yml on main (before Hosting).
+# Preview / pull_request must never run this workflow.
 # Uses the dedicated Firestore deploy identity (not Hosting preview credentials).
 # Shared implementation: deploy-firestore.yml
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'firestore.rules'
-      - 'firestore.indexes.json'
-      - 'firebase.json'
-      - '.firebaserc'
-      - '.github/workflows/firebase-firestore.yml'
-      - '.github/workflows/deploy-firestore.yml'
   workflow_dispatch:
 
 permissions: {}
@@ -28,7 +21,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       vars.GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER != '' &&
       vars.FIREBASE_FIRESTORE_DEPLOY_SERVICE_ACCOUNT != '' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      github.event_name == 'workflow_dispatch'
     permissions:
       contents: read
       id-token: write

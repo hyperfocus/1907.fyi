@@ -190,7 +190,9 @@ describe('firebase hosting prep', () => {
       'utf8',
     );
     expect(firestoreWorkflow).toContain('uses: ./.github/workflows/deploy-firestore.yml');
+    expect(firestoreWorkflow).toContain('workflow_dispatch');
     expect(firestoreWorkflow).not.toMatch(/^\s*pull_request\s*:/m);
+    expect(firestoreWorkflow).not.toMatch(/^\s*push\s*:/m);
     expect(deployFirestore).toContain('--only firestore');
     expect(deployFirestore).toContain('firebase-firestore-live');
     expect(deployment).toContain('314903008502');
@@ -200,11 +202,13 @@ describe('firebase hosting prep', () => {
     expect(deployment).toContain('roles/firebaserules.admin');
     expect(deployment).toContain('roles/datastore.indexAdmin');
     expect(deployment).toContain('FIREBASE_FIRESTORE_DEPLOY_SERVICE_ACCOUNT');
+    expect(deployment).toContain('github-actions-firestore');
     expect(setup).toContain('1499321256');
     expect(setup).toContain('969214');
     expect(setup).toContain('wif-attribute-condition.mjs');
     expect(setup).toContain('firebase-firestore-deploy');
     expect(setup).toContain('github-firestore');
+    expect(setup).toContain('github-actions-firestore');
     expect(setup).toContain('roles/firebaserules.admin');
     expect(setup).toContain('roles/datastore.indexAdmin');
     expect(setup).toContain('attribute.workflow_ref');

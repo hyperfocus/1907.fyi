@@ -54,21 +54,21 @@ The workflow does not merge pull requests.
 
 ### Dedicated Firestore rules workflow
 
-`.github/workflows/firebase-firestore.yml` and the Hosting production path both call reusable `.github/workflows/deploy-firestore.yml`. The dedicated workflow runs on main-branch Firestore path changes (and `workflow_dispatch`), verifies rules in emulators, then deploys. It never runs on pull requests.
+Automatic production Firestore deploys run only from `firebase-hosting.yml` (before Hosting) via reusable `.github/workflows/deploy-firestore.yml`. `.github/workflows/firebase-firestore.yml` is `workflow_dispatch` only (manual rules/indexes deploy with emulator tests). It never runs on `push` or pull requests.
 
 ### Separate Hosting and Firestore deploy identities (trust boundary)
 
-Preview Hosting credentials must not be able to change production Firestore rules. The setup script prepares two service accounts and two OIDC providers in project `fyi-7fa4a` (still one GCP project):
+Preview Hosting credentials must not be able to change production Firestore rules. The setup script prepares two service accounts and two Workload Identity Pools (still one GCP project):
 
-| Identity | Used by | OIDC provider attribute condition |
-| --- | --- | --- |
-| `firebase-hosting-deploy@…` | Hosting preview + live Hosting | `workflow_ref.startsWith(…/firebase-hosting.yml@)` including `pull_request` |
-| `firebase-firestore-deploy@…` | Production Firestore only | Hosting or Firestore workflow refs, but only `push` / `workflow_dispatch` on `refs/heads/main` (no `pull_request`) |
+| Identity | WIF pool | Used by | OIDC provider attribute condition |
+| --- | --- | --- | --- |
+| `firebase-hosting-deploy@…` | `github-actions` | Hosting preview + live Hosting | `workflow_ref.startsWith(…/firebase-hosting.yml@)` including `pull_request` |
+| `firebase-firestore-deploy@…` | `github-actions-firestore` | Production Firestore only | Hosting or Firestore workflow refs, but only `push` / `workflow_dispatch` on `refs/heads/main` (no `pull_request`) |
 
 Mitigations:
 
 1. Immutable GitHub repository id `1499321256` and owner id `969214`
-2. Separate provider resources / GitHub variables for Hosting vs Firestore
+2. Separate WIF pools, provider resources, and GitHub variables for Hosting vs Firestore
 3. Top-level CEL predicates joined with `&&` (validated by tests via `-PrintAttributeCondition`)
 4. Workflow `if` conditions still block forks and require the matching variables
 5. Production concurrency serializes live Hosting and live Firestore deploys
@@ -108,8 +108,8 @@ The script is idempotent. It:
 2. Enables IAM, STS, Resource Manager, Firebase, and Firebase Hosting APIs
 3. Creates (or reuses) Hosting SA `firebase-hosting-deploy@fyi-7fa4a.iam.gserviceaccount.com` with `roles/firebasehosting.admin`, `roles/serviceusage.serviceUsageConsumer`, `roles/firebase.viewer`
 4. Creates (or reuses) Firestore SA `firebase-firestore-deploy@fyi-7fa4a.iam.gserviceaccount.com` with `roles/firebaserules.admin`, `roles/datastore.indexAdmin`, `roles/serviceusage.serviceUsageConsumer`, `roles/firebase.viewer` (not `roles/firebase.admin`)
-5. Creates (or updates) Workload Identity Pool `github-actions` plus OIDC providers `github` (Hosting, includes PR) and `github-firestore` (main-branch only)
-6. Binds `principalSet` for `attribute.repository_id/1499321256` as `roles/iam.workloadIdentityUser` on each SA
+5. Creates (or updates) separate Workload Identity Pools `github-actions` (Hosting provider `github`, includes PR) and `github-actions-firestore` (Firestore provider `github-firestore`, main-branch only)
+6. Binds each pool’s `principalSet` for `attribute.repository_id/1499321256` as `roles/iam.workloadIdentityUser` on the matching SA
 7. Sets GitHub repository variables:
    - `GCP_WORKLOAD_IDENTITY_PROVIDER` — Hosting provider resource
    - `FIREBASE_DEPLOY_SERVICE_ACCOUNT` — Hosting SA email
@@ -188,7 +188,7 @@ Hosting deploys remain:
 firebase deploy --only hosting --project fyi-7fa4a
 ```
 
-The GitHub Hosting **production** job stays `--only hosting`. The separate Firestore job (in `firebase-hosting.yml` and `firebase-firestore.yml`) is the only automated path that changes rules or indexes. Preview workflows must never modify production Firestore.
+The GitHub Hosting **production** job stays `--only hosting`. The Firestore job in `firebase-hosting.yml` is the automated path that changes rules or indexes; `firebase-firestore.yml` is manual (`workflow_dispatch`) only. Preview workflows must never modify production Firestore.
 
 ### Administrator bootstrap (no self-service elevation)
 

@@ -151,7 +151,7 @@ describe('firestore security rules', () => {
     });
   }
 
-  async function commitEventBatch(
+  function commitEventBatch(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     db: any,
     eventId: string,
@@ -160,8 +160,9 @@ describe('firestore security rules', () => {
     auditId: string,
   ) {
     const now = Timestamp.now();
-    // Matches production: audit first, then atomic private + event.
-    await setDoc(doc(db, `calendarEventAudits/${auditId}`), {
+    // Single batch: rules enforce audit + private via getAfter/existsAfter.
+    const batch = writeBatch(db);
+    batch.set(doc(db, `calendarEventAudits/${auditId}`), {
       eventId,
       action: 'create',
       at: now,
@@ -170,7 +171,6 @@ describe('firestore security rules', () => {
       beforeStatus: null,
       afterStatus: event.status ?? 'draft',
     });
-    const batch = writeBatch(db);
     batch.set(doc(db, `calendarEventPrivate/${eventId}`), {
       eventId,
       createdByUid: uid,
@@ -197,7 +197,7 @@ describe('firestore security rules', () => {
     await assertFails(getDoc(doc(member, 'calendarEvents/evt1')));
   });
 
-  it('rejects private metadata without a matching audit and rejects public creates without an audit', async () => {
+  it('rejects private metadata or public creates without a matching same-batch audit', async () => {
     await seedPublisher();
     const publisher = testEnv.authenticatedContext('user-publisher', { email: 'publisher@example.com' }).firestore();
     const now = Timestamp.now();
@@ -211,29 +211,21 @@ describe('firestore security rules', () => {
         updatedAt: now,
       }),
     );
+    await assertFails(setDoc(doc(publisher, 'calendarEvents/evt-no-audit'), calendarEvent()));
 
+    // Audit alone is allowed (append-only), but event create still needs private+audit together.
     await assertSucceeds(
-      setDoc(doc(publisher, 'calendarEventAudits/evt-pair'), {
-        eventId: 'evt-pair',
+      setDoc(doc(publisher, 'calendarEventAudits/evt-audit-only'), {
+        eventId: 'evt-audit-only',
         action: 'create',
         at: now,
         byUid: 'user-publisher',
-        summary: 'Created event.',
+        summary: 'Orphan audit.',
         beforeStatus: null,
         afterStatus: 'draft',
       }),
     );
-    await assertSucceeds(
-      setDoc(doc(publisher, 'calendarEventPrivate/evt-pair'), {
-        eventId: 'evt-pair',
-        createdByUid: 'user-publisher',
-        updatedByUid: 'user-publisher',
-        lastAuditId: 'evt-pair',
-        createdAt: now,
-        updatedAt: now,
-      }),
-    );
-    await assertFails(setDoc(doc(publisher, 'calendarEvents/evt-no-audit'), calendarEvent()));
+    await assertFails(setDoc(doc(publisher, 'calendarEvents/evt-audit-only'), calendarEvent()));
   });
 
   it('allows anonymous reads of published and cancelled events only and hides private metadata', async () => {

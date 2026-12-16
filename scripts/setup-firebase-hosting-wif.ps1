@@ -8,8 +8,10 @@
   - firebase-hosting-deploy — Hosting preview + live (may run on pull_request)
   - firebase-firestore-deploy — production Firestore rules/indexes only (main branch)
 
-  Creates two OIDC providers in the same Workload Identity Pool with distinct attribute
-  conditions so preview Hosting credentials cannot impersonate the Firestore deploy SA.
+  Creates two Workload Identity Pools with separate OIDC providers and attribute
+  conditions so preview Hosting credentials cannot impersonate the Firestore deploy SA:
+  - github-actions — Hosting preview + live
+  - github-actions-firestore — production Firestore only
 
   This script does NOT deploy the site, change DNS, create a Firebase project, or run
   without explicit human approval. Automated contributors must not execute it.
@@ -32,6 +34,7 @@ param(
   [string] $HostingServiceAccountId = 'firebase-hosting-deploy',
   [string] $FirestoreServiceAccountId = 'firebase-firestore-deploy',
   [string] $PoolId = 'github-actions',
+  [string] $FirestorePoolId = 'github-actions-firestore',
   [string] $HostingProviderId = 'github',
   [string] $FirestoreProviderId = 'github-firestore',
   [string] $TrustedHostingWorkflowPath = '.github/workflows/firebase-hosting.yml',
@@ -101,10 +104,12 @@ if (-not $SkipGitHubVariables) {
 
 $hostingSaEmail = "$HostingServiceAccountId@$ProjectId.iam.gserviceaccount.com"
 $firestoreSaEmail = "$FirestoreServiceAccountId@$ProjectId.iam.gserviceaccount.com"
-$poolResource = "projects/$ProjectNumber/locations/global/workloadIdentityPools/$PoolId"
-$hostingProviderResource = "$poolResource/providers/$HostingProviderId"
-$firestoreProviderResource = "$poolResource/providers/$FirestoreProviderId"
-$member = "principalSet://iam.googleapis.com/$poolResource/attribute.repository_id/$GitHubRepositoryId"
+$hostingPoolResource = "projects/$ProjectNumber/locations/global/workloadIdentityPools/$PoolId"
+$firestorePoolResource = "projects/$ProjectNumber/locations/global/workloadIdentityPools/$FirestorePoolId"
+$hostingProviderResource = "$hostingPoolResource/providers/$HostingProviderId"
+$firestoreProviderResource = "$firestorePoolResource/providers/$FirestoreProviderId"
+$hostingMember = "principalSet://iam.googleapis.com/$hostingPoolResource/attribute.repository_id/$GitHubRepositoryId"
+$firestoreMember = "principalSet://iam.googleapis.com/$firestorePoolResource/attribute.repository_id/$GitHubRepositoryId"
 $attributeMapping = 'google.subject=assertion.sub,attribute.actor=assertion.actor,attribute.repository=assertion.repository,attribute.repository_id=assertion.repository_id,attribute.repository_owner=assertion.repository_owner,attribute.repository_owner_id=assertion.repository_owner_id,attribute.ref=assertion.ref,attribute.event_name=assertion.event_name,attribute.workflow=assertion.workflow,attribute.workflow_ref=assertion.workflow_ref'
 
 $hostingRoles = @(
@@ -134,6 +139,8 @@ Write-Host "  Project:                 $ProjectId ($ProjectNumber)"
 Write-Host "  Hosting site:            $HostingSite"
 Write-Host "  Hosting SA:              $hostingSaEmail"
 Write-Host "  Firestore SA:            $firestoreSaEmail"
+Write-Host "  Hosting pool:            $hostingPoolResource"
+Write-Host "  Firestore pool:          $firestorePoolResource"
 Write-Host "  Hosting provider:        $hostingProviderResource"
 Write-Host "  Firestore provider:      $firestoreProviderResource"
 Write-Host "  Hosting condition:       $hostingCondition"
@@ -141,7 +148,7 @@ Write-Host "  Firestore condition:     $firestoreCondition"
 Write-Host "  Hosting IAM:             $($hostingRoles -join ', ')"
 Write-Host "  Firestore IAM:           $($firestoreRoles -join ', ')"
 Write-Host ''
-Write-Host 'Preview Hosting credentials cannot impersonate the Firestore deploy SA.'
+Write-Host 'Hosting and Firestore use separate WIF pools. Preview Hosting credentials cannot impersonate the Firestore deploy SA.'
 Write-Host 'This does not deploy Hosting/Firestore, change DNS, or create a Firebase project.'
 Write-Host ''
 
@@ -196,38 +203,49 @@ Ensure-ServiceAccount -Id $FirestoreServiceAccountId -Email $firestoreSaEmail `
   -Description 'Production Firestore rules/indexes only via WIF (main branch)' `
   -Roles $firestoreRoles
 
-Write-Host 'Ensuring Workload Identity Pool exists...'
-if (Test-GCloudResource @(
-    'iam', 'workload-identity-pools', 'describe', $PoolId,
-    '--project', $ProjectId,
-    '--location', 'global'
-  )) {
-  Write-Host "  Pool already exists: $PoolId"
-}
-else {
-  Invoke-GCloud @(
-    'iam', 'workload-identity-pools', 'create', $PoolId,
-    '--project', $ProjectId,
-    '--location', 'global',
-    '--display-name', 'GitHub Actions'
-  )
+function Ensure-WorkloadIdentityPool {
+  param([string] $Id, [string] $DisplayName)
+  if (Test-GCloudResource @(
+      'iam', 'workload-identity-pools', 'describe', $Id,
+      '--project', $ProjectId,
+      '--location', 'global'
+    )) {
+    Write-Host "  Pool already exists: $Id"
+  }
+  else {
+    Invoke-GCloud @(
+      'iam', 'workload-identity-pools', 'create', $Id,
+      '--project', $ProjectId,
+      '--location', 'global',
+      '--display-name', $DisplayName
+    )
+  }
 }
 
+Write-Host 'Ensuring Workload Identity Pools exist...'
+Ensure-WorkloadIdentityPool -Id $PoolId -DisplayName 'GitHub Actions Hosting'
+Ensure-WorkloadIdentityPool -Id $FirestorePoolId -DisplayName 'GitHub Actions Firestore'
+
 function Ensure-OidcProvider {
-  param([string] $ProviderId, [string] $DisplayName, [string] $Condition)
+  param(
+    [string] $ProviderId,
+    [string] $DisplayName,
+    [string] $Condition,
+    [string] $IdentityPoolId
+  )
   $providerArgs = @(
     'iam', 'workload-identity-pools', 'providers', 'describe', $ProviderId,
     '--project', $ProjectId,
     '--location', 'global',
-    '--workload-identity-pool', $PoolId
+    '--workload-identity-pool', $IdentityPoolId
   )
   if (Test-GCloudResource $providerArgs) {
-    Write-Host "  Provider $ProviderId exists; updating attribute mapping and condition..."
+    Write-Host "  Provider $ProviderId exists in $IdentityPoolId; updating attribute mapping and condition..."
     Invoke-GCloud @(
       'iam', 'workload-identity-pools', 'providers', 'update-oidc', $ProviderId,
       '--project', $ProjectId,
       '--location', 'global',
-      '--workload-identity-pool', $PoolId,
+      '--workload-identity-pool', $IdentityPoolId,
       '--display-name', $DisplayName,
       '--issuer-uri', 'https://token.actions.githubusercontent.com',
       '--attribute-mapping', $attributeMapping,
@@ -239,7 +257,7 @@ function Ensure-OidcProvider {
       'iam', 'workload-identity-pools', 'providers', 'create-oidc', $ProviderId,
       '--project', $ProjectId,
       '--location', 'global',
-      '--workload-identity-pool', $PoolId,
+      '--workload-identity-pool', $IdentityPoolId,
       '--display-name', $DisplayName,
       '--issuer-uri', 'https://token.actions.githubusercontent.com',
       '--attribute-mapping', $attributeMapping,
@@ -249,22 +267,22 @@ function Ensure-OidcProvider {
 }
 
 Write-Host 'Ensuring OIDC providers...'
-Ensure-OidcProvider -ProviderId $HostingProviderId -DisplayName 'GitHub Hosting' -Condition $hostingCondition
-Ensure-OidcProvider -ProviderId $FirestoreProviderId -DisplayName 'GitHub Firestore' -Condition $firestoreCondition
+Ensure-OidcProvider -ProviderId $HostingProviderId -DisplayName 'GitHub Hosting' -Condition $hostingCondition -IdentityPoolId $PoolId
+Ensure-OidcProvider -ProviderId $FirestoreProviderId -DisplayName 'GitHub Firestore' -Condition $firestoreCondition -IdentityPoolId $FirestorePoolId
 
 Write-Host 'Binding repository principals to deploy service accounts...'
 Invoke-GCloud @(
   'iam', 'service-accounts', 'add-iam-policy-binding', $hostingSaEmail,
   '--project', $ProjectId,
   '--role', 'roles/iam.workloadIdentityUser',
-  '--member', $member,
+  '--member', $hostingMember,
   '--quiet'
 )
 Invoke-GCloud @(
   'iam', 'service-accounts', 'add-iam-policy-binding', $firestoreSaEmail,
   '--project', $ProjectId,
   '--role', 'roles/iam.workloadIdentityUser',
-  '--member', $member,
+  '--member', $firestoreMember,
   '--quiet'
 )
 
@@ -293,5 +311,5 @@ else {
 
 Write-Host ''
 Write-Host 'Setup complete. Apply only after explicit approval. Next steps remain manual.'
-Write-Host "Hosting provider:   $hostingProviderResource"
-Write-Host "Firestore provider: $firestoreProviderResource"
+Write-Host "Hosting pool/provider:    $hostingProviderResource"
+Write-Host "Firestore pool/provider:  $firestoreProviderResource"

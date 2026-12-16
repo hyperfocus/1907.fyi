@@ -5,7 +5,6 @@ import {
   getDocs,
   query,
   serverTimestamp,
-  setDoc,
   where,
   writeBatch,
   type Firestore,
@@ -96,15 +95,15 @@ async function commitEventMutation(input: {
 }): Promise<void> {
   assertCalendarMutationsAllowed();
   // Creates use deterministic audit id == eventId. Updates append a new audit id.
-  // Audit is committed first so security rules can exists() it without same-batch
-  // sibling evaluation cycles; private + public event then commit together.
+  // One batch: rules use getAfter/existsAfter to require the audit (+ private) atomically.
   const auditId = input.existingPrivate ? newAuditId() : input.eventId;
   const eventRef = doc(db(), EVENTS, input.eventId);
   const privateRef = doc(db(), PRIVATE, input.eventId);
   const auditRef = doc(db(), AUDITS, auditId);
   const now = serverTimestamp();
 
-  await setDoc(auditRef, {
+  const batch = writeBatch(db());
+  batch.set(auditRef, {
     eventId: input.eventId,
     action: input.action,
     at: now,
@@ -113,8 +112,6 @@ async function commitEventMutation(input: {
     beforeStatus: input.beforeStatus ?? null,
     afterStatus: input.afterStatus,
   });
-
-  const batch = writeBatch(db());
   batch.set(privateRef, {
     eventId: input.eventId,
     createdByUid: input.existingPrivate?.createdByUid ?? input.uid,

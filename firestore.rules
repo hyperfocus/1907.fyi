@@ -153,16 +153,37 @@ service cloud.firestore {
       return /databases/$(database)/documents/calendarEventAudits/$(auditId);
     }
 
-    // exists(audit) must refer to an audit already committed (client writes audit
-    // first, then batches private + event). Same-batch exists() of sibling creates
-    // causes rules evaluation cycles in the emulator.
+    // getAfter/existsAfter see the post-batch projection, so event + private + audit
+    // can be validated atomically in one commit without pre-writing the audit.
+    function matchingCreateAudit(eventId) {
+      return existsAfter(auditPath(eventId))
+        && getAfter(auditPath(eventId)).data.eventId == eventId
+        && getAfter(auditPath(eventId)).data.byUid == request.auth.uid
+        && getAfter(auditPath(eventId)).data.action == 'create';
+    }
+
+    function matchingPrivateCreate(eventId) {
+      return existsAfter(privatePath(eventId))
+        && getAfter(privatePath(eventId)).data.eventId == eventId
+        && getAfter(privatePath(eventId)).data.lastAuditId == eventId
+        && getAfter(privatePath(eventId)).data.createdByUid == request.auth.uid
+        && getAfter(privatePath(eventId)).data.updatedByUid == request.auth.uid;
+    }
+
+    function matchingUpdateAudit(eventId, auditId, afterStatus) {
+      return existsAfter(auditPath(auditId))
+        && getAfter(auditPath(auditId)).data.eventId == eventId
+        && getAfter(auditPath(auditId)).data.byUid == request.auth.uid
+        && getAfter(auditPath(auditId)).data.afterStatus == afterStatus;
+    }
+
     function validEventUpdate(eventId, data) {
       return validEventShape(data)
         && data.createdAt == resource.data.createdAt
-        && exists(privatePath(eventId))
-        && get(privatePath(eventId)).data.updatedByUid == request.auth.uid
-        && get(privatePath(eventId)).data.lastAuditId is string
-        && exists(auditPath(get(privatePath(eventId)).data.lastAuditId));
+        && existsAfter(privatePath(eventId))
+        && getAfter(privatePath(eventId)).data.updatedByUid == request.auth.uid
+        && getAfter(privatePath(eventId)).data.lastAuditId is string
+        && matchingUpdateAudit(eventId, getAfter(privatePath(eventId)).data.lastAuditId, data.status);
     }
 
     function auditKeys() {
@@ -207,7 +228,7 @@ service cloud.firestore {
     }
 
     // Public operational events. No administrative UIDs.
-    // Create requires a committed create-audit at document id == eventId.
+    // Create/update require a matching audit (+ private metadata) in the same batch.
     match /calendarEvents/{eventId} {
       allow get: if isEventManager()
         || (resource.data.keys().hasAll(['status']) && publicEventStatus(resource.data.status));
@@ -216,13 +237,13 @@ service cloud.firestore {
 
       allow create: if isEventManager()
         && validEventShape(request.resource.data)
-        && exists(auditPath(eventId));
+        && matchingCreateAudit(eventId)
+        && matchingPrivateCreate(eventId);
       allow update: if isEventManager() && validEventUpdate(eventId, request.resource.data);
       allow delete: if false;
     }
 
     // Manager-only UID + audit pointer. Never public.
-    // Create/update require the pointed-to audit document to already exist.
     match /calendarEventPrivate/{eventId} {
       allow get, list: if isEventManager();
 
@@ -234,7 +255,7 @@ service cloud.firestore {
         && request.resource.data.lastAuditId == eventId
         && request.resource.data.createdAt is timestamp
         && request.resource.data.updatedAt is timestamp
-        && exists(auditPath(eventId));
+        && matchingCreateAudit(eventId);
 
       allow update: if isEventManager()
         && request.resource.data.keys().hasOnly(['eventId', 'createdByUid', 'updatedByUid', 'lastAuditId', 'createdAt', 'updatedAt'])
@@ -245,7 +266,12 @@ service cloud.firestore {
         && request.resource.data.lastAuditId != resource.data.lastAuditId
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt is timestamp
-        && exists(auditPath(request.resource.data.lastAuditId));
+        && existsAfter(/databases/$(database)/documents/calendarEvents/$(eventId))
+        && matchingUpdateAudit(
+          eventId,
+          request.resource.data.lastAuditId,
+          getAfter(/databases/$(database)/documents/calendarEvents/$(eventId)).data.status
+        );
 
       allow delete: if false;
     }

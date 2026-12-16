@@ -3,9 +3,11 @@
  * Kept in Node so Linux CI can regress them without PowerShell.
  * scripts/setup-firebase-hosting-wif.ps1 must emit the same strings.
  *
- * Hosting provider: preview PRs + live Hosting (firebase-hosting.yml only).
- * Firestore provider: main-branch production only (firestore + hosting workflows,
- * push/workflow_dispatch). Preview jobs never receive the Firestore provider.
+ * Hosting provider (pool github-actions): preview PRs + live Hosting
+ * (firebase-hosting.yml only).
+ * Firestore provider (pool github-actions-firestore): main-branch production only
+ * via firebase-hosting.yml (push/workflow_dispatch) or manual firebase-firestore.yml
+ * (workflow_dispatch). Preview jobs never receive the Firestore provider.
  */
 
 export const defaultWifIds = {
