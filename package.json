@@ -10,12 +10,14 @@
   "scripts": {
     "dev": "astro dev --host",
     "build": "astro build && pagefind --site dist",
+    "build:unconfigured": "node scripts/build-unconfigured.mjs",
     "preview": "astro preview --host",
     "check": "astro check",
     "lint": "eslint .",
     "test": "vitest run",
     "test:rules": "firebase emulators:exec --only auth,firestore --project demo-1907-fyi \"vitest run --config vitest.rules.config.ts\"",
-    "test:all": "npm test && npm run test:rules",
+    "test:browser": "firebase emulators:exec --only auth,firestore --project demo-1907-fyi \"node scripts/run-browser-tests.mjs\"",
+    "test:all": "npm test && npm run test:rules && npm run test:browser",
     "test:links": "node scripts/validate-links.mjs",
     "emulators": "firebase emulators:start --only auth,firestore --project demo-1907-fyi",
     "icons": "node scripts/generate-icons.mjs"
@@ -30,6 +32,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@firebase/rules-unit-testing": "^5.0.2",
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/vite": "^4.3.5",
     "eslint": "^10.17.0",
     "eslint-plugin-astro": "^3.2.3",

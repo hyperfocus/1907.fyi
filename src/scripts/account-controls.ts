@@ -1,6 +1,7 @@
 import { canAccessAdminPortal } from '../lib/access';
 import {
   authConfigured,
+  retryAuthInitialization,
   signInWithGoogle,
   signOutCurrentUser,
   subscribeToAuthSession,
@@ -17,17 +18,12 @@ function setHidden(el: Element | null, hidden: boolean): void {
 }
 
 function applySession(session: AuthSession): void {
-  window.__1907AuthSession = {
-    configured: session.configured,
-    signedIn: Boolean(session.user),
-    role: session.role,
-    displayName: session.profile?.displayName ?? session.user?.displayName ?? null,
-  };
-
   const signedIn = Boolean(session.user);
   const label = session.profile?.displayName || session.user?.email || 'Account';
 
-  document.querySelectorAll('[data-account-signed-out]').forEach((el) => setHidden(el, signedIn || !session.configured));
+  document.querySelectorAll('[data-account-signed-out]').forEach((el) => {
+    setHidden(el, signedIn || !session.configured);
+  });
   document.querySelectorAll('[data-account-signed-in]').forEach((el) => setHidden(el, !signedIn));
   document.querySelectorAll('[data-account-unconfigured]').forEach((el) => setHidden(el, session.configured));
   document.querySelectorAll('[data-account-name]').forEach((el) => setText(el, label));
@@ -35,15 +31,35 @@ function applySession(session: AuthSession): void {
     setText(el, session.profile?.role ? session.profile.role.replace(/-/g, ' ') : '');
   });
 
+  const status = document.querySelector('[data-account-status]');
+  if (session.status === 'error' && session.error) {
+    setText(status, session.error);
+  } else if (session.status === 'initializing') {
+    setText(status, 'Checking account…');
+  } else if (!signedIn) {
+    setText(status, '');
+  }
+
   const adminVisible = signedIn && canAccessAdminPortal(session.role);
   document.querySelectorAll('[data-account-admin-link]').forEach((el) => setHidden(el, !adminVisible));
+
+  document.querySelectorAll('[data-account-retry]').forEach((el) => {
+    setHidden(el, !(session.status === 'error' && session.configured));
+  });
 
   document.dispatchEvent(new CustomEvent('1907:auth', { detail: session }));
 }
 
 export function initAccountControls(): void {
   if (!authConfigured()) {
-    applySession({ user: null, profile: null, role: null, configured: false });
+    applySession({
+      user: null,
+      profile: null,
+      role: null,
+      configured: false,
+      status: 'ready',
+      error: null,
+    });
   } else {
     subscribeToAuthSession(applySession);
   }
@@ -57,8 +73,7 @@ export function initAccountControls(): void {
       event.preventDefault();
       void signInWithGoogle().catch((error: unknown) => {
         const message = error instanceof Error ? error.message : 'Sign-in failed.';
-        const status = document.querySelector('[data-account-status]');
-        setText(status, message);
+        setText(document.querySelector('[data-account-status]'), message);
       });
       return;
     }
@@ -66,7 +81,17 @@ export function initAccountControls(): void {
     const signOut = target.closest('[data-account-sign-out]');
     if (signOut) {
       event.preventDefault();
-      void signOutCurrentUser();
+      void signOutCurrentUser().catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : 'Sign-out failed.';
+        setText(document.querySelector('[data-account-status]'), message);
+      });
+      return;
+    }
+
+    const retry = target.closest('[data-account-retry]');
+    if (retry) {
+      event.preventDefault();
+      void retryAuthInitialization();
     }
   });
 }

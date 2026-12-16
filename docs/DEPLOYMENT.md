@@ -23,7 +23,7 @@ The production domain is `https://1907.fyi`. The Firebase project ID and Hosting
 
 ### CI (shared verify)
 
-`.github/workflows/verify.yml` is the single verification workflow: typecheck, lint, unit tests, Firebase Emulator Suite rules tests, build, and `npm run test:links` (including service-worker precache checks and Hosting-equivalent header checks for search and `sw.js`). It uploads `dist/` as the `site-dist` artifact.
+`.github/workflows/verify.yml` is the single verification workflow: typecheck, lint, unit tests, Firebase Emulator Suite rules tests, Playwright browser tests against Auth/Firestore emulators, configured and unconfigured production builds, and `npm run test:links` (including service-worker precache checks and Hosting-equivalent header checks for search and `sw.js`). Callers pass `PUBLIC_FIREBASE_*` repository **variables** as `workflow_call` inputs. It uploads `dist/` as the `site-dist` artifact.
 
 `.github/workflows/ci.yml` calls that reusable workflow on pull requests and on pushes to `main` and `develop`. It does not deploy.
 
@@ -117,52 +117,93 @@ Use `-SkipGitHubVariables` if you will set the GitHub variables yourself.
 
 Do **not** enable these products or deploy rules from an automated contributor session without explicit approval. Stay on the Spark plan unless a documented quota or product requirement mandates Blaze.
 
-### Cloud prerequisites (owner console / CLI)
+### Exact Firebase console prerequisites
 
-1. In project `fyi-7fa4a`, enable **Authentication** and the **Google** sign-in provider.
-2. Add authorized domains: `localhost`, `1907.fyi`, and any Firebase Hosting preview domain you will use.
-3. Create a **Firestore** database in production mode (rules come from this repository). Prefer a multi-region or `nam5` location; record the choice in the project runbook. Creating the database is a one-time cloud change and needs approval.
-4. Register a Firebase **web app** if one does not exist, and copy the public config into GitHub Actions secrets / local `.env` as:
-   - `PUBLIC_FIREBASE_API_KEY`
-   - `PUBLIC_FIREBASE_AUTH_DOMAIN`
-   - `PUBLIC_FIREBASE_PROJECT_ID` (`fyi-7fa4a`)
-   - `PUBLIC_FIREBASE_STORAGE_BUCKET`
-   - `PUBLIC_FIREBASE_MESSAGING_SENDER_ID`
-   - `PUBLIC_FIREBASE_APP_ID`
-5. Restrict the browser API key by HTTP referrer in Google Cloud Console (`https://1907.fyi/*`, preview channels as needed, `http://localhost:*` for local work).
-6. After approval, deploy rules and indexes only:
+In [Firebase console](https://console.firebase.google.com/) → project **`fyi-7fa4a`**:
+
+1. **Authentication → Get started** (if unused) → **Sign-in method → Google → Enable → Save**.
+2. **Authentication → Settings → Authorized domains** — ensure at least:
+   - `localhost`
+   - `1907.fyi`
+   - `fyi-7fa4a.web.app` / `fyi-7fa4a.firebaseapp.com`
+   - Hosting preview domains as needed (`*.web.app`)
+3. **Build → Firestore Database → Create database**
+   - Start in **production mode** (rules are deployed from this repository; do not leave open test rules in production).
+   - Choose a location (for example `nam5`); record it. This is a one-time cloud change and needs approval.
+4. **Project settings → Your apps → Add app → Web** (if no web app exists). Copy the firebaseConfig object.
+5. **Google Cloud Console** → APIs & Services → Credentials → browser API key for that web app → Application restrictions → **HTTP referrers**, for example:
+   - `https://1907.fyi/*`
+   - `https://*.web.app/*`
+   - `http://localhost:*`
+   - `http://127.0.0.1:*`
+
+### GitHub repository Variables (public web config)
+
+Set these as **repository Variables** (Settings → Secrets and variables → Actions → Variables), not secrets. They are public client values:
+
+| Variable | Example |
+| --- | --- |
+| `PUBLIC_FIREBASE_API_KEY` | from web app config |
+| `PUBLIC_FIREBASE_AUTH_DOMAIN` | `fyi-7fa4a.firebaseapp.com` |
+| `PUBLIC_FIREBASE_PROJECT_ID` | `fyi-7fa4a` |
+| `PUBLIC_FIREBASE_STORAGE_BUCKET` | `fyi-7fa4a.appspot.com` |
+| `PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | from web app config |
+| `PUBLIC_FIREBASE_APP_ID` | from web app config |
+
+`.github/workflows/ci.yml` and `firebase-hosting.yml` pass those variables into the reusable `verify.yml` workflow as `workflow_call` inputs. Astro reads them through explicit `import.meta.env.PUBLIC_FIREBASE_*` references at build time. Builds without them still publish the public site; `/account/` and `/admin/` show an unconfigured state.
+
+Locally, copy `.env.example` to `.env` (never commit `.env`).
+
+### Deploy Firestore rules separately from Hosting
+
+After approval, from a machine with Firebase CLI access to `fyi-7fa4a`:
 
 ```bash
+firebase deploy --only firestore:rules --project fyi-7fa4a
+firebase deploy --only firestore:indexes --project fyi-7fa4a
+# or both:
 firebase deploy --only firestore --project fyi-7fa4a
 ```
 
-Hosting deploys remain `--only hosting` until an owner explicitly expands the workflow. Rules deploy is intentional and separate so a Hosting preview cannot silently widen data access.
+Hosting deploys remain:
 
-### Build-time public config
+```bash
+firebase deploy --only hosting --project fyi-7fa4a
+```
 
-Production and preview builds that should offer sign-in need the `PUBLIC_FIREBASE_*` values available to Astro at build time (GitHub Actions secrets mapped into `env:` on the verify/build job, or a local `.env`). Builds without them still publish the public site; account and admin pages show an unconfigured state.
+The GitHub Hosting workflow must stay `--only hosting`. Do not fold rules into preview/live Hosting deploys without an explicit later decision. Keeping them separate prevents a Hosting preview from silently widening data access.
 
 ### Administrator bootstrap (no self-service elevation)
 
-New Google accounts always create `users/{uid}` with `role: "member"`. To appoint the first administrator:
+New Google accounts always create `users/{uid}` with `role: "member"`. Deleting an Authentication user does **not** automatically delete the Firestore profile (and the reverse is also true).
 
-1. Sign in once on the site so the member profile exists.
-2. Authenticate with Application Default Credentials (`gcloud auth application-default login`) — do **not** download a permanent service-account JSON key.
-3. Run:
+To appoint the first administrator:
+
+1. Sign in once on the live or preview site so the member profile exists.
+2. Authenticate with Application Default Credentials — do **not** download a permanent service-account JSON key:
+
+```bash
+gcloud auth application-default login
+gcloud config set project fyi-7fa4a
+```
+
+3. Run with an explicit production project (required):
 
 ```bash
 node scripts/bootstrap-admin.mjs --email you@example.com --confirm --project fyi-7fa4a
 ```
 
-Against emulators:
+The script prints the resolved identity and project, refuses mixed emulator/production environments, and refuses `--project fyi-7fa4a` while emulator hosts are set.
+
+Against emulators (both hosts required):
 
 ```bash
 # terminal 1
 npm run emulators
 
-# terminal 2
-set FIRESTORE_EMULATOR_HOST=127.0.0.1:8080
-set FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099
+# terminal 2 (PowerShell)
+$env:FIRESTORE_EMULATOR_HOST='127.0.0.1:8080'
+$env:FIREBASE_AUTH_EMULATOR_HOST='127.0.0.1:9099'
 node scripts/bootstrap-admin.mjs --email you@example.com --confirm --project demo-1907-fyi
 ```
 
@@ -172,10 +213,11 @@ Only existing administrators (or this bootstrap path) may change roles. The `/ad
 
 ```bash
 npm run test:rules
+npm run test:browser
 ```
 
-Requires Java for the Firestore emulator. CI installs Temurin before running the same script.
+Both require Java for the Firestore emulator. `test:browser` builds with `PUBLIC_FIREBASE_USE_EMULATORS=true`, serves `dist/` via Astro preview, and runs Playwright against Auth/Firestore emulators. CI installs Temurin and Chromium before those scripts.
 
 ## Local deploys
 
-Local `firebase deploy` is not part of the normal path. Prefer the GitHub Actions workflow after a pull request lands on `main`. Deploy Firestore rules only after explicit approval, using `--only firestore` as above.
+Local `firebase deploy` is not part of the normal path. Prefer the GitHub Actions Hosting workflow after a pull request lands on `main`. Deploy Firestore rules only after explicit approval, using `--only firestore` as above.

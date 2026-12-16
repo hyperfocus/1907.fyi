@@ -1,8 +1,8 @@
 import {
   doc,
   getDoc,
+  runTransaction,
   serverTimestamp,
-  setDoc,
   updateDoc,
   type Firestore,
 } from 'firebase/firestore';
@@ -45,40 +45,47 @@ export async function getUserProfile(db: Firestore, uid: string): Promise<UserPr
 
 /**
  * Creates a member profile on first sign-in. Role is always `member`.
- * Existing profiles are returned unchanged (no privilege elevation).
+ * Uses a transaction so concurrent first sign-ins cannot race into duplicate writes
+ * or privilege elevation. Existing profiles are returned unchanged.
  */
 export async function ensureMemberProfile(db: Firestore, user: User): Promise<UserProfile> {
-  const ref = doc(db, 'users', user.uid);
-  const existing = await getDoc(ref);
-  if (existing.exists()) {
-    const profile = profileFromData(user.uid, existing.data() as Record<string, unknown>);
-    if (!profile) {
-      throw new Error('Stored profile is invalid.');
-    }
-    return profile;
-  }
-
   const email = user.email ?? '';
   if (!email) {
     throw new Error('A Google account email is required.');
   }
 
-  const payload = {
-    uid: user.uid,
-    email,
-    displayName: user.displayName?.trim() || email.split('@')[0] || 'Member',
-    photoURL: user.photoURL ?? null,
-    role: 'member' as const,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  };
+  const ref = doc(db, 'users', user.uid);
+  const displayName = user.displayName?.trim() || email.split('@')[0] || 'Member';
+  const photoURL = user.photoURL ?? null;
 
-  await setDoc(ref, payload);
-  return {
-    ...payload,
-    createdAt: null,
-    updatedAt: null,
-  };
+  const profile = await runTransaction(db, async (tx) => {
+    const existing = await tx.get(ref);
+    if (existing.exists()) {
+      const parsed = profileFromData(user.uid, existing.data() as Record<string, unknown>);
+      if (!parsed) {
+        throw new Error('Stored profile is invalid.');
+      }
+      return parsed;
+    }
+
+    const payload = {
+      uid: user.uid,
+      email,
+      displayName,
+      photoURL,
+      role: 'member' as const,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    tx.set(ref, payload);
+    return {
+      ...payload,
+      createdAt: null,
+      updatedAt: null,
+    } satisfies UserProfile;
+  });
+
+  return profile;
 }
 
 export async function updateOwnDisplayName(

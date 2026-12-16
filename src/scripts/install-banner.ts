@@ -39,10 +39,24 @@ function dismiss(): void {
   }
 }
 
+function hideBanner(banner: HTMLElement): void {
+  banner.hidden = true;
+}
+
 export function initInstallBanner(): void {
   const banner = document.getElementById('install-banner');
   if (!(banner instanceof HTMLElement)) return;
-  if (isStandalone() || dismissedRecently()) return;
+
+  const hidePermanently = () => {
+    hideBanner(banner);
+    dismiss();
+  };
+
+  if (isStandalone()) {
+    hidePermanently();
+    return;
+  }
+  if (dismissedRecently()) return;
 
   const androidPanel = banner.querySelector('[data-install-android]');
   const iosPanel = banner.querySelector('[data-install-ios]');
@@ -50,8 +64,10 @@ export function initInstallBanner(): void {
   const dismissButtons = banner.querySelectorAll('[data-install-dismiss]');
 
   let deferred: BeforeInstallPromptEvent | null = null;
+  let closed = false;
 
   const show = (mode: 'android' | 'ios') => {
+    if (closed || isStandalone() || dismissedRecently()) return;
     banner.hidden = false;
     if (androidPanel instanceof HTMLElement) androidPanel.hidden = mode !== 'android';
     if (iosPanel instanceof HTMLElement) iosPanel.hidden = mode !== 'ios';
@@ -60,8 +76,22 @@ export function initInstallBanner(): void {
 
   window.addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault();
+    if (closed || isStandalone()) return;
     deferred = event as BeforeInstallPromptEvent;
     show('android');
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferred = null;
+    closed = true;
+    hidePermanently();
+  });
+
+  window.matchMedia('(display-mode: standalone)').addEventListener('change', (event) => {
+    if (event.matches) {
+      closed = true;
+      hidePermanently();
+    }
   });
 
   if (isIos() && !isStandalone()) {
@@ -70,16 +100,31 @@ export function initInstallBanner(): void {
 
   installButton?.addEventListener('click', () => {
     if (!deferred) return;
-    void deferred.prompt().then(() => deferred?.userChoice).then(() => {
-      deferred = null;
-      banner.hidden = true;
-      dismiss();
-    });
+    const promptEvent = deferred;
+    void promptEvent
+      .prompt()
+      .then(() => promptEvent.userChoice)
+      .then((choice) => {
+        deferred = null;
+        if (choice.outcome === 'accepted') {
+          closed = true;
+          hidePermanently();
+          return;
+        }
+        // User rejected the native prompt; keep the soft dismiss so we do not nag immediately.
+        closed = true;
+        hideBanner(banner);
+        dismiss();
+      })
+      .catch(() => {
+        deferred = null;
+      });
   });
 
   dismissButtons.forEach((button) => {
     button.addEventListener('click', () => {
-      banner.hidden = true;
+      closed = true;
+      hideBanner(banner);
       dismiss();
     });
   });

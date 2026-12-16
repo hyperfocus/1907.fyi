@@ -42,7 +42,7 @@ Verified educational and governance Markdown stays source-controlled forever. Op
 - **`/admin`.** Role-aware shell with placeholders for calendar, volunteers, announcements, and users. Unauthenticated or under-privileged visitors see a denial state. Sitemap omits `/admin` and `/account`.
 - **Client config.** Public web config uses `PUBLIC_FIREBASE_*` environment variables (see `.env.example`). Builds without those variables keep public pages working and show “sign-in not configured” states.
 
-`persistenceAvailable()` returns true when the public Firebase config is present. Demonstration volunteer and calendar forms still do not write commitments until a later operational increment.
+`firebaseConfigured()` returns true when the public Firebase web config is present. `persistenceAvailable()` stays false until calendar/volunteer operational writes exist—Firebase Auth alone must not unlock those controls. Demonstration volunteer and calendar forms still do not write commitments.
 
 ## Reusable components and data interfaces
 

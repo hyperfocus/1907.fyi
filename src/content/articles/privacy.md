@@ -32,7 +32,9 @@ There are no advertising cookies and no analytics service in this version of the
 
 If you choose **Sign in with Google**, Firebase Authentication stores the account identifiers Google provides for that sign-in (typically email address, display name, and photo URL). This site also keeps a minimal Firestore profile with your role on 1907.fyi. New accounts start as participating members with no elevated privileges.
 
-Sign-out ends the browser session. Removing the account from Firebase (an administrator action) is how the cloud profile is deleted. Clearing site data on your device removes local session state but does not by itself delete the cloud profile.
+Sign-out ends the browser session on this device. It does not delete cloud records.
+
+Deleting a Firebase Authentication account and deleting the Firestore profile are **separate** operations. Removing one does not automatically remove the other. An administrator must delete each record deliberately when account removal is requested. Clearing site data on your device removes local session state only; it does not delete the Authentication account or the Firestore profile.
 
 ## Information stored on your device
 

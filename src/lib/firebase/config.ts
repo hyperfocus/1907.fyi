@@ -7,27 +7,30 @@ export interface FirebasePublicConfig {
   appId: string;
 }
 
-function read(name: string): string {
-  const value = import.meta.env[name];
-  return typeof value === 'string' ? value.trim() : '';
-}
-
-/** Public web-app config. Safe to expose in the browser when domain-restricted. */
+/**
+ * Read each PUBLIC_FIREBASE_* key through a static `import.meta.env` property access.
+ * Astro/Vite only inlines explicit references; dynamic `env[name]` lookups stay empty in builds.
+ */
 export function getFirebasePublicConfig(): FirebasePublicConfig | null {
-  const config: FirebasePublicConfig = {
-    apiKey: read('PUBLIC_FIREBASE_API_KEY'),
-    authDomain: read('PUBLIC_FIREBASE_AUTH_DOMAIN'),
-    projectId: read('PUBLIC_FIREBASE_PROJECT_ID'),
-    storageBucket: read('PUBLIC_FIREBASE_STORAGE_BUCKET'),
-    messagingSenderId: read('PUBLIC_FIREBASE_MESSAGING_SENDER_ID'),
-    appId: read('PUBLIC_FIREBASE_APP_ID'),
-  };
+  const apiKey = (import.meta.env.PUBLIC_FIREBASE_API_KEY ?? '').trim();
+  const authDomain = (import.meta.env.PUBLIC_FIREBASE_AUTH_DOMAIN ?? '').trim();
+  const projectId = (import.meta.env.PUBLIC_FIREBASE_PROJECT_ID ?? '').trim();
+  const storageBucket = (import.meta.env.PUBLIC_FIREBASE_STORAGE_BUCKET ?? '').trim();
+  const messagingSenderId = (import.meta.env.PUBLIC_FIREBASE_MESSAGING_SENDER_ID ?? '').trim();
+  const appId = (import.meta.env.PUBLIC_FIREBASE_APP_ID ?? '').trim();
 
-  if (!config.apiKey || !config.authDomain || !config.projectId || !config.appId) {
+  if (!apiKey || !authDomain || !projectId || !appId) {
     return null;
   }
 
-  return config;
+  return {
+    apiKey,
+    authDomain,
+    projectId,
+    storageBucket,
+    messagingSenderId,
+    appId,
+  };
 }
 
 export function isFirebaseConfigured(): boolean {

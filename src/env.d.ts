@@ -21,5 +21,6 @@ interface Window {
     signedIn: boolean;
     role: string | null;
     displayName: string | null;
+    status?: string;
   };
 }

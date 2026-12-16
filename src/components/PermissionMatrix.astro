@@ -1,8 +1,9 @@
 ---
-import { permissionsFor, persistenceAvailable, siteRoles, type RolePermissions } from '../lib/access';
+import { firebaseConfigured, permissionsFor, persistenceAvailable, siteRoles, type RolePermissions } from '../lib/access';
 
 const roles = siteRoles.map((role) => permissionsFor(role));
-const backendReady = persistenceAvailable();
+const authReady = firebaseConfigured();
+const opsReady = persistenceAvailable();
 const rows: { label: string; key: keyof RolePermissions }[] = [
   { label: 'Publish or change official lodge business', key: 'editOfficialListings' },
   { label: 'Cancel a published official listing', key: 'cancelOfficialListings' },
@@ -22,9 +23,14 @@ const rows: { label: string; key: keyof RolePermissions }[] = [
     Public browsing does not require an account. The columns show which signed-in roles may act. Writes and role
     changes are enforced by Firestore security rules, not only by this table.
     {
-      backendReady
-        ? ' Firebase is configured in this build; operational write UIs still arrive in later increments.'
-        : ' Firebase is not configured in this build, so write controls stay off.'
+      authReady
+        ? ' Sign-in is configured in this build.'
+        : ' Sign-in is not configured in this build.'
+    }
+    {
+      opsReady
+        ? ' Operational calendar and volunteer writes are enabled.'
+        : ' Operational calendar and volunteer writes stay off until those features ship.'
     }
   </p>
   <div class="mt-4 overflow-x-auto">
@@ -40,22 +46,26 @@ const rows: { label: string; key: keyof RolePermissions }[] = [
               </th>
             ))
           }
-          <th class="py-3 pl-3 font-bold" scope="col">Backend ready</th>
+          <th class="py-3 pl-3 font-bold" scope="col">Available now</th>
         </tr>
       </thead>
       <tbody>
         {
-          rows.map((row) => (
-            <tr class="border-b border-line align-top dark:border-line-dark">
-              <th class="py-3 pr-3 font-bold" scope="row">
-                {row.label}
-              </th>
-              {roles.map((role) => (
-                <td class="px-3 py-3">{role[row.key] ? 'Allowed for role' : 'Not this role'}</td>
-              ))}
-              <td class="py-3 pl-3 font-bold">{backendReady ? 'Configured' : 'Not yet'}</td>
-            </tr>
-          ))
+          rows.map((row) => {
+            const isAdminSurface = row.key === 'accessAdminPortal' || row.key === 'manageUserRoles';
+            const available = isAdminSurface ? authReady : opsReady;
+            return (
+              <tr class="border-b border-line align-top dark:border-line-dark">
+                <th class="py-3 pr-3 font-bold" scope="row">
+                  {row.label}
+                </th>
+                {roles.map((role) => (
+                  <td class="px-3 py-3">{role[row.key] ? 'Allowed for role' : 'Not this role'}</td>
+                ))}
+                <td class="py-3 pl-3 font-bold">{available ? 'When permitted' : 'Not yet'}</td>
+              </tr>
+            );
+          })
         }
       </tbody>
     </table>

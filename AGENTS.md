@@ -43,11 +43,12 @@ npm run check
 npm run lint
 npm test
 npm run test:rules
+npm run test:browser
 npm run build
 npm run test:links
 ```
 
-`npm run test:rules` needs the Firebase Emulator Suite (and Java for Firestore).
+`npm run test:rules` and `npm run test:browser` need the Firebase Emulator Suite (and Java for Firestore). Browser tests also need Playwright Chromium.
 
 Draft pages are expected in `npm run dev`. They must not appear in `dist/`.
 
