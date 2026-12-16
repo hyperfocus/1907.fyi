@@ -22,7 +22,7 @@ const when = formatWhen(item.occurrenceDate, item.startTime, item.occurrenceDate
     {item.demonstration && <span class="text-sm font-bold text-copper">Demonstration</span>}
     {item.status && <span class="text-sm font-bold">{volunteerStatusLabels[item.status]}</span>}
   </div>
-  <a class="mt-2 block font-serif text-2xl text-navy-900 no-underline dark:text-fog" href={item.href}>{item.title}</a>
+  <a class="mt-2 block font-sans text-2xl text-navy-900 no-underline dark:text-fog" href={item.href}>{item.title}</a>
   <p class="mt-1">{when}</p>
   {item.location && <p class="mt-1 text-muted dark:text-mist">{item.location}</p>}
   {

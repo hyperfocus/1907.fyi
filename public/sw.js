@@ -3,7 +3,7 @@
    Previously opened pages remain available if the network fails.
    Hashed build assets are cache-first. The search index is revalidated. */
 
-const CACHE_VERSION = 'v1';
+const CACHE_VERSION = 'v2';
 const PRECACHE = `1907-precache-${CACHE_VERSION}`;
 const PAGES = `1907-pages-${CACHE_VERSION}`;
 const ASSETS = `1907-assets-${CACHE_VERSION}`;
@@ -14,10 +14,10 @@ const PRECACHE_URLS = [
   '/offline/',
   '/manifest.webmanifest',
   '/favicon.svg',
+  '/apple-touch-icon.png',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',
-  '/icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (event) => {

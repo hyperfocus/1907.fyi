@@ -44,7 +44,7 @@ const opportunities = await getVolunteers();
                 <span class="text-sm font-bold">{volunteerStatusLabels[data.status]}</span>
                 {data.demonstration && <span class="text-sm font-bold text-copper">Demonstration</span>}
               </div>
-              <a class="mt-2 block font-serif text-2xl text-navy-900 no-underline dark:text-fog" href={item.href}>
+              <a class="mt-2 block font-sans text-2xl text-navy-900 no-underline dark:text-fog" href={item.href}>
                 {data.title}
               </a>
               <p class="mt-1">{formatWhen(data.startDate, data.startTime, data.startDate, data.endTime)}</p>

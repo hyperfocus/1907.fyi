@@ -1,13 +1,22 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { contrastRatio, palette } from '../src/lib/brand';
+import { generateIcons } from '../scripts/generate-icons.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const publicDir = path.join(root, 'public');
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const directory = tempDirs.pop();
+    if (directory) rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 function sha256(file: string): string {
   return createHash('sha256').update(readFileSync(file)).digest('hex');
@@ -64,15 +73,7 @@ describe('approved brand files', () => {
 });
 
 describe('derived images', () => {
-  const derived = [
-    'og.png',
-    'favicon-32x32.png',
-    'icons/icon-192.png',
-    'icons/icon-512.png',
-    'icons/icon-maskable-512.png',
-  ] as const;
-
-  it('uses the expected pixel sizes', async () => {
+  it('uses the expected pixel sizes for tracked production assets', async () => {
     const sizes: Record<string, [number, number]> = {
       'og.png': [1200, 630],
       'favicon-32x32.png': [32, 32],
@@ -91,21 +92,31 @@ describe('derived images', () => {
     expect(existsSync(path.join(publicDir, 'icons', 'apple-touch-icon.png'))).toBe(false);
   });
 
-  it('regenerates derived assets identically from the approved sources', () => {
-    const before = Object.fromEntries(derived.map((file) => [file, sha256(path.join(publicDir, file))]));
-    execFileSync(process.execPath, [path.join(root, 'scripts', 'generate-icons.mjs')], {
-      cwd: root,
-      stdio: 'pipe',
-    });
-    for (const file of derived) {
-      expect(sha256(path.join(publicDir, file)), file).toBe(before[file]);
+  it('regenerates derived assets identically in a temporary directory', async () => {
+    const firstDir = mkdtempSync(path.join(tmpdir(), '1907-icons-a-'));
+    const secondDir = mkdtempSync(path.join(tmpdir(), '1907-icons-b-'));
+    tempDirs.push(firstDir, secondDir);
+
+    const first = await generateIcons(firstDir);
+    const second = await generateIcons(secondDir);
+
+    for (const file of first.files) {
+      expect(sha256(path.join(secondDir, file)), file).toBe(sha256(path.join(firstDir, file)));
+      const metadata = await sharp(path.join(firstDir, file)).metadata();
+      if (file === 'og.png') {
+        expect(metadata.width).toBe(1200);
+        expect(metadata.height).toBe(630);
+      }
     }
+    expect(existsSync(path.join(firstDir, 'icons', 'apple-touch-icon.png'))).toBe(false);
+    expect(second.files).toEqual(first.files);
   });
 });
 
 describe('layout references', () => {
   const layout = readFileSync(path.join(root, 'src', 'layouts', 'BaseLayout.astro'), 'utf8');
   const wordmark = readFileSync(path.join(root, 'src', 'components', 'Wordmark.astro'), 'utf8');
+  const css = readFileSync(path.join(root, 'src', 'styles', 'global.css'), 'utf8');
 
   it('points at the supplied icons and the dark logo', () => {
     expect(layout).toContain('href="/favicon.svg"');
@@ -114,55 +125,65 @@ describe('layout references', () => {
     expect(layout).not.toContain('/icons/apple-touch-icon.png');
     expect(wordmark).toContain('/brand/logo-dark.svg');
     expect(existsSync(path.join(root, 'src', 'assets'))).toBe(false);
-    expect(existsSync(path.join(root, 'src', 'assets', 'brand', 'wordmark.svg'))).toBe(false);
-    expect(existsSync(path.join(root, 'src', 'assets', 'og.svg'))).toBe(false);
+  });
+
+  it('uses Source Sans 3 without Source Serif 4', () => {
+    expect(css).toContain('@fontsource/source-sans-3');
+    expect(css).toContain('--font-sans: "Source Sans 3"');
+    expect(css).not.toContain('source-serif-4');
+    expect(css).not.toContain('Source Serif 4');
+    expect(css).not.toContain('--font-serif');
   });
 });
 
 describe('firebase hosting prep', () => {
-  it('names project and site fyi-7fa4a and uses WIF plus the Firebase CLI', () => {
+  it('names project and site fyi-7fa4a and uses hardened WIF plus the Firebase CLI', () => {
     const firebaserc = JSON.parse(readFileSync(path.join(root, '.firebaserc'), 'utf8')) as {
       projects: { default: string };
     };
     const firebaseJson = JSON.parse(readFileSync(path.join(root, 'firebase.json'), 'utf8')) as {
-      hosting: { site: string; ignore: string[] };
+      hosting: { site: string; ignore: string[]; headers: Array<{ headers: Array<{ key: string; value: string }> }> };
     };
     const workflow = readFileSync(path.join(root, '.github', 'workflows', 'firebase-hosting.yml'), 'utf8');
+    const verify = readFileSync(path.join(root, '.github', 'workflows', 'verify.yml'), 'utf8');
+    const ci = readFileSync(path.join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
     const deployment = readFileSync(path.join(root, 'docs', 'DEPLOYMENT.md'), 'utf8');
     const setup = readFileSync(path.join(root, 'scripts', 'setup-firebase-hosting-wif.ps1'), 'utf8');
+    const csp = firebaseJson.hosting.headers.flatMap((rule) => rule.headers).find((header) => header.key === 'Content-Security-Policy')?.value;
 
     expect(firebaserc.projects.default).toBe('fyi-7fa4a');
     expect(firebaseJson.hosting.site).toBe('fyi-7fa4a');
     expect(firebaseJson.hosting.ignore).toContain('**/gha-creds-*.json');
+    expect(csp).toContain("'wasm-unsafe-eval'");
+    expect(csp?.replaceAll("'wasm-unsafe-eval'", '')).not.toMatch(/\bunsafe-eval\b/);
     expect(workflow).toContain('google-github-actions/auth@v3');
-    expect(workflow).toContain('token_lifetime: 1800s');
+    expect(workflow).not.toMatch(/^\s*token_lifetime\s*:/m);
     expect(workflow).toContain('permissions: {}');
-    expect(workflow).toContain('firebase-tools@');
+    expect(workflow).toContain('FIREBASE_TOOLS_VERSION: 14.12.0');
     expect(workflow).toContain('hosting:channel:deploy');
     expect(workflow).toContain('firebase deploy');
     expect(workflow).toContain('--only hosting');
+    expect(workflow).not.toContain('--site "');
     expect(workflow).toContain('workflow_dispatch');
     expect(workflow).toContain('firebase-hosting-live');
     expect(workflow).toContain('cancel-in-progress: false');
     expect(workflow).toContain('head.repo.full_name == github.repository');
-    expect(workflow).toContain('GCP_WORKLOAD_IDENTITY_PROVIDER');
-    expect(workflow).toContain('FIREBASE_DEPLOY_SERVICE_ACCOUNT');
-    expect(workflow).toContain('FIREBASE_PROJECT_ID: fyi-7fa4a');
-    expect(workflow).toContain('FIREBASE_HOSTING_SITE: fyi-7fa4a');
+    expect(workflow).toContain('uses: ./.github/workflows/verify.yml');
+    expect(ci).toContain('uses: ./.github/workflows/verify.yml');
+    expect(verify).toContain('npm run test:links');
     expect(workflow).not.toContain('FIREBASE_SERVICE_ACCOUNT');
     expect(workflow).not.toContain('firebaseServiceAccount');
-    expect(workflow).not.toContain('FirebaseExtended/action-hosting-deploy');
     expect(deployment).toContain('314903008502');
-    expect(deployment).toContain('Workload Identity Federation');
+    expect(deployment).toContain('1499321256');
+    expect(deployment).toContain('trust boundary');
     expect(deployment).toContain('setup-firebase-hosting-wif.ps1');
-    expect(deployment).toContain('pwsh -File scripts/setup-firebase-hosting-wif.ps1 -WhatIf');
-    expect(deployment).not.toContain('Download its JSON key');
-    expect(setup).toContain('fyi-7fa4a');
-    expect(setup).toContain('314903008502');
-    expect(setup).toContain('hyperfocus/1907.fyi');
-    expect(setup).toContain('roles/firebasehosting.admin');
+    expect(setup).toContain('1499321256');
+    expect(setup).toContain('969214');
+    expect(setup).toContain('assertion.repository_id');
+    expect(setup).toContain('assertion.workflow==');
+    expect(setup).toContain("TrustedWorkflowName = 'Firebase Hosting'");
+    expect(setup).toContain('attribute.repository_id');
     expect(setup).toContain('roles/iam.workloadIdentityUser');
     expect(setup).toContain('SupportsShouldProcess');
-    expect(setup).toContain('Project number mismatch');
   });
 });

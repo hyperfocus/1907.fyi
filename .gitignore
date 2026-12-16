@@ -17,3 +17,4 @@ gha-creds-*.json
 *.tsbuildinfo
 tmp-icon-check/
 tmp-validate-logos.mjs
+tmp-fix-typography.mjs

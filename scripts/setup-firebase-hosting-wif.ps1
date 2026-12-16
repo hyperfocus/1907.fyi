@@ -34,11 +34,15 @@ param(
   [string] $ProjectNumber = '314903008502',
   [string] $HostingSite = 'fyi-7fa4a',
   [string] $GitHubRepository = 'hyperfocus/1907.fyi',
+  # Immutable GitHub identifiers (prefer these over renamable owner/repo strings).
+  [string] $GitHubRepositoryId = '1499321256',
+  [string] $GitHubOwnerId = '969214',
   [string] $ServiceAccountId = 'firebase-hosting-deploy',
   [string] $PoolId = 'github-actions',
   [string] $ProviderId = 'github',
   [string] $PoolDisplayName = 'GitHub Actions',
   [string] $ProviderDisplayName = 'GitHub',
+  [string] $TrustedWorkflowName = 'Firebase Hosting',
   [switch] $SkipGitHubVariables
 )
 
@@ -74,9 +78,22 @@ if (-not $SkipGitHubVariables) {
 $serviceAccountEmail = "$ServiceAccountId@$ProjectId.iam.gserviceaccount.com"
 $poolResource = "projects/$ProjectNumber/locations/global/workloadIdentityPools/$PoolId"
 $providerResource = "$poolResource/providers/$ProviderId"
-$attributeCondition = "assertion.repository=='$GitHubRepository'"
-$member = "principalSet://iam.googleapis.com/$poolResource/attribute.repository/$GitHubRepository"
-$attributeMapping = 'google.subject=assertion.sub,attribute.actor=assertion.actor,attribute.repository=assertion.repository,attribute.repository_owner=assertion.repository_owner,attribute.ref=assertion.ref,attribute.event_name=assertion.event_name'
+# Immutable repo/owner IDs + explicit trusted workflow/events. One Hosting deploy
+# service account is shared by preview channels and live deploys — see docs/DEPLOYMENT.md.
+$attributeCondition = @(
+  "assertion.repository_id=='$GitHubRepositoryId'",
+  "assertion.repository_owner_id=='$GitHubOwnerId'",
+  "assertion.workflow=='$TrustedWorkflowName'",
+  "(",
+  "assertion.event_name=='pull_request'",
+  "||",
+  "(assertion.event_name=='push' && assertion.ref=='refs/heads/main')",
+  "||",
+  "(assertion.event_name=='workflow_dispatch' && assertion.ref=='refs/heads/main')",
+  ")"
+) -join ' '
+$member = "principalSet://iam.googleapis.com/$poolResource/attribute.repository_id/$GitHubRepositoryId"
+$attributeMapping = 'google.subject=assertion.sub,attribute.actor=assertion.actor,attribute.repository=assertion.repository,attribute.repository_id=assertion.repository_id,attribute.repository_owner=assertion.repository_owner,attribute.repository_owner_id=assertion.repository_owner_id,attribute.ref=assertion.ref,attribute.event_name=assertion.event_name,attribute.workflow=assertion.workflow'
 
 $roles = @(
   'roles/firebasehosting.admin',
@@ -97,10 +114,12 @@ Write-Host 'Planned Firebase Hosting WIF setup'
 Write-Host "  Project:              $ProjectId"
 Write-Host "  Project number:       $ProjectNumber"
 Write-Host "  Hosting site:         $HostingSite"
-Write-Host "  GitHub repository:    $GitHubRepository"
+Write-Host "  GitHub repository:    $GitHubRepository (id $GitHubRepositoryId, owner id $GitHubOwnerId)"
 Write-Host "  Service account:      $serviceAccountEmail"
 Write-Host "  Workload Identity:    $providerResource"
+Write-Host "  Trusted workflow:     $TrustedWorkflowName"
 Write-Host "  Attribute condition:  $attributeCondition"
+Write-Host '  Trust boundary:       one SA for preview + live Hosting (no second GCP project)'
 Write-Host "  IAM roles:            $($roles -join ', ')"
 Write-Host "  APIs:                 $($apis -join ', ')"
 Write-Host "  GitHub variables:     GCP_WORKLOAD_IDENTITY_PROVIDER, FIREBASE_DEPLOY_SERVICE_ACCOUNT, FIREBASE_PROJECT_ID, FIREBASE_HOSTING_SITE"

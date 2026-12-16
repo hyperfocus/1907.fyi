@@ -14,25 +14,28 @@ The production domain is `https://1907.fyi`. The Firebase project ID and Hosting
 - The default cache header is `no-cache`, which covers HTML, the sitemap, and other pages that change when content changes.
 - `/sw.js`, `/pagefind/**`, and `**/*.ics` stay `no-cache` so a new service worker, search index, or calendar file is not stuck behind a long cache.
 - `/_astro/**` is cached for a year and marked immutable. Those files are fingerprinted.
+- Content-Security-Policy allows Pagefind’s WebAssembly with `'wasm-unsafe-eval'` only. It does not allow unrestricted `'unsafe-eval'`.
 - `**/gha-creds-*.json` is ignored so a Workload Identity Federation credential file written into the workspace is never uploaded with the site.
 
 `.firebaserc` sets the default project to `fyi-7fa4a`. Do not commit a service-account key, a token, or a `.env` file.
 
-### CI (no deploy)
+### CI (shared verify)
 
-`.github/workflows/ci.yml` runs on pull requests and on pushes to `main` and `develop`. It typechecks, lints, tests, builds, and checks links. It does not deploy.
+`.github/workflows/verify.yml` is the single verification workflow: typecheck, lint, test, build, and `npm run test:links` (including service-worker precache checks and Hosting-equivalent header checks for search and `sw.js`). It uploads `dist/` as the `site-dist` artifact.
+
+`.github/workflows/ci.yml` calls that reusable workflow on pull requests and on pushes to `main` and `develop`. It does not deploy.
 
 ### Hosting deploy workflow
 
-`.github/workflows/firebase-hosting.yml` is the Hosting deploy workflow.
+`.github/workflows/firebase-hosting.yml` calls the same `verify.yml` reusable workflow, then deploys only after verification succeeds.
 
 | Trigger | What runs |
 | --- | --- |
-| Pull request into `main` from `hyperfocus/1907.fyi` | Verify (`check`, `lint`, `test`, `build`, `test:links`), upload `dist/`, deploy a temporary Hosting preview channel `pr-<number>`, comment the URL on the PR |
-| Push to `main` | Verify, upload `dist/`, deploy the live Hosting channel |
-| Manual `workflow_dispatch` on `main` | Same as a production deploy (verify, then live Hosting) |
+| Pull request into `main` from `hyperfocus/1907.fyi` | Verify → temporary Hosting preview channel `pr-<number>` → PR comment |
+| Push to `main` | Verify → live Hosting |
+| Manual `workflow_dispatch` on `main` | Verify → live Hosting |
 
-Authentication uses [google-github-actions/auth@v3](https://github.com/google-github-actions/auth) with Workload Identity Federation and service-account impersonation. Credentials are short-lived (`token_lifetime: 1800s`). Deploys use the Firebase CLI. There is no `FIREBASE_SERVICE_ACCOUNT` JSON secret and no permanent service-account key in GitHub.
+Authentication uses [google-github-actions/auth@v3](https://github.com/google-github-actions/auth) with Workload Identity Federation and service-account impersonation (`create_credentials_file` / ADC). The credentials-file path does **not** use a `token_lifetime` input (that input is not supported on auth@v3; access-token lifetime only applies when `token_format: access_token`). Deploys use **firebase-tools@14.12.0**. Channel deploy flags validated for that version: `hosting:channel:deploy <id> --expires --project --non-interactive --json` (site comes from `firebase.json`; there is no `--site` flag on channel deploy). Live deploy: `firebase deploy --only hosting --project --non-interactive`.
 
 Security controls:
 
@@ -43,6 +46,20 @@ Security controls:
 - Production uses concurrency group `firebase-hosting-live` with `cancel-in-progress: false` so overlapping live deploys queue instead of racing.
 
 The workflow does not merge pull requests.
+
+### Shared Hosting identity trust boundary
+
+Preview channels and the live channel use the **same** Google service account in project `fyi-7fa4a`. A second GCP project is intentionally not introduced at this stage.
+
+That means anyone who can run the trusted `Firebase Hosting` workflow with a successful WIF exchange can deploy either a preview channel or the live site if they can change the workflow commands. Mitigations in place now:
+
+1. OIDC attribute condition limited to immutable GitHub repository id `1499321256` and owner id `969214`
+2. Condition requires `assertion.workflow=='Firebase Hosting'`
+3. Condition allows only `pull_request`, or `push`/`workflow_dispatch` on `refs/heads/main`
+4. Workflow job `if` conditions still block forks and require WIF variables
+5. Production concurrency serializes live deploys
+
+Treat merge access to `main` (and the ability to change `.github/workflows/firebase-hosting.yml`) as production deploy access. Split preview vs production identities only when a later increment introduces a second service account in this same project—not a second GCP project.
 
 ## Setup procedure (requires approval)
 
@@ -63,7 +80,7 @@ From the repository root:
 pwsh -File scripts/setup-firebase-hosting-wif.ps1 -WhatIf
 ```
 
-Confirm the printed project, site, repository, service account, provider resource, APIs, and roles.
+Confirm the printed project, site, repository ids, service account, provider resource, APIs, roles, and attribute condition.
 
 ### Apply (after approval)
 
@@ -77,8 +94,8 @@ The script is idempotent. It:
 2. Enables IAM, STS, Resource Manager, Firebase, and Firebase Hosting APIs
 3. Creates (or reuses) service account `firebase-hosting-deploy@fyi-7fa4a.iam.gserviceaccount.com`
 4. Grants `roles/firebasehosting.admin`, `roles/serviceusage.serviceUsageConsumer`, and `roles/firebase.viewer`
-5. Creates (or updates) Workload Identity Pool `github-actions` and OIDC provider `github` limited to `assertion.repository=='hyperfocus/1907.fyi'`
-6. Binds that repository’s principal set as `roles/iam.workloadIdentityUser` on the deploy service account (impersonation)
+5. Creates (or updates) Workload Identity Pool `github-actions` and OIDC provider `github` with the hardened attribute condition above
+6. Binds `principalSet` for `attribute.repository_id/1499321256` as `roles/iam.workloadIdentityUser` on the deploy service account
 7. Sets GitHub repository variables:
    - `GCP_WORKLOAD_IDENTITY_PROVIDER` — `projects/314903008502/locations/global/workloadIdentityPools/github-actions/providers/github`
    - `FIREBASE_DEPLOY_SERVICE_ACCOUNT` — `firebase-hosting-deploy@fyi-7fa4a.iam.gserviceaccount.com`

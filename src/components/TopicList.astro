@@ -24,11 +24,11 @@ const { topics, articles } = Astro.props;
       return (
         <li class="rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2">
           {published && article ? (
-            <a class="font-serif text-2xl text-navy-900 underline decoration-copper/40 underline-offset-4 dark:text-fog" href={article.href}>
+            <a class="font-sans text-2xl text-navy-900 underline decoration-copper/40 underline-offset-4 dark:text-fog" href={article.href}>
               {topic.title}
             </a>
           ) : (
-            <p class="font-serif text-2xl text-navy-900 dark:text-fog">{topic.title}</p>
+            <p class="font-sans text-2xl text-navy-900 dark:text-fog">{topic.title}</p>
           )}
           <p class="mt-2 text-muted dark:text-mist">{topic.summary}</p>
           {published && article ? (

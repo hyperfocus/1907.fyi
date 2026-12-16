@@ -23,7 +23,7 @@ const resources = await getResources();
         const items = resources.filter((resource) => resource.entry.data.category === group.id);
         return (
           <section id={group.id} aria-labelledby={`resource-${group.id}`} class="scroll-mt-24">
-            <h2 id={`resource-${group.id}`} class="font-serif text-3xl text-navy-900 dark:text-fog">
+            <h2 id={`resource-${group.id}`} class="font-sans text-3xl text-navy-900 dark:text-fog">
               {group.title}
             </h2>
             {items.length === 0 ? (
@@ -33,7 +33,7 @@ const resources = await getResources();
                 {items.map((resource) => (
                   <li>
                     <a class="block rounded-2xl border border-line bg-cream p-4 no-underline dark:border-line-dark dark:bg-night-2" href={resource.href}>
-                      <span class="font-serif text-2xl text-navy-900 dark:text-fog">{resource.entry.data.title}</span>
+                      <span class="font-sans text-2xl text-navy-900 dark:text-fog">{resource.entry.data.title}</span>
                       <span class="mt-1 block text-muted dark:text-mist">{resource.entry.data.description}</span>
                       {resource.entry.data.verifiedDate && (
                         <span class="mt-2 block text-sm">Verified {formatDate(resource.entry.data.verifiedDate)}</span>
