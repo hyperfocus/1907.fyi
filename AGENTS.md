@@ -12,7 +12,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITEC
 - Do not copy copyrighted manuals into the repo. Link to official sources.
 - Do not present a recommendation as a requirement. Use the authority labels in `src/lib/authority.ts`.
 - Do not switch the service worker so that HTML is cache-first. Online readers must get a fresh document.
-- Do not add a database, authentication, analytics, or paid services.
+- Do not add a database, authentication, `/admin`, analytics, or paid services in foundation work. Those arrive only in dedicated increments described in [ROADMAP.md](ROADMAP.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - Do not present a demonstration sign-up, cancellation, or request as a real volunteer commitment. Demonstration listings must say they are demonstrations, and their confirmed counts stay at zero.
 - Do not create Firebase projects, deploy, change DNS, or commit credentials.
 - Do not use Moose International logos or trademarks as the site brand.
@@ -22,7 +22,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITEC
 - Do the work on the `develop` branch.
 - Open pull requests into `main`. Do not merge those pull requests.
 - Before starting later work, fetch `origin/main` and update `develop` so it includes what has landed on `main`.
-- Do not create Firebase projects, deploy the site, change DNS, or commit credentials. Hosting is prepared in `firebase.json` and `.github/workflows/firebase-hosting.yml`, and the remaining setup is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+- Do not create Firebase projects, deploy the site, change DNS, or commit credentials. The Firebase project and Hosting site are `fyi-7fa4a`. Hosting is prepared in `firebase.json` and `.github/workflows/firebase-hosting.yml` with Workload Identity Federation. Remaining console and GitHub variable steps are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Where things go
 

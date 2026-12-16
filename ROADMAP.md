@@ -2,6 +2,8 @@
 
 The public site is a foundation: navigation, publishing rules, search, and an installable app shell. It does not yet hold verified lodge operations. That is intentional.
 
+Public pages stay readable without signing in. Accounts, Firestore, and `/admin` are later increments. Do not implement them in the current foundation work.
+
 ## Next content, in order
 
 1. Confirm the current General Laws edition and keep the Resource Center link pointed at it.
@@ -20,22 +22,57 @@ The public site is a foundation: navigation, publishing rules, search, and an in
 - Upgrade Node.js and Astro together when the local and CI environments meet Astro’s newer engine requirement. Astro is pinned to 7.3.8 so the site builds on Node 22.12 through 22.21.
 - Turn on classic Firebase Hosting when the project ID is provided. Follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): replace `set-firebase-project-id`, add the GitHub variable and service-account secret, then let merges to `main` deploy. Attach `https://1907.fyi` in the Firebase console. Do not store credentials in the repository. Preview channels need the Blaze plan.
 
-## Prepared, not turned on
+## Planned increments (not in the current PR)
 
-The calendar and volunteer pages already have a place for these. They need accounts and a place to save data before they can be real. Until then, the screens that mention them must keep saying that nothing was recorded.
+These arrive as separate pull requests after the foundation is trusted. Each increment should reuse the calendar, volunteer, access, and coordination interfaces already in the repository. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the split between static educational content and dynamic operational data.
+
+### 1. Public site stays open
+
+Browsing, search, educational pages, and published calendar or volunteer listings remain available without authentication. Signing in is only for actions that write operational data or open the administrative portal.
+
+### 2. Firebase Authentication and Firestore
+
+Add Firebase Authentication and Firestore in a dedicated increment. Hosting remains classic Firebase Hosting for the static shell. Do not introduce a separate application server. Do not store service-account keys or member credentials in the repository.
+
+### 3. Role-based authorization
+
+Registered users receive roles. The intended roles are:
+
+| Role | Purpose |
+| --- | --- |
+| Registered user | Sign up for volunteer opportunities, cancel a commitment, and submit a request for review |
+| Organizer | Manage assigned volunteer opportunities, capacity, and hours |
+| Editor | Publish and revise operational calendar events, volunteer listings, and announcements that live in Firestore |
+| Administrator | Manage roles, moderate the queue, and administer the site through `/admin` |
+
+Map these onto the permission helpers in `src/lib/access.ts` when that increment lands. Until then `persistenceAvailable()` stays false and every visitor is treated as an unauthenticated member.
+
+### 4. Protected administrative portal at `/admin`
+
+Build `/admin` as a separate increment. Unauthenticated visitors are sent away. Only organizers, editors, and administrators see the tools their role allows. The public chrome does not expose admin controls.
+
+### 5. Database-backed operational data
+
+Move calendar events, volunteer opportunities, registrations (sign-ups and cancellations), and time-sensitive announcements into Firestore. Keep confirmed counts and rosters out of git. Demonstration listings stay labeled until real records replace them.
+
+Prepared product surfaces that wait on that store:
 
 - Member-submitted volunteer requests and moderator approval
 - Sign-up and cancellation that create a real commitment
 - Organizer dashboards backed by live capacity
 - Reminders
 - Volunteer hour tracking
-- Role-based editing for administrators, event publishers, and organizers
 
-Sharing a page and downloading the ICS files work now because they do not store a commitment. The lodge ICS file should stay limited to verified dates.
+Sharing a page and downloading ICS files already work because they do not store a commitment. The lodge ICS feed should stay limited to verified dates.
 
-## Out of scope until the foundation is trusted
+### 6. Source-controlled Markdown for educational and governance content
 
-- Accounts, member directories, or a database
+Verified educational articles, meeting and election explainers, resource descriptions, and site-editorial pages remain Markdown in `src/content/`, reviewed through pull requests. They are not rewritten into Firestore. Operational notices that change often may live in Firestore; lasting governance text stays in git.
+
+## Out of scope until a dedicated increment says otherwise
+
+- Authentication, Firestore, or `/admin` in the foundation pull request
+- A Moose membership directory or copying lodge membership rolls
 - Comment threads or voting
 - Analytics
 - Reproducing copyrighted manuals

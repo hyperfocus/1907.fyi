@@ -1,6 +1,8 @@
 # Architecture
 
-1907.fyi is a static site. The browser is the client. There is no application server, database, or member account.
+1907.fyi is a static site today. The browser is the client. There is no application server, database, or member account in the foundation build.
+
+Authentication, Firestore, and the `/admin` portal are planned later. They are not part of the current pull request. Public browsing stays available without signing in. See [ROADMAP.md](../ROADMAP.md) for the increment order.
 
 ## Stack
 
@@ -19,9 +21,20 @@ Fonts are Source Sans 3 and Source Serif 4, self-hosted through Fontsource so th
 
 Color roles live in `src/styles/global.css` and `src/lib/brand.ts`. Text and interface pairs are checked against WCAG AA. Brand amber and river blue are not used as small text on the sand background, because those pairs do not pass.
 
+## Two content planes
+
+Keep educational and governance material separate from operational lodge data.
+
+| Plane | Source of truth | Examples | Who changes it |
+| --- | --- | --- | --- |
+| Static educational and governance | Markdown in `src/content/`, schemas in `src/lib/schemas.ts`, built into `dist/` | Learning articles, meeting explainers, election guides, resource links, site-editorial pages | Editors through git pull requests |
+| Dynamic operational | Planned Firestore collections (not implemented yet) | Calendar events, volunteer opportunities, registrations, short-lived announcements | Organizers, editors, and administrators through `/admin` and member-facing forms |
+
+Reusable UI (calendar board, volunteer cards, forms, permission matrix) should keep taking plain TypeScript shapes from `src/lib/calendar.ts`, `src/lib/coordination.ts`, and `src/lib/access.ts`. A later Firestore adapter can fill those shapes without redesigning the pages. Markdown-backed educational pages continue to use content collections and do not move into the database.
+
 ## Content and publication
 
-Components do not contain lodge rules. Rules, notices, and resource descriptions are Markdown files with typed front matter.
+Components do not contain lodge rules. Rules, lasting notices, and resource descriptions are Markdown files with typed front matter.
 
 `isVisible()` in `src/lib/publish.ts` drops drafts when `import.meta.env.PROD` is true. Dynamic routes call that helper, so draft URLs are not generated, not listed, and not indexed by Pagefind. In development, drafts render with a banner so editors can read them.
 
@@ -55,12 +68,24 @@ Pagefind is the production search engine. The dev server and a failed Pagefind l
 
 The calendar is one list built at build time from two collections. Events use the categories official lodge business, social, volunteer, and committee. Volunteer requests are a separate collection and are added to that list as the volunteer category, including each date of a weekly or monthly series. A volunteer page does not require a committee seat.
 
-Official listings are the `official` category. The page says they are read-only for members and shows the source. `canEditOfficialListing()` in `src/lib/access.ts` is false for every role because `persistenceAvailable()` is false. The permission table still records that website administrators and authorized event publishers will be the roles allowed to create, change, or cancel a published official listing once accounts exist. Volunteer organizers and participating members are the other two roles.
+Official listings are the `official` category. The page says they are read-only for members and shows the source. `canEditOfficialListing()` in `src/lib/access.ts` is false for every role because `persistenceAvailable()` is false. The permission table still records which roles will be allowed to create, change, or cancel a published official listing once accounts exist.
 
 Demonstration content is published on purpose so the month, agenda, and upcoming views can be tried. It is labeled in the schema, on the page, and in the demonstration ICS file. The lodge ICS file omits it. Confirmed volunteer counts on demonstrations are required to be zero. Sign-up, cancellation, and member-request forms call `preventDefault` and show a sentence from `src/lib/coordination.ts` that says nothing was recorded. They do not write `localStorage`, and they do not add calendar attendees.
 
 Interfaces in `src/lib/coordination.ts` reserve shapes for a later request queue, sign-up, hour entry, and reminder preference. The organizer page at `/volunteer/dashboard/` renders the current listings and states that approval, reminders, and hours are not connected.
 
+When Firestore arrives, the same list views should read operational records through those interfaces. Verified educational Markdown stays in git.
+
+## Planned: authentication, roles, and `/admin`
+
+Not implemented in the foundation pull request.
+
+- **Public access.** Anyone can read the educational site and published operational listings without signing in.
+- **Firebase Authentication.** Sign-in is for write actions and for the administrative portal. It is not a Moose International membership directory.
+- **Roles.** Registered user, organizer, editor, and administrator. Extend or map `src/lib/access.ts` so UI components keep asking the permission helpers instead of hard-coding role names.
+- **`/admin`.** A protected route for organizers, editors, and administrators. Unauthenticated visitors do not enter. Public navigation does not treat `/admin` as a primary destination.
+- **Firestore.** Holds calendar events, volunteer opportunities, registrations, and operational announcements. Educational and governance Markdown remains source-controlled.
+
 ## What this design refuses
 
-A database would imply member data this site should not hold. Authentication would imply an official membership system. Rendering rules from memory would imply certainty the editors do not have. Those are product decisions, not missing features. See [ROADMAP.md](../ROADMAP.md) for the content that should be added once it can be sourced.
+Rendering rules from memory would imply certainty the editors do not have. Copying a lodge membership roll or executive-session material into this project is out of bounds. Analytics and paid third-party trackers stay out. A database and accounts are planned only for operational coordination, in separate increments, and only with the privacy limits in the published Privacy page. See [ROADMAP.md](../ROADMAP.md).
