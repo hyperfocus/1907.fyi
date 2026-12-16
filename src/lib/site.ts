@@ -113,6 +113,11 @@ export const learningTopics: Topic[] = [
     summary: 'What members can expect, and what is asked of them, once the official text is checked.',
   },
   {
+    slug: 'understanding-lodge-officers',
+    title: 'Understanding Lodge Officers',
+    summary: 'What each lodge officer is responsible for, taken from the General Laws.',
+  },
+  {
     slug: 'officer-responsibilities',
     title: 'Officer responsibilities',
     summary: 'The duties attached to each officer role, taken from official sources.',
