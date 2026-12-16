@@ -6,9 +6,22 @@ import {
   signOut,
   type User,
 } from 'firebase/auth';
-import { ensureAuthPersistence, getFirebaseAuth, getFirestoreDb } from './client';
-import { isFirebaseConfigured, shouldUseFirebaseEmulators } from './config';
-import { ensureMemberProfile, getUserProfile, type UserProfile } from './profiles';
+import { doc, onSnapshot, type Unsubscribe } from 'firebase/firestore';
+import {
+  armAuthPersistenceFailureForTests,
+  ensureAuthPersistence,
+  getFirebaseAuth,
+  getFirestoreDb,
+  resetAuthPersistencePromise,
+} from './client';
+import { FIREBASE_USE_EMULATORS, isFirebaseConfigured } from './config';
+import {
+  ensureMemberProfile,
+  getUserProfile,
+  isSiteRole,
+  profileFromData,
+  type UserProfile,
+} from './profiles';
 import type { SiteRole } from '../access';
 
 export type AuthStatus = 'idle' | 'initializing' | 'ready' | 'error';
@@ -41,6 +54,7 @@ let bootstrapped = false;
 let bootstrapPromise: Promise<void> | null = null;
 let authGeneration = 0;
 let unsubscribeAuth: (() => void) | null = null;
+let unsubscribeProfile: Unsubscribe | null = null;
 const listeners = new Set<AuthSessionListener>();
 
 function emit(session: AuthSession): void {
@@ -57,6 +71,40 @@ function emit(session: AuthSession): void {
   }
 }
 
+function stopProfileListener(): void {
+  unsubscribeProfile?.();
+  unsubscribeProfile = null;
+}
+
+function failClosed(user: User | null, message: string, generation: number): void {
+  if (generation !== authGeneration) return;
+  stopProfileListener();
+  emit({
+    user,
+    profile: null,
+    role: null,
+    configured: true,
+    status: 'error',
+    error: message,
+  });
+}
+
+function applyValidatedProfile(user: User, profile: UserProfile | null, generation: number, missingMessage: string): void {
+  if (generation !== authGeneration) return;
+  if (!profile || !isSiteRole(profile.role)) {
+    failClosed(user, missingMessage, generation);
+    return;
+  }
+  emit({
+    user,
+    profile,
+    role: profile.role,
+    configured: true,
+    status: 'ready',
+    error: null,
+  });
+}
+
 export function authConfigured(): boolean {
   return isFirebaseConfigured();
 }
@@ -65,43 +113,47 @@ export function getAuthSession(): AuthSession {
   return currentSession;
 }
 
+function watchProfile(user: User, generation: number): void {
+  const db = getFirestoreDb();
+  if (!db) {
+    failClosed(user, 'Firestore is not available.', generation);
+    return;
+  }
+
+  stopProfileListener();
+  unsubscribeProfile = onSnapshot(
+    doc(db, 'users', user.uid),
+    (snap) => {
+      if (generation !== authGeneration) return;
+      if (!snap.exists()) {
+        failClosed(user, 'Profile is missing. Sign out and sign in again.', generation);
+        return;
+      }
+      const profile = profileFromData(user.uid, snap.data() as Record<string, unknown>);
+      applyValidatedProfile(user, profile, generation, 'Stored profile role is invalid.');
+    },
+    (error) => {
+      failClosed(user, error.message || 'Profile listener failed.', generation);
+    },
+  );
+}
+
 async function loadProfileForUser(user: User, generation: number): Promise<void> {
   const db = getFirestoreDb();
   if (!db) {
-    if (generation !== authGeneration) return;
-    emit({
-      user,
-      profile: null,
-      role: null,
-      configured: true,
-      status: 'error',
-      error: 'Firestore is not available.',
-    });
+    failClosed(user, 'Firestore is not available.', generation);
     return;
   }
 
   try {
     const profile = await ensureMemberProfile(db, user);
-    if (generation !== authGeneration) return;
-    emit({
-      user,
-      profile,
-      role: profile.role,
-      configured: true,
-      status: 'ready',
-      error: null,
-    });
+    applyValidatedProfile(user, profile, generation, 'Stored profile role is invalid.');
+    if (generation === authGeneration && profile && isSiteRole(profile.role)) {
+      watchProfile(user, generation);
+    }
   } catch (error) {
-    if (generation !== authGeneration) return;
     const message = error instanceof Error ? error.message : 'Profile initialization failed.';
-    emit({
-      user,
-      profile: null,
-      role: null,
-      configured: true,
-      status: 'error',
-      error: message,
-    });
+    failClosed(user, message, generation);
   }
 }
 
@@ -135,8 +187,10 @@ async function bootstrapAuthListener(): Promise<void> {
   }
 
   unsubscribeAuth?.();
+  stopProfileListener();
   unsubscribeAuth = onAuthStateChanged(auth, (user) => {
     const generation = ++authGeneration;
+    stopProfileListener();
     if (!user) {
       emit({
         user: null,
@@ -201,7 +255,9 @@ export async function signInWithGoogle(): Promise<UserProfile> {
   }
   const result = await signInWithPopup(auth, googleProvider);
   const profile = await ensureMemberProfile(db, result.user);
-  // onAuthStateChanged will refresh listeners; return profile for immediate callers.
+  if (!isSiteRole(profile.role)) {
+    throw new Error('Stored profile role is invalid.');
+  }
   return profile;
 }
 
@@ -210,7 +266,7 @@ export async function signInWithGoogle(): Promise<UserProfile> {
  * Rejected when not connected to the Auth emulator.
  */
 export async function signInWithEmulatorGoogle(email: string, displayName = 'Test Member'): Promise<UserProfile> {
-  if (!shouldUseFirebaseEmulators()) {
+  if (!FIREBASE_USE_EMULATORS) {
     throw new Error('Emulator Google sign-in is only available when PUBLIC_FIREBASE_USE_EMULATORS=true.');
   }
   await ensureBootstrapped();
@@ -230,13 +286,18 @@ export async function signInWithEmulatorGoogle(email: string, displayName = 'Tes
     }),
   );
   const result = await signInWithCredential(auth, credential);
-  return ensureMemberProfile(db, result.user);
+  const profile = await ensureMemberProfile(db, result.user);
+  if (!isSiteRole(profile.role)) {
+    throw new Error('Stored profile role is invalid.');
+  }
+  return profile;
 }
 
 export async function signOutCurrentUser(): Promise<void> {
   const auth = getFirebaseAuth();
+  authGeneration += 1;
+  stopProfileListener();
   if (!auth) {
-    authGeneration += 1;
     emit({
       user: null,
       profile: null,
@@ -247,9 +308,7 @@ export async function signOutCurrentUser(): Promise<void> {
     });
     return;
   }
-  authGeneration += 1;
   await signOut(auth);
-  // onAuthStateChanged emits the signed-out session; force a ready empty state if it lags.
   emit({
     user: null,
     profile: null,
@@ -265,19 +324,24 @@ export async function refreshAuthProfile(): Promise<UserProfile | null> {
   const user = currentSession.user ?? getFirebaseAuth()?.currentUser ?? null;
   if (!user) return null;
   const db = getFirestoreDb();
-  if (!db) return null;
+  if (!db) {
+    failClosed(user, 'Firestore is not available.', authGeneration);
+    return null;
+  }
   const generation = ++authGeneration;
-  const profile = await getUserProfile(db, user.uid);
-  if (generation !== authGeneration) return profile;
-  emit({
-    user,
-    profile,
-    role: profile?.role ?? null,
-    configured: true,
-    status: profile ? 'ready' : 'error',
-    error: profile ? null : 'Profile is missing. Sign out and sign in again.',
-  });
-  return profile;
+  stopProfileListener();
+  try {
+    const profile = await getUserProfile(db, user.uid);
+    applyValidatedProfile(user, profile, generation, 'Profile is missing or invalid. Sign out and sign in again.');
+    if (generation === authGeneration && profile && isSiteRole(profile.role)) {
+      watchProfile(user, generation);
+    }
+    return profile && isSiteRole(profile.role) ? profile : null;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Profile refresh failed.';
+    failClosed(user, message, generation);
+    return null;
+  }
 }
 
 export async function retryAuthInitialization(): Promise<void> {
@@ -285,6 +349,8 @@ export async function retryAuthInitialization(): Promise<void> {
   bootstrapPromise = null;
   unsubscribeAuth?.();
   unsubscribeAuth = null;
+  stopProfileListener();
+  resetAuthPersistencePromise();
   authGeneration += 1;
   await ensureBootstrapped();
 }
@@ -295,16 +361,20 @@ declare global {
       signInWithEmulatorGoogle: typeof signInWithEmulatorGoogle;
       signOutCurrentUser: typeof signOutCurrentUser;
       refreshAuthProfile: typeof refreshAuthProfile;
+      retryAuthInitialization: typeof retryAuthInitialization;
+      armAuthPersistenceFailureForTests: typeof armAuthPersistenceFailureForTests;
       getAuthSession: typeof getAuthSession;
     };
   }
 }
 
-if (typeof window !== 'undefined' && shouldUseFirebaseEmulators()) {
+if (typeof window !== 'undefined' && FIREBASE_USE_EMULATORS) {
   window.__1907TestAuth = {
     signInWithEmulatorGoogle,
     signOutCurrentUser,
     refreshAuthProfile,
+    retryAuthInitialization,
+    armAuthPersistenceFailureForTests,
     getAuthSession,
   };
 }

@@ -23,7 +23,7 @@ The production domain is `https://1907.fyi`. The Firebase project ID and Hosting
 
 ### CI (shared verify)
 
-`.github/workflows/verify.yml` is the single verification workflow: typecheck, lint, unit tests, Firebase Emulator Suite rules tests, Playwright browser tests against Auth/Firestore emulators, configured and unconfigured production builds, and `npm run test:links` (including service-worker precache checks and Hosting-equivalent header checks for search and `sw.js`). Callers pass `PUBLIC_FIREBASE_*` repository **variables** as `workflow_call` inputs. It uploads `dist/` as the `site-dist` artifact.
+`.github/workflows/verify.yml` is the single verification workflow: typecheck, lint, unit tests, Firebase Emulator Suite rules tests, Playwright browser tests against Auth/Firestore emulators, configured and unconfigured production builds (plus a deploy-artifact assertion that rejects emulator hooks), and `npm run test:links` (including service-worker precache checks and Hosting-equivalent header checks for search and `sw.js`). Callers pass `PUBLIC_FIREBASE_*` repository **variables** as `workflow_call` inputs. Browser tests always force project `demo-1907-fyi` via `scripts/emulator-browser-env.mjs` and ignore production variables so emulator config cannot leak into the Hosting artifact. It uploads `dist/` as the `site-dist` artifact.
 
 `.github/workflows/ci.yml` calls that reusable workflow on pull requests and on pushes to `main` and `develop`. It does not deploy.
 

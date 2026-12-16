@@ -86,7 +86,17 @@ jobs:
         run: npm run test:rules
 
       - name: Browser integration tests (Auth/Firestore emulators)
+        # run-browser-tests.mjs forces demo-1907-fyi and ignores repository production vars.
         run: npm run test:browser
+        env:
+          # Deliberately set production-like values to prove the browser runner overwrites them.
+          PUBLIC_FIREBASE_API_KEY: ${{ inputs.firebase_api_key || 'should-be-overwritten-prod-key' }}
+          PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ inputs.firebase_auth_domain || 'fyi-7fa4a.firebaseapp.com' }}
+          PUBLIC_FIREBASE_PROJECT_ID: ${{ inputs.firebase_project_id || 'fyi-7fa4a' }}
+          PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ inputs.firebase_storage_bucket || 'fyi-7fa4a.appspot.com' }}
+          PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ inputs.firebase_messaging_sender_id || '999' }}
+          PUBLIC_FIREBASE_APP_ID: ${{ inputs.firebase_app_id || '1:999:web:prod' }}
+          PUBLIC_FIREBASE_USE_EMULATORS: 'false'
 
       - name: Build and assert unconfigured production output
         run: |
@@ -114,11 +124,15 @@ jobs:
             export PUBLIC_FIREBASE_MESSAGING_SENDER_ID='1234567890'
             export PUBLIC_FIREBASE_APP_ID='1:1234567890:web:ciabcdef'
           fi
+          unset PUBLIC_FIREBASE_USE_EMULATORS || true
           npm run build
           node scripts/assert-firebase-build.mjs --mode configured
 
       - name: Build deploy artifact
-        run: npm run build
+        run: |
+          unset PUBLIC_FIREBASE_USE_EMULATORS || true
+          npm run build
+          node scripts/assert-firebase-build.mjs --mode deploy
 
       - name: Validate production output and Hosting headers
         run: npm run test:links

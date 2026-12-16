@@ -14,8 +14,9 @@ import {
   getFirestore,
   type Firestore,
 } from 'firebase/firestore';
+import { BROWSER_EMULATOR_PROJECT_ID } from '../../scripts/emulator-browser-env.mjs';
 
-const PROJECT_ID = process.env.PUBLIC_FIREBASE_PROJECT_ID || 'demo-1907-fyi';
+const PROJECT_ID = BROWSER_EMULATOR_PROJECT_ID;
 const AUTH_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9099';
 const FIRESTORE_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
 
@@ -27,6 +28,9 @@ function requireEmulators() {
   if (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
     throw new Error('Browser tests require Auth and Firestore emulator hosts.');
   }
+  expect(process.env.PUBLIC_FIREBASE_PROJECT_ID).toBe(BROWSER_EMULATOR_PROJECT_ID);
+  expect(process.env.PUBLIC_FIREBASE_USE_EMULATORS).toBe('true');
+  expect(process.env.PUBLIC_FIREBASE_PROJECT_ID).not.toBe('fyi-7fa4a');
 }
 
 async function signInAs(page: Page, email: string, displayName: string) {
@@ -53,9 +57,17 @@ async function signOut(page: Page) {
   await expect(page.locator('#main [data-account-signed-out]')).toBeVisible();
 }
 
-async function waitForRole(page: Page, role: string) {
+async function waitForRole(page: Page, role: string | null) {
   await page.waitForFunction((expected) => window.__1907AuthSession?.role === expected, role, {
     timeout: 15_000,
+  });
+}
+
+async function refreshProfile(page: Page) {
+  await page.evaluate(async () => {
+    const api = window.__1907TestAuth;
+    if (!api) throw new Error('__1907TestAuth missing');
+    await api.refreshAuthProfile();
   });
 }
 
@@ -72,6 +84,31 @@ async function emulatorSignIn(email: string, displayName: string) {
   return signInWithCredential(auth, credential);
 }
 
+/**
+ * Firestore emulator accepts Authorization: Bearer owner to bypass security rules.
+ */
+async function setRoleViaEmulator(uid: string, role: string) {
+  const [host, port] = FIRESTORE_HOST.split(':');
+  const url = `http://${host}:${port}/v1/projects/${PROJECT_ID}/databases/(default)/documents/users/${uid}?updateMask.fieldPaths=role&updateMask.fieldPaths=updatedAt`;
+  const response = await fetch(url, {
+    method: 'PATCH',
+    headers: {
+      Authorization: 'Bearer owner',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      fields: {
+        role: { stringValue: role },
+        updatedAt: { timestampValue: new Date().toISOString() },
+      },
+    }),
+  });
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`Emulator role update failed (${response.status}): ${text}`);
+  }
+}
+
 test.describe('auth, profiles, and admin gates', () => {
   test.beforeAll(() => {
     requireEmulators();
@@ -79,9 +116,9 @@ test.describe('auth, profiles, and admin gates', () => {
       void deleteApp(existing);
     }
     app = initializeApp({
-      apiKey: 'demo-api-key',
+      apiKey: 'demo-browser-test-api-key',
       projectId: PROJECT_ID,
-      appId: '1:1234567890:web:demo',
+      appId: '1:1234567890:web:browser-emulator',
     });
     auth = getAuth(app);
     db = getFirestore(app);
@@ -125,7 +162,30 @@ test.describe('auth, profiles, and admin gates', () => {
     await expect(page.locator('[data-admin-denied]')).toBeVisible();
   });
 
-  test('role change is honored after profile refresh', async ({ page }) => {
+  test('organizer access matches navigation visibility', async ({ page }) => {
+    const email = `organizer-${Date.now()}@example.com`;
+    await signInAs(page, email, 'Organizer Example');
+    await waitForRole(page, 'member');
+
+    const userCred = await emulatorSignIn(email, 'Organizer Example');
+    await setRoleViaEmulator(userCred.user.uid, 'volunteer-organizer');
+    await refreshProfile(page);
+    await waitForRole(page, 'volunteer-organizer');
+
+    await page.goto('/admin/');
+    await expect(page.locator('[data-admin-ready]')).toBeVisible();
+
+    await page.goto('/admin/volunteers/');
+    await expect(page.locator('[data-admin-ready]')).toBeVisible();
+
+    await page.goto('/admin/calendar/');
+    await expect(page.locator('[data-admin-denied]')).toBeVisible();
+
+    await page.goto('/admin/users/');
+    await expect(page.locator('[data-admin-denied]')).toBeVisible();
+  });
+
+  test('role promotion, demotion, and live profile updates', async ({ page }) => {
     const email = `publisher-${Date.now()}@example.com`;
     await signInAs(page, email, 'Publisher Example');
     await waitForRole(page, 'member');
@@ -133,35 +193,115 @@ test.describe('auth, profiles, and admin gates', () => {
     const userCred = await emulatorSignIn(email, 'Publisher Example');
     const uid = userCred.user.uid;
 
-    // Emulator client cannot self-elevate; use a rules-disabled style update via the
-    // signed-in user only after we temporarily write through the same uid with Admin-less
-    // workaround: Auth emulator users can update their own display fields, but not role.
-    // Promote by signing in as the user is insufficient. Use Firestore REST with emulator
-    // open rules bypass is not available. Instead update via a second app with
-    // experimental force - we use the Auth emulator JWT against a privileged path.
-    // Practical approach: use fetch to Firestore emulator with auth override header.
-    await promoteRoleViaEmulator(uid, 'event-publisher');
+    await setRoleViaEmulator(uid, 'event-publisher');
+    await page.waitForFunction(() => window.__1907AuthSession?.role === 'event-publisher', null, {
+      timeout: 15_000,
+    });
+
+    await page.goto('/admin/calendar/');
+    await expect(page.locator('[data-admin-ready]')).toBeVisible();
+    await page.goto('/admin/users/');
+    await expect(page.locator('[data-admin-denied]')).toBeVisible();
+
+    await setRoleViaEmulator(uid, 'administrator');
+    await page.waitForFunction(() => window.__1907AuthSession?.role === 'administrator', null, {
+      timeout: 15_000,
+    });
+    await page.goto('/admin/users/');
+    await expect(page.locator('[data-admin-ready]')).toBeVisible();
+
+    await setRoleViaEmulator(uid, 'member');
+    await page.waitForFunction(() => window.__1907AuthSession?.role === 'member', null, {
+      timeout: 15_000,
+    });
+    await page.goto('/admin/users/');
+    await expect(page.locator('[data-admin-denied]')).toBeVisible();
+    await page.goto('/admin/');
+    await expect(page.locator('[data-admin-denied]')).toBeVisible();
+  });
+
+  test('authentication recovery after persistence failure', async ({ page }) => {
+    await page.goto('/account/');
+    await page.waitForFunction(() => Boolean(window.__1907TestAuth));
 
     await page.evaluate(async () => {
       const api = window.__1907TestAuth;
       if (!api) throw new Error('__1907TestAuth missing');
-      await api.refreshAuthProfile();
+      api.armAuthPersistenceFailureForTests();
+      try {
+        await api.retryAuthInitialization();
+      } catch {
+        // Expected: first recovery attempt hits the armed persistence failure.
+      }
     });
-    await waitForRole(page, 'event-publisher');
 
-    await page.goto('/admin/calendar/');
-    await expect(page.locator('[data-admin-ready]')).toBeVisible();
+    await page.waitForFunction(() => window.__1907AuthSession?.status === 'error', null, {
+      timeout: 15_000,
+    });
 
-    await page.goto('/admin/users/');
-    await expect(page.locator('[data-admin-denied]')).toBeVisible();
-
-    await promoteRoleViaEmulator(uid, 'administrator');
     await page.evaluate(async () => {
-      await window.__1907TestAuth?.refreshAuthProfile();
+      const api = window.__1907TestAuth;
+      if (!api) throw new Error('__1907TestAuth missing');
+      await api.retryAuthInitialization();
     });
-    await waitForRole(page, 'administrator');
-    await page.goto('/admin/users/');
-    await expect(page.locator('[data-admin-ready]')).toBeVisible();
+
+    await page.waitForFunction(() => window.__1907AuthSession?.status === 'ready', null, {
+      timeout: 15_000,
+    });
+
+    const email = `recover-${Date.now()}@example.com`;
+    await signInAs(page, email, 'Recovered Member');
+    await waitForRole(page, 'member');
+  });
+
+  test('install banner dismiss and appinstalled lifecycle', async ({ page }) => {
+    await page.addInitScript(() => {
+      try {
+        localStorage.removeItem('1907-install-banner-dismissed');
+      } catch {
+        // ignore
+      }
+    });
+
+    await page.goto('/');
+    await page.evaluate(() => {
+      const event = new Event('beforeinstallprompt', { cancelable: true }) as Event & {
+        prompt: () => Promise<void>;
+        userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+      };
+      event.prompt = async () => undefined;
+      event.userChoice = Promise.resolve({ outcome: 'dismissed' });
+      window.dispatchEvent(event);
+    });
+
+    const banner = page.locator('#install-banner');
+    await expect(banner).toBeVisible();
+    await expect(page.locator('[data-install-android]')).toBeVisible();
+
+    await page.locator('[data-install-dismiss]').click();
+    await expect(banner).toBeHidden();
+    const dismissed = await page.evaluate(() => localStorage.getItem('1907-install-banner-dismissed'));
+    expect(dismissed).toBeTruthy();
+
+    await page.reload();
+    await expect(page.locator('#install-banner')).toBeHidden();
+
+    await page.evaluate(() => {
+      localStorage.removeItem('1907-install-banner-dismissed');
+    });
+    await page.reload();
+    await page.evaluate(() => {
+      const event = new Event('beforeinstallprompt', { cancelable: true }) as Event & {
+        prompt: () => Promise<void>;
+        userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+      };
+      event.prompt = async () => undefined;
+      event.userChoice = Promise.resolve({ outcome: 'accepted' });
+      window.dispatchEvent(event);
+    });
+    await expect(banner).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
+    await expect(banner).toBeHidden();
   });
 
   test('service worker does not cache private account/admin pages', async ({ page, context }) => {
@@ -193,29 +333,3 @@ test.describe('auth, profiles, and admin gates', () => {
     await context.clearCookies();
   });
 });
-
-/**
- * Firestore emulator accepts Authorization: Bearer owner to bypass security rules.
- * Used only in local/CI emulator browser tests to simulate out-of-band role changes.
- */
-async function promoteRoleViaEmulator(uid: string, role: string) {
-  const [host, port] = FIRESTORE_HOST.split(':');
-  const url = `http://${host}:${port}/v1/projects/${PROJECT_ID}/databases/(default)/documents/users/${uid}?updateMask.fieldPaths=role&updateMask.fieldPaths=updatedAt`;
-  const response = await fetch(url, {
-    method: 'PATCH',
-    headers: {
-      Authorization: 'Bearer owner',
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      fields: {
-        role: { stringValue: role },
-        updatedAt: { timestampValue: new Date().toISOString() },
-      },
-    }),
-  });
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Emulator role promote failed (${response.status}): ${text}`);
-  }
-}

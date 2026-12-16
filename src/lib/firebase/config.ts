@@ -37,6 +37,12 @@ export function isFirebaseConfigured(): boolean {
   return getFirebasePublicConfig() !== null;
 }
 
+/**
+ * Prefer this constant (not only the helper) at call sites that must be
+ * tree-shaken out of production bundles when emulators are off.
+ */
+export const FIREBASE_USE_EMULATORS = import.meta.env.PUBLIC_FIREBASE_USE_EMULATORS === 'true';
+
 export function shouldUseFirebaseEmulators(): boolean {
-  return import.meta.env.PUBLIC_FIREBASE_USE_EMULATORS === 'true';
+  return FIREBASE_USE_EMULATORS;
 }
