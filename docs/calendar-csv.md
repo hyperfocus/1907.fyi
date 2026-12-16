@@ -51,7 +51,7 @@ Publication `status` is **not** a CSV column. Creates always import as **draft**
 - Duplicate warnings: same title + startDate + startTime within the CSV, and against existing events.
 - Partial failures are safe to retry: succeeded rows are marked imported and cannot be reselected; failed rows keep a human-readable reason and stay available for retry. Committed success/failure counts remain visible even if list refresh fails.
 - Processing is bounded (small batches with a short pause) for Firestore Spark quotas.
-- Election-related listings remain on publication hold — do not invent election dates in CSV files.
+- Do not import election schedules, nominations, open positions, candidate information, or election results.
 - Not supported: AI extraction, Facebook scraping, native XLSX, or PDF parsing.
 
 ## Export rules
@@ -68,7 +68,7 @@ Use **Download CSV template** on Calendar Administration. Example rows are label
 
 When asking a model to produce a compatible file:
 
-> Produce a UTF-8 CSV with a header row exactly matching: eventId,title,description,category,origin,startDate,endDate,timeKnown,startTime,endTime,location,repeats,repeatUntil,weekday,ordinalWeek,exceptionDates,sourceUrl,sourceType,verificationStatus,verifiedDate. Every data row must have the same number of columns as the header. Use America/New_York, ISO dates, 24-hour times. Leave eventId blank for creates. Set verificationStatus to unverified for new rows. For monthly-weekday last-week patterns use ordinalWeek -1. Do not invent lodge election dates. Quote fields that contain commas or newlines.
+> Produce a UTF-8 CSV with a header row exactly matching: eventId,title,description,category,origin,startDate,endDate,timeKnown,startTime,endTime,location,repeats,repeatUntil,weekday,ordinalWeek,exceptionDates,sourceUrl,sourceType,verificationStatus,verifiedDate. Every data row must have the same number of columns as the header. Use America/New_York, ISO dates, 24-hour times. Leave eventId blank for creates. Set verificationStatus to unverified for new rows. For monthly-weekday last-week patterns use ordinalWeek -1. Do not include election schedules, nominations, open positions, candidates, or results. Quote fields that contain commas or newlines.
 
 ## Related code
 

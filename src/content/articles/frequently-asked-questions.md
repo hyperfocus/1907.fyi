@@ -6,7 +6,6 @@ category: faq
 tags:
   - faq
   - independence
-  - elections
 pubDate: "2026-12-16"
 updatedDate: "2026-12-16"
 verifiedDate: "2026-12-16"
@@ -16,11 +15,12 @@ authority: site-editorial
 featured: false
 related:
   - how-to-use-this-site
+  - how-members-may-discuss-lodge-elections
   - corrections
   - privacy
 ---
 
-These answers describe the website. They do not describe lodge rules. A question about quorum, eligibility, or a meeting date belongs in a draft until someone checks the official source.
+These answers describe the website. They do not describe lodge rules. A question about quorum or a meeting date belongs in a draft until someone checks the official source.
 
 ## Is this the lodge’s website?
 
@@ -38,9 +38,9 @@ No. Installing the site stores pages on your device so you can open them more li
 
 Because no event has been verified yet. The calendar does not use a guessed meeting night. When an editor confirms a date from a notice or another checked source, the event is published with that source.
 
-## Why is there no date for the 2027 election?
+## Why doesn’t this site cover lodge elections?
 
-The [Elections](/elections/) section is ready for that information. The date, the rules for nominations, and the list of offices will be added when they come from a verified notice. This site does not endorse candidates.
+1907.fyi permanently does not publish candidate information, campaign materials, nominations, election schedules, open positions, or election results. Members should ask the lodge for official election information. [How Members May Discuss Lodge Elections](/learn/how-members-may-discuss-lodge-elections/) explains the communication rules from Moose International sources.
 
 ## Can I read the General Laws here?
 

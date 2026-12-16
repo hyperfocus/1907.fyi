@@ -43,7 +43,7 @@ A page can leave draft status only when:
 - The facts that matter have been checked against a source the editor opened.
 - The page has a verified date.
 - Outside authority, when it is claimed, is linked rather than retyped.
-- The page does not include a meeting date, election date, citation, or local requirement that the editor has not confirmed.
+- The page does not include a meeting date, citation, or local requirement that the editor has not confirmed, and it does not introduce election schedules, candidates, nominations, open positions, or results.
 
 The production build drops every page that is still marked as a draft.
 
@@ -55,12 +55,15 @@ The production build drops every page that is still marked as a draft.
 - Unverified allegations
 - Candidate endorsements
 - Fabricated dates, announcements, or General Laws provisions
+- Candidate information, campaign materials, nominations, election schedules, open positions, or election results
 
 Copyrighted books and manuals are linked, not copied. The General Laws are the clearest example: the Resource Center sends members to the official file.
 
-## Neutrality
+## Election neutrality
 
-The site does not support or oppose candidates, slates, or factions. Election pages describe verified procedure and calendars. They do not tell members how to vote.
+1907.fyi is an independent educational resource. To respect Moose International's election communication rules and maintain neutrality, we do not publish candidate information, campaign materials, nominations, election schedules, open positions or election results. Members should consult their lodge directly for official election information.
+
+The Learning Center may publish neutral educational summaries of governing communication rules. It does not host an Elections section, candidate pages, or election calendars. The same policy applies to calendar listings, announcements, notifications, and social previews.
 
 ## Corrections
 

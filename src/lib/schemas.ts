@@ -9,7 +9,7 @@ export const authorityLevels = [
   'site-editorial',
 ] as const;
 
-export const articleSections = ['learning', 'meetings', 'elections', 'get-involved', 'about'] as const;
+export const articleSections = ['learning', 'meetings', 'get-involved', 'about'] as const;
 export const announcementCategories = ['announcement', 'education', 'community'] as const;
 export const announcementOrigins = ['independent', 'lodge-official'] as const;
 export const eventCategories = ['official', 'social', 'volunteer', 'committee'] as const;

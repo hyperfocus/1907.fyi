@@ -41,4 +41,4 @@ For each statement, say which label it will use once it is verified:
 
 ## Do not publish
 
-Do not add section numbers, page numbers, quorum figures, election dates, or lodge deadlines that you have not just read in an official document.
+Do not add section numbers, page numbers, quorum figures, or lodge deadlines that you have not just read in an official document. Do not add candidate information, nominations, election schedules, open positions, or election results.

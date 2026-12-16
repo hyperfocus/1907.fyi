@@ -1,24 +1,25 @@
 ---
 title: How Members May Discuss Lodge Elections
 description: Learn what Moose International sources say members may discuss in person or by phone, and what written or electronic campaign communication they must avoid.
-section: elections
-category: elections
+section: learning
+category: officers
 tags:
   - elections
   - campaign communication
   - how members may discuss lodge elections
 pubDate: "2026-12-16"
 updatedDate: "2026-12-16"
+verifiedDate: "2026-12-16"
 author: 1907.fyi Editors
-draft: true
+draft: false
 authority: moose-international
 authorityNotes:
   - level: moose-international
     summary: The cited General Laws and 2026 Lodge Election Handbook describe the communication rules summarized here.
-  - level: recommended-practice
-    summary: Notes that private electronic messages should not be assumed exempt, and that lodge permission to publish neutral scheduling information does not automatically extend to independently operated websites, are editorial precautions.
   - level: site-editorial
-    summary: This page remains unpublished while the lodge election publication hold is in effect on 1907.fyi.
+    summary: 1907.fyi permanently does not publish candidate information, campaign materials, nominations, election schedules, open positions, or election results.
+  - level: recommended-practice
+    summary: The note that private electronic messages should not be assumed exempt is independent editorial caution based on the breadth of the written and electronic prohibition.
 featured: false
 sources:
   - title: The General Laws, effective August 1, 2025
@@ -27,9 +28,15 @@ sources:
     note: §33.7, p. 55 (printed pages).
   - title: 2026 Lodge Election Handbook
     publisher: Moose International
+    url: https://www.mooseintl.org/wp-content/uploads/2025/12/2026-Lodge-Election-Handbook.pdf
     note: Chapter Four, p. 10 • Chapter Five, p. 11 • Chapter Six, p. 12 • Questions and Answers q. 6, p. 16 • Questions and Answers q. 26, p. 18.
-related: []
+related:
+  - officer-responsibilities
+  - officer-training
+  - how-to-use-this-site
 ---
+
+1907.fyi is an independent educational resource. To respect Moose International's election communication rules and maintain neutrality, we do not publish candidate information, campaign materials, nominations, election schedules, open positions or election results. Members should consult their lodge directly for official election information.
 
 Members sometimes ask what they may say about lodge elections, and what communication Moose International sources restrict. This page summarizes those rules from the General Laws and the 2026 Lodge Election Handbook. It does not name candidates, set local dates, or endorse anyone.
 
@@ -39,7 +46,7 @@ Members may discuss candidates with other members in person at the lodge. The ha
 
 Nominated candidates may verbally request support. Positive campaigning is encouraged.
 
-**Sources:** 2026 Lodge Election Handbook, Chapter Four, p. 10 • Chapter Five, p. 11.
+**Sources:** 2026 Lodge Election Handbook, Chapter Five, p. 11 • Questions and Answers q. 6, p. 16.
 
 ## Written and electronic communication
 
@@ -62,7 +69,7 @@ Private electronic messages should not be assumed exempt.
 
 Paid lodge employees may not participate in electioneering or circulate nomination petitions.
 
-**Source:** 2026 Lodge Election Handbook, Chapter Six, p. 12.
+**Source:** 2026 Lodge Election Handbook, Chapter Four, p. 10.
 
 ## Election day conduct
 
@@ -76,7 +83,7 @@ That handbook language is a caution about conduct during the election, separate 
 
 The handbook permits the lodge to publish neutral nomination and election scheduling information.
 
-That permission belongs to the lodge’s official publication of scheduling information. It should not be read as automatic permission for independently operated websites.
+That permission belongs to the lodge. It does not authorize 1907.fyi to publish candidate information, nominations, schedules, open positions, or results. Members should consult the lodge for official election information.
 
 **Source:** 2026 Lodge Election Handbook, Questions and Answers q. 26, p. 18.
 

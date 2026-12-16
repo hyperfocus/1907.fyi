@@ -15,11 +15,14 @@ export const site = {
 export const independenceDisclaimer =
   '1907.fyi is an independent educational and community resource created for members of Lacey Moose Lodge #1907. It is not an official website of Lacey Moose Lodge or Moose International and is not affiliated with or endorsed by either organization.';
 
+export const electionEditorialPolicy =
+  "1907.fyi is an independent educational resource. To respect Moose International's election communication rules and maintain neutrality, we do not publish candidate information, campaign materials, nominations, election schedules, open positions or election results. Members should consult their lodge directly for official election information.";
+
 export const values = [
   { title: 'Inform', text: 'Point members to official sources and current lodge information.' },
-  { title: 'Educate', text: 'Explain how membership, meetings, and elections work, without inventing rules.' },
+  { title: 'Educate', text: 'Explain how membership, meetings, and lodge governance work, without inventing rules.' },
   { title: 'Connect', text: 'Make community news, events, and service opportunities easy to find.' },
-  { title: 'Participate', text: 'Help members prepare for meetings, committees, and elections.' },
+  { title: 'Participate', text: 'Help members prepare for meetings, committees, and lodge service.' },
 ] as const;
 
 export interface NavItem {
@@ -35,7 +38,6 @@ export const primaryNav: NavItem[] = [
   { href: '/resources/', label: 'Resources', description: 'General Laws, bylaws, forms, handbooks, and New Jersey references.' },
   { href: '/meetings/', label: 'Meetings', description: 'Agendas, motions, minutes, quorum, and meeting conduct.' },
   { href: '/learn/', label: 'Learn', description: 'Orientation, responsibilities, training, and frequently asked questions.' },
-  { href: '/elections/', label: 'Elections', description: 'The 2027 election, positions, nominations, and the election calendar.' },
   { href: '/get-involved/', label: 'Get Involved', description: 'Committees, volunteer work, community service, and participation.' },
   { href: '/about/', label: 'About', description: 'Purpose, independence, editorial standards, and privacy.' },
 ];
@@ -73,11 +75,6 @@ export const sectionMeta: Record<
     href: '/meetings/',
     label: 'Meetings',
     lede: 'How lodge meetings are organized. Procedure pages are published only after they are checked against official sources.',
-  },
-  elections: {
-    href: '/elections/',
-    label: 'Elections',
-    lede: 'A place for the 2027 lodge election once dates, eligibility, and procedures are verified. This site will not estimate those dates.',
   },
   'get-involved': {
     href: '/get-involved/',
@@ -121,6 +118,11 @@ export const learningTopics: Topic[] = [
     slug: 'officer-training',
     title: 'Understanding Officer Training',
     summary: 'What Moose International training policy and the General Laws say about officer courses and alcohol server certification.',
+  },
+  {
+    slug: 'how-members-may-discuss-lodge-elections',
+    title: 'How Members May Discuss Lodge Elections',
+    summary: 'What Moose International sources say members may discuss about lodge elections, and what written or electronic campaign communication they must avoid.',
   },
   {
     slug: 'committee-leadership',
@@ -197,39 +199,6 @@ export const meetingTopics: Topic[] = [
   },
 ];
 
-export const electionTopics: Topic[] = [
-  {
-    slug: 'election-2027',
-    title: '2027 election information',
-    summary: 'The verified notice, dates, and instructions for the 2027 officer election.',
-  },
-  {
-    slug: 'officer-positions',
-    title: 'Officer positions',
-    summary: 'The offices the lodge elects, described from an official source.',
-  },
-  {
-    slug: 'eligibility-requirements',
-    title: 'Eligibility requirements',
-    summary: 'Who may run or serve, after the requirements are checked.',
-  },
-  {
-    slug: 'nomination-procedures',
-    title: 'Nomination procedures',
-    summary: 'How nominations are opened, made, and closed.',
-  },
-  {
-    slug: 'election-procedures',
-    title: 'Election procedures',
-    summary: 'How the vote is conducted once the official procedure is confirmed.',
-  },
-  {
-    slug: 'election-calendar',
-    title: 'Election calendar',
-    summary: 'Nomination, notice, and election dates taken from the official calendar.',
-  },
-];
-
 export const involvementTopics: Topic[] = [
   {
     slug: 'committees',
@@ -256,7 +225,6 @@ export const involvementTopics: Topic[] = [
 export const topicsBySection: Record<ArticleSection, Topic[]> = {
   learning: learningTopics,
   meetings: meetingTopics,
-  elections: electionTopics,
   'get-involved': involvementTopics,
   about: [],
 };
@@ -343,9 +311,9 @@ export const quickLinks = [
     icon: 'book',
   },
   {
-    href: '/elections/',
-    title: 'Elections',
-    text: 'Positions, nominations, and the 2027 election, once verified.',
+    href: '/learn/how-members-may-discuss-lodge-elections/',
+    title: 'Election communication',
+    text: 'What members may discuss about lodge elections, from Moose International sources.',
     icon: 'ballot',
   },
   {

@@ -50,7 +50,7 @@ If a specific rule instead requires a majority of all 12 members present, seven 
 
 ## Which rule applies?
 
-Moose rules take precedence where they address the question. Section 35.3 directs lodges to Robert’s Rules of Order Newly Revised for remaining procedural questions. Ask the chair to state the threshold before voting. Officer elections have separate rules.
+Moose rules take precedence where they address the question. Section 35.3 directs lodges to Robert’s Rules of Order Newly Revised for remaining procedural questions. Ask the chair to state the threshold before voting. Lodge officer elections follow separate Moose International rules; [How Members May Discuss Lodge Elections](/learn/how-members-may-discuss-lodge-elections/) summarizes the communication limits.
 
 ## Check the source
 

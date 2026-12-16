@@ -1,6 +1,6 @@
 ---
 title: How to use this site
-description: Find meetings, resources, updates, and elections, and tell an independent article from an official lodge announcement.
+description: Find meetings, resources, and updates, and tell an independent article from an official lodge announcement.
 section: learning
 category: orientation
 tags:
@@ -28,8 +28,7 @@ related:
 - [Updates](/updates/) holds announcements, educational posts, and community news. Each one says whether it is an official lodge announcement or independent writing.
 - [Resource Center](/resources/) links to official documents and public legal references. It does not reprint the General Laws.
 - [Meetings](/meetings/) will explain agendas, motions, minutes, quorum, and conduct once each topic is checked.
-- [Learning Center](/learn/) holds orientation and reference pages, including this one.
-- [Elections](/elections/) is reserved for the 2027 officer election. Dates are not estimated.
+- [Learning Center](/learn/) holds orientation and reference pages, including this one and [How Members May Discuss Lodge Elections](/learn/how-members-may-discuss-lodge-elections/).
 - [Get Involved](/get-involved/) explains committees and participation. [Volunteer opportunities](/volunteer/) are listed separately and do not require a committee seat. Sign-up on those pages is a demonstration and does not record a commitment.
 - [About](/about/) explains the site’s purpose, independence, corrections, and privacy.
 
@@ -51,4 +50,4 @@ You can share a page by copying the address in the browser. Every article has it
 
 ## What this site will not show you
 
-It will not show confidential lodge records, executive session minutes, personal member information, unverified allegations, or candidate endorsements. It will not invent a meeting date to fill the calendar.
+It will not show confidential lodge records, executive session minutes, personal member information, unverified allegations, or candidate endorsements. It will not invent a meeting date to fill the calendar. It does not publish candidate information, campaign materials, nominations, election schedules, open positions, or election results.

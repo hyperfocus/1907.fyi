@@ -28,6 +28,6 @@ This notice is written by the site’s editors. It is not an official lodge anno
 
 ## What is intentionally missing
 
-The calendar has no dates yet. The 2027 election page has no dates yet. Meeting procedures, officer training, and local bylaws are drafted for editors and are not on the public site until they are checked against official sources.
+The calendar has no verified lodge dates yet. This site does not publish election schedules, candidates, nominations, open positions, or results. Meeting procedures and local bylaws stay in draft until they are checked against official sources.
 
 If you find a mistake, the [corrections](/about/corrections/) page explains how to report it without sending personal member information.

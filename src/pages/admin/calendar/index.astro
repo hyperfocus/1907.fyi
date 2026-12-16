@@ -10,7 +10,8 @@ import { EVENT_TIMEZONE } from '../../../lib/events/types';
   <div class="max-w-5xl" data-admin-calendar>
     <p class="max-w-3xl text-muted dark:text-mist">
       Times use <strong>{EVENT_TIMEZONE}</strong>. Leave “Time known” unchecked when a notice does not state a clock time —
-      do not invent one. Demonstration listings stay in Markdown. Election-related listings remain on publication hold.
+      do not invent one. Demonstration listings stay in Markdown. Do not add election schedules, nominations, open
+      positions, candidate information, or election results.
     </p>
     <p id="calendar-admin-status" class="mt-4 font-bold" role="status" data-calendar-status>Loading calendar tools…</p>
 
@@ -23,7 +24,7 @@ import { EVENT_TIMEZONE } from '../../../lib/events/types';
       <p class="mt-2 max-w-3xl text-sm text-muted dark:text-mist">
         Download a CSV template, import drafts, export existing events, or act on selected rows.
         Format details live in <code class="text-xs">docs/calendar-csv.md</code>. New imports stay unpublished
-        and unverified. Election-related listings remain on publication hold.
+        and unverified. Do not import election schedules, nominations, open positions, candidates, or results.
       </p>
       <div class="form-actions mt-4">
         <button type="button" id="csv-template" class="btn btn-secondary" data-action="csv-template">Download CSV template</button>

@@ -27,7 +27,7 @@ Keep educational and governance material separate from operational lodge data. C
 
 | Plane | Source of truth | Examples | Who changes it |
 | --- | --- | --- | --- |
-| Static educational and governance | Markdown in `src/content/`, schemas in `src/lib/schemas.ts`, built into `dist/` | Learning articles, meeting explainers, election guides, resource links, site-editorial pages | Editors through git pull requests |
+| Static educational and governance | Markdown in `src/content/`, schemas in `src/lib/schemas.ts`, built into `dist/` | Learning articles, meeting explainers, resource links, site-editorial pages | Editors through git pull requests |
 | Dynamic operational | Firestore | User profiles and roles; calendar events and administrative audits (live); volunteer opportunities, registrations, and short-lived announcements (later) | Organizers, editors, and administrators through `/admin` and member-facing forms |
 
 Verified educational and governance Markdown stays source-controlled forever. Operational records that need live capacity, rosters, or frequent edits move to Firestore. Do not rewrite lasting governance text into the database.
@@ -64,6 +64,8 @@ Pages and components should depend on plain TypeScript contracts, not on a stora
 
 Components do not contain lodge rules. Rules, lasting notices, and resource descriptions are Markdown files with typed front matter.
 
+**Permanent election editorial policy.** The site does not publish candidate information, campaign materials, nominations, election schedules, open positions, or election results—on articles, calendars, announcements, notifications, or social previews. Neutral educational summaries of governing communication rules live in the Learning Center. The canonical statement is `electionEditorialPolicy` in `src/lib/site.ts`.
+
 `isVisible()` in `src/lib/publish.ts` drops drafts when `import.meta.env.PROD` is true. Dynamic routes call that helper, so draft URLs are not generated, not listed, and not indexed by Pagefind. In development, drafts render with a banner so editors can read them.
 
 Schemas reject a published entry that has no `verifiedDate`. They also reject a published external-authority article, official announcement, event, or resource that has no source URL. Tests repeat that check on disk so a schema bypass is still caught.
@@ -88,7 +90,7 @@ Firebase Hosting sends `Cache-Control: no-cache` for HTML and the service worker
 
 ## URLs and metadata
 
-`trailingSlash` is `always`, matching Firebase’s `trailingSlash: true`. Article URLs follow the section: `/learn/…/`, `/meetings/…/`, `/elections/…/`, `/get-involved/…/`, `/about/…/`, plus `/updates/…/`, `/calendar/…/`, `/volunteer/…/`, and `/resources/…/`. Account and admin routes are `/account/` and `/admin/…/`.
+`trailingSlash` is `always`, matching Firebase’s `trailingSlash: true`. Article URLs follow the section: `/learn/…/`, `/meetings/…/`, `/get-involved/…/`, `/about/…/`, plus `/updates/…/`, `/calendar/…/`, `/volunteer/…/`, and `/resources/…/`. Account and admin routes are `/account/` and `/admin/…/`. There is no `/elections/` section; Hosting redirects former election paths to the Learning Center election-communication article.
 
 Each page sets a title, description, canonical URL, Open Graph tags, and a WebSite or Article JSON-LD object. `@astrojs/sitemap` writes the sitemap from the built routes and omits `/offline/`, `/account/`, and `/admin/`. The 404 page is `noindex`. Admin pages are also `noindex`.
 
