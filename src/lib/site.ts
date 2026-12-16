@@ -50,6 +50,7 @@ export const bottomNav = [
 export const moreNav: NavItem[] = [
   ...primaryNav.filter((item) => !['/calendar/', '/updates/', '/learn/'].includes(item.href)),
   { href: '/search/', label: 'Search', description: 'Search articles, updates, events, and resources.' },
+  { href: '/account/', label: 'Account', description: 'Sign in with Google for write actions and admin tools. Public reading does not require an account.' },
   { href: '/install/', label: 'Install the app', description: 'Add 1907.fyi to your home screen.' },
 ];
 

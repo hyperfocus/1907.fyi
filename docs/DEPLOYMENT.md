@@ -13,15 +13,17 @@ The production domain is `https://1907.fyi`. The Firebase project ID and Hosting
 - `dist/404.html` is Astro’s not-found page. Firebase Hosting serves that file for unknown paths.
 - The default cache header is `no-cache`, which covers HTML, the sitemap, and other pages that change when content changes.
 - `/sw.js`, `/pagefind/**`, and `**/*.ics` stay `no-cache` so a new service worker, search index, or calendar file is not stuck behind a long cache.
+- `/account/**` and `/admin/**` use `Cache-Control: no-store`.
 - `/_astro/**` is cached for a year and marked immutable. Those files are fingerprinted.
-- Content-Security-Policy allows Pagefind’s WebAssembly with `'wasm-unsafe-eval'` only. It does not allow unrestricted `'unsafe-eval'`.
+- Content-Security-Policy allows Pagefind’s WebAssembly with `'wasm-unsafe-eval'` only. It does not allow unrestricted `'unsafe-eval'`. It also allows the Google / Firebase origins required for Google sign-in and Firestore.
+- `firestore.rules` and `firestore.indexes.json` are version-controlled. Emulator ports for Auth and Firestore are declared under `emulators` in `firebase.json`.
 - `**/gha-creds-*.json` is ignored so a Workload Identity Federation credential file written into the workspace is never uploaded with the site.
 
-`.firebaserc` sets the default project to `fyi-7fa4a`. Do not commit a service-account key, a token, or a `.env` file.
+`.firebaserc` sets the default project to `fyi-7fa4a`. Do not commit a service-account key, a token, or a `.env` file. Copy `.env.example` locally when testing Auth against emulators or a configured web app.
 
 ### CI (shared verify)
 
-`.github/workflows/verify.yml` is the single verification workflow: typecheck, lint, test, build, and `npm run test:links` (including service-worker precache checks and Hosting-equivalent header checks for search and `sw.js`). It uploads `dist/` as the `site-dist` artifact.
+`.github/workflows/verify.yml` is the single verification workflow: typecheck, lint, unit tests, Firebase Emulator Suite rules tests, build, and `npm run test:links` (including service-worker precache checks and Hosting-equivalent header checks for search and `sw.js`). It uploads `dist/` as the `site-dist` artifact.
 
 `.github/workflows/ci.yml` calls that reusable workflow on pull requests and on pushes to `main` and `develop`. It does not deploy.
 
@@ -111,6 +113,69 @@ Use `-SkipGitHubVariables` if you will set the GitHub variables yourself.
 2. Merge to `main` (or run **Firebase Hosting** → **Run workflow** on `main`) and confirm the live site updates.
 3. In Hosting, connect the custom domain `1907.fyi` and accept the DNS records at the registrar. Do not change DNS from this repository.
 
+## Authentication and Firestore (requires approval)
+
+Do **not** enable these products or deploy rules from an automated contributor session without explicit approval. Stay on the Spark plan unless a documented quota or product requirement mandates Blaze.
+
+### Cloud prerequisites (owner console / CLI)
+
+1. In project `fyi-7fa4a`, enable **Authentication** and the **Google** sign-in provider.
+2. Add authorized domains: `localhost`, `1907.fyi`, and any Firebase Hosting preview domain you will use.
+3. Create a **Firestore** database in production mode (rules come from this repository). Prefer a multi-region or `nam5` location; record the choice in the project runbook. Creating the database is a one-time cloud change and needs approval.
+4. Register a Firebase **web app** if one does not exist, and copy the public config into GitHub Actions secrets / local `.env` as:
+   - `PUBLIC_FIREBASE_API_KEY`
+   - `PUBLIC_FIREBASE_AUTH_DOMAIN`
+   - `PUBLIC_FIREBASE_PROJECT_ID` (`fyi-7fa4a`)
+   - `PUBLIC_FIREBASE_STORAGE_BUCKET`
+   - `PUBLIC_FIREBASE_MESSAGING_SENDER_ID`
+   - `PUBLIC_FIREBASE_APP_ID`
+5. Restrict the browser API key by HTTP referrer in Google Cloud Console (`https://1907.fyi/*`, preview channels as needed, `http://localhost:*` for local work).
+6. After approval, deploy rules and indexes only:
+
+```bash
+firebase deploy --only firestore --project fyi-7fa4a
+```
+
+Hosting deploys remain `--only hosting` until an owner explicitly expands the workflow. Rules deploy is intentional and separate so a Hosting preview cannot silently widen data access.
+
+### Build-time public config
+
+Production and preview builds that should offer sign-in need the `PUBLIC_FIREBASE_*` values available to Astro at build time (GitHub Actions secrets mapped into `env:` on the verify/build job, or a local `.env`). Builds without them still publish the public site; account and admin pages show an unconfigured state.
+
+### Administrator bootstrap (no self-service elevation)
+
+New Google accounts always create `users/{uid}` with `role: "member"`. To appoint the first administrator:
+
+1. Sign in once on the site so the member profile exists.
+2. Authenticate with Application Default Credentials (`gcloud auth application-default login`) — do **not** download a permanent service-account JSON key.
+3. Run:
+
+```bash
+node scripts/bootstrap-admin.mjs --email you@example.com --confirm --project fyi-7fa4a
+```
+
+Against emulators:
+
+```bash
+# terminal 1
+npm run emulators
+
+# terminal 2
+set FIRESTORE_EMULATOR_HOST=127.0.0.1:8080
+set FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099
+node scripts/bootstrap-admin.mjs --email you@example.com --confirm --project demo-1907-fyi
+```
+
+Only existing administrators (or this bootstrap path) may change roles. The `/admin/users/` page does not offer self-serve promotion.
+
+### Emulator tests
+
+```bash
+npm run test:rules
+```
+
+Requires Java for the Firestore emulator. CI installs Temurin before running the same script.
+
 ## Local deploys
 
-Local `firebase deploy` is not part of the normal path. Prefer the GitHub Actions workflow after a pull request lands on `main`.
+Local `firebase deploy` is not part of the normal path. Prefer the GitHub Actions workflow after a pull request lands on `main`. Deploy Firestore rules only after explicit approval, using `--only firestore` as above.

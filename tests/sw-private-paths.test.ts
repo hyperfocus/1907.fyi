@@ -1,0 +1,15 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+describe('service worker private path policy', () => {
+  const source = readFileSync(resolve(process.cwd(), 'public/sw.js'), 'utf8');
+
+  it('uses a bumped cache version and excludes account/admin from page cache', () => {
+    expect(source).toContain("CACHE_VERSION = 'v3'");
+    expect(source).toContain("pathname.startsWith('/account/')");
+    expect(source).toContain("pathname.startsWith('/admin/')");
+    expect(source).toContain('networkOnly');
+    expect(source).toContain("request.headers.has('Authorization')");
+  });
+});

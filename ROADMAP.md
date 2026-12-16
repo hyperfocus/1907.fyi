@@ -1,8 +1,8 @@
 # Roadmap
 
-The public site is a foundation: navigation, publishing rules, search, and an installable app shell. It does not yet hold verified lodge operations. That is intentional.
+The public site is a foundation: navigation, publishing rules, search, and an installable app shell. Member authentication, Firestore profiles, and the protected `/admin` portal are in place as an administrative foundation. Operational calendar, volunteer, and announcement records still wait on later increments.
 
-**Public browsing stays available without authentication.** Firebase Authentication, Firestore, and the protected administrative portal at `/admin` are later increments. Do not implement them in the current foundation pull request. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the split between static educational content and dynamic operational data.
+**Public browsing stays available without authentication.** Sign-in is required only for write actions (when those land) and for `/admin`.
 
 ## Next content, in order
 
@@ -20,38 +20,21 @@ The public site is a foundation: navigation, publishing rules, search, and an in
 - Review the site with members, including on a phone, and adjust language that is still too abstract.
 - Add one-page printable guides after the underlying rules are verified.
 - Upgrade Node.js and Astro together when the local and CI environments meet Astro’s newer engine requirement. Astro is pinned to 7.3.8 so the site builds on Node 22.12 through 22.21.
-- Finish classic Firebase Hosting go-live for project and site `fyi-7fa4a`. Follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): configure Workload Identity Federation, set `GCP_WORKLOAD_IDENTITY_PROVIDER` and `FIREBASE_DEPLOY_SERVICE_ACCOUNT`, then let merges to `main` deploy. Attach `https://1907.fyi` in the Firebase console. Do not store service-account keys in the repository. Preview channels do not require Blaze by themselves; upgrade only if Hosting quotas are exceeded.
+- Finish classic Firebase Hosting go-live for project and site `fyi-7fa4a`. Follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): configure Workload Identity Federation, enable Auth and Firestore, deploy rules after approval, set public web config build secrets, then let merges to `main` deploy. Attach `https://1907.fyi` in the Firebase console. Do not store service-account keys in the repository. Stay on Spark unless quotas force a documented Blaze upgrade.
 
-## Planned increments (separate pull requests)
+## Planned increments
 
-Ship these only after the foundation is trusted, each as its own reviewable pull request. Reuse the calendar, volunteer, access, and coordination interfaces already in the repository. Do not fold Authentication, Firestore, or `/admin` into the current PR.
+### Done in the member-experience foundation
 
-### 1. Public site stays open
+1. **Public site stays open** — educational pages, search, resources, and published listings remain readable while signed out.
+2. **Firebase Authentication and Firestore foundation** — Google sign-in, persistent sessions, version-controlled rules and indexes, minimal `users/{uid}` profiles. Classic Firebase Hosting still serves the static shell.
+3. **Role-based authorization** — roles map through `src/lib/access.ts` (`member`, `volunteer-organizer`, `event-publisher`, `administrator`). New accounts are members only. Elevation is bootstrap/admin only, never self-service.
+4. **Protected `/admin`** — role-aware navigation with placeholders for calendar, volunteers, announcements, and users. Unauthenticated visitors are refused in the UI; data access is refused by security rules.
+5. **PWA install banner** — branded, dismissible; native Android prompt and iOS instructions; suppressed when already installed.
 
-Anyone can read educational pages, search, resource links, and published calendar or volunteer listings without signing in. Authentication is required only for write actions (sign-up, cancellation, request submission) and for the administrative portal.
+### Still ahead
 
-### 2. Firebase Authentication and Firestore
-
-Add Firebase Authentication and Firestore in a dedicated increment. The browser remains the client. Classic Firebase Hosting continues to serve the static shell. Do not introduce a separate application server. Do not store service-account keys or member credentials in the repository. Authentication is not a Moose International membership directory and must not copy lodge membership rolls.
-
-### 3. Role-based authorization
-
-Registered accounts receive one of these roles:
-
-| Role | Purpose |
-| --- | --- |
-| Registered user | Sign up for volunteer opportunities, cancel a commitment, and submit a request for review |
-| Organizer | Manage assigned volunteer opportunities, capacity, and hours |
-| Editor | Publish and revise operational calendar events, volunteer listings, and announcements stored in Firestore |
-| Administrator | Manage roles, moderate the queue, and administer the site through `/admin` |
-
-Map these onto the permission helpers in `src/lib/access.ts` when that increment lands (today’s labels are `member`, `volunteer-organizer`, `event-publisher`, and `administrator`). UI components should keep asking those helpers instead of hard-coding role names. Until then `persistenceAvailable()` stays false and every visitor is treated as an unauthenticated member.
-
-### 4. Protected administrative portal at `/admin`
-
-Build `/admin` as a separate increment. Unauthenticated visitors are refused. Only organizers, editors, and administrators see the tools their role allows. Public navigation and the installable app shell do not treat `/admin` as a primary destination.
-
-### 5. Database-backed operational data
+#### Database-backed operational data
 
 Move these into Firestore (not git):
 
@@ -72,21 +55,24 @@ Surfaces that wait on that store:
 
 Sharing a page and downloading ICS files already work because they do not store a commitment. The lodge ICS feed should stay limited to verified dates.
 
-### 6. Source-controlled Markdown for educational and governance content
+#### Source-controlled Markdown for educational and governance content
 
 Verified educational articles, meeting and election explainers, resource descriptions, and site-editorial pages remain Markdown in `src/content/`, validated by `src/lib/schemas.ts`, and reviewed through pull requests. They are not rewritten into Firestore. Operational notices that change often may live in Firestore; lasting governance text stays in git.
 
-## Design constraints for those increments
+## Design constraints
 
 - Keep the two content planes separate: Markdown for verified educational and governance text; Firestore for operational coordination.
-- Feed reusable UI (calendar board, volunteer cards, forms, permission checks) through plain TypeScript shapes in `src/lib/calendar.ts`, `src/lib/coordination.ts`, and `src/lib/access.ts`. A Firestore adapter should fill those shapes without redesigning the pages.
-- Educational routes continue to use Astro content collections. Operational list views should eventually read the same `Schedulable` / coordination interfaces whether the row came from Markdown (today) or Firestore (later).
+- Feed reusable UI through plain TypeScript shapes in `src/lib/calendar.ts`, `src/lib/coordination.ts`, and `src/lib/access.ts`.
+- Enforce authorization in Firestore security rules, not merely by hiding controls.
+- Do not cache `/account/`, `/admin/`, credentials, or private records through the service worker.
+- No permanent service-account key files. Prefer Application Default Credentials or Workload Identity Federation.
+- Remain on Spark unless a documented quota or product requirement mandates Blaze.
 
 ## Out of scope until a dedicated increment says otherwise
 
-- Authentication, Firestore, or `/admin` in the foundation pull request
 - A Moose membership directory or copying lodge membership rolls
 - Comment threads or voting
 - Analytics
 - Reproducing copyrighted manuals
 - Push notifications
+- Self-service privilege elevation

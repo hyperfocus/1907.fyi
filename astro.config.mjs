@@ -7,7 +7,11 @@ export default defineConfig({
   trailingSlash: 'always',
   integrations: [
     sitemap({
-      filter: (page) => !page.includes('/offline') && !page.includes('.ics'),
+      filter: (page) =>
+        !page.includes('/offline') &&
+        !page.includes('.ics') &&
+        !page.includes('/admin') &&
+        !page.includes('/account'),
     }),
   ],
   vite: {

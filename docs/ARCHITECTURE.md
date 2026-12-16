@@ -1,8 +1,6 @@
 # Architecture
 
-1907.fyi is a static site today. The browser is the client. There is no application server, database, or member account in the foundation build.
-
-**Public browsing does not require authentication.** Firebase Authentication, Firestore, and the protected portal at `/admin` are planned later and are **not** part of the current pull request. See [ROADMAP.md](../ROADMAP.md) for increment order.
+1907.fyi is a static site served by classic Firebase Hosting. The browser is the client. There is no custom application server. Firebase Authentication and Firestore provide member accounts and authorization for the administrative foundation. Public browsing does not require authentication.
 
 ## Stack
 
@@ -12,6 +10,8 @@
 - Content collections in `src/content.config.ts`, with Zod schemas in `src/lib/schemas.ts`.
 - Pagefind indexes `dist/` after `astro build`. Search runs in the browser.
 - A hand-written service worker in `public/sw.js` provides the installable app shell and offline fallback.
+- Firebase JS SDK (client) for Google sign-in and Firestore profile reads/writes.
+- Version-controlled `firestore.rules` and `firestore.indexes.json`, exercised by the Firebase Emulator Suite.
 - Vitest covers rules that do not need a browser. `scripts/validate-links.mjs` checks the built HTML.
 - GitHub Actions runs those checks. Classic Firebase Hosting is configured for project and site `fyi-7fa4a`. Deploys use Workload Identity Federation plus the Firebase CLI; setup stays documented in [DEPLOYMENT.md](DEPLOYMENT.md) until an owner runs `scripts/setup-firebase-hosting-wif.ps1`.
 
@@ -28,9 +28,21 @@ Keep educational and governance material separate from operational lodge data. C
 | Plane | Source of truth | Examples | Who changes it |
 | --- | --- | --- | --- |
 | Static educational and governance | Markdown in `src/content/`, schemas in `src/lib/schemas.ts`, built into `dist/` | Learning articles, meeting explainers, election guides, resource links, site-editorial pages | Editors through git pull requests |
-| Dynamic operational | Planned Firestore collections (**not implemented**) | Calendar events, volunteer opportunities, registrations, short-lived announcements | Organizers, editors, and administrators through `/admin` and member-facing forms |
+| Dynamic operational | Firestore (profiles live now; calendar/volunteer/announcement collections arrive later) | User profiles and roles; later calendar events, volunteer opportunities, registrations, short-lived announcements | Organizers, editors, and administrators through `/admin` and member-facing forms |
 
-Verified educational and governance Markdown stays source-controlled forever. Operational records that need live capacity, rosters, or frequent edits move to Firestore in a later increment. Do not rewrite lasting governance text into the database.
+Verified educational and governance Markdown stays source-controlled forever. Operational records that need live capacity, rosters, or frequent edits move to Firestore in later increments. Do not rewrite lasting governance text into the database.
+
+## Authentication, roles, and `/admin`
+
+- **Public access.** Educational pages and published listings remain readable while signed out.
+- **Firebase Authentication.** Google sign-in with `browserLocalPersistence`. Sign-in unlocks `/admin` and future write actions. It is not lodge membership verification and must not copy membership rolls.
+- **Profiles.** `users/{uid}` documents hold `uid`, `email`, `displayName`, `photoURL`, `role`, `createdAt`, and `updatedAt`. First sign-in creates `role: "member"` only.
+- **Roles.** Map through `src/lib/access.ts`: registered user → `member`, organizer → `volunteer-organizer`, editor → `event-publisher`, administrator → `administrator`. UI asks permission helpers; Firestore rules enforce the same boundaries.
+- **Bootstrap.** `scripts/bootstrap-admin.mjs` promotes an existing profile to administrator using Application Default Credentials or the Auth/Firestore emulators. There is no self-service elevation in the browser.
+- **`/admin`.** Role-aware shell with placeholders for calendar, volunteers, announcements, and users. Unauthenticated or under-privileged visitors see a denial state. Sitemap omits `/admin` and `/account`.
+- **Client config.** Public web config uses `PUBLIC_FIREBASE_*` environment variables (see `.env.example`). Builds without those variables keep public pages working and show “sign-in not configured” states.
+
+`persistenceAvailable()` returns true when the public Firebase config is present. Demonstration volunteer and calendar forms still do not write commitments until a later operational increment.
 
 ## Reusable components and data interfaces
 
@@ -39,17 +51,12 @@ Pages and components should depend on plain TypeScript contracts, not on a stora
 | Module | Responsibility |
 | --- | --- |
 | `src/lib/calendar.ts` | `Schedulable`, `CalendarOccurrence`, month grouping, and occurrence expansion used by calendar and ICS views |
-| `src/lib/coordination.ts` | Volunteer request, sign-up, hours, and reminder shapes, plus the “nothing was recorded” attempt messages used while persistence is off |
-| `src/lib/access.ts` | Role permission matrix and helpers such as `canEditOfficialListing()` / `persistenceAvailable()` |
+| `src/lib/coordination.ts` | Volunteer request, sign-up, hours, and reminder shapes, plus the “nothing was recorded” attempt messages used while operational writes are off |
+| `src/lib/access.ts` | Role permission matrix and helpers such as `canEditOfficialListing()`, `canAccessAdminPortal()`, `persistenceAvailable()` |
+| `src/lib/firebase/*` | Public config, client init, session helpers, and profile helpers |
 | `src/lib/schemas.ts` / content collections | Front-matter validation for Markdown educational and (today) demonstration operational files |
 
-A later Firestore adapter should map documents into those same shapes so calendar boards, volunteer cards, forms, and permission checks do not need a redesign. Markdown-backed educational routes continue to use Astro content collections and never go through that adapter.
-
-Until Authentication and Firestore exist:
-
-- `persistenceAvailable()` remains `false`
-- Every visitor is treated as an unauthenticated member
-- Forms call `preventDefault` and show coordination messages; they do not write `localStorage` or create commitments
+A later Firestore adapter should map operational documents into the calendar and coordination shapes so boards, cards, forms, and permission checks do not need a redesign. Markdown-backed educational routes continue to use Astro content collections and never go through that adapter.
 
 ## Content and publication
 
@@ -67,48 +74,46 @@ Governance pages go stale if a cache is allowed to win. The service worker uses 
 
 Hashed files under `/_astro/` are cache-first. The Pagefind index and `sw.js` are network-first. Other static files use stale-while-revalidate.
 
+**Authenticated shells are never cached.** Paths under `/account/` and `/admin/`, and any request with an `Authorization` header, use network-only handling. Credentials and private records must not enter the page cache.
+
 `CACHE_VERSION` namespaces those caches. Activating a new worker deletes caches from older versions. The update banner appears when a new worker is installed and a previous one was already controlling the page. It asks the member to refresh. It does not reload the page by itself.
+
+The install banner listens for `beforeinstallprompt` on Android-capable browsers and shows Safari Add-to-Home-Screen instructions on iOS. It is dismissible and stays hidden in standalone display mode.
 
 The service worker is registered only in production builds, so `npm run dev` is not cached.
 
-Firebase Hosting, when it is used, sends `Cache-Control: no-cache` for HTML and the service worker, and a long immutable cache for `/_astro/**`. That matches the worker: online readers revalidate documents; fingerprinted assets can stay cached.
+Firebase Hosting sends `Cache-Control: no-cache` for HTML and the service worker, `no-store` for `/account/**` and `/admin/**`, and a long immutable cache for `/_astro/**`.
 
 ## URLs and metadata
 
-`trailingSlash` is `always`, matching Firebase’s `trailingSlash: true`. Article URLs follow the section: `/learn/…/`, `/meetings/…/`, `/elections/…/`, `/get-involved/…/`, `/about/…/`, plus `/updates/…/`, `/calendar/…/`, `/volunteer/…/`, and `/resources/…/`.
+`trailingSlash` is `always`, matching Firebase’s `trailingSlash: true`. Article URLs follow the section: `/learn/…/`, `/meetings/…/`, `/elections/…/`, `/get-involved/…/`, `/about/…/`, plus `/updates/…/`, `/calendar/…/`, `/volunteer/…/`, and `/resources/…/`. Account and admin routes are `/account/` and `/admin/…/`.
 
-Each page sets a title, description, canonical URL, Open Graph tags, and a WebSite or Article JSON-LD object. `@astrojs/sitemap` writes the sitemap from the built routes and omits `/offline/`. The 404 page is `noindex`.
-
-`/admin` is reserved for a later protected portal. It is not implemented and must not appear in primary public navigation until that increment ships.
+Each page sets a title, description, canonical URL, Open Graph tags, and a WebSite or Article JSON-LD object. `@astrojs/sitemap` writes the sitemap from the built routes and omits `/offline/`, `/account/`, and `/admin/`. The 404 page is `noindex`. Admin pages are also `noindex`.
 
 ## Search
 
-Pagefind is the production search engine. The dev server and a failed Pagefind load fall back to a title-and-description list embedded in the search page. That list is built from the same visibility rules as the rest of the site, so production HTML does not include draft titles. Pagefind indexes the static educational shell; operational Firestore records are not part of that index today and would need an explicit search design if they should be findable later.
+Pagefind is the production search engine. The dev server and a failed Pagefind load fall back to a title-and-description list embedded in the search page. That list is built from the same visibility rules as the rest of the site, so production HTML does not include draft titles. Pagefind indexes the static educational shell; operational Firestore records are not part of that index and would need an explicit search design if they should be findable later.
 
 ## Calendar and volunteers
 
 The calendar is one list built at build time from two collections. Events use the categories official lodge business, social, volunteer, and committee. Volunteer requests are a separate collection and are added to that list as the volunteer category, including each date of a weekly or monthly series. A volunteer page does not require a committee seat.
 
-Official listings are the `official` category. The page says they are read-only for members and shows the source. `canEditOfficialListing()` in `src/lib/access.ts` is false for every role because `persistenceAvailable()` is false. The permission table still records which roles will be allowed to create, change, or cancel a published official listing once accounts exist.
-
-Demonstration content is published on purpose so the month, agenda, and upcoming views can be tried. It is labeled in the schema, on the page, and in the demonstration ICS file. The lodge ICS file omits it. Confirmed volunteer counts on demonstrations are required to be zero. Sign-up, cancellation, and member-request forms call `preventDefault` and show a sentence from `src/lib/coordination.ts` that says nothing was recorded. They do not write `localStorage`, and they do not add calendar attendees.
+Official listings are the `official` category. The page says they are read-only for members and shows the source. `canEditOfficialListing()` still depends on role plus `persistenceAvailable()`. Demonstration content remains labeled. Sign-up, cancellation, and member-request forms call `preventDefault` and show a sentence from `src/lib/coordination.ts` until operational Firestore collections land.
 
 Interfaces in `src/lib/coordination.ts` reserve shapes for a later request queue, sign-up, hour entry, and reminder preference. The organizer page at `/volunteer/dashboard/` renders the current listings and states that approval, reminders, and hours are not connected.
 
-When Firestore arrives, the same list views should read operational records through the calendar and coordination interfaces. Verified educational Markdown stays in git.
+## Security rules posture
 
-## Planned: authentication, roles, Firestore, and `/admin`
+Authorization is enforced in `firestore.rules`:
 
-**Not implemented in the foundation pull request.** Separate increments should deliver:
+- Unauthenticated clients cannot read or write profiles.
+- A user may create only their own document with `role == "member"`.
+- A user may update their own display fields but cannot change `role` or `email`.
+- Only `administrator` may list users or change roles.
+- Unknown collections deny all access until a later increment adds them deliberately.
 
-1. **Public access without authentication.** Educational pages and published operational listings remain readable while signed out.
-2. **Firebase Authentication.** Sign-in unlocks write actions and `/admin`. It is not lodge membership verification.
-3. **Role-based authorization.** Registered user, organizer, editor, and administrator. Map to `src/lib/access.ts` (`member`, `volunteer-organizer`, `event-publisher`, `administrator`) so components keep using permission helpers.
-4. **Protected `/admin`.** Organizers, editors, and administrators only. Unauthenticated visitors are refused. Public chrome does not promote the portal.
-5. **Firestore for operational data.** Calendar events, volunteer opportunities, registrations, and short-lived announcements. Educational and governance Markdown remains source-controlled in `src/content/`.
-
-Hosting stays classic Firebase Hosting for the static shell. Auth and Firestore attach in later increments without replacing that model with a custom application server.
+Emulator tests in `tests/firestore.rules.test.ts` cover allowed and denied operations. Run `npm run test:rules` (requires Java for the Firestore emulator).
 
 ## What this design refuses
 
-Rendering rules from memory would imply certainty the editors do not have. Copying a lodge membership roll or executive-session material into this project is out of bounds. Analytics and paid third-party trackers stay out. A database and accounts are planned only for operational coordination, in separate increments, and only with the privacy limits in the published Privacy page. See [ROADMAP.md](../ROADMAP.md).
+Rendering rules from memory would imply certainty the editors do not have. Copying a lodge membership roll or executive-session material into this project is out of bounds. Analytics and paid third-party trackers stay out. Permanent service-account key files stay out. Self-service privilege elevation stays out. See [ROADMAP.md](../ROADMAP.md).

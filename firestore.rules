@@ -1,0 +1,81 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    function userPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function userData() {
+      return get(userPath()).data;
+    }
+
+    function hasRole(role) {
+      return signedIn() && exists(userPath()) && userData().role == role;
+    }
+
+    function isAdministrator() {
+      return hasRole('administrator');
+    }
+
+    function profileKeys() {
+      return ['uid', 'email', 'displayName', 'photoURL', 'role', 'createdAt', 'updatedAt'];
+    }
+
+    function validRole(role) {
+      return role in ['member', 'volunteer-organizer', 'event-publisher', 'administrator'];
+    }
+
+    function validProfileShape(data) {
+      return data.keys().hasOnly(profileKeys())
+        && data.uid is string
+        && data.email is string
+        && data.displayName is string
+        && (data.photoURL == null || data.photoURL is string)
+        && validRole(data.role)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Minimal account profiles. New accounts may only create themselves as members.
+    // Role elevation is never self-service; administrators (or the documented bootstrap
+    // procedure) change roles. Educational Markdown stays outside Firestore.
+    match /users/{userId} {
+      allow get: if isSelf(userId) || isAdministrator();
+      allow list: if isAdministrator();
+
+      allow create: if isSelf(userId)
+        && validProfileShape(request.resource.data)
+        && request.resource.data.uid == userId
+        && request.resource.data.role == 'member'
+        && request.resource.data.email == request.auth.token.email;
+
+      allow update: if validProfileShape(request.resource.data)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          (
+            isSelf(userId)
+            && request.resource.data.role == resource.data.role
+            && request.resource.data.email == resource.data.email
+          )
+          || isAdministrator()
+        );
+
+      allow delete: if false;
+    }
+
+    // Operational collections arrive in later increments. Deny by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -52,11 +52,12 @@ Dates in front matter are calendar dates, not timestamps. Quote them: `"2026-12-
 npm run check
 npm run lint
 npm test
+npm run test:rules
 npm run build
 npm run test:links
 ```
 
-GitHub Actions runs the same steps on pull requests.
+`npm run test:rules` needs Java for the Firestore emulator. GitHub Actions runs the same steps on pull requests.
 
 ## Service worker
 

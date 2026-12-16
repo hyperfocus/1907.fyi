@@ -1,7 +1,8 @@
 ---
-import { permissionsFor, siteRoles, type RolePermissions } from '../lib/access';
+import { permissionsFor, persistenceAvailable, siteRoles, type RolePermissions } from '../lib/access';
 
 const roles = siteRoles.map((role) => permissionsFor(role));
+const backendReady = persistenceAvailable();
 const rows: { label: string; key: keyof RolePermissions }[] = [
   { label: 'Publish or change official lodge business', key: 'editOfficialListings' },
   { label: 'Cancel a published official listing', key: 'cancelOfficialListings' },
@@ -10,18 +11,25 @@ const rows: { label: string; key: keyof RolePermissions }[] = [
   { label: 'Open an organizer dashboard', key: 'viewOrganizerDashboard' },
   { label: 'Record volunteer hours', key: 'recordVolunteerHours' },
   { label: 'Sign up for an opportunity', key: 'signUpForOpportunities' },
+  { label: 'Open the administrative portal', key: 'accessAdminPortal' },
+  { label: 'Manage account roles', key: 'manageUserRoles' },
 ];
 ---
 
 <section class="mt-10" aria-labelledby="permissions-title">
   <h2 id="permissions-title" class="font-sans text-3xl text-navy-900 dark:text-fog">Who can do what</h2>
   <p class="mt-3 max-w-3xl text-muted dark:text-mist">
-    Visitors are participating members. There is no sign-in. The columns show who will be allowed to act once accounts exist.
-    The last column is what works today.
+    Public browsing does not require an account. The columns show which signed-in roles may act. Writes and role
+    changes are enforced by Firestore security rules, not only by this table.
+    {
+      backendReady
+        ? ' Firebase is configured in this build; operational write UIs still arrive in later increments.'
+        : ' Firebase is not configured in this build, so write controls stay off.'
+    }
   </p>
   <div class="mt-4 overflow-x-auto">
     <table class="w-full min-w-[44rem] border-collapse text-left">
-      <caption class="sr-only">Role permissions. Nothing in the available-now column is turned on.</caption>
+      <caption class="sr-only">Role permissions for signed-in accounts.</caption>
       <thead>
         <tr class="border-b border-line dark:border-line-dark">
           <th class="py-3 pr-3 font-bold" scope="col">Action</th>
@@ -32,7 +40,7 @@ const rows: { label: string; key: keyof RolePermissions }[] = [
               </th>
             ))
           }
-          <th class="py-3 pl-3 font-bold" scope="col">Available now</th>
+          <th class="py-3 pl-3 font-bold" scope="col">Backend ready</th>
         </tr>
       </thead>
       <tbody>
@@ -43,9 +51,9 @@ const rows: { label: string; key: keyof RolePermissions }[] = [
                 {row.label}
               </th>
               {roles.map((role) => (
-                <td class="px-3 py-3">{role[row.key] ? 'Would be allowed' : 'Not this role'}</td>
+                <td class="px-3 py-3">{role[row.key] ? 'Allowed for role' : 'Not this role'}</td>
               ))}
-              <td class="py-3 pl-3 font-bold">No</td>
+              <td class="py-3 pl-3 font-bold">{backendReady ? 'Configured' : 'Not yet'}</td>
             </tr>
           ))
         }

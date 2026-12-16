@@ -1,5 +1,6 @@
 ---
 import { isCurrent, primaryNav, site } from '../lib/site';
+import AccountControls from './AccountControls.astro';
 import Icon from './Icon.astro';
 import ThemeToggle from './ThemeToggle.astro';
 import Wordmark from './Wordmark.astro';
@@ -22,6 +23,7 @@ const pathname = Astro.url.pathname;
       <a href="/search/" class="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl hover:bg-white/10" aria-label="Search">
         <Icon name="search" />
       </a>
+      <AccountControls />
       <ThemeToggle />
     </div>
   </div>
