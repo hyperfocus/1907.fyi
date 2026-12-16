@@ -153,10 +153,14 @@ service cloud.firestore {
       return /databases/$(database)/documents/calendarEventAudits/$(auditId);
     }
 
-    // getAfter/existsAfter see the post-batch projection, so event + private + audit
-    // can be validated atomically in one commit without pre-writing the audit.
+    // !exists + existsAfter/getAfter: the audit must be newly created in this batch
+    // (rejects reuse of a prior audit id). Companion private/event writes are required too.
+    function newlyCreatedAudit(auditId) {
+      return !exists(auditPath(auditId)) && existsAfter(auditPath(auditId));
+    }
+
     function matchingCreateAudit(eventId) {
-      return existsAfter(auditPath(eventId))
+      return newlyCreatedAudit(eventId)
         && getAfter(auditPath(eventId)).data.eventId == eventId
         && getAfter(auditPath(eventId)).data.byUid == request.auth.uid
         && getAfter(auditPath(eventId)).data.action == 'create';
@@ -171,19 +175,39 @@ service cloud.firestore {
     }
 
     function matchingUpdateAudit(eventId, auditId, afterStatus) {
-      return existsAfter(auditPath(auditId))
+      return newlyCreatedAudit(auditId)
         && getAfter(auditPath(auditId)).data.eventId == eventId
         && getAfter(auditPath(auditId)).data.byUid == request.auth.uid
         && getAfter(auditPath(auditId)).data.afterStatus == afterStatus;
     }
 
+    function privateAuditPointerMoved(eventId) {
+      return exists(privatePath(eventId))
+        && existsAfter(privatePath(eventId))
+        && getAfter(privatePath(eventId)).data.lastAuditId is string
+        && getAfter(privatePath(eventId)).data.lastAuditId != get(privatePath(eventId)).data.lastAuditId
+        && getAfter(privatePath(eventId)).data.updatedByUid == request.auth.uid;
+    }
+
     function validEventUpdate(eventId, data) {
       return validEventShape(data)
         && data.createdAt == resource.data.createdAt
-        && existsAfter(privatePath(eventId))
-        && getAfter(privatePath(eventId)).data.updatedByUid == request.auth.uid
-        && getAfter(privatePath(eventId)).data.lastAuditId is string
+        && privateAuditPointerMoved(eventId)
         && matchingUpdateAudit(eventId, getAfter(privatePath(eventId)).data.lastAuditId, data.status);
+    }
+
+    function auditPairedWithEventMutation(auditId, data) {
+      return data.eventId is string
+        && existsAfter(privatePath(data.eventId))
+        && getAfter(privatePath(data.eventId)).data.lastAuditId == auditId
+        && existsAfter(/databases/$(database)/documents/calendarEvents/$(data.eventId))
+        && (
+          (data.action == 'create'
+            && auditId == data.eventId
+            && getAfter(privatePath(data.eventId)).data.createdByUid == request.auth.uid)
+          || (data.action != 'create'
+            && getAfter(/databases/$(database)/documents/calendarEvents/$(data.eventId)).data.status == data.afterStatus)
+        );
     }
 
     function auditKeys() {
@@ -277,15 +301,13 @@ service cloud.firestore {
     }
 
     // Append-only administrative history. Never public.
-    // Initial create audits must use document id == eventId (pairs with private create).
+    // Audits may only be created when paired with the event + private mutation in the same batch.
     match /calendarEventAudits/{auditId} {
       allow get, list: if isEventManager();
       allow create: if isEventManager()
         && validAuditShape(request.resource.data)
-        && (
-          (request.resource.data.action == 'create' && auditId == request.resource.data.eventId)
-          || (request.resource.data.action != 'create')
-        );
+        && newlyCreatedAudit(auditId)
+        && auditPairedWithEventMutation(auditId, request.resource.data);
       allow update, delete: if false;
     }
 

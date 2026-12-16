@@ -212,11 +212,16 @@ describe('firestore security rules', () => {
       }),
     );
     await assertFails(setDoc(doc(publisher, 'calendarEvents/evt-no-audit'), calendarEvent()));
+  });
 
-    // Audit alone is allowed (append-only), but event create still needs private+audit together.
-    await assertSucceeds(
-      setDoc(doc(publisher, 'calendarEventAudits/evt-audit-only'), {
-        eventId: 'evt-audit-only',
+  it('rejects orphan audit creation, standalone event updates, and reuse of previous audits', async () => {
+    await seedPublisher();
+    const publisher = testEnv.authenticatedContext('user-publisher', { email: 'publisher@example.com' }).firestore();
+    const now = Timestamp.now();
+
+    await assertFails(
+      setDoc(doc(publisher, 'calendarEventAudits/evt-orphan-audit'), {
+        eventId: 'evt-orphan-audit',
         action: 'create',
         at: now,
         byUid: 'user-publisher',
@@ -225,7 +230,47 @@ describe('firestore security rules', () => {
         afterStatus: 'draft',
       }),
     );
-    await assertFails(setDoc(doc(publisher, 'calendarEvents/evt-audit-only'), calendarEvent()));
+
+    await assertSucceeds(commitEventBatch(publisher, 'evt-guard', calendarEvent(), 'user-publisher', 'evt-guard'));
+
+    let eventData: Record<string, unknown> = {};
+    let privateData: Record<string, unknown> = {};
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      eventData = (await getDoc(doc(db, 'calendarEvents/evt-guard'))).data() as Record<string, unknown>;
+      privateData = (await getDoc(doc(db, 'calendarEventPrivate/evt-guard'))).data() as Record<string, unknown>;
+      await setDoc(doc(db, 'calendarEventAudits/preexisting-audit'), {
+        eventId: 'evt-guard',
+        action: 'update',
+        at: now,
+        byUid: 'user-publisher',
+        summary: 'Pre-seeded audit to attempt reuse.',
+        beforeStatus: 'draft',
+        afterStatus: 'draft',
+      });
+    });
+
+    await assertFails(
+      updateDoc(doc(publisher, 'calendarEvents/evt-guard'), {
+        title: 'Standalone update without audit',
+        updatedAt: Timestamp.now(),
+      }),
+    );
+
+    // Point private+event at an audit that already exists (!exists fails) — no new audit write.
+    const reuseBatch = writeBatch(publisher);
+    reuseBatch.set(doc(publisher, 'calendarEventPrivate/evt-guard'), {
+      ...privateData,
+      lastAuditId: 'preexisting-audit',
+      updatedByUid: 'user-publisher',
+      updatedAt: Timestamp.now(),
+    });
+    reuseBatch.set(doc(publisher, 'calendarEvents/evt-guard'), {
+      ...eventData,
+      title: 'Reuse preexisting audit',
+      updatedAt: Timestamp.now(),
+    });
+    await assertFails(reuseBatch.commit());
   });
 
   it('allows anonymous reads of published and cancelled events only and hides private metadata', async () => {
