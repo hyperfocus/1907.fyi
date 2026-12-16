@@ -10,7 +10,7 @@ pubDate: '2026-12-16'
 updatedDate: '2026-12-16'
 verifiedDate: '2026-12-16'
 author: 1907.fyi Editors
-draft: true
+draft: false
 authority: moose-international
 authorityNotes:
 - level: moose-international
