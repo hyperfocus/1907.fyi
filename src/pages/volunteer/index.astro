@@ -1,0 +1,60 @@
+---
+import DemoForm from '../../components/DemoForm.astro';
+import CategoryMark from '../../components/CategoryMark.astro';
+import SectionLayout from '../../layouts/SectionLayout.astro';
+import { getVolunteers } from '../../lib/content';
+import { formatWhen } from '../../lib/dates';
+import { capacitySummary } from '../../lib/coordination';
+import { repeatSummary } from '../../lib/calendar';
+import { volunteerKindLabels, volunteerStatusLabels } from '../../lib/site';
+
+const opportunities = await getVolunteers();
+---
+
+<SectionLayout
+  title="Volunteer opportunities"
+  description="Requests for help with preparation, cleanup, maintenance, service, fundraising, projects, and general tasks. A committee seat is not required."
+  crumbs={[
+    { label: 'Home', href: '/' },
+    { label: 'Volunteer' },
+  ]}
+  section="Volunteer"
+>
+  <div class="prose max-w-3xl">
+    <p>
+      These pages are part of the calendar. Each one has its own address. The listings published today are demonstrations:
+      sample dates, a confirmed count of zero, and forms that do not save anything.
+    </p>
+    <p>
+      <a href="/calendar/?view=agenda&show=volunteer">Show volunteer opportunities on the calendar</a>
+      · <a href="/volunteer/dashboard/">Organizer preview</a>
+    </p>
+  </div>
+  <ul class="mt-8 grid gap-4">
+    {
+      opportunities.map((item) => {
+        const data = item.entry.data;
+        const cadence = repeatSummary(data.repeats, data.repeatUntil);
+        return (
+          <li>
+            <article class="rounded-2xl border border-l-4 border-line bg-cream p-4 cat-volunteer dark:border-line-dark dark:bg-night-2" style="border-left-color: var(--cat)">
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <CategoryMark category="volunteer" />
+                <span class="text-sm font-bold">{volunteerKindLabels[data.category]}</span>
+                <span class="text-sm font-bold">{volunteerStatusLabels[data.status]}</span>
+                {data.demonstration && <span class="text-sm font-bold text-copper">Demonstration</span>}
+              </div>
+              <a class="mt-2 block font-sans text-2xl text-navy-900 no-underline dark:text-fog" href={item.href}>
+                {data.title}
+              </a>
+              <p class="mt-1">{formatWhen(data.startDate, data.startTime, data.startDate, data.endTime)}</p>
+              {cadence && <p class="mt-1">{cadence}</p>}
+              <p class="mt-2">{capacitySummary(data.volunteersRequested, data.confirmedCount, data.demonstration)}</p>
+            </article>
+          </li>
+        );
+      })
+    }
+  </ul>
+  <DemoForm intent="request" />
+</SectionLayout>

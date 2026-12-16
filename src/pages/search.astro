@@ -1,0 +1,129 @@
+---
+import SectionLayout from '../layouts/SectionLayout.astro';
+import { getSearchDocuments } from '../lib/content';
+
+const documents = await getSearchDocuments();
+const payload = JSON.stringify(documents).replace(/</g, '\\u003c');
+---
+
+<SectionLayout
+  title="Search"
+  description="Search published articles, updates, events, and resources."
+  crumbs={[
+    { label: 'Home', href: '/' },
+    { label: 'Search' },
+  ]}
+  section="Search"
+>
+  <p class="max-w-3xl text-muted dark:text-mist">
+    Search covers the public site. Draft pages are not included in the production search index.
+    {import.meta.env.DEV && ' This local session can also list drafts.'}
+  </p>
+  <div id="search" class="mt-6 max-w-3xl"></div>
+  <script type="application/json" id="search-docs" data-pagefind-ignore set:html={payload} />
+  <script is:inline>
+    (async function () {
+      const docs = JSON.parse(document.getElementById('search-docs').textContent || '[]');
+      const initial = new URLSearchParams(location.search).get('q') || '';
+      const root = document.getElementById('search');
+
+      function mountBasic(query) {
+        root.innerHTML = '';
+        const form = document.createElement('form');
+        form.setAttribute('role', 'search');
+        form.addEventListener('submit', function (event) {
+          event.preventDefault();
+          const value = input.value.trim();
+          const url = new URL(location.href);
+          if (value) url.searchParams.set('q', value);
+          else url.searchParams.delete('q');
+          history.replaceState(null, '', url);
+          render(value);
+        });
+        const label = document.createElement('label');
+        label.htmlFor = 'site-search';
+        label.className = 'font-bold';
+        label.textContent = 'Search published pages';
+        const input = document.createElement('input');
+        input.id = 'site-search';
+        input.type = 'search';
+        input.value = query;
+        input.className = 'mt-2 min-h-12 w-full rounded-xl border-2 border-line bg-cream px-4 text-ink';
+        const button = document.createElement('button');
+        button.type = 'submit';
+        button.className = 'mt-3 inline-flex min-h-12 items-center rounded-xl bg-navy-900 px-4 font-bold text-cream';
+        button.textContent = 'Search';
+        const results = document.createElement('div');
+        results.className = 'mt-6 grid gap-3';
+        results.setAttribute('aria-live', 'polite');
+        form.append(label, input, button);
+        root.append(form, results);
+
+        function render(value) {
+          const terms = value.toLowerCase().split(/\s+/).filter(Boolean);
+          const matches = docs.filter(function (doc) {
+            const haystack = (doc.title + ' ' + doc.description + ' ' + doc.kind).toLowerCase();
+            return terms.every(function (term) { return haystack.includes(term); });
+          });
+          results.innerHTML = '';
+          const status = document.createElement('p');
+          status.className = 'text-muted';
+          if (!value.trim()) {
+            status.textContent = 'Enter a word to search, or browse the sections below.';
+            results.append(status);
+            docs.slice(0, 8).forEach(addLink);
+            return;
+          }
+          status.textContent = matches.length === 1 ? '1 result' : matches.length + ' results';
+          results.append(status);
+          if (matches.length === 0) {
+            const empty = document.createElement('p');
+            empty.textContent = 'No matches. Try another word, or browse from the home page.';
+            results.append(empty);
+            return;
+          }
+          matches.forEach(addLink);
+        }
+
+        function addLink(doc) {
+          const link = document.createElement('a');
+          link.href = doc.href;
+          link.className = 'block rounded-2xl border border-line bg-cream p-4 no-underline';
+          const kind = document.createElement('span');
+          kind.className = 'text-sm font-bold uppercase tracking-wide text-copper';
+          kind.textContent = doc.kind;
+          const title = document.createElement('span');
+          title.className = 'mt-1 block font-sans text-2xl text-navy-900';
+          title.textContent = doc.title;
+          const description = document.createElement('span');
+          description.className = 'mt-1 block text-muted';
+          description.textContent = doc.description;
+          link.append(kind, title, description);
+          results.append(link);
+        }
+
+        render(query);
+      }
+
+      try {
+        await import('/pagefind/pagefind-ui.js');
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = '/pagefind/pagefind-ui.css';
+        document.head.appendChild(link);
+        const ui = new window.PagefindUI({
+          element: '#search',
+          showSubResults: true,
+          autofocus: true,
+          translations: {
+            placeholder: 'Search articles, updates, and resources',
+            zero_results: 'No matches. Try another word, or browse from the home page.',
+          },
+        });
+        if (initial && typeof ui.triggerSearch === 'function') ui.triggerSearch(initial);
+      } catch {
+        mountBasic(initial);
+      }
+    })();
+  </script>
+</SectionLayout>

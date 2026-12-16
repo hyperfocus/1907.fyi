@@ -1,0 +1,48 @@
+---
+import { render } from 'astro:content';
+import Sources from '../../components/Sources.astro';
+import DocumentLayout from '../../layouts/DocumentLayout.astro';
+import { getResource, getResources } from '../../lib/content';
+import { freshnessNote } from '../../lib/freshness';
+import { resourceGroups } from '../../lib/site';
+
+export async function getStaticPaths() {
+  const resources = await getResources();
+  return resources.map((resource) => ({ params: { slug: resource.slug } }));
+}
+
+const resource = await getResource(Astro.params.slug);
+if (!resource) throw new Error(`Missing resource: ${Astro.params.slug}`);
+const data = resource.entry.data;
+const group = resourceGroups.find((item) => item.id === data.category);
+const { Content, headings } = await render(resource.entry);
+---
+
+<DocumentLayout
+  title={data.title}
+  description={data.description}
+  crumbs={[
+    { label: 'Home', href: '/' },
+    { label: 'Resources', href: '/resources/' },
+    { label: data.title },
+  ]}
+  section="Resource Center"
+  draft={data.draft}
+  author={data.author}
+  pubDate={data.pubDate}
+  updatedDate={data.updatedDate}
+  verifiedDate={data.verifiedDate}
+  freshness={freshnessNote('moose-international', data.verifiedDate)}
+  headings={headings}
+  kicker={group?.title}
+>
+  {
+    data.externalUrl && (
+      <p>
+        <a href={data.externalUrl}>Open the official source</a>
+      </p>
+    )
+  }
+  <Content />
+  <Sources slot="after" sources={data.sources} />
+</DocumentLayout>

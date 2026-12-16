@@ -1,0 +1,59 @@
+---
+import SectionLayout from '../../layouts/SectionLayout.astro';
+import { getAnnouncements } from '../../lib/content';
+import { formatDate } from '../../lib/dates';
+
+const updates = await getAnnouncements();
+const groups = [
+  { id: 'announcement', title: 'Announcements', text: 'Notices about the lodge or this website.' },
+  { id: 'education', title: 'Educational posts', text: 'Short lessons that point members to a fuller article.' },
+  { id: 'community', title: 'Community news', text: 'News about lodge life and community work.' },
+] as const;
+---
+
+<SectionLayout
+  title="Member updates"
+  description="Announcements, educational posts, and community news. Official lodge announcements are labeled separately from independent writing."
+  crumbs={[
+    { label: 'Home', href: '/' },
+    { label: 'Updates' },
+  ]}
+  section="Member updates"
+>
+  <div class="grid gap-8">
+    {
+      groups.map((group) => {
+        const items = updates.filter((update) => update.entry.data.category === group.id);
+        return (
+          <section aria-labelledby={`updates-${group.id}`}>
+            <h2 id={`updates-${group.id}`} class="font-sans text-3xl text-navy-900 dark:text-fog">
+              {group.title}
+            </h2>
+            <p class="mt-2 text-muted dark:text-mist">{group.text}</p>
+            {items.length === 0 ? (
+              <p class="mt-4 rounded-2xl border border-dashed border-line px-4 py-5 text-muted dark:border-line-dark dark:text-mist">
+                Nothing published in this category yet.
+              </p>
+            ) : (
+              <ul class="mt-4 grid gap-3">
+                {items.map((update) => (
+                  <li>
+                    <a class="block rounded-2xl border border-line bg-cream p-4 no-underline dark:border-line-dark dark:bg-night-2" href={update.href}>
+                      <span class="text-sm font-bold tracking-wide text-copper uppercase">
+                        {update.entry.data.origin === 'lodge-official' ? 'Official lodge announcement' : 'Independent'}
+                        {update.entry.data.draft ? ' · Draft' : ''}
+                      </span>
+                      <span class="mt-1 block font-sans text-2xl text-navy-900 dark:text-fog">{update.entry.data.title}</span>
+                      <span class="mt-1 block text-muted dark:text-mist">{update.entry.data.description}</span>
+                      <span class="mt-2 block text-sm">{formatDate(update.entry.data.pubDate)}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        );
+      })
+    }
+  </div>
+</SectionLayout>

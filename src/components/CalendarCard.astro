@@ -1,0 +1,43 @@
+---
+import CategoryMark from './CategoryMark.astro';
+import { formatWhen } from '../lib/dates';
+import type { CalendarOccurrence } from '../lib/calendar';
+import { volunteerStatusLabels } from '../lib/site';
+
+interface Props {
+  item: CalendarOccurrence;
+}
+
+const { item } = Astro.props;
+const when = formatWhen(item.occurrenceDate, item.startTime, item.occurrenceDate, item.endTime);
+---
+
+<article
+  class:list={['rounded-2xl border border-l-4 border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2', `cat-${item.category}`]}
+  style="border-left-color: var(--cat)"
+>
+  <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <CategoryMark category={item.category} />
+    {item.official && <span class="text-sm font-bold">Official — read only</span>}
+    {item.demonstration && <span class="text-sm font-bold text-copper">Demonstration</span>}
+    {item.status && <span class="text-sm font-bold">{volunteerStatusLabels[item.status]}</span>}
+  </div>
+  <a class="mt-2 block font-sans text-2xl text-navy-900 no-underline dark:text-fog" href={item.href}>{item.title}</a>
+  <p class="mt-1">{when}</p>
+  {item.location && <p class="mt-1 text-muted dark:text-mist">{item.location}</p>}
+  {
+    item.official && item.sourceTitle && (
+      <p class="mt-2 text-sm">
+        Source: {item.sourceUrl ? <a href={item.sourceUrl}>{item.sourceTitle}</a> : item.sourceTitle}
+      </p>
+    )
+  }
+  {
+    item.volunteersRequested !== undefined && (
+      <p class="mt-2 text-sm">
+        {item.confirmedCount ?? 0} confirmed of {item.volunteersRequested} requested.
+        {item.demonstration ? ' A demonstration count is not a commitment.' : ''}
+      </p>
+    )
+  }
+</article>

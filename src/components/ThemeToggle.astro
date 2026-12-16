@@ -1,0 +1,14 @@
+---
+import Icon from './Icon.astro';
+---
+
+<button
+  type="button"
+  data-theme-toggle
+  class="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl text-cream hover:bg-white/10"
+  aria-label="Color theme: system. Activate to use light."
+>
+  <span class="theme-icon theme-icon-system"><Icon name="monitor" /></span>
+  <span class="theme-icon theme-icon-light"><Icon name="sun" /></span>
+  <span class="theme-icon theme-icon-dark"><Icon name="moon" /></span>
+</button>

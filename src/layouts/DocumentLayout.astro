@@ -1,0 +1,136 @@
+---
+import AuthorityBadge from '../components/AuthorityBadge.astro';
+import Breadcrumbs from '../components/Breadcrumbs.astro';
+import Disclaimer from '../components/Disclaimer.astro';
+import BaseLayout from './BaseLayout.astro';
+import { formatDate } from '../lib/dates';
+import type { AuthorityLevel } from '../lib/schemas';
+
+interface Crumb {
+  label: string;
+  href?: string;
+}
+
+interface Heading {
+  depth: number;
+  slug: string;
+  text: string;
+}
+
+interface Props {
+  title: string;
+  description: string;
+  crumbs: Crumb[];
+  section?: string;
+  draft?: boolean;
+  authority?: AuthorityLevel;
+  author: string;
+  pubDate: string;
+  updatedDate: string;
+  verifiedDate?: string;
+  freshness: string;
+  headings?: Heading[];
+  kicker?: string;
+}
+
+const {
+  title,
+  description,
+  crumbs,
+  section,
+  draft = false,
+  authority,
+  author,
+  pubDate,
+  updatedDate,
+  verifiedDate,
+  freshness,
+  headings = [],
+  kicker,
+} = Astro.props;
+
+const toc = headings.filter((heading) => heading.depth === 2 || heading.depth === 3);
+const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
+---
+
+<BaseLayout
+  title={title}
+  description={description}
+  type="article"
+  published={pubDate}
+  updated={updatedDate}
+  section={section}
+  noindex={draft}
+>
+  <article data-print-url={pageUrl}>
+    <Breadcrumbs items={crumbs} />
+    {
+      draft && (
+        <p class="mb-4 rounded-2xl border border-copper bg-copper-soft px-4 py-3 font-bold text-ink">
+          Draft — not included in the production site. Do not treat this page as a lodge rule.
+        </p>
+      )
+    }
+    <header class="max-w-3xl">
+      {kicker && <p class="mb-3 text-sm font-bold tracking-[0.14em] text-copper uppercase">{kicker}</p>}
+      {authority && (
+        <p class="mb-3">
+          <AuthorityBadge level={authority} />
+        </p>
+      )}
+      <h1 class="font-sans text-4xl leading-tight text-navy-900 sm:text-5xl dark:text-fog">{title}</h1>
+      <p class="mt-4 text-lg text-muted dark:text-mist">{description}</p>
+      <dl class="mt-5 grid gap-3 text-sm sm:grid-cols-2">
+        <div>
+          <dt class="font-bold">Published</dt>
+          <dd><time datetime={pubDate}>{formatDate(pubDate)}</time></dd>
+        </div>
+        <div>
+          <dt class="font-bold">Updated</dt>
+          <dd><time datetime={updatedDate}>{formatDate(updatedDate)}</time></dd>
+        </div>
+        <div>
+          <dt class="font-bold">Last verified</dt>
+          <dd>{verifiedDate ? <time datetime={verifiedDate}>{formatDate(verifiedDate)}</time> : 'Not verified'}</dd>
+        </div>
+        <div>
+          <dt class="font-bold">Author</dt>
+          <dd>{author}</dd>
+        </div>
+      </dl>
+      <p class="mt-4 text-muted dark:text-mist">{freshness}</p>
+      <button
+        type="button"
+        data-print
+        class="no-print mt-5 inline-flex min-h-12 items-center rounded-xl border border-line bg-cream px-4 font-bold dark:border-line-dark dark:bg-night-2"
+      >
+        Print this page
+      </button>
+    </header>
+    {
+      toc.length > 1 && (
+        <nav class="mt-8 max-w-3xl rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2" aria-label="On this page">
+          <p class="font-bold">On this page</p>
+          <ol class="mt-2 grid gap-2">
+            {toc.map((heading) => (
+              <li class={heading.depth === 3 ? 'pl-4' : ''}>
+                <a class="text-navy-800 underline decoration-copper/40 underline-offset-4 dark:text-sand" href={`#${heading.slug}`}>
+                  {heading.text}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </nav>
+      )
+    }
+    <div class="prose mt-8 max-w-3xl">
+      <slot />
+    </div>
+    <div class="max-w-3xl">
+      <slot name="after" />
+      <div class="mt-10">
+        <Disclaimer />
+      </div>
+    </div>
+  </article>
+</BaseLayout>

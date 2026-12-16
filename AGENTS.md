@@ -1,0 +1,49 @@
+# Instructions for automated contributors
+
+1907.fyi is an independent educational site for members of Lacey Moose Lodge #1907. It is not an official lodge or Moose International website.
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before changing the site.
+
+## Non-negotiable
+
+- Do not invent General Laws text, section numbers, page numbers, quorum counts, election dates, meeting dates, or local bylaws.
+- Do not publish drafts. `draft: true` is the default. Production builds must keep omitting drafts.
+- Do not add confidential records, executive session material, personal member information, allegations, or candidate endorsements.
+- Do not copy copyrighted manuals into the repo. Link to official sources.
+- Do not present a recommendation as a requirement. Use the authority labels in `src/lib/authority.ts`.
+- Do not switch the service worker so that HTML is cache-first. Online readers must get a fresh document.
+- Do not add a database, authentication, `/admin`, analytics, or paid services in foundation work. Those arrive only in dedicated increments described in [ROADMAP.md](ROADMAP.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- Do not present a demonstration sign-up, cancellation, or request as a real volunteer commitment. Demonstration listings must say they are demonstrations, and their confirmed counts stay at zero.
+- Do not create Firebase projects, deploy, change DNS, or commit credentials.
+- Do not use Moose International logos or trademarks as the site brand.
+
+## Workflow
+
+- Do the work on the `develop` branch.
+- Open pull requests into `main`. Do not merge those pull requests.
+- Before starting later work, fetch `origin/main` and update `develop` so it includes what has landed on `main`.
+- Do not create Firebase projects, deploy the site, change DNS, run `scripts/setup-firebase-hosting-wif.ps1`, or commit credentials without explicit approval. The Firebase project and Hosting site are `fyi-7fa4a`. Hosting CI is prepared in `firebase.json` and `.github/workflows/firebase-hosting.yml` with Workload Identity Federation and the Firebase CLI. Remaining steps are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+## Where things go
+
+- Editorial Markdown: `src/content/`
+- Schemas: `src/lib/schemas.ts`
+- Routes and layout: `src/pages/`, `src/layouts/`, `src/components/`
+- Site copy that is not an article, including navigation: `src/lib/site.ts`
+- The mission statement is `mission` in `src/lib/brand.ts`, re-exported as `site.mission`. Use that constant. Do not rephrase it.
+- The approved logos are `public/brand/logo-light.svg`, `public/brand/logo-dark.svg`, and `public/brand/logo-navy.svg`, with matching PNG files. Use those files. Do not redraw them, and do not draw a Moose emblem.
+- The independence disclaimer string is `independenceDisclaimer` in `src/lib/site.ts`. Use that constant. Do not rephrase it in the footer or on the About page.
+
+## Verify
+
+```bash
+npm run check
+npm run lint
+npm test
+npm run build
+npm run test:links
+```
+
+Draft pages are expected in `npm run dev`. They must not appear in `dist/`.
+
+If a content change cannot be verified against a source, leave the page in draft and say what a reviewer still has to check.

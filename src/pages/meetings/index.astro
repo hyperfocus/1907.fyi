@@ -1,0 +1,31 @@
+---
+import TopicList from '../../components/TopicList.astro';
+import SectionLayout from '../../layouts/SectionLayout.astro';
+import { getArticlesBySection } from '../../lib/content';
+import { meetingTopics, sectionMeta } from '../../lib/site';
+
+const articles = await getArticlesBySection('meetings');
+const meta = sectionMeta.meetings;
+---
+
+<SectionLayout
+  title={meta.label}
+  description={meta.lede}
+  crumbs={[
+    { label: 'Home', href: '/' },
+    { label: meta.label },
+  ]}
+  section={meta.label}
+>
+  <div class="prose mb-8 max-w-3xl">
+    <p>
+      Use this section to prepare for a meeting. It will cover membership meetings, officer meetings, committees,
+      agendas, parliamentary procedure, motions, written New Business, minutes, quorum, and conduct.
+    </p>
+    <p>
+      A topic stays unpublished until an editor has checked it against the current General Laws, the lodge bylaws, or
+      the parliamentary authority those documents adopt. This page does not state those rules itself.
+    </p>
+  </div>
+  <TopicList topics={meetingTopics} articles={articles} />
+</SectionLayout>

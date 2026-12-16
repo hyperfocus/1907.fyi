@@ -1,0 +1,9 @@
+---
+interface Props {
+  alt?: string;
+}
+
+const { alt = '' } = Astro.props;
+---
+
+<img class="wordmark" src="/brand/logo-dark.svg" alt={alt} width="320" height="105" decoding="async" />

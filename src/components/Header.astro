@@ -1,0 +1,47 @@
+---
+import { isCurrent, primaryNav, site } from '../lib/site';
+import Icon from './Icon.astro';
+import ThemeToggle from './ThemeToggle.astro';
+import Wordmark from './Wordmark.astro';
+
+const pathname = Astro.url.pathname;
+---
+
+<header class="no-print sticky top-0 z-40 bg-navy-900 text-fog" style="padding-top: env(safe-area-inset-top)" data-pagefind-ignore>
+  <a
+    href="#main"
+    class="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-cream focus:px-4 focus:py-3 focus:text-ink"
+  >
+    Skip to content
+  </a>
+  <div class="shell flex items-center gap-3 py-2">
+    <a href="/" class="inline-flex min-h-12 items-center rounded-xl pr-2" aria-label={`${site.name} home`}>
+      <Wordmark />
+    </a>
+    <div class="ml-auto flex items-center">
+      <a href="/search/" class="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl hover:bg-white/10" aria-label="Search">
+        <Icon name="search" />
+      </a>
+      <ThemeToggle />
+    </div>
+  </div>
+  <nav aria-label="Primary" class="shell hidden flex-wrap gap-1 pb-3 lg:flex">
+    {
+      primaryNav.map((item) => {
+        const current = isCurrent(pathname, item.href);
+        return (
+          <a
+            href={item.href}
+            aria-current={current ? 'page' : undefined}
+            class:list={[
+              'inline-flex min-h-11 items-center rounded-xl px-3 text-[0.95rem] font-bold',
+              current ? 'bg-white/15 text-cream' : 'text-mist hover:bg-white/10 hover:text-cream',
+            ]}
+          >
+            {item.label}
+          </a>
+        );
+      })
+    }
+  </nav>
+</header>

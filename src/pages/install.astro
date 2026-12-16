@@ -1,0 +1,46 @@
+---
+import SectionLayout from '../layouts/SectionLayout.astro';
+---
+
+<SectionLayout
+  title="Install 1907.fyi"
+  description="Add the site to your home screen. The website works in the browser if you never install it."
+  crumbs={[
+    { label: 'Home', href: '/' },
+    { label: 'Install' },
+  ]}
+  section="Install"
+>
+  <div class="prose max-w-3xl">
+    <p>
+      Installing 1907.fyi does not create an account, and it does not send your membership record to this website.
+      You can use every page in a normal browser tab.
+    </p>
+    <h2>Android</h2>
+    <ol>
+      <li>Open 1907.fyi in Chrome.</li>
+      <li>Tap the menu, then <strong>Install app</strong> or <strong>Add to Home screen</strong>.</li>
+      <li>Confirm. The icon is labeled 1907.fyi.</li>
+    </ol>
+    <p>If you do not see Install, use the browser menu and look for “Add to Home screen.”</p>
+    <h2>iPhone and iPad</h2>
+    <ol>
+      <li>Open 1907.fyi in Safari.</li>
+      <li>Tap the Share button.</li>
+      <li>Tap <strong>Add to Home Screen</strong>, then Add.</li>
+    </ol>
+    <p>
+      On iPhone, use Safari for the install step. After that, the icon opens the site on its own, without the Safari
+      address bar.
+    </p>
+    <h2>Staying current</h2>
+    <p>
+      Pages are loaded from the network whenever you are online, so a rules page should not stay frozen on an old copy.
+      When a new version of the app shell is ready, a banner asks you to refresh. If you are offline, pages you already
+      opened can still be read, and a short offline page explains that you will need a connection for anything new.
+    </p>
+    <p>
+      To remove saved pages, use your browser’s setting for site data or remove the home-screen icon and clear the site.
+    </p>
+  </div>
+</SectionLayout>

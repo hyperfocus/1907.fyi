@@ -1,0 +1,24 @@
+---
+import { independenceDisclaimer } from '../lib/site';
+
+interface Props {
+  compact?: boolean;
+}
+
+const { compact = false } = Astro.props;
+---
+
+<aside class="rounded-2xl border border-line bg-cream px-4 py-3 text-sm leading-relaxed text-muted dark:border-line-dark dark:bg-night-2 dark:text-mist">
+  {
+    compact ? (
+      <p>
+        Independent resource for members of Lacey Moose Lodge #1907. Not an official lodge or Moose International website.{' '}
+        <a class="font-bold text-navy-800 underline dark:text-sand" href="/about/">
+          About this site
+        </a>
+      </p>
+    ) : (
+      <p>{independenceDisclaimer}</p>
+    )
+  }
+</aside>

@@ -1,0 +1,47 @@
+---
+import { render } from 'astro:content';
+import DocumentLayout from '../../layouts/DocumentLayout.astro';
+import Sources from '../../components/Sources.astro';
+import { getAnnouncement, getAnnouncements } from '../../lib/content';
+import { formatDate } from '../../lib/dates';
+import { freshnessNote } from '../../lib/freshness';
+
+export async function getStaticPaths() {
+  const updates = await getAnnouncements();
+  return updates.map((update) => ({ params: { slug: update.slug } }));
+}
+
+const update = await getAnnouncement(Astro.params.slug);
+if (!update) throw new Error(`Missing update: ${Astro.params.slug}`);
+const data = update.entry.data;
+const { Content, headings } = await render(update.entry);
+const kicker = data.origin === 'lodge-official' ? 'Official lodge announcement' : 'Independent update';
+---
+
+<DocumentLayout
+  title={data.title}
+  description={data.description}
+  crumbs={[
+    { label: 'Home', href: '/' },
+    { label: 'Updates', href: '/updates/' },
+    { label: data.title },
+  ]}
+  section="Member updates"
+  draft={data.draft}
+  author={data.author}
+  pubDate={data.pubDate}
+  updatedDate={data.updatedDate}
+  verifiedDate={data.verifiedDate}
+  freshness={
+    data.verifiedDate
+      ? data.origin === 'lodge-official'
+        ? `Last verified ${formatDate(data.verifiedDate)}. This is labeled an official lodge announcement because it is tied to the source below.`
+        : `Last verified ${formatDate(data.verifiedDate)}. This is an independent update, not an official lodge announcement.`
+      : freshnessNote(undefined, undefined)
+  }
+  headings={headings}
+  kicker={kicker}
+>
+  <Content />
+  <Sources slot="after" sources={data.sources} />
+</DocumentLayout>

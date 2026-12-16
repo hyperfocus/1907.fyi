@@ -1,0 +1,271 @@
+---
+import CalendarCard from './CalendarCard.astro';
+import CategoryMark from './CategoryMark.astro';
+import { groupByMonth, type CalendarOccurrence } from '../lib/calendar';
+import { formatWhen, isUpcoming } from '../lib/dates';
+import { eventCategories } from '../lib/schemas';
+import { eventCategoryLabels } from '../lib/site';
+
+interface Props {
+  items: CalendarOccurrence[];
+}
+
+const { items } = Astro.props;
+const months = groupByMonth(items);
+const upcoming = items.filter((item) => isUpcoming(item.occurrenceDate));
+const hasDemonstration = items.some((item) => item.demonstration);
+const hasVerified = items.some((item) => !item.demonstration);
+const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const views = [
+  ['month', 'Month'],
+  ['agenda', 'Agenda'],
+  ['upcoming', 'Upcoming'],
+] as const;
+---
+
+<div data-calendar>
+  {
+    hasDemonstration && (
+      <p class="callout callout-verify">
+        Entries marked Demonstration use sample dates so the calendar can be tried. They are not lodge events, and they are not volunteer commitments.
+      </p>
+    )
+  }
+  {
+    !hasVerified && (
+      <p class="mt-4 text-muted dark:text-mist">
+        No verified lodge date is published yet. Official listings stay empty until an editor checks a notice.
+      </p>
+    )
+  }
+
+  <div class="no-print mt-6 flex flex-wrap gap-2" role="group" aria-label="Calendar view">
+    {
+      views.map(([value, label]) => (
+        <label class="inline-flex min-h-12 cursor-pointer items-center gap-2 rounded-full border border-line bg-cream px-4 font-bold dark:border-line-dark dark:bg-night-2">
+          <input type="radio" name="calendar-view" value={value} checked={value === 'month'} data-view-choice />
+          {label}
+        </label>
+      ))
+    }
+  </div>
+
+  <fieldset class="no-print mt-4">
+    <legend class="font-bold">Show categories</legend>
+    <div class="mt-3 flex flex-wrap gap-2">
+      {
+        eventCategories.map((category) => (
+          <label class="inline-flex min-h-12 cursor-pointer items-center gap-2 rounded-full border border-line bg-cream px-4 dark:border-line-dark dark:bg-night-2">
+            <input type="checkbox" value={category} checked data-category-filter />
+            <CategoryMark category={category} />
+          </label>
+        ))
+      }
+    </div>
+  </fieldset>
+  <p class="no-print mt-3 font-bold" data-filter-empty hidden>No categories are selected.</p>
+
+  <div class="mt-8" data-view-panel="month">
+    <div class="no-print flex flex-wrap items-center justify-between gap-3">
+      <button type="button" class="inline-flex min-h-12 items-center rounded-xl border border-line px-4 font-bold dark:border-line-dark" data-month-prev>
+        Previous month
+      </button>
+      <p class="font-sans text-2xl text-navy-900 dark:text-fog" data-month-label aria-live="polite">{months[0]?.label}</p>
+      <button type="button" class="inline-flex min-h-12 items-center rounded-xl border border-line px-4 font-bold dark:border-line-dark" data-month-next>
+        Next month
+      </button>
+    </div>
+    {
+      months.length === 0 ? (
+        <p class="mt-4 text-muted dark:text-mist">The month view is empty.</p>
+      ) : (
+        months.map((month, index) => (
+          <div class="mt-4" data-month-panel data-label={month.label} hidden={index > 0}>
+            <h2 class="sr-only">{month.label}</h2>
+            <div class="month-grid text-center text-sm font-bold text-muted dark:text-mist" aria-hidden="true">
+              {weekdays.map((day) => (
+                <div class="py-2">{day}</div>
+              ))}
+            </div>
+            <div class="month-grid" role="grid" aria-label={month.label}>
+              {month.cells.map((cell) =>
+                cell ? (
+                  <div class="month-day" role="gridcell">
+                    <p class="text-sm font-bold">{Number(cell.iso.slice(-2))}</p>
+                    <div class="mt-1 flex flex-wrap gap-1">
+                      {month.items
+                        .filter((item) => item.occurrenceDate === cell.iso)
+                        .map((item) => (
+                          <a
+                            class:list={['month-dot', `cat-${item.category}`]}
+                            href={item.href}
+                            aria-label={`${eventCategoryLabels[item.category]}: ${item.title}, ${formatWhen(item.occurrenceDate, item.startTime)}`}
+                            data-calendar-item
+                            data-category={item.category}
+                            data-date={item.occurrenceDate}
+                          >
+                            <span class:list={['cat-shape', `cat-shape-${item.category}`]} aria-hidden="true"></span>
+                          </a>
+                        ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div aria-hidden="true"></div>
+                ),
+              )}
+            </div>
+          </div>
+        ))
+      )
+    }
+  </div>
+
+  <div class="mt-8" data-view-panel="agenda" hidden>
+    <h2 class="font-sans text-3xl text-navy-900 dark:text-fog">Agenda</h2>
+    <ul class="mt-4 grid gap-3">
+      {
+        items.map((item) => (
+          <li data-calendar-item data-category={item.category} data-date={item.occurrenceDate}>
+            <CalendarCard item={item} />
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+
+  <div class="mt-8" data-view-panel="upcoming" hidden>
+    <h2 class="font-sans text-3xl text-navy-900 dark:text-fog">Upcoming</h2>
+    <p class="mt-3 font-bold" data-upcoming-empty hidden={upcoming.length > 0}>
+      Nothing upcoming in the selected categories.
+    </p>
+    <ul class="mt-4 grid gap-3">
+      {
+        upcoming.map((item) => (
+          <li data-upcoming-item data-calendar-item data-category={item.category} data-date={item.occurrenceDate}>
+            <CalendarCard item={item} />
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</div>
+
+<noscript>
+  <style>
+    [data-view-panel],
+    [data-month-panel] {
+      display: block !important;
+    }
+  </style>
+</noscript>
+
+<script>
+  const root = document.querySelector('[data-calendar]');
+  if (root instanceof HTMLElement) {
+    const panels = [...root.querySelectorAll('[data-view-panel]')];
+    const monthPanels = [...root.querySelectorAll('[data-month-panel]')];
+    const filters = [...root.querySelectorAll('[data-category-filter]')];
+    const empty = root.querySelector('[data-filter-empty]');
+    const upcomingEmpty = root.querySelector('[data-upcoming-empty]');
+    let monthIndex = monthPanels.findIndex((panel) => !panel.hasAttribute('hidden'));
+    if (monthIndex < 0) monthIndex = 0;
+
+    const params = new URLSearchParams(location.search);
+    const requestedShow = params.get('show');
+    if (requestedShow !== null) {
+      const allowed = new Set(requestedShow.split(',').filter(Boolean));
+      for (const filter of filters) {
+        if (filter instanceof HTMLInputElement) filter.checked = allowed.has(filter.value);
+      }
+    }
+
+    const selectedCategories = () =>
+      new Set(filters.flatMap((filter) => (filter instanceof HTMLInputElement && filter.checked ? [filter.value] : [])));
+
+    const markPastUpcoming = () => {
+      const today = new Date();
+      const month = String(today.getMonth() + 1).padStart(2, '0');
+      const day = String(today.getDate()).padStart(2, '0');
+      const iso = `${today.getFullYear()}-${month}-${day}`;
+      for (const item of root.querySelectorAll('[data-upcoming-item]')) {
+        const date = item.getAttribute('data-date');
+        if (date && date < iso) item.setAttribute('data-past', '');
+        else item.removeAttribute('data-past');
+      }
+    };
+
+    const applyFilters = () => {
+      const allowed = selectedCategories();
+      for (const item of root.querySelectorAll('[data-calendar-item]')) {
+        const category = item.getAttribute('data-category');
+        const past = item.hasAttribute('data-upcoming-item') && item.hasAttribute('data-past');
+        const categoryOff = category ? !allowed.has(category) : false;
+        item.toggleAttribute('hidden', past || categoryOff);
+      }
+      if (empty instanceof HTMLElement) empty.hidden = allowed.size > 0;
+      if (upcomingEmpty instanceof HTMLElement) {
+        const visible = [...root.querySelectorAll('[data-upcoming-item]')].some((item) => !item.hasAttribute('hidden'));
+        upcomingEmpty.hidden = visible;
+      }
+    };
+
+    const showView = (view: string) => {
+      for (const panel of panels) {
+        panel.toggleAttribute('hidden', panel.getAttribute('data-view-panel') !== view);
+      }
+      for (const choice of root.querySelectorAll('[data-view-choice]')) {
+        if (choice instanceof HTMLInputElement) choice.checked = choice.value === view;
+      }
+    };
+
+    const showMonth = (index: number) => {
+      if (monthPanels.length === 0) return;
+      monthIndex = (index + monthPanels.length) % monthPanels.length;
+      monthPanels.forEach((panel, position) => {
+        panel.toggleAttribute('hidden', position !== monthIndex);
+      });
+      const label = root.querySelector('[data-month-label]');
+      const current = monthPanels[monthIndex];
+      if (label && current) label.textContent = current.getAttribute('data-label') ?? '';
+    };
+
+    const writeUrl = () => {
+      const viewChoice = [...root.querySelectorAll('[data-view-choice]')].find(
+        (choice) => choice instanceof HTMLInputElement && choice.checked,
+      );
+      const view = viewChoice instanceof HTMLInputElement ? viewChoice.value : 'month';
+      const next = new URLSearchParams(location.search);
+      next.set('view', view);
+      next.set('show', [...selectedCategories()].join(','));
+      history.replaceState(null, '', `${location.pathname}?${next.toString()}${location.hash}`);
+    };
+
+    for (const filter of filters) {
+      filter.addEventListener('change', () => {
+        applyFilters();
+        writeUrl();
+      });
+    }
+    for (const choice of root.querySelectorAll('[data-view-choice]')) {
+      choice.addEventListener('change', () => {
+        if (choice instanceof HTMLInputElement && choice.checked) {
+          showView(choice.value);
+          writeUrl();
+        }
+      });
+    }
+    root.querySelector('[data-month-prev]')?.addEventListener('click', () => {
+      showMonth(monthIndex - 1);
+    });
+    root.querySelector('[data-month-next]')?.addEventListener('click', () => {
+      showMonth(monthIndex + 1);
+    });
+
+    const requestedView = params.get('view');
+    const initialView = requestedView === 'agenda' || requestedView === 'upcoming' || requestedView === 'month' ? requestedView : 'month';
+    markPastUpcoming();
+    showView(initialView);
+    showMonth(monthIndex);
+    applyFilters();
+  }
+</script>

@@ -1,0 +1,27 @@
+---
+import TopicList from '../../components/TopicList.astro';
+import SectionLayout from '../../layouts/SectionLayout.astro';
+import { getArticlesBySection } from '../../lib/content';
+import { learningTopics, sectionMeta } from '../../lib/site';
+
+const articles = await getArticlesBySection('learning');
+const meta = sectionMeta.learning;
+---
+
+<SectionLayout
+  title={meta.label}
+  description={meta.lede}
+  crumbs={[
+    { label: 'Home', href: '/' },
+    { label: meta.label },
+  ]}
+  section={meta.label}
+>
+  <div class="prose mb-8 max-w-3xl">
+    <p>
+      Start with the published guides below. They explain this website and how to read it. Orientation, officer
+      training, and membership duties will be added after the official text is checked.
+    </p>
+  </div>
+  <TopicList topics={learningTopics} articles={articles} />
+</SectionLayout>

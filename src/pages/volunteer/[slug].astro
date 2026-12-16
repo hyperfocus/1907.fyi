@@ -1,0 +1,123 @@
+---
+import { render } from 'astro:content';
+import DemoForm from '../../components/DemoForm.astro';
+import SharePage from '../../components/SharePage.astro';
+import Sources from '../../components/Sources.astro';
+import DocumentLayout from '../../layouts/DocumentLayout.astro';
+import { repeatSummary } from '../../lib/calendar';
+import { getEvent, getVolunteer, getVolunteers } from '../../lib/content';
+import { capacitySummary, publicContact, statusNote } from '../../lib/coordination';
+import { formatDate, formatWhen } from '../../lib/dates';
+import { volunteerKindLabels, volunteerStatusLabels } from '../../lib/site';
+
+export async function getStaticPaths() {
+  const opportunities = await getVolunteers();
+  return opportunities.map((item) => ({ params: { slug: item.slug } }));
+}
+
+const opportunity = await getVolunteer(Astro.params.slug);
+if (!opportunity) throw new Error(`Missing volunteer opportunity: ${Astro.params.slug}`);
+const data = opportunity.entry.data;
+const { Content, headings } = await render(opportunity.entry);
+const relatedEvent = data.relatedEvent ? await getEvent(data.relatedEvent) : undefined;
+const contact = publicContact(data.contactVisibility, data.contactLabel);
+const cadence = repeatSummary(data.repeats, data.repeatUntil);
+const shareNote = data.demonstration
+  ? 'Demonstration page. This is not a lodge event and not a volunteer commitment.'
+  : data.description;
+---
+
+<DocumentLayout
+  title={data.title}
+  description={data.description}
+  crumbs={[
+    { label: 'Home', href: '/' },
+    { label: 'Volunteer', href: '/volunteer/' },
+    { label: data.title },
+  ]}
+  section="Volunteer"
+  draft={data.draft}
+  author={data.author}
+  pubDate={data.pubDate}
+  updatedDate={data.updatedDate}
+  verifiedDate={data.verifiedDate}
+  freshness={
+    data.demonstration
+      ? `Marked as a demonstration on ${data.verifiedDate ? formatDate(data.verifiedDate) : 'an unverified date'}. The date on this page is sample data, not a date confirmed from a lodge notice.`
+      : data.verifiedDate
+        ? `Last verified ${formatDate(data.verifiedDate)}. This date is published only because the sources below support it.`
+        : 'Not verified.'
+  }
+  headings={headings}
+  kicker={volunteerKindLabels[data.category]}
+>
+  {
+    data.demonstration && (
+      <p class="callout callout-verify">
+        Demonstration. This is not a lodge request. The confirmed count stays at zero because no one has volunteered through this site.
+      </p>
+    )
+  }
+  <p>Committee membership is not required.</p>
+  <dl>
+    <div>
+      <dt class="font-bold">Status</dt>
+      <dd>
+        {volunteerStatusLabels[data.status]}. {statusNote(data.status, data.demonstration)}
+      </dd>
+    </div>
+    <div>
+      <dt class="font-bold">When</dt>
+      <dd>
+        {formatWhen(data.startDate, data.startTime, data.startDate, data.endTime)}
+        {cadence ? ` ${cadence}` : ''}
+      </dd>
+    </div>
+    {data.location && (
+      <div>
+        <dt class="font-bold">Where</dt>
+        <dd>{data.location}</dd>
+      </div>
+    )}
+    <div>
+      <dt class="font-bold">Organizer</dt>
+      <dd>{data.organizer}</dd>
+    </div>
+    <div>
+      <dt class="font-bold">Capacity</dt>
+      <dd>{capacitySummary(data.volunteersRequested, data.confirmedCount, data.demonstration)}</dd>
+    </div>
+    {data.skills && (
+      <div>
+        <dt class="font-bold">What helps</dt>
+        <dd>{data.skills}</dd>
+      </div>
+    )}
+    <div>
+      <dt class="font-bold">Contact</dt>
+      <dd>
+        {contact}
+        {!contact && data.contactVisibility === 'organizers-only' && 'A contact note exists for organizers and is not shown on this page.'}
+        {!contact && data.contactVisibility === 'none' && 'No contact details are published.'}
+      </dd>
+    </div>
+    {relatedEvent && (
+      <div>
+        <dt class="font-bold">Related calendar event</dt>
+        <dd>
+          <a href={relatedEvent.href}>{relatedEvent.entry.data.title}</a>
+        </dd>
+      </div>
+    )}
+  </dl>
+  <p>
+    <a href={`/calendar/?view=agenda&show=volunteer`}>This request is also on the calendar.</a>
+  </p>
+  <Content />
+  <Fragment slot="after">
+    {data.demonstration && data.status === 'open' && <DemoForm intent="signup" />}
+    {data.demonstration && data.status === 'open' && <DemoForm intent="cancel" />}
+    <SharePage note={shareNote} />
+    <Sources sources={data.sources} />
+  </Fragment>
+</DocumentLayout>

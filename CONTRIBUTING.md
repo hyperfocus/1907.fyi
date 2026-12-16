@@ -1,0 +1,63 @@
+# Contributing to 1907.fyi
+
+1907.fyi is an independent educational and community resource created for members of Lacey Moose Lodge #1907. It is not an official website of Lacey Moose Lodge or Moose International and is not affiliated with or endorsed by either organization.
+
+Write for a member who may be reading on a phone, in a hurry, and new to the vocabulary. Plain sentences. Short sections. Large type is already handled by the layout.
+
+## Editorial rules
+
+These are requirements, not preferences.
+
+1. Do not fabricate General Laws provisions, citations, page numbers, election dates, quorum numbers, or local lodge requirements.
+2. Keep unverified pages in `draft: true`. Drafts are visible in `npm run dev` and are left out of production builds, search, and the sitemap.
+3. Do not publish confidential lodge records, executive session minutes, personal member information, unverified allegations, or candidate endorsements.
+4. Do not copy the General Laws, officer handbooks, or Robert’s Rules into the repository. Link to the official source.
+5. Label official lodge announcements with `origin: lodge-official` and give them a source URL. Everything else written here is independent.
+6. Separate these kinds of statements, using `authority` and `authorityNotes`:
+   - Moose International requirements
+   - Parliamentary procedure
+   - New Jersey law
+   - Recommendations
+   - Requirements that depend on lodge bylaws
+   - Explanations of this website (`site-editorial`)
+7. Set `verifiedDate` when you change `draft` to `false`. Use `YYYY-MM-DD`.
+8. Do not add Moose International logos or trademarks as the site’s brand. Use the pine-and-river logos in `public/brand/`. Do not redraw them.
+9. Mark sample calendar and volunteer listings with `demonstration: true`, say “demonstration” in the title or description, and keep `confirmedCount` at 0. Do not mark a demonstration filled or completed.
+10. Do not put a personal email address or phone number in a volunteer listing. Use `contactVisibility` so organizer-only notes stay off the public page.
+
+If two official documents conflict, say so and link both. Do not pick a winner the documents do not pick.
+
+## Add an article
+
+1. Copy `content-templates/article.md` into `src/content/articles/your-slug.md`.
+2. Set `section` to `learning`, `meetings`, `elections`, `get-involved`, or `about`.
+3. Keep `draft: true` until the sources have been opened and checked.
+4. Run `npm run dev` and read the page at the section URL, for example `/meetings/your-slug/`.
+5. When it is ready, set `draft: false` and `verifiedDate`, then run `npm test` and `npm run build`.
+
+The same pattern applies to:
+
+- `src/content/announcements/` for member updates
+- `src/content/events/` for the calendar. Categories are `official`, `social`, `volunteer`, and `committee`.
+- `src/content/volunteers/` for requests for help. They appear on the calendar automatically. Copy `src/content/volunteers/template-volunteer-opportunity.md`.
+- `src/content/resources/` for official links (`externalUrl` is required once published)
+
+Dates in front matter are calendar dates, not timestamps. Quote them: `"2026-12-16"`.
+
+`related` is a list of slugs in the same folder. A related draft is stored in the file but is not linked on the public site.
+
+## Checks before you open a pull request
+
+```bash
+npm run check
+npm run lint
+npm test
+npm run build
+npm run test:links
+```
+
+GitHub Actions runs the same steps on pull requests.
+
+## Service worker
+
+Document requests use the network first so members who are online do not keep an old governance page. Do not switch HTML to cache-first. If you change caching behavior, bump `CACHE_VERSION` in `public/sw.js` and explain the change in `docs/ARCHITECTURE.md`.

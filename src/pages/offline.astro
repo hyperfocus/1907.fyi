@@ -1,0 +1,49 @@
+---
+import { independenceDisclaimer } from '../lib/site';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <title>Offline · 1907.fyi</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body {
+        margin: 0;
+        font-family: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+        background: #f8f6f1;
+        color: #1f2933;
+        line-height: 1.5;
+      }
+      @media (prefers-color-scheme: dark) {
+        body { background: #1f2933; color: #f8f6f1; }
+        a { color: #91b4c8; }
+        .note { color: #d5d0c6; }
+        .mark span { color: #c6922b; }
+      }
+      main { max-width: 40rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+      .mark { font-size: 2rem; margin: 0; }
+      .mark span { font-family: "Source Sans 3", "Segoe UI", system-ui, sans-serif; font-size: 1rem; letter-spacing: 0; color: #87611b; }
+      h1 { font-size: 2.6rem; line-height: 1.1; margin: 1rem 0; }
+      p { font-family: "Source Sans 3", "Segoe UI", system-ui, sans-serif; font-size: 1.125rem; }
+      a { color: #245177; }
+      .note { font-size: 0.95rem; color: #3e4c59; }
+    </style>
+  </head>
+  <body data-pagefind-ignore="all">
+    <main>
+      <p class="mark">1907<span>.fyi</span></p>
+      <h1>You are offline</h1>
+      <p>This page is saved on your device. It is not a lodge notice.</p>
+      <p>
+        When you are online, 1907.fyi loads pages from the network so rules and dates are not stuck on an old copy.
+        Pages you have already opened may still be available. Anything new waits until you reconnect.
+      </p>
+      <p><a href="/">Try the home page</a></p>
+      <p class="note">{independenceDisclaimer}</p>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,164 @@
+---
+import Disclaimer from '../components/Disclaimer.astro';
+import Icon from '../components/Icon.astro';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { getAnnouncements, getArticles, getEvents } from '../lib/content';
+import { formatDate, isUpcoming } from '../lib/dates';
+import { quickLinks, site, values } from '../lib/site';
+
+const articles = (await getArticles()).filter((article) => article.entry.data.featured && !article.entry.data.draft);
+const updates = (await getAnnouncements()).slice(0, 3);
+const events = (await getEvents())
+  .filter((event) => !event.entry.data.demonstration && isUpcoming(event.entry.data.startDate))
+  .slice(0, 3);
+---
+
+<BaseLayout title={`${site.name} — ${site.tagline}`} description={site.description} fullTitle>
+  <section class="max-w-3xl">
+    <p class="text-sm font-bold tracking-[0.16em] text-copper uppercase">{site.lodge}</p>
+    <h1 class="mt-3 font-sans text-5xl leading-none text-navy-900 sm:text-6xl dark:text-fog">
+      Your Lodge.<br />Your Membership.
+    </h1>
+    <p class="mt-5 text-xl leading-relaxed">{site.mission}</p>
+    <div class="mt-6 flex flex-col gap-3 sm:flex-row">
+      <a class="inline-flex min-h-12 items-center justify-center rounded-xl bg-navy-900 px-5 font-bold text-cream no-underline dark:bg-fog dark:text-night" href="/learn/">
+        Learning Center
+      </a>
+      <a class="inline-flex min-h-12 items-center justify-center rounded-xl border border-line bg-cream px-5 font-bold text-navy-900 no-underline dark:border-line-dark dark:bg-night-2 dark:text-fog" href="/calendar/">
+        Calendar
+      </a>
+    </div>
+  </section>
+
+  <div class="mt-6 max-w-3xl">
+    <Disclaimer compact />
+  </div>
+
+  <form class="mt-8 max-w-3xl" action="/search/" method="get" role="search">
+    <label class="font-bold" for="home-search">Search the site</label>
+    <div class="mt-2 flex flex-col gap-3 sm:flex-row">
+      <input
+        id="home-search"
+        class="min-h-12 w-full rounded-xl border-2 border-line bg-cream px-4 text-ink dark:border-line-dark dark:bg-night-2 dark:text-fog"
+        type="search"
+        name="q"
+        placeholder="Meetings, elections, General Laws"
+        autocomplete="off"
+      />
+      <button class="inline-flex min-h-12 items-center justify-center rounded-xl bg-navy-800 px-5 font-bold text-cream dark:bg-sand dark:text-night" type="submit">
+        Search
+      </button>
+    </div>
+  </form>
+
+  <section class="mt-10" aria-labelledby="quick-title">
+    <h2 id="quick-title" class="font-sans text-3xl text-navy-900 dark:text-fog">Start here</h2>
+    <ul class="mt-4 grid gap-3 sm:grid-cols-2">
+      {
+        quickLinks.map((link) => (
+          <li>
+            <a class="flex h-full gap-4 rounded-2xl border border-line bg-cream p-4 no-underline dark:border-line-dark dark:bg-night-2" href={link.href}>
+              <span class="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-paper-2 text-navy-900 dark:bg-night-3 dark:text-sand">
+                <Icon name={link.icon} />
+              </span>
+              <span>
+                <span class="block font-sans text-2xl text-navy-900 dark:text-fog">{link.title}</span>
+                <span class="mt-1 block text-muted dark:text-mist">{link.text}</span>
+              </span>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  <div class="mt-10 grid gap-10 lg:grid-cols-2">
+    <section aria-labelledby="events-title">
+      <div class="flex items-end justify-between gap-3">
+        <h2 id="events-title" class="font-sans text-3xl text-navy-900 dark:text-fog">Upcoming</h2>
+        <a class="inline-flex min-h-12 items-center font-bold text-navy-800 underline dark:text-sand" href="/calendar/">Calendar</a>
+      </div>
+      {
+        events.length === 0 ? (
+          <p class="mt-4 rounded-2xl border border-dashed border-line px-4 py-5 text-muted dark:border-line-dark dark:text-mist">
+            No verified events are listed yet. Official lodge business, social events, committee activities, and volunteer opportunities appear here only after a date is confirmed.
+          </p>
+        ) : (
+          <ul class="mt-4 grid gap-3">
+            {events.map((event) => (
+              <li>
+                <a class="block rounded-2xl border border-line bg-cream p-4 no-underline dark:border-line-dark dark:bg-night-2" href={event.href}>
+                  <span class="text-sm font-bold text-copper">{formatDate(event.entry.data.startDate)}</span>
+                  <span class="mt-1 block font-sans text-2xl text-navy-900 dark:text-fog">{event.entry.data.title}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        )
+      }
+      <p class="mt-4">
+        <a class="font-bold text-navy-800 underline dark:text-sand" href="/calendar/">Open the calendar</a>
+        to try labeled demonstration listings. Those dates are not lodge events.
+      </p>
+    </section>
+
+    <section aria-labelledby="updates-title">
+      <div class="flex items-end justify-between gap-3">
+        <h2 id="updates-title" class="font-sans text-3xl text-navy-900 dark:text-fog">Latest updates</h2>
+        <a class="inline-flex min-h-12 items-center font-bold text-navy-800 underline dark:text-sand" href="/updates/">All updates</a>
+      </div>
+      {
+        updates.length === 0 ? (
+          <p class="mt-4 rounded-2xl border border-dashed border-line px-4 py-5 text-muted dark:border-line-dark dark:text-mist">
+            No member updates are published yet.
+          </p>
+        ) : (
+          <ul class="mt-4 grid gap-3">
+            {updates.map((update) => (
+              <li>
+                <a class="block rounded-2xl border border-line bg-cream p-4 no-underline dark:border-line-dark dark:bg-night-2" href={update.href}>
+                  <span class="text-sm font-bold tracking-wide text-copper uppercase">
+                    {update.entry.data.origin === 'lodge-official' ? 'Official lodge announcement' : 'Independent'}
+                  </span>
+                  <span class="mt-1 block font-sans text-2xl text-navy-900 dark:text-fog">{update.entry.data.title}</span>
+                  <span class="mt-1 block text-muted dark:text-mist">{update.entry.data.description}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        )
+      }
+    </section>
+  </div>
+
+  <section class="mt-10" aria-labelledby="featured-title">
+    <h2 id="featured-title" class="font-sans text-3xl text-navy-900 dark:text-fog">Featured articles</h2>
+    <ul class="mt-4 grid gap-3 lg:grid-cols-2">
+      {
+        articles.map((article) => (
+          <li>
+            <a class="block h-full rounded-2xl border border-line bg-cream p-5 no-underline dark:border-line-dark dark:bg-night-2" href={article.href}>
+              <span class="text-sm font-bold tracking-wide text-copper uppercase">Learning Center</span>
+              <span class="mt-2 block font-sans text-3xl text-navy-900 dark:text-fog">{article.entry.data.title}</span>
+              <span class="mt-2 block text-muted dark:text-mist">{article.entry.data.description}</span>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  <section class="mt-10" aria-labelledby="values-title">
+    <h2 id="values-title" class="font-sans text-3xl text-navy-900 dark:text-fog">What this site is for</h2>
+    <ul class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {
+        values.map((value) => (
+          <li class="rounded-2xl bg-navy-900 p-4 text-fog">
+            <p class="font-sans text-2xl">{value.title}</p>
+            <p class="mt-2 text-mist">{value.text}</p>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+</BaseLayout>
