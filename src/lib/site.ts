@@ -114,8 +114,8 @@ export const learningTopics: Topic[] = [
   },
   {
     slug: 'officer-responsibilities',
-    title: 'Officer responsibilities',
-    summary: 'The duties attached to each officer role, taken from official sources.',
+    title: 'Understanding Lodge Officers',
+    summary: 'What each lodge officer is responsible for, taken from the General Laws.',
   },
   {
     slug: 'officer-training',
