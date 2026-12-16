@@ -11,9 +11,9 @@ The verification date records review of these sources, not confirmation of local
 ## Batch decisions
 
 1. **Membership and meetings** — General guidance ready for review. Obtain approved bylaws, any authorized meeting exceptions and the current schedule before adding Lacey dates. Verify the adopted trustee structure independently of vacancies. Do not pick a local Board threshold based on attendance.
-2. **Proposals and voting** — General guidance ready for review. Confirm the local recipient, accepted submission channels and any cutoff before naming them. The dollar example assumes an ordinary majority. Verify special rules separately for any specific expenditure or election.
+2. **Proposals and voting** — General guidance ready for review. Confirm the local recipient, accepted submission channels and any cutoff before naming them. The dollar example assumes an ordinary majority. Verify special rules separately for any specific expenditure.
 3. **Board and records** — General guidance ready for review. Record access is covered in meeting minutes to avoid duplicate articles. Confirm the appointment channel and current committee contacts before adding them. No personal information, internal minutes or actual volunteer listings belong in these examples.
-4. **Offices and nominations** — Hold for election review. The supplied 2026 handbook is revised December 15, 2025. Verify the latest election handbook, amendments, any dispensations and the official local notice before releasing election coverage. Confirm seats, terms, eligibility, report date, petition requirements, voting method and calendar. No 2027 notice or calendar has been prepared. Do not infer dates from prior years.
+4. **Election materials** — Permanent editorial policy: do not publish candidate information, campaign materials, nominations, election schedules, open positions, or election results on this site. Learning Center education about communication rules is allowed; see `docs/editorial/Election-review-follow-up.md`.
 
 ## Technical checks
 

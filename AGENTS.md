@@ -6,9 +6,10 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITEC
 
 ## Non-negotiable
 
-- Do not invent General Laws text, section numbers, page numbers, quorum counts, election dates, meeting dates, or local bylaws.
+- Do not invent General Laws text, section numbers, page numbers, quorum counts, meeting dates, or local bylaws.
 - Do not publish drafts. `draft: true` is the default. Production builds must keep omitting drafts.
 - Do not add confidential records, executive session material, personal member information, allegations, or candidate endorsements.
+- **Permanent election editorial policy.** Do not publish candidate information, campaign materials, nominations, election schedules, open positions, or election results—on articles, calendars, announcements, notifications, or social previews. Do not restore an Elections navigation section or election placeholder pages. Neutral educational summaries of governing communication rules belong in the Learning Center only (see `electionEditorialPolicy` in `src/lib/site.ts`). Members should be directed to the lodge for official election information.
 - Do not copy copyrighted manuals into the repo. Link to official sources.
 - Do not present a recommendation as a requirement. Use the authority labels in `src/lib/authority.ts`.
 - Do not switch the service worker so that HTML is cache-first. Online readers must get a fresh document.
@@ -18,6 +19,24 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITEC
 - Do not present a demonstration sign-up, cancellation, or request as a real volunteer commitment. Demonstration listings must say they are demonstrations, and their confirmed counts stay at zero.
 - Do not create Firebase projects, deploy, change DNS, or commit credentials.
 - Do not use Moose International logos or trademarks as the site brand.
+
+## Editorial workflow (pre-launch and post-launch)
+
+The site uses two editorial modes. **Scott must explicitly declare when the website transitions from pre-launch to post-launch.** Until that declaration, treat every contribution as pre-launch work.
+
+### Pre-launch
+
+- Publish only complete, source-checked educational pages. Set `draft: false` and `verifiedDate` only when citations and authority labels are verified.
+- Leave incomplete placeholders, unverified claims, and empty templates in `draft: true`.
+- Do not invent dates, section numbers, or local requirements to “finish” a page for launch.
+- Production builds must still omit drafts. Clearing `draft` on a verified page is intentional launch preparation, not a bypass of the draft rule.
+
+### Post-launch
+
+- Begins only after Scott’s explicit declaration.
+- New or revised pages stay in `draft: true` until sources are opened and checked, then set `draft: false` with `verifiedDate`.
+- The permanent election editorial policy remains in force after launch; launch is not clearance to publish election materials.
+- Do not publish incomplete placeholders or unverified content in either mode.
 
 ## Workflow
 
@@ -35,6 +54,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITEC
 - The mission statement is `mission` in `src/lib/brand.ts`, re-exported as `site.mission`. Use that constant. Do not rephrase it.
 - The approved logos are `public/brand/logo-light.svg`, `public/brand/logo-dark.svg`, and `public/brand/logo-navy.svg`, with matching PNG files. Use those files. Do not redraw them, and do not draw a Moose emblem.
 - The independence disclaimer string is `independenceDisclaimer` in `src/lib/site.ts`. Use that constant. Do not rephrase it in the footer or on the About page.
+- The election neutrality statement is `electionEditorialPolicy` in `src/lib/site.ts`. Use that constant. Do not rephrase it on About, editorial standards, or the Learning Center article.
 
 ## Verify
 

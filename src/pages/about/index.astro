@@ -1,7 +1,7 @@
 ---
 import Disclaimer from '../../components/Disclaimer.astro';
 import SectionLayout from '../../layouts/SectionLayout.astro';
-import { site, values } from '../../lib/site';
+import { electionEditorialPolicy, site, values } from '../../lib/site';
 
 const policies = [
   {
@@ -52,6 +52,8 @@ const policies = [
       The name 1907.fyi refers to the lodge number so members can find the site. The pine-and-river logo is this
       site’s own mark. The site does not use Moose International logos or trademarks as its brand.
     </p>
+    <h2>Election neutrality</h2>
+    <p>{electionEditorialPolicy}</p>
   </div>
   <ul class="mt-8 grid gap-3">
     {

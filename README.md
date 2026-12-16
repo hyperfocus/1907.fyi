@@ -37,7 +37,7 @@ Editorial content lives in `src/content/`, separate from components:
 
 | Folder | What it holds |
 | --- | --- |
-| `src/content/articles/` | Learning Center, meetings, elections, participation, and policy pages |
+| `src/content/articles/` | Learning Center, meetings, participation, and policy pages |
 | `src/content/announcements/` | Member updates |
 | `src/content/events/` | Calendar entries: official lodge business, social events, volunteer events, and committee activities |
 | `src/content/volunteers/` | Volunteer requests. Published ones are added to the calendar |
@@ -53,7 +53,7 @@ Start from `content-templates/article.md`. Every file needs front matter validat
 - A demonstration listing sets `demonstration: true`, says so in the title or description, and does not claim confirmed volunteers.
 - A published resource needs `externalUrl`.
 
-Do not invent General Laws provisions, citations, page numbers, election dates, quorum numbers, or local lodge requirements. Link to the official document instead of copying it. Read [CONTRIBUTING.md](CONTRIBUTING.md) before adding a page.
+Do not invent General Laws provisions, citations, page numbers, quorum numbers, or local lodge requirements. Do not publish election candidates, schedules, nominations, open positions, or results. Link to the official document instead of copying it. Read [CONTRIBUTING.md](CONTRIBUTING.md) before adding a page.
 
 ## Testing
 

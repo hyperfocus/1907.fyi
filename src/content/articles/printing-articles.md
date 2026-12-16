@@ -34,4 +34,4 @@ A printout is a copy of this website on the day you printed it. It is not a lodg
 
 ## Short reference guides
 
-One-page guides for meetings, officers, and elections will be added when the rules they summarize have been checked. Until then, print the published article you need. The unfinished guide is listed in the Learning Center as not yet published.
+One-page guides for meetings and officers will be added when the rules they summarize have been checked. Until then, print the published article you need. The unfinished guide is listed in the Learning Center as not yet published.

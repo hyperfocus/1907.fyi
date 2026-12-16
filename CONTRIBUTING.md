@@ -8,32 +8,50 @@ Write for a member who may be reading on a phone, in a hurry, and new to the voc
 
 These are requirements, not preferences.
 
-1. Do not fabricate General Laws provisions, citations, page numbers, election dates, quorum numbers, or local lodge requirements.
+1. Do not fabricate General Laws provisions, citations, page numbers, quorum numbers, or local lodge requirements.
 2. Keep unverified pages in `draft: true`. Drafts are visible in `npm run dev` and are left out of production builds, search, and the sitemap.
 3. Do not publish confidential lodge records, executive session minutes, personal member information, unverified allegations, or candidate endorsements.
-4. Do not copy the General Laws, officer handbooks, or Robert’s Rules into the repository. Link to the official source.
-5. Label official lodge announcements with `origin: lodge-official` and give them a source URL. Everything else written here is independent.
-6. Separate these kinds of statements, using `authority` and `authorityNotes`:
+4. **Permanent election editorial policy.** Do not publish candidate information, campaign materials, nominations, election schedules, open positions, or election results—on articles, calendars, announcements, notifications, or social previews. Do not add an Elections navigation section or election placeholder routes. Neutral educational summaries of governing communication rules belong in the Learning Center. Use `electionEditorialPolicy` in `src/lib/site.ts` when the neutrality statement is needed. Members should consult the lodge for official election information.
+5. Do not copy the General Laws, officer handbooks, or Robert’s Rules into the repository. Link to the official source.
+6. Label official lodge announcements with `origin: lodge-official` and give them a source URL. Everything else written here is independent.
+7. Separate these kinds of statements, using `authority` and `authorityNotes`:
    - Moose International requirements
    - Parliamentary procedure
    - New Jersey law
    - Recommendations
    - Requirements that depend on lodge bylaws
    - Explanations of this website (`site-editorial`)
-7. Set `verifiedDate` when you change `draft` to `false`. Use `YYYY-MM-DD`.
-8. Do not add Moose International logos or trademarks as the site’s brand. Use the pine-and-river logos in `public/brand/`. Do not redraw them.
-9. Mark sample calendar and volunteer listings with `demonstration: true`, say “demonstration” in the title or description, and keep `confirmedCount` at 0. Do not mark a demonstration filled or completed.
-10. Do not put a personal email address or phone number in a volunteer listing. Use `contactVisibility` so organizer-only notes stay off the public page.
+8. Set `verifiedDate` when you change `draft` to `false`. Use `YYYY-MM-DD`.
+9. Do not add Moose International logos or trademarks as the site’s brand. Use the pine-and-river logos in `public/brand/`. Do not redraw them.
+10. Mark sample calendar and volunteer listings with `demonstration: true`, say “demonstration” in the title or description, and keep `confirmedCount` at 0. Do not mark a demonstration filled or completed.
+11. Do not put a personal email address or phone number in a volunteer listing. Use `contactVisibility` so organizer-only notes stay off the public page.
 
 If two official documents conflict, say so and link both. Do not pick a winner the documents do not pick.
+
+## Pre-launch and post-launch workflow
+
+The project uses two editorial modes. **Scott will explicitly declare when the website transitions to the post-launch workflow.** Until that declaration, follow the pre-launch rules.
+
+### Pre-launch
+
+- Clear `draft` only on complete pages whose citations, authority labels, and source qualifications have been verified.
+- Leave incomplete placeholders, stub templates, and unverified material in `draft: true`.
+- Do not invent missing facts to make a page “ready” for launch.
+
+### Post-launch
+
+- Starts only after Scott’s explicit declaration.
+- New and revised pages remain drafts until sources are checked; then set `draft: false` and `verifiedDate`.
+- The permanent election editorial policy remains in force after launch; launch is not clearance to publish election materials.
+- Never publish incomplete placeholders or unverified content.
 
 ## Add an article
 
 1. Copy `content-templates/article.md` into `src/content/articles/your-slug.md`.
-2. Set `section` to `learning`, `meetings`, `elections`, `get-involved`, or `about`.
+2. Set `section` to `learning`, `meetings`, `get-involved`, or `about`.
 3. Keep `draft: true` until the sources have been opened and checked.
 4. Run `npm run dev` and read the page at the section URL, for example `/meetings/your-slug/`.
-5. When it is ready, set `draft: false` and `verifiedDate`, then run `npm test` and `npm run build`.
+5. When it is ready under the current editorial mode (pre-launch or post-launch), set `draft: false` and `verifiedDate`, then run `npm test` and `npm run build`.
 
 The same pattern applies to:
 

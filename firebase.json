@@ -22,6 +22,18 @@
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**", "**/gha-creds-*.json"],
     "trailingSlash": true,
     "cleanUrls": true,
+    "redirects": [
+      {
+        "source": "/elections",
+        "destination": "/learn/how-members-may-discuss-lodge-elections/",
+        "type": 301
+      },
+      {
+        "source": "/elections/**",
+        "destination": "/learn/how-members-may-discuss-lodge-elections/",
+        "type": 301
+      }
+    ],
     "headers": [
       {
         "source": "**",

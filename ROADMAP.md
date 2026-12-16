@@ -9,8 +9,8 @@ The public site is a foundation: navigation, publishing rules, search, and an in
 1. Confirm the current General Laws edition and keep the Resource Center link pointed at it.
 2. Obtain an official copy of the lodge bylaws and link it. Do not retype them.
 3. Publish officer duties and training from official handbooks and required courses, by linking those materials.
-4. Add the 2027 election only from a verified notice: offices, eligibility, nominations, voting method, and dates. No estimated dates. No candidate endorsements. Keep election listings on publication hold until that notice exists.
-5. Replace demonstration calendar entries with verified dates published through `/admin/calendar/`. Keep the source requirement. Leave the demonstration flag off. Do not seed production from this repository.
+4. Keep the permanent election editorial policy: no candidate information, campaign materials, nominations, election schedules, open positions, or election results on this site. Direct members to the lodge for official election information. Learning Center pages may explain governing communication rules only.
+5. Replace demonstration calendar entries with verified dates published through `/admin/calendar/`. Keep the source requirement. Leave the demonstration flag off. Do not seed production from this repository. Do not add election milestones to the calendar.
 6. Publish real volunteer requests from a lodge notice. Leave `confirmedCount` at the number of people who have actually agreed. Do not invent a roster.
 
 ## Product
@@ -56,7 +56,7 @@ Sharing a page and downloading ICS files already work because they do not store 
 
 #### Source-controlled Markdown for educational and governance content
 
-Verified educational articles, meeting and election explainers, resource descriptions, and site-editorial pages remain Markdown in `src/content/`, validated by `src/lib/schemas.ts`, and reviewed through pull requests. They are not rewritten into Firestore. Operational notices that change often may live in Firestore; lasting governance text stays in git.
+Verified educational articles, meeting explainers, resource descriptions, and site-editorial pages remain Markdown in `src/content/`, validated by `src/lib/schemas.ts`, and reviewed through pull requests. They are not rewritten into Firestore. Operational notices that change often may live in Firestore; lasting governance text stays in git. There is no Elections section; election-communication education lives in the Learning Center under the permanent election editorial policy.
 
 ## Design constraints
 

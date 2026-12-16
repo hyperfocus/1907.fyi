@@ -224,7 +224,6 @@ export async function getSearchDocuments() {
     { title: 'Resource Center', description: 'Official laws, bylaws, forms, handbooks, and public references.', href: '/resources/', kind: 'Section' },
     { title: 'Meetings', description: sectionMeta.meetings.lede, href: '/meetings/', kind: 'Section' },
     { title: 'Learning Center', description: sectionMeta.learning.lede, href: '/learn/', kind: 'Section' },
-    { title: 'Elections', description: sectionMeta.elections.lede, href: '/elections/', kind: 'Section' },
     { title: 'Get Involved', description: sectionMeta['get-involved'].lede, href: '/get-involved/', kind: 'Section' },
     { title: 'About 1907.fyi', description: sectionMeta.about.lede, href: '/about/', kind: 'Section' },
     { title: 'Install 1907.fyi', description: 'Add this site to your home screen on Android or iPhone.', href: '/install/', kind: 'Section' },

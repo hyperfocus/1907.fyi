@@ -1,38 +1,102 @@
 ---
-title: Officer training
-description: A draft training outline. It does not claim that a particular course is required.
+title: Understanding Officer Training
+description: Learn what Moose International training policies and the General Laws say about lodge officer training, renewal, and alcohol server certification.
 section: learning
 category: officers
 tags:
-  - draft
+  - officers
+  - training
+  - understanding officer training
 pubDate: "2026-12-16"
 updatedDate: "2026-12-16"
+verifiedDate: "2026-12-16"
 author: 1907.fyi Editors
-draft: true
-authority: recommended-practice
+draft: false
+authority: moose-international
+authorityNotes:
+  - level: moose-international
+    summary: The January 2023 training requirements and General Laws §50.7 are official Moose International sources summarized here.
+  - level: recommended-practice
+    summary: Guidance to confirm current Moose University course names and deadlines is independent editorial advice.
 featured: false
-sources: []
-related: []
+sources:
+  - title: Training Requirements for The Moose and Moose Legion, January 2023
+    publisher: Moose International
+    url: https://www.mooseintl.org/wp-content/uploads/2021/06/2023-Training-Requirements.pdf
+    note: p. 1 — Lodge Leadership roles, 60-day window, three-year validity, Administrator 2-HOTT and Administrator School within six months.
+  - title: The General Laws, effective August 1, 2025
+    publisher: Moose International
+    url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
+    note: §50.7, p. 98 (printed pages) — approved alcohol server training and certification.
+  - title: Moose University
+    publisher: Moose International
+    url: https://mooseu.mooseintl.org/
+    note: Current online training catalog and pathways; course names may differ from the January 2023 policy document.
+  - title: Role-specific training pathways
+    publisher: Moose International
+    url: https://mooseu.mooseintl.org/pathways
+  - title: Administrator training
+    publisher: Moose International
+    url: https://mooseu.mooseintl.org/node/18
+    note: Lists Lodge Leadership and Administrator-Accounting among required Administrator courses as of editorial review.
+  - title: Classroom locator
+    publisher: Moose International
+    url: https://mooseu.mooseintl.org/course-map
+related:
+  - officer-responsibilities
+  - membership-rights-and-responsibilities
+  - board-of-officers-meetings
 ---
 
-**Draft template.** This page is not published. It does not state a lodge requirement.
+Moose International provides training to help lodge officers understand their responsibilities, maintain accurate records and effectively serve their membership.
 
-## Purpose
+This page summarizes dated Moose International training policy and one General Laws requirement. It does not say whether any individual officer has completed training.
 
-Training for members who hold office or expect to.
+Related pages: [Understanding Lodge Officers](/learn/officer-responsibilities/), [What can I do as a lodge member?](/learn/membership-rights-and-responsibilities/), and [What happens at a Board meeting?](/meetings/board-of-officers-meetings/).
 
-## Questions a reviewer must answer from a source
+## Lodge Leadership
 
-- Which training Moose International requires, if any.
-- Which courses are optional.
-- Where a member obtains the current materials without this site copying them.
+The January 2023 training requirements identify Lodge Leadership training for these roles:
 
-## Before this page can be published
+- President
+- Vice President
+- Chaplain
+- Junior Past President
+- Administrator
+- Treasurer
+- Trustees
 
-- Open the official document. Do not write from memory.
-- Add a source with a URL for every outside authority the page uses.
-- Separate Moose International requirements, parliamentary procedure, New Jersey law, lodge bylaws, and recommendations.
-- Set `verifiedDate` and change `draft` to `false`.
-- Do not add section numbers, page numbers, quorum figures, election dates, or local deadlines that are not copied from the document you have open.
+That document specifies completion within 60 days of taking office for elected officers.
 
-Slug: `officer-training`
+**Source:** Training Requirements for The Moose and Moose Legion, January 2023, p. 1.
+
+## Training renewal
+
+The January 2023 policy describes a three-year validity period. Officers whose training expires during their term may complete that term, with renewed training required for continued service under that policy.
+
+**Source:** Training Requirements for The Moose and Moose Legion, January 2023, p. 1.
+
+## Administrator training
+
+The January 2023 requirements identify additional technical training and Administrator School, with a six-month completion window.
+
+Moose University currently lists Lodge Leadership and Administrator-Accounting as required courses for Administrators. That catalog naming does not match the January 2023 document’s “2-HOTT” and “Administrator School” labels word for word.
+
+Members should confirm current course equivalencies and deadlines with Moose International.
+
+**Sources:** Training Requirements for The Moose and Moose Legion, January 2023, p. 1 • [Administrator training on Moose University](https://mooseu.mooseintl.org/node/18).
+
+## Alcohol server training
+
+General Laws Section 50.7, printed page 98, requires approved training and certification for individuals serving or dispensing alcohol, including employees and volunteers.
+
+That General Laws rule is separate from the January 2023 Lodge Leadership policy summarized above.
+
+**Source:** §50.7, p. 98 (printed pages).
+
+## Where to find training
+
+- [Moose University](https://mooseu.mooseintl.org/)
+- [Role-specific learning pathways](https://mooseu.mooseintl.org/pathways)
+- [Administrator training](https://mooseu.mooseintl.org/node/18)
+- [Classroom course locator](https://mooseu.mooseintl.org/course-map)

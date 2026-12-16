@@ -1,18 +1,25 @@
-# 1907.fyi election communications review
+# 1907.fyi election editorial policy
 
-**Open · December 16, 2026 · Revisit after PR #2 and before releasing Batch 4 or enabling election communications.** Scott retains publication approval. This is an internal editorial reminder, separate from engineering.
+**Closed · December 16, 2026 · Permanent policy.** Scott retains publication approval. This is an internal editorial record, separate from engineering.
 
-## Evidence and limits
+## Policy
 
-- [Moose International General Laws, effective August 1, 2025](https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf), §33.7, printed p. 55. Written and social communications suggesting, recommending, opposing or naming proposed candidates are prohibited. A neutral candidate list still presents a problem. The Chief Compliance Officer may suspend members or void the election and order another.
-- 2026 Lodge Election Handbook, revised December 15, 2025, chapter 5, p. 11, expressly covers websites, blogs, social networking, email and texts. Question 26, p. 18, permits publication of scheduling information. This does not establish permission to redistribute a notice containing proposed candidate names.
-- General Laws §45.3 addresses lodge websites. Its application to an independently operated member site remains unresolved.
+1907.fyi permanently does not publish candidate information, campaign materials, nominations, election schedules, open positions, or election results. The same rule applies to calendar listings, announcements, notifications, and social previews. Members should consult the lodge for official election information.
 
-## Before release
+Neutral educational summaries of governing communication rules may appear in the Learning Center only. The published article is [How Members May Discuss Lodge Elections](/learn/how-members-may-discuss-lodge-elections/). The canonical statement is `electionEditorialPolicy` in `src/lib/site.ts`.
 
-- [ ] Recheck the latest lodge General Laws, election handbook and circulars. Obtain written clarification from Moose International on independent websites, disclaimers, results naming elected officers and electronic reminders. Record the response and date here.
-- [ ] Keep Batch 4 in draft. Review neutral procedures and verified schedules separately from candidate information. Avoid direct or indirect candidate identification, campaign links, polls and online petitions as an editorial safeguard.
-- [ ] After PR #2, consider “Election Education” and a clearer disclaimer. Propose updates to AGENTS.md and editorial standards. Review calendar entries, attachments, social previews, search excerpts, notifications, admin and member submissions.
-- [ ] Recheck the final rendered pages and outbound messages. Record Scott’s approval before publication.
+There is no Elections navigation section and no election placeholder routes.
 
-**Review baseline** — The election landing page matched on main and PR #2 at head bef3532cf8c85ecd6495e217a7c4ae7c978669c9. The six election articles and event template reviewed were drafts. Recheck after merge.
+## Sources used for the Learning Center article
+
+- [Moose International General Laws, effective August 1, 2025](https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf), §33.7, printed p. 55.
+- [2026 Lodge Election Handbook](https://www.mooseintl.org/wp-content/uploads/2025/12/2026-Lodge-Election-Handbook.pdf):
+  - Verbal communication: Chapter Five, p. 11, and Question 6, p. 16.
+  - Employee restrictions: Chapter Four, p. 10.
+  - Election-day conduct: Chapter Six, p. 12.
+  - Written and electronic prohibition: Chapter Five, p. 11, and Question 6, p. 16.
+  - Lodge (not site) permission for neutral scheduling: Question 26, p. 18.
+
+## Do not reopen as temporary holds
+
+Do not restore election placeholders, promise future election publication on this site, or treat launch as clearance for election materials. Revisit only if Moose International sources change and Scott directs a policy revision.
