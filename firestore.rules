@@ -26,6 +26,10 @@ service cloud.firestore {
       return hasRole('administrator');
     }
 
+    function isEventManager() {
+      return hasRole('administrator') || hasRole('event-publisher');
+    }
+
     function profileKeys() {
       return ['uid', 'email', 'displayName', 'photoURL', 'role', 'createdAt', 'updatedAt'];
     }
@@ -45,9 +49,99 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function eventKeys() {
+      return [
+        'title', 'description', 'category', 'origin', 'startDate', 'endDate',
+        'timeKnown', 'startTime', 'endTime', 'location', 'timezone',
+        'repeats', 'repeatUntil', 'weekday', 'ordinalWeek', 'exceptionDates',
+        'status', 'cancellationNotice', 'demonstration',
+        'sourceUrl', 'sourceType', 'verificationStatus', 'verifiedDate',
+        'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid'
+      ];
+    }
+
+    function isIsoDate(value) {
+      return value is string && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isClock(value) {
+      return value is string && value.matches('^[0-9]{2}:[0-9]{2}$');
+    }
+
+    function publicEventStatus(status) {
+      return status in ['published', 'cancelled'];
+    }
+
+    function validEventShape(data) {
+      return data.keys().hasOnly(eventKeys())
+        && data.title is string
+        && data.title.size() >= 3
+        && data.description is string
+        && data.description.size() >= 8
+        && data.category in ['official', 'social', 'volunteer', 'committee']
+        && data.origin in ['lodge-official', 'independent', 'member-reported']
+        && isIsoDate(data.startDate)
+        && (data.endDate == null || isIsoDate(data.endDate))
+        && data.timeKnown is bool
+        && (
+          (data.timeKnown == true && data.startTime != null && isClock(data.startTime)
+            && (data.endTime == null || isClock(data.endTime)))
+          || (data.timeKnown == false && data.startTime == null && data.endTime == null)
+        )
+        && (data.location == null || data.location is string)
+        && data.timezone == 'America/New_York'
+        && data.repeats in ['none', 'weekly', 'monthly', 'monthly-weekday']
+        && (data.repeatUntil == null || isIsoDate(data.repeatUntil))
+        && (data.weekday == null || (data.weekday is int && data.weekday >= 0 && data.weekday <= 6))
+        && (data.ordinalWeek == null || data.ordinalWeek in [1, 2, 3, 4, -1])
+        && data.exceptionDates is list
+        && data.status in ['draft', 'published', 'cancelled', 'archived']
+        && (data.cancellationNotice == null || data.cancellationNotice is string)
+        && data.demonstration == false
+        && (data.sourceUrl == null || data.sourceUrl is string)
+        && (data.sourceType == null || data.sourceType in [
+          'lodge-notice', 'moose-international', 'member-report', 'independent-editor', 'other'
+        ])
+        && data.verificationStatus in ['unverified', 'verified', 'needs-review']
+        && (data.verifiedDate == null || isIsoDate(data.verifiedDate))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.createdByUid is string
+        && data.updatedByUid is string
+        && data.updatedByUid == request.auth.uid
+        && !('email' in data.keys())
+        && !('displayName' in data.keys());
+    }
+
+    function validEventCreate(data) {
+      return validEventShape(data)
+        && data.createdByUid == request.auth.uid;
+    }
+
+    function validEventUpdate(data) {
+      return validEventShape(data)
+        && data.createdByUid == resource.data.createdByUid
+        && data.createdAt == resource.data.createdAt;
+    }
+
+    function auditKeys() {
+      return ['eventId', 'action', 'at', 'byUid', 'summary', 'beforeStatus', 'afterStatus'];
+    }
+
+    function validAuditShape(data) {
+      return data.keys().hasOnly(auditKeys())
+        && data.eventId is string
+        && data.action is string
+        && data.at is timestamp
+        && data.byUid == request.auth.uid
+        && data.summary is string
+        && (data.beforeStatus == null || data.beforeStatus in ['draft', 'published', 'cancelled', 'archived'])
+        && (data.afterStatus == null || data.afterStatus in ['draft', 'published', 'cancelled', 'archived'])
+        && !('email' in data.keys())
+        && !('displayName' in data.keys());
+    }
+
     // Minimal account profiles. New accounts may only create themselves as members.
-    // Role elevation is never self-service; administrators (or the documented bootstrap
-    // procedure) change roles. Educational Markdown stays outside Firestore.
     match /users/{userId} {
       allow get: if isSelf(userId) || isAdministrator();
       allow list: if isAdministrator();
@@ -73,7 +167,27 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Operational collections arrive in later increments. Deny by default.
+    // Operational calendar events. Anonymous clients may read published/cancelled only.
+    // Drafts and archives stay manager-only. Personal account fields are forbidden.
+    match /calendarEvents/{eventId} {
+      allow get: if isEventManager()
+        || (resource.data.keys().hasAll(['status']) && publicEventStatus(resource.data.status));
+      allow list: if isEventManager()
+        || (resource.data.keys().hasAll(['status']) && publicEventStatus(resource.data.status));
+
+      allow create: if isEventManager() && validEventCreate(request.resource.data);
+      allow update: if isEventManager() && validEventUpdate(request.resource.data);
+      allow delete: if false;
+    }
+
+    // Append-only administrative history. Never public.
+    match /calendarEventAudits/{auditId} {
+      allow get, list: if isEventManager();
+      allow create: if isEventManager() && validAuditShape(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    // Volunteer, announcement, and other operational collections arrive later.
     match /{document=**} {
       allow read, write: if false;
     }

@@ -31,10 +31,13 @@ const views = [
       </p>
     )
   }
+  <p class="mt-4 text-sm text-muted dark:text-mist" data-live-status role="status">
+    Checking for published lodge events…
+  </p>
   {
     !hasVerified && (
       <p class="mt-4 text-muted dark:text-mist">
-        No verified lodge date is published yet. Official listings stay empty until an editor checks a notice.
+        No verified Markdown lodge date is published yet. Live Firestore events still load when configured and published.
       </p>
     )
   }
@@ -90,9 +93,9 @@ const views = [
             <div class="month-grid" role="grid" aria-label={month.label}>
               {month.cells.map((cell) =>
                 cell ? (
-                  <div class="month-day" role="gridcell">
+                  <div class="month-day" role="gridcell" data-day-cell={cell.iso}>
                     <p class="text-sm font-bold">{Number(cell.iso.slice(-2))}</p>
-                    <div class="mt-1 flex flex-wrap gap-1">
+                    <div class="mt-1 flex flex-wrap gap-1" data-day-items>
                       {month.items
                         .filter((item) => item.occurrenceDate === cell.iso)
                         .map((item) => (
@@ -160,8 +163,11 @@ const views = [
 </noscript>
 
 <script>
+  import { enhanceCalendarWithLiveEvents } from '../scripts/calendar-live';
+
   const root = document.querySelector('[data-calendar]');
   if (root instanceof HTMLElement) {
+    void enhanceCalendarWithLiveEvents(root);
     const panels = [...root.querySelectorAll('[data-view-panel]')];
     const monthPanels = [...root.querySelectorAll('[data-month-panel]')];
     const filters = [...root.querySelectorAll('[data-category-filter]')];

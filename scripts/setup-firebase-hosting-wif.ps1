@@ -92,7 +92,7 @@ function Get-FirebaseHostingWifAttributeCondition {
   }
   $condition = ($printed | Select-Object -Last 1).ToString().Trim()
 
-  $expectedPrefix = "assertion.repository_id=='$RepositoryId' && assertion.repository_owner_id=='$OwnerId' && assertion.workflow_ref.startsWith('$Repository/$WorkflowPath@')"
+  $expectedPrefix = "assertion.repository_id=='$RepositoryId' && assertion.repository_owner_id=='$OwnerId' && (assertion.workflow_ref.startsWith('$Repository/$WorkflowPath@') || assertion.workflow_ref.startsWith('$Repository/.github/workflows/firebase-firestore.yml@'))"
   if (-not $condition.StartsWith($expectedPrefix)) {
     throw "WIF attribute condition does not match the requested repository/workflow ids.`nExpected prefix: $expectedPrefix`nActual: $condition"
   }
@@ -126,8 +126,13 @@ if (-not $SkipGitHubVariables) {
 $member = "principalSet://iam.googleapis.com/$poolResource/attribute.repository_id/$GitHubRepositoryId"
 $attributeMapping = 'google.subject=assertion.sub,attribute.actor=assertion.actor,attribute.repository=assertion.repository,attribute.repository_id=assertion.repository_id,attribute.repository_owner=assertion.repository_owner,attribute.repository_owner_id=assertion.repository_owner_id,attribute.ref=assertion.ref,attribute.event_name=assertion.event_name,attribute.workflow=assertion.workflow,attribute.workflow_ref=assertion.workflow_ref'
 
+# Hosting plus least-privilege Firestore rules/index deploy. Do not grant
+# roles/firebase.admin. Applying these roles still requires explicit owner approval
+# when this script is run — automated contributors must not execute it.
 $roles = @(
   'roles/firebasehosting.admin',
+  'roles/firebaserules.admin',
+  'roles/datastore.indexAdmin',
   'roles/serviceusage.serviceUsageConsumer',
   'roles/firebase.viewer'
 )

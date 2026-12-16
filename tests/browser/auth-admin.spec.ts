@@ -8,9 +8,11 @@ import {
   type Auth,
 } from 'firebase/auth';
 import {
+  collection,
   connectFirestoreEmulator,
   doc,
   getDoc,
+  getDocs,
   getFirestore,
   type Firestore,
 } from 'firebase/firestore';
@@ -218,6 +220,45 @@ test.describe('auth, profiles, and admin gates', () => {
     await expect(page.locator('[data-admin-denied]')).toBeVisible();
     await page.goto('/admin/');
     await expect(page.locator('[data-admin-denied]')).toBeVisible();
+  });
+
+  test('publisher can save a draft calendar event that stays private from anonymous visitors', async ({ page }) => {
+    const email = `cal-publisher-${Date.now()}@example.com`;
+    await signInAs(page, email, 'Calendar Publisher');
+    await waitForRole(page, 'member');
+    const userCred = await emulatorSignIn(email, 'Calendar Publisher');
+    await setRoleViaEmulator(userCred.user.uid, 'event-publisher');
+    await page.waitForFunction(() => window.__1907AuthSession?.role === 'event-publisher', null, {
+      timeout: 15_000,
+    });
+
+    await page.goto('/admin/calendar/');
+    await expect(page.locator('[data-admin-ready]')).toBeVisible();
+    await expect(page.locator('[data-admin-calendar]')).toBeVisible();
+    await page.locator('#ev-new').click();
+    await page.locator('#ev-title').fill('Emulator board meeting');
+    await page.locator('#ev-description').fill('Draft board meeting created in browser tests.');
+    await page.locator('#ev-startDate').fill('2027-02-02');
+    await page.locator('#ev-status').selectOption('draft');
+    await page.locator('#ev-save').click();
+    await expect(page.locator('#calendar-admin-status')).toContainText('Saved', { timeout: 15_000 });
+
+    const events = await getDocs(collection(db, 'calendarEvents'));
+    const draft = events.docs.find((row) => row.data().title === 'Emulator board meeting');
+    expect(draft).toBeTruthy();
+    expect(draft?.data().status).toBe('draft');
+    const draftId = draft!.id;
+
+    await page.goto('/account/');
+    await page.waitForFunction(() => Boolean(window.__1907TestAuth));
+    await signOut(page);
+
+    await page.goto(`/calendar/event/?id=${draftId}`);
+    await expect(page.locator('[data-live-event-missing]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[data-live-event-ready]')).toBeHidden();
+
+    await page.goto('/calendar/');
+    await expect(page.locator('[data-live-status]')).toBeVisible();
   });
 
   test('authentication recovery after persistence failure', async ({ page }) => {

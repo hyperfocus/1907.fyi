@@ -69,12 +69,13 @@ describe('calendar model', () => {
 });
 
 describe('roles and sign-up', () => {
-  it('describes publisher rights without turning them on', () => {
+  it('keeps volunteer persistence off while describing publisher matrix rights', () => {
     expect(persistenceAvailable()).toBe(false);
     expect(permissionsFor('member').editOfficialListings).toBe(false);
     expect(permissionsFor('event-publisher').editOfficialListings).toBe(true);
     expect(permissionsFor('administrator').manageSite).toBe(true);
     expect(permissionsFor('volunteer-organizer').recordVolunteerHours).toBe(true);
+    // canEditOfficialListing follows calendar persistence (Firebase config), tested in access.test.ts
     expect(canEditOfficialListing('event-publisher')).toBe(false);
     expect(canEditOfficialListing('administrator')).toBe(false);
   });

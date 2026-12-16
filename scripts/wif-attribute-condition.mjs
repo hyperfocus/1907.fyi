@@ -1,7 +1,10 @@
 /**
- * Canonical WIF attribute-condition CEL for Firebase Hosting deploys.
+ * Canonical WIF attribute-condition CEL for Firebase deploy workflows.
  * Kept in Node so Linux CI can regress it without PowerShell.
  * scripts/setup-firebase-hosting-wif.ps1 must emit the same string.
+ *
+ * Trusts Hosting (preview + live) and the dedicated Firestore rules workflow.
+ * Preview jobs never deploy Firestore; that guard is in the workflows, not CEL.
  */
 
 export const defaultWifIds = {
@@ -9,6 +12,7 @@ export const defaultWifIds = {
   ownerId: '969214',
   repository: 'hyperfocus/1907.fyi',
   workflowPath: '.github/workflows/firebase-hosting.yml',
+  firestoreWorkflowPath: '.github/workflows/firebase-firestore.yml',
 };
 
 export function buildFirebaseHostingWifAttributeCondition({
@@ -16,8 +20,12 @@ export function buildFirebaseHostingWifAttributeCondition({
   ownerId = defaultWifIds.ownerId,
   repository = defaultWifIds.repository,
   workflowPath = defaultWifIds.workflowPath,
+  firestoreWorkflowPath = defaultWifIds.firestoreWorkflowPath,
 } = {}) {
-  const workflowRefPrefix = `${repository}/${workflowPath}@`;
+  const hostingPrefix = `${repository}/${workflowPath}@`;
+  const firestorePrefix = `${repository}/${firestoreWorkflowPath}@`;
+  const workflowClause =
+    `(assertion.workflow_ref.startsWith('${hostingPrefix}') || assertion.workflow_ref.startsWith('${firestorePrefix}'))`;
   const eventClause =
     "(assertion.event_name=='pull_request' || (assertion.event_name=='push' && assertion.ref=='refs/heads/main') || (assertion.event_name=='workflow_dispatch' && assertion.ref=='refs/heads/main'))";
 
@@ -25,7 +33,7 @@ export function buildFirebaseHostingWifAttributeCondition({
   return [
     `assertion.repository_id=='${repositoryId}'`,
     `assertion.repository_owner_id=='${ownerId}'`,
-    `assertion.workflow_ref.startsWith('${workflowRefPrefix}')`,
+    workflowClause,
     eventClause,
   ].join(' && ');
 }

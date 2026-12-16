@@ -50,11 +50,19 @@ export function firebaseConfigured(): boolean {
 }
 
 /**
- * Operational write helpers (calendar edits, volunteer commitments) remain off until
- * those Firestore-backed implementations ship. Do not key this on Firebase config alone.
+ * Volunteer and announcement write helpers remain off until those Firestore collections
+ * ship. Do not key this on Firebase config alone.
  */
 export function persistenceAvailable(): boolean {
   return false;
+}
+
+/**
+ * Calendar event CRUD is available when the public Firebase web config is present.
+ * Independent of volunteer/announcement persistence.
+ */
+export function calendarPersistenceAvailable(): boolean {
+  return isFirebaseConfigured();
 }
 
 export function permissionsFor(role: SiteRole): RolePermissions {
@@ -81,7 +89,12 @@ export function permissionsFor(role: SiteRole): RolePermissions {
 }
 
 export function canEditOfficialListing(role: SiteRole = activeRole): boolean {
-  return persistenceAvailable() && permissionsFor(role).editOfficialListings;
+  return calendarPersistenceAvailable() && permissionsFor(role).editOfficialListings;
+}
+
+export function canManageCalendarEvents(role: SiteRole | null | undefined): boolean {
+  if (!role) return false;
+  return calendarPersistenceAvailable() && permissionsFor(role).publishOfficialEvents;
 }
 
 export function canAccessAdminPortal(role: SiteRole | null | undefined): boolean {
@@ -105,7 +118,7 @@ export const adminRoutes: readonly AdminRoute[] = [
   {
     href: '/admin/calendar/',
     label: 'Calendar',
-    description: 'Placeholder for publishing operational calendar events.',
+    description: 'Create, edit, publish, cancel, and archive operational calendar events.',
     roles: ['administrator', 'event-publisher'],
   },
   {

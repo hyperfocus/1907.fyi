@@ -1,0 +1,78 @@
+import type { EventCategory } from '../schemas';
+
+/** Fixed scheduling zone for lodge calendar events. */
+export const EVENT_TIMEZONE = 'America/New_York' as const;
+
+export const eventOrigins = ['lodge-official', 'independent', 'member-reported'] as const;
+export type EventOrigin = (typeof eventOrigins)[number];
+
+export const eventPublicationStatuses = ['draft', 'published', 'cancelled', 'archived'] as const;
+export type EventPublicationStatus = (typeof eventPublicationStatuses)[number];
+
+export const eventVerificationStatuses = ['unverified', 'verified', 'needs-review'] as const;
+export type EventVerificationStatus = (typeof eventVerificationStatuses)[number];
+
+export const eventSourceTypes = [
+  'lodge-notice',
+  'moose-international',
+  'member-report',
+  'independent-editor',
+  'other',
+] as const;
+export type EventSourceType = (typeof eventSourceTypes)[number];
+
+/** Markdown collections keep none|weekly|monthly; Firestore also supports ordinal weekdays. */
+export const firestoreRepeatIntervals = ['none', 'weekly', 'monthly', 'monthly-weekday'] as const;
+export type FirestoreRepeatInterval = (typeof firestoreRepeatIntervals)[number];
+
+/** 1 = first, 2 = second, 3 = third, 4 = fourth, -1 = last. */
+export const ordinalWeeks = [1, 2, 3, 4, -1] as const;
+export type OrdinalWeek = (typeof ordinalWeeks)[number];
+
+/** 0 = Sunday … 6 = Saturday (matches JS Date#getDay). */
+export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+export interface CalendarEventRecord {
+  title: string;
+  description: string;
+  category: EventCategory;
+  origin: EventOrigin;
+  startDate: string;
+  endDate?: string | null;
+  /** When false, startTime/endTime must be omitted — do not invent times. */
+  timeKnown: boolean;
+  startTime?: string | null;
+  endTime?: string | null;
+  location?: string | null;
+  timezone: typeof EVENT_TIMEZONE;
+  repeats: FirestoreRepeatInterval;
+  repeatUntil?: string | null;
+  weekday?: Weekday | null;
+  ordinalWeek?: OrdinalWeek | null;
+  /** Occurrence dates skipped for a recurring series. */
+  exceptionDates: string[];
+  status: EventPublicationStatus;
+  cancellationNotice?: string | null;
+  demonstration: false;
+  sourceUrl?: string | null;
+  sourceType?: EventSourceType | null;
+  verificationStatus: EventVerificationStatus;
+  verifiedDate?: string | null;
+  createdAt: unknown;
+  updatedAt: unknown;
+  createdByUid: string;
+  updatedByUid: string;
+}
+
+export interface CalendarEventAuditRecord {
+  eventId: string;
+  action: string;
+  at: unknown;
+  byUid: string;
+  /** Public-safe summary; never store email or display names. */
+  summary: string;
+  beforeStatus?: EventPublicationStatus | null;
+  afterStatus?: EventPublicationStatus | null;
+}
+
+export type CalendarEventDoc = CalendarEventRecord & { id: string };
