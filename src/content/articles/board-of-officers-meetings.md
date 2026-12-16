@@ -1,38 +1,47 @@
 ---
-title: Board of Officers meetings
-description: A draft outline for officer meetings, unpublished until the official rules are checked.
+title: What happens at a Board meeting?
+description: Understand who meets, when members may attend and how Board decisions come back to the lodge.
 section: meetings
 category: meetings
 tags:
-  - draft
-pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
+- meetings
+- board of officers meetings
+pubDate: '2026-12-16'
+updatedDate: '2026-12-16'
+verifiedDate: '2026-12-16'
 author: 1907.fyi Editors
 draft: true
 authority: moose-international
+authorityNotes:
+- level: moose-international
+  summary: The cited General Laws govern the lodge rules described here.
+- level: recommended-practice
+  summary: Examples, checklists and suggested questions are independent editorial guidance.
 featured: false
-sources: []
-related: []
+sources:
+- title: The General Laws, effective August 1, 2025
+  publisher: Moose International
+  url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
+  note: §42.2, pp. 71–72 • §42.6, p. 73 (printed pages).
+related:
+- meeting-minutes
+- committees
 ---
 
-**Draft template.** This page is not published. It does not state a lodge requirement.
+The elected officers and Junior Past President meet as a Board at least twice a month. Members must receive advance notice of the days and times of regular Board meetings.
 
-## Purpose
+## Can I attend or speak?
 
-How officer meetings differ from meetings of the membership.
+Attendance by a member requires approval by a majority of the Board in attendance. Permission to attend and permission to speak are separate. The President may call on a member. If the President declines, a majority of Board members present may override that decision.
 
-## Questions a reviewer must answer from a source
+## What stays private?
 
-- Which body meets, and what the General Laws call it.
-- Which decisions that body can make on its own.
-- What must be reported back to the membership.
+Each officers’ meeting agenda includes an executive session. Participation is limited to elected officers and the Junior Past President. The Administrator keeps those minutes separately and confidentially.
 
-## Before this page can be published
+## How does the membership hear about decisions?
 
-- Open the official document. Do not write from memory.
-- Add a source with a URL for every outside authority the page uses.
-- Separate Moose International requirements, parliamentary procedure, New Jersey law, lodge bylaws, and recommendations.
-- Set `verifiedDate` and change `draft` to `false`.
-- Do not add section numbers, page numbers, quorum figures, election dates, or local deadlines that are not copied from the document you have open.
+Officers must report each meeting at the next regular lodge meeting. Section 42.2 requires lodge concurrence before an officers’ decision binds the lodge. If a report recommends a project, ask which action the membership is being asked to approve. Confidential material stays private.
 
-Slug: `board-of-officers-meetings`
+## Check the source
+
+[Moose International General Laws, August 2025](https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf), §42.2, pp. 71–72 • §42.6, p. 73 (printed pages).

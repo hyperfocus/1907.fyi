@@ -1,38 +1,54 @@
 ---
-title: Quorum requirements
-description: A draft outline for quorum. It deliberately does not state a number.
+title: How many people make a quorum?
+description: Use the meeting type, trustee structure and presiding officer to check whether the lodge can conduct business.
 section: meetings
 category: procedure
 tags:
-  - draft
-pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
+- procedure
+- quorum requirements
+pubDate: '2026-12-16'
+updatedDate: '2026-12-16'
+verifiedDate: '2026-12-16'
 author: 1907.fyi Editors
 draft: true
 authority: moose-international
+authorityNotes:
+- level: moose-international
+  summary: The cited General Laws govern the lodge rules described here.
+- level: recommended-practice
+  summary: Examples, checklists and suggested questions are independent editorial guidance.
 featured: false
-sources: []
-related: []
+sources:
+- title: The General Laws, effective August 1, 2025
+  publisher: Moose International
+  url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
+  note: §33.1, pp. 51–52 • §§42.6–42.7, p. 73 (printed pages).
+related:
+- membership-rights-and-responsibilities
+- general-membership-meetings
 ---
 
-**Draft template.** This page is not published. It does not state a lodge requirement.
+A quorum is the minimum attendance needed to conduct business. Start with the type of meeting, then check who is available to preside.
 
-## Purpose
+## Count the right people
 
-How many members must be present before a meeting can act.
+| Meeting | Three trustees | One trustee |
+| --- | --- | --- |
+| Membership | 7 qualified members | 7 qualified members |
+| Board of Officers | 5 elected officers | 4 elected officers |
 
-## Questions a reviewer must answer from a source
+Use the lodge’s established trustee structure. A vacancy alone does not tell you which column applies. Visitors in the room do not count toward the elected officer total.
 
-- The quorum stated in the current General Laws, with the edition identified.
-- Whether lodge bylaws change that number.
-- What the meeting can and cannot do without a quorum.
+## Check who can preside
 
-## Before this page can be published
+Both columns require an eligible person present to preside. The order starts with the President, then Vice President, Chaplain, Junior Past President and then another active Past President of the lodge in the order specified by §42.7.
 
-- Open the official document. Do not write from memory.
-- Add a source with a URL for every outside authority the page uses.
-- Separate Moose International requirements, parliamentary procedure, New Jersey law, lodge bylaws, and recommendations.
-- Set `verifiedDate` and change `draft` to `false`.
-- Do not add section numbers, page numbers, quorum figures, election dates, or local deadlines that are not copied from the document you have open.
+The presiding requirement is a separate check. A qualified member who presides can be one of the seven.
 
-Slug: `quorum-requirements`
+## Try an example
+
+Seven qualified members attend, but nobody eligible to preside is present. The membership meeting lacks a quorum. A useful question for the chair is “Can we confirm both the count and who will preside before we vote?”
+
+## Check the source
+
+[Moose International General Laws, August 2025](https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf), §33.1, pp. 51–52 • §§42.6–42.7, p. 73 (printed pages).
