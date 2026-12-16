@@ -26,6 +26,7 @@ import { fieldErrorsFromZod, humanizeError } from '../lib/ui/errors';
 import { FormController } from '../lib/ui/form-controller';
 import { notify } from '../lib/ui/notify';
 import { OperationLock } from '../lib/ui/operation-lock';
+import { runBulkFollowUp, StaleEditorGuard } from '../lib/ui/stale-editor';
 
 const weekdayLabels = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -356,6 +357,13 @@ function validateForm(payload: ReturnType<typeof readForm>) {
   return { ok: false as const, error: result.error };
 }
 
+/** Browser-test hook: hold the next locked mutation until the test releases it. */
+async function awaitTestMutationHold(): Promise<void> {
+  const hold = (window as Window & { __1907TestHoldAdminMutation?: Promise<void> })
+    .__1907TestHoldAdminMutation;
+  if (hold) await hold;
+}
+
 function collectSelectedIds(): string[] {
   return [...document.querySelectorAll<HTMLInputElement>('[data-bulk-id]:checked')].map(
     (input) => input.getAttribute('data-bulk-id')!,
@@ -507,6 +515,7 @@ export function initAdminCalendarPage() {
     let csvRows: CalendarCsvPreviewRow[] = [];
     const uid = session.user.uid;
     const opLock = new OperationLock();
+    const staleEditor = new StaleEditorGuard();
     const form = el<HTMLFormElement>('calendar-event-form');
     const formUi = new FormController({
       form,
@@ -639,6 +648,7 @@ export function initAdminCalendarPage() {
         fillForm(doc);
         formUi.clearErrors();
         formUi.markClean();
+        staleEditor.clear();
         try {
           cachedEvents = await refreshList(selectedId, selectedIds);
           await refreshAudits(selectedId);
@@ -660,6 +670,7 @@ export function initAdminCalendarPage() {
         fillForm(null);
         formUi.clearErrors();
         formUi.markClean();
+        staleEditor.clear();
         await refreshAudits(null);
         setStatus('New event draft.');
       });
@@ -672,6 +683,12 @@ export function initAdminCalendarPage() {
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       void saveAction.run(async () => {
+        await awaitTestMutationHold();
+        if (staleEditor.needsReconcile) {
+          setStatus(staleEditor.blockMessage(), true);
+          notify(staleEditor.blockMessage(), 'error');
+          return;
+        }
         const payload = readForm();
         const checked = validateForm(payload);
         if (!checked.ok) {
@@ -688,6 +705,7 @@ export function initAdminCalendarPage() {
           fillForm(saved);
           formUi.clearErrors();
           formUi.markClean();
+          staleEditor.clear();
           const refreshed = await afterSuccessfulCommit(
             `Saved “${saved.title}” (${saved.status}).`,
             selectedId,
@@ -704,6 +722,13 @@ export function initAdminCalendarPage() {
     });
 
     el<HTMLButtonElement>('ev-publish').addEventListener('click', async () => {
+      // Do not clobber an in-flight Save status with an early publish hint.
+      if (opLock.isBusy) return;
+      if (staleEditor.needsReconcile) {
+        setStatus(staleEditor.blockMessage(), true);
+        notify(staleEditor.blockMessage(), 'error');
+        return;
+      }
       if (!selectedId) {
         setStatus('Save the event before publishing.', true);
         notify('Save the event before publishing.', 'error');
@@ -723,6 +748,7 @@ export function initAdminCalendarPage() {
           fillForm(saved);
           formUi.clearErrors();
           formUi.markClean();
+          staleEditor.clear();
           const refreshed = await afterSuccessfulCommit(`Published “${saved.title}”.`, selectedId, selectedIds);
           if (refreshed) cachedEvents = refreshed;
         } catch (error) {
@@ -735,6 +761,7 @@ export function initAdminCalendarPage() {
     });
 
     el<HTMLButtonElement>('ev-cancel').addEventListener('click', async () => {
+      if (opLock.isBusy) return;
       if (!selectedId) {
         setStatus('Save the event before cancelling.', true);
         notify('Save the event before cancelling.', 'error');
@@ -748,6 +775,7 @@ export function initAdminCalendarPage() {
           fillForm(saved);
           formUi.clearErrors();
           formUi.markClean();
+          staleEditor.clear();
           const refreshed = await afterSuccessfulCommit(`Cancelled “${saved.title}”.`, selectedId, selectedIds);
           if (refreshed) cachedEvents = refreshed;
         } catch (error) {
@@ -760,6 +788,7 @@ export function initAdminCalendarPage() {
     });
 
     el<HTMLButtonElement>('ev-archive').addEventListener('click', async () => {
+      if (opLock.isBusy) return;
       if (!selectedId) {
         setStatus('Save the event before archiving.', true);
         notify('Save the event before archiving.', 'error');
@@ -772,6 +801,7 @@ export function initAdminCalendarPage() {
           fillForm(saved);
           formUi.clearErrors();
           formUi.markClean();
+          staleEditor.clear();
           const refreshed = await afterSuccessfulCommit(`Archived “${saved.title}”.`, selectedId, selectedIds);
           if (refreshed) cachedEvents = refreshed;
         } catch (error) {
@@ -800,10 +830,9 @@ export function initAdminCalendarPage() {
           'A bulk action changed the event open in the editor. Reload the editor and discard unsaved edits?',
         );
         if (!reload) {
-          setStatus(
-            'Bulk write succeeded. The editor still has unsaved local edits that can overwrite committed changes if you save.',
-            true,
-          );
+          staleEditor.markStale();
+          setStatus(staleEditor.blockMessage(), true);
+          notify(staleEditor.blockMessage(), 'error');
           return;
         }
       }
@@ -814,6 +843,7 @@ export function initAdminCalendarPage() {
           fillForm(null);
           formUi.clearErrors();
           formUi.markClean();
+          staleEditor.clear();
           await refreshAudits(null);
           setStatus('The selected event is no longer available after the bulk action.');
           return;
@@ -821,13 +851,20 @@ export function initAdminCalendarPage() {
         fillForm(doc);
         formUi.clearErrors();
         formUi.markClean();
-        await refreshAudits(selectedId);
+        staleEditor.clear();
+        try {
+          await refreshAudits(selectedId);
+        } catch {
+          // Editor values are reconciled even if audits cannot refresh.
+        }
         setStatus(`Editor reloaded “${doc.title}” after the bulk action.`);
       } catch (error) {
+        staleEditor.markStale();
         setStatus(
-          `Bulk write succeeded, but the open editor could not be reloaded (${humanizeError(error)}). Do not save stale values.`,
+          `${staleEditor.blockMessage()} Reload failed (${humanizeError(error)}).`,
           true,
         );
+        notify(staleEditor.blockMessage(), 'error');
       }
     };
 
@@ -964,13 +1001,17 @@ export function initAdminCalendarPage() {
               .join('; ')}.`
           : '';
         const summary = `Import finished: ${result.succeeded} succeeded, ${result.skipped} skipped, ${result.failed} failed.${failureDetail}`;
-        let refreshNote = '';
-        try {
-          cachedEvents = await refreshList(selectedId, selectedIds);
-          await reconcileEditorAfterBulk(changedIds);
-        } catch (error) {
-          refreshNote = ` List refresh failed (${humanizeError(error)}). Counts above are from committed writes — do not re-import succeeded rows.`;
-        }
+        const followUp = await runBulkFollowUp({
+          refresh: async () => {
+            cachedEvents = await refreshList(selectedId, selectedIds);
+          },
+          reconcile: async () => {
+            await reconcileEditorAfterBulk(changedIds);
+          },
+        });
+        const refreshNote = followUp.refreshError
+          ? ` List refresh failed (${followUp.refreshError}). Counts above are from committed writes — do not re-import succeeded rows.`
+          : '';
         setBulkStatus(summary + refreshNote, result.failed > 0 || Boolean(refreshNote));
         notify(
           `Import: ${result.succeeded} succeeded, ${result.failed} failed.`,
@@ -1069,13 +1110,17 @@ export function initAdminCalendarPage() {
         const summary = `Bulk ${label}: ${ok} succeeded, ${failed} failed.${
           failureNotes.length ? ` ${failureNotes.join('; ')}` : ''
         }`;
-        let refreshNote = '';
-        try {
-          cachedEvents = await refreshList(selectedId, selectedIds);
-          await reconcileEditorAfterBulk(changedIds);
-        } catch (error) {
-          refreshNote = ` List refresh failed (${humanizeError(error)}). Counts above are from committed writes.`;
-        }
+        const followUp = await runBulkFollowUp({
+          refresh: async () => {
+            cachedEvents = await refreshList(selectedId, selectedIds);
+          },
+          reconcile: async () => {
+            await reconcileEditorAfterBulk(changedIds);
+          },
+        });
+        const refreshNote = followUp.refreshError
+          ? ` List refresh failed (${followUp.refreshError}). Counts above are from committed writes.`
+          : '';
         setBulkStatus(summary + refreshNote, failed > 0 || Boolean(refreshNote));
         notify(`${label} finished: ${ok} succeeded, ${failed} failed.`, failed ? 'error' : 'success');
       });
