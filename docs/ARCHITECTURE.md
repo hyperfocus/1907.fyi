@@ -55,6 +55,7 @@ Pages and components should depend on plain TypeScript contracts, not on a stora
 | `src/lib/coordination.ts` | Volunteer request, sign-up, hours, and reminder shapes, plus the “nothing was recorded” attempt messages used while operational writes are off |
 | `src/lib/access.ts` | Role permission matrix and helpers such as `canManageCalendarEvents()`, `canEditOfficialListing()`, `canAccessAdminPortal()`, `calendarPersistenceAvailable()`, `persistenceAvailable()` |
 | `src/lib/firebase/*` | Public config, client init, session helpers, profile helpers, and `calendar-events` Firestore adapter |
+| `src/lib/ui/*` | Reusable form validation feedback, async-action loading/dedupe, and accessible notifications (calendar admin first consumer) |
 | `src/lib/schemas.ts` / content collections | Front-matter validation for Markdown educational and demonstration operational files |
 
 `src/lib/firebase/calendar-events.ts` maps Firestore documents into the calendar shapes so boards, cards, and ICS downloads reuse existing UI. Markdown-backed educational routes continue to use Astro content collections and never go through that adapter.

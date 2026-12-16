@@ -352,6 +352,59 @@ test.describe('auth, profiles, and admin gates', () => {
     await expect(page.locator('[data-admin-denied]')).toBeVisible();
   });
 
+  test('calendar form UX: invalid feedback, successful save, duplicate submit guard, mobile targets', async ({
+    page,
+  }) => {
+    const email = `ux-publisher-${Date.now()}@example.com`;
+    await signInAs(page, email, 'UX Publisher');
+    await waitForRole(page, 'member');
+    const userCred = await emulatorSignIn(email, 'UX Publisher');
+    await setRoleViaEmulator(userCred.user.uid, 'event-publisher');
+    await page.waitForFunction(() => window.__1907AuthSession?.role === 'event-publisher', null, {
+      timeout: 15_000,
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/admin/calendar/');
+    await expect(page.locator('[data-admin-ready]')).toBeVisible();
+    await expect(page.locator('[data-admin-calendar]')).toBeVisible();
+    await page.locator('#ev-new').click();
+
+    const saveBox = await page.locator('#ev-save').boundingBox();
+    expect(saveBox).toBeTruthy();
+    expect(saveBox!.height).toBeGreaterThanOrEqual(44);
+
+    await page.locator('#ev-title').fill('Hi');
+    await page.locator('#ev-description').fill('Too short');
+    await page.locator('#ev-startDate').fill('2027-03-01');
+    await page.locator('#ev-save').click();
+
+    await expect(page.locator('#calendar-form-summary')).toBeVisible();
+    await expect(page.locator('#calendar-form-summary')).toContainText(/fix/i);
+    await expect(page.locator('#ev-title')).toHaveClass(/field-invalid/);
+    await expect(page.locator('#ev-title-error')).toBeVisible();
+    await expect(page.locator('#ev-title')).toHaveValue('Hi');
+    await expect(page.locator('#ev-description')).toHaveValue('Too short');
+    await expect(page.locator('#app-notifications .app-toast-error')).toBeVisible();
+
+    await page.locator('#ev-title').fill('UX polish lodge social');
+    await expect(page.locator('#ev-title')).not.toHaveClass(/field-invalid/);
+    await page.locator('#ev-description').fill('Valid description for the UI polish browser coverage.');
+    await page.locator('#ev-category').selectOption('social');
+    await page.locator('#ev-origin').selectOption('independent');
+    await page.locator('#ev-status').selectOption('draft');
+    await page.locator('#ev-verification').selectOption('unverified');
+
+    const saveClicks = page.locator('#ev-save');
+    await Promise.all([saveClicks.click(), saveClicks.click()]);
+    await expect(page.locator('#calendar-admin-status')).toContainText('Saved', { timeout: 15_000 });
+    await expect(page.locator('#app-notifications .app-toast-success')).toBeVisible();
+
+    const events = await getDocs(collection(db, 'calendarEvents'));
+    const matches = events.docs.filter((row) => row.data().title === 'UX polish lodge social');
+    expect(matches).toHaveLength(1);
+  });
+
   test('authentication recovery after persistence failure', async ({ page }) => {
     await page.goto('/account/');
     await page.waitForFunction(() => Boolean(window.__1907TestAuth));

@@ -1,6 +1,7 @@
+import { ZodError } from 'astro/zod';
 import { canManageCalendarEvents, type SiteRole } from '../lib/access';
-import { EVENT_TIMEZONE } from '../lib/events/types';
-import type { CalendarEventDoc } from '../lib/events/types';
+import { EVENT_TIMEZONE, type CalendarEventDoc } from '../lib/events/types';
+import { calendarEventInputSchema } from '../lib/events/validate';
 import { calendarMutationsAllowed } from '../lib/firebase/calendar-env';
 import {
   createCalendarEvent,
@@ -11,8 +12,36 @@ import {
   updateCalendarEvent,
 } from '../lib/firebase/calendar-events';
 import { subscribeToAuthSession } from '../lib/firebase/session';
+import { createAsyncAction } from '../lib/ui/async-action';
+import { fieldErrorsFromZod, humanizeError } from '../lib/ui/errors';
+import { FormController } from '../lib/ui/form-controller';
+import { notify } from '../lib/ui/notify';
 
 const weekdayLabels = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+const fieldMap: Record<string, string> = {
+  title: 'ev-title',
+  description: 'ev-description',
+  category: 'ev-category',
+  origin: 'ev-origin',
+  startDate: 'ev-startDate',
+  endDate: 'ev-endDate',
+  timeKnown: 'ev-timeKnown',
+  startTime: 'ev-startTime',
+  endTime: 'ev-endTime',
+  location: 'ev-location',
+  repeats: 'ev-repeats',
+  repeatUntil: 'ev-repeatUntil',
+  weekday: 'ev-weekday',
+  ordinalWeek: 'ev-ordinal',
+  exceptionDates: 'ev-exceptions',
+  status: 'ev-status',
+  cancellationNotice: 'ev-cancelNotice',
+  sourceUrl: 'ev-sourceUrl',
+  sourceType: 'ev-sourceType',
+  verificationStatus: 'ev-verification',
+  verifiedDate: 'ev-verifiedDate',
+};
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -74,7 +103,7 @@ function readForm() {
     exceptionDates,
     status: el<HTMLSelectElement>('ev-status').value,
     cancellationNotice: el<HTMLTextAreaElement>('ev-cancelNotice').value || null,
-    demonstration: false,
+    demonstration: false as const,
     sourceUrl: el<HTMLInputElement>('ev-sourceUrl').value || null,
     sourceType: el<HTMLSelectElement>('ev-sourceType').value || null,
     verificationStatus: el<HTMLSelectElement>('ev-verification').value,
@@ -134,6 +163,7 @@ function fillForm(event: CalendarEventDoc | null) {
   el<HTMLInputElement>('ev-verifiedDate').value = data.verifiedDate;
   syncTimeFields();
   syncRepeatFields();
+  syncConditionalLabels();
 }
 
 function syncTimeFields() {
@@ -149,6 +179,32 @@ function syncRepeatFields() {
   el<HTMLInputElement>('ev-repeatUntil').disabled = !recurring;
   el<HTMLSelectElement>('ev-weekday').disabled = !ordinal;
   el<HTMLSelectElement>('ev-ordinal').disabled = !ordinal;
+}
+
+function syncConditionalLabels() {
+  const timeKnown = el<HTMLInputElement>('ev-timeKnown').checked;
+  const repeats = el<HTMLSelectElement>('ev-repeats').value;
+  const status = el<HTMLSelectElement>('ev-status').value;
+  const verification = el<HTMLSelectElement>('ev-verification').value;
+  const origin = el<HTMLSelectElement>('ev-origin').value;
+  const category = el<HTMLSelectElement>('ev-category').value;
+  const official = origin === 'lodge-official' || category === 'official';
+  const publicStatus = status === 'published' || status === 'cancelled';
+
+  toggleRequiredClass('ev-startTime-label', timeKnown);
+  toggleRequiredClass('ev-repeatUntil-label', repeats !== 'none');
+  toggleRequiredClass('ev-weekday-label', repeats === 'monthly-weekday');
+  toggleRequiredClass('ev-ordinal-label', repeats === 'monthly-weekday');
+  toggleRequiredClass('ev-verifiedDate-label', verification === 'verified' || (publicStatus && official));
+  toggleRequiredClass('ev-sourceUrl-label', publicStatus && official);
+  toggleRequiredClass('ev-cancelNotice-label', status === 'cancelled');
+}
+
+function toggleRequiredClass(labelId: string, required: boolean) {
+  const label = document.getElementById(labelId);
+  if (!label) return;
+  label.classList.toggle('field-required', required);
+  label.classList.toggle('field-optional', !required);
 }
 
 function setStatus(message: string, isError = false) {
@@ -194,13 +250,13 @@ function renderEventList(events: CalendarEventDoc[], selectedId: string | null) 
     const button = document.createElement('button');
     button.type = 'button';
     const active = event.id === selectedId ? 'border-navy-800 dark:border-sand' : 'border-line dark:border-line-dark';
-    button.className = `block w-full rounded-xl border ${active} bg-cream p-3 text-left dark:bg-night-2`;
+    button.className = `btn btn-secondary block w-full !justify-start text-left ${active}`;
     button.setAttribute('data-event-id', event.id);
     const title = document.createElement('span');
     title.className = 'font-bold text-navy-900 dark:text-fog';
     title.textContent = event.title;
     const meta = document.createElement('span');
-    meta.className = 'mt-1 block text-sm text-muted dark:text-mist';
+    meta.className = 'mt-1 block text-sm font-normal text-muted dark:text-mist';
     meta.textContent = `${event.startDate} · ${event.status} · ${event.origin}`;
     button.appendChild(title);
     button.appendChild(meta);
@@ -251,6 +307,12 @@ async function refreshAudits(eventId: string | null) {
   box.appendChild(list);
 }
 
+function validateForm(payload: ReturnType<typeof readForm>) {
+  const result = calendarEventInputSchema.safeParse(payload);
+  if (result.success) return { ok: true as const, data: result.data };
+  return { ok: false as const, error: result.error };
+}
+
 export function initAdminCalendarPage() {
   let started = false;
   subscribeToAuthSession((session) => {
@@ -272,27 +334,56 @@ export function initAdminCalendarPage() {
 
     let selectedId: string | null = null;
     const uid = session.user.uid;
+    const form = el<HTMLFormElement>('calendar-event-form');
+    const formUi = new FormController({
+      form,
+      summary: el<HTMLElement>('calendar-form-summary'),
+      fieldMap,
+      snapshot: () => JSON.stringify(readForm()),
+    });
+    const releaseUnload = formUi.guardUnload(true);
 
-    el<HTMLInputElement>('ev-timeKnown').addEventListener('change', syncTimeFields);
-    el<HTMLSelectElement>('ev-repeats').addEventListener('change', syncRepeatFields);
+    const saveAction = createAsyncAction(el<HTMLButtonElement>('ev-save'), { busy: 'Saving…' });
+    const publishAction = createAsyncAction(el<HTMLButtonElement>('ev-publish'), { busy: 'Publishing…' });
+    const cancelAction = createAsyncAction(el<HTMLButtonElement>('ev-cancel'), { busy: 'Cancelling…' });
+    const archiveAction = createAsyncAction(el<HTMLButtonElement>('ev-archive'), { busy: 'Archiving…' });
+
+    const syncAll = () => {
+      syncTimeFields();
+      syncRepeatFields();
+      syncConditionalLabels();
+    };
+
+    el<HTMLInputElement>('ev-timeKnown').addEventListener('change', syncAll);
+    el<HTMLSelectElement>('ev-repeats').addEventListener('change', syncAll);
+    el<HTMLSelectElement>('ev-status').addEventListener('change', syncAll);
+    el<HTMLSelectElement>('ev-verification').addEventListener('change', syncAll);
+    el<HTMLSelectElement>('ev-origin').addEventListener('change', syncAll);
+    el<HTMLSelectElement>('ev-category').addEventListener('change', syncAll);
 
     el<HTMLElement>('calendar-event-list').addEventListener('click', async (event) => {
       const target = event.target;
       if (!(target instanceof HTMLElement)) return;
       const button = target.closest('[data-event-id]');
       if (!(button instanceof HTMLElement)) return;
+      if (formUi.isDirty() && !window.confirm('Discard unsaved changes to this event?')) return;
       selectedId = button.getAttribute('data-event-id');
       if (!selectedId) return;
       const doc = await getCalendarEvent(selectedId);
       fillForm(doc);
+      formUi.clearErrors();
+      formUi.markClean();
       await refreshList(selectedId);
       await refreshAudits(selectedId);
       setStatus(`Editing “${doc?.title ?? selectedId}”.`);
     });
 
     el<HTMLButtonElement>('ev-new').addEventListener('click', () => {
+      if (formUi.isDirty() && !window.confirm('Discard unsaved changes to this event?')) return;
       selectedId = null;
       fillForm(null);
+      formUi.clearErrors();
+      formUi.markClean();
       void refreshAudits(null);
       setStatus('New event draft.');
     });
@@ -301,74 +392,128 @@ export function initAdminCalendarPage() {
       el<HTMLElement>('calendar-preview').textContent = previewText(readForm());
     });
 
-    el<HTMLButtonElement>('ev-save').addEventListener('click', async () => {
-      try {
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      void saveAction.run(async () => {
         const payload = readForm();
-        const saved = selectedId
-          ? await updateCalendarEvent(selectedId, payload, uid)
-          : await createCalendarEvent(payload, uid);
-        selectedId = saved.id;
-        fillForm(saved);
-        await refreshList(selectedId);
-        await refreshAudits(selectedId);
-        setStatus(`Saved “${saved.title}” (${saved.status}).`);
-      } catch (error) {
-        setStatus(error instanceof Error ? error.message : 'Save failed.', true);
-      }
+        const checked = validateForm(payload);
+        if (!checked.ok) {
+          formUi.showFieldErrors(fieldErrorsFromZod(checked.error));
+          setStatus('Please fix the highlighted fields.', true);
+          notify('Please fix the highlighted fields.', 'error');
+          return;
+        }
+        try {
+          const saved = selectedId
+            ? await updateCalendarEvent(selectedId, checked.data, uid)
+            : await createCalendarEvent(checked.data, uid);
+          selectedId = saved.id;
+          fillForm(saved);
+          formUi.clearErrors();
+          formUi.markClean();
+          await refreshList(selectedId);
+          await refreshAudits(selectedId);
+          setStatus(`Saved “${saved.title}” (${saved.status}).`);
+          notify(`Saved “${saved.title}”.`, 'success');
+        } catch (error) {
+          // Keep entered values; only surface readable feedback.
+          if (error instanceof ZodError) formUi.showFieldErrors(fieldErrorsFromZod(error));
+          else formUi.showFailure(error);
+          setStatus(humanizeError(error), true);
+          notify(humanizeError(error), 'error');
+        }
+      });
     });
 
     el<HTMLButtonElement>('ev-publish').addEventListener('click', async () => {
       if (!selectedId) {
         setStatus('Save the event before publishing.', true);
+        notify('Save the event before publishing.', 'error');
         return;
       }
-      try {
-        const payload = { ...readForm(), status: 'published' };
-        const saved = await updateCalendarEvent(selectedId, payload, uid);
-        fillForm(saved);
-        await refreshList(selectedId);
-        await refreshAudits(selectedId);
-        setStatus(`Published “${saved.title}”.`);
-      } catch (error) {
-        setStatus(error instanceof Error ? error.message : 'Publish failed.', true);
-      }
+      await publishAction.run(async () => {
+        const payload = { ...readForm(), status: 'published' as const };
+        const checked = validateForm(payload);
+        if (!checked.ok) {
+          formUi.showFieldErrors(fieldErrorsFromZod(checked.error));
+          setStatus('Please fix the highlighted fields before publishing.', true);
+          notify('Please fix the highlighted fields before publishing.', 'error');
+          return;
+        }
+        try {
+          const saved = await updateCalendarEvent(selectedId!, checked.data, uid);
+          fillForm(saved);
+          formUi.clearErrors();
+          formUi.markClean();
+          await refreshList(selectedId);
+          await refreshAudits(selectedId);
+          setStatus(`Published “${saved.title}”.`);
+          notify(`Published “${saved.title}”.`, 'success');
+        } catch (error) {
+          if (error instanceof ZodError) formUi.showFieldErrors(fieldErrorsFromZod(error));
+          else formUi.showFailure(error);
+          setStatus(humanizeError(error), true);
+          notify(humanizeError(error), 'error');
+        }
+      });
     });
 
     el<HTMLButtonElement>('ev-cancel').addEventListener('click', async () => {
       if (!selectedId) {
         setStatus('Save the event before cancelling.', true);
+        notify('Save the event before cancelling.', 'error');
         return;
       }
-      try {
+      await cancelAction.run(async () => {
         const notice = el<HTMLTextAreaElement>('ev-cancelNotice').value || 'This event has been cancelled.';
-        const saved = await setCalendarEventStatus(selectedId, 'cancelled', uid, { cancellationNotice: notice });
-        fillForm(saved);
-        await refreshList(selectedId);
-        await refreshAudits(selectedId);
-        setStatus(`Cancelled “${saved.title}”.`);
-      } catch (error) {
-        setStatus(error instanceof Error ? error.message : 'Cancel failed.', true);
-      }
+        try {
+          const saved = await setCalendarEventStatus(selectedId!, 'cancelled', uid, { cancellationNotice: notice });
+          fillForm(saved);
+          formUi.clearErrors();
+          formUi.markClean();
+          await refreshList(selectedId);
+          await refreshAudits(selectedId);
+          setStatus(`Cancelled “${saved.title}”.`);
+          notify(`Cancelled “${saved.title}”.`, 'success');
+        } catch (error) {
+          if (error instanceof ZodError) formUi.showFieldErrors(fieldErrorsFromZod(error));
+          else formUi.showFailure(error);
+          setStatus(humanizeError(error), true);
+          notify(humanizeError(error), 'error');
+        }
+      });
     });
 
     el<HTMLButtonElement>('ev-archive').addEventListener('click', async () => {
       if (!selectedId) {
         setStatus('Save the event before archiving.', true);
+        notify('Save the event before archiving.', 'error');
         return;
       }
-      try {
-        const saved = await setCalendarEventStatus(selectedId, 'archived', uid);
-        fillForm(saved);
-        await refreshList(selectedId);
-        await refreshAudits(selectedId);
-        setStatus(`Archived “${saved.title}”.`);
-      } catch (error) {
-        setStatus(error instanceof Error ? error.message : 'Archive failed.', true);
-      }
+      await archiveAction.run(async () => {
+        try {
+          const saved = await setCalendarEventStatus(selectedId!, 'archived', uid);
+          fillForm(saved);
+          formUi.clearErrors();
+          formUi.markClean();
+          await refreshList(selectedId);
+          await refreshAudits(selectedId);
+          setStatus(`Archived “${saved.title}”.`);
+          notify(`Archived “${saved.title}”.`, 'success');
+        } catch (error) {
+          if (error instanceof ZodError) formUi.showFieldErrors(fieldErrorsFromZod(error));
+          else formUi.showFailure(error);
+          setStatus(humanizeError(error), true);
+          notify(humanizeError(error), 'error');
+        }
+      });
     });
+
+    window.addEventListener('pagehide', () => releaseUnload());
 
     void (async () => {
       fillForm(null);
+      formUi.markClean();
       await refreshList(null);
       await refreshAudits(null);
       setStatus('Ready. Drafts stay private until published.');
