@@ -146,6 +146,7 @@ function renderCombined(root: HTMLElement, items: CalendarOccurrence[]) {
       const panel = document.createElement('div');
       panel.className = 'mt-4';
       panel.setAttribute('data-month-panel', '');
+      panel.setAttribute('data-month-key', month.key);
       panel.setAttribute('data-label', month.label);
       if (index > 0) panel.hidden = true;
 
@@ -196,8 +197,9 @@ function renderCombined(root: HTMLElement, items: CalendarOccurrence[]) {
       panel.appendChild(grid);
       monthHost.appendChild(panel);
     });
-    if (monthLabel instanceof HTMLElement) {
-      monthLabel.textContent = months[0]?.label ?? 'No months';
+    // Label text is owned by CalendarBoard month navigation after calendar-rebuilt.
+    if (monthLabel instanceof HTMLElement && months.length === 0) {
+      monthLabel.textContent = 'No months';
     }
     if (monthEmpty instanceof HTMLElement) {
       monthEmpty.hidden = months.length > 0;

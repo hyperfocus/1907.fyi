@@ -23,7 +23,7 @@ const views = [
 ] as const;
 ---
 
-<div data-calendar>
+<div data-calendar data-calendar-ready="false">
   <script type="application/json" data-static-occurrences set:html={JSON.stringify(items)} />
   {
     hasDemonstration && (
@@ -87,7 +87,7 @@ const views = [
         <p class="mt-4 text-muted dark:text-mist">The month view is empty.</p>
       ) : (
         months.map((month, index) => (
-          <div class="mt-4" data-month-panel data-label={month.label} hidden={index > 0}>
+          <div class="mt-4" data-month-panel data-month-key={month.key} data-label={month.label} hidden={index > 0}>
             <h2 class="sr-only">{month.label}</h2>
             <div class="month-grid text-center text-sm font-bold text-muted dark:text-mist" aria-hidden="true">
               {weekdays.map((day) => (
@@ -174,7 +174,13 @@ const views = [
     const panels = [...root.querySelectorAll('[data-view-panel]')];
     const filters = [...root.querySelectorAll('[data-category-filter]')];
     const empty = root.querySelector('[data-filter-empty]');
-    let monthIndex = 0;
+    const prevButton = root.querySelector('[data-month-prev]');
+    const nextButton = root.querySelector('[data-month-next]');
+    // Preserve the visible month by YYYY-MM key across async live rebuilds.
+    let activeMonthKey: string | null =
+      root.querySelector('[data-month-panel]:not([hidden])')?.getAttribute('data-month-key') ??
+      root.querySelector('[data-month-panel]')?.getAttribute('data-month-key') ??
+      null;
 
     const params = new URLSearchParams(location.search);
     const requestedShow = params.get('show');
@@ -189,6 +195,12 @@ const views = [
       new Set(filters.flatMap((filter) => (filter instanceof HTMLInputElement && filter.checked ? [filter.value] : [])));
 
     const monthPanels = () => [...root.querySelectorAll('[data-month-panel]')];
+
+    const setMonthNavEnabled = (enabled: boolean) => {
+      for (const button of [prevButton, nextButton]) {
+        if (button instanceof HTMLButtonElement) button.disabled = !enabled;
+      }
+    };
 
     const markPastUpcoming = () => {
       const today = new Date();
@@ -227,19 +239,38 @@ const views = [
       }
     };
 
-    const showMonth = (index: number) => {
+    const showMonthAt = (index: number) => {
       const panelsForMonth = monthPanels();
       if (panelsForMonth.length === 0) {
-        monthIndex = 0;
+        activeMonthKey = null;
+        const label = root.querySelector('[data-month-label]');
+        if (label) label.textContent = 'No months';
         return;
       }
-      monthIndex = ((index % panelsForMonth.length) + panelsForMonth.length) % panelsForMonth.length;
+      const nextIndex = ((index % panelsForMonth.length) + panelsForMonth.length) % panelsForMonth.length;
       panelsForMonth.forEach((panel, position) => {
-        panel.toggleAttribute('hidden', position !== monthIndex);
+        panel.toggleAttribute('hidden', position !== nextIndex);
       });
+      const current = panelsForMonth[nextIndex];
+      activeMonthKey = current?.getAttribute('data-month-key');
       const label = root.querySelector('[data-month-label]');
-      const current = panelsForMonth[monthIndex];
       if (label && current) label.textContent = current.getAttribute('data-label') ?? '';
+    };
+
+    const restoreActiveMonth = () => {
+      const panelsForMonth = monthPanels();
+      if (panelsForMonth.length === 0) {
+        showMonthAt(0);
+        return;
+      }
+      const keys = panelsForMonth.map((panel) => panel.getAttribute('data-month-key') ?? '');
+      let index = activeMonthKey ? keys.indexOf(activeMonthKey) : 0;
+      if (index < 0) {
+        // Keep the reader near where they were when live data inserts/removes months.
+        const fallback = [...keys].reverse().find((key) => activeMonthKey && key <= activeMonthKey) ?? keys[0];
+        index = keys.indexOf(fallback);
+      }
+      showMonthAt(index < 0 ? 0 : index);
     };
 
     const writeUrl = () => {
@@ -266,26 +297,46 @@ const views = [
         }
       });
     }
-    root.querySelector('[data-month-prev]')?.addEventListener('click', () => {
-      showMonth(monthIndex - 1);
+    prevButton?.addEventListener('click', () => {
+      const panelsForMonth = monthPanels();
+      const current = activeMonthKey
+        ? panelsForMonth.findIndex((panel) => panel.getAttribute('data-month-key') === activeMonthKey)
+        : 0;
+      showMonthAt((current < 0 ? 0 : current) - 1);
     });
-    root.querySelector('[data-month-next]')?.addEventListener('click', () => {
-      showMonth(monthIndex + 1);
+    nextButton?.addEventListener('click', () => {
+      const panelsForMonth = monthPanels();
+      const current = activeMonthKey
+        ? panelsForMonth.findIndex((panel) => panel.getAttribute('data-month-key') === activeMonthKey)
+        : 0;
+      showMonthAt((current < 0 ? 0 : current) + 1);
     });
 
     root.addEventListener('calendar-rebuilt', () => {
       markPastUpcoming();
-      showMonth(Math.min(monthIndex, Math.max(monthPanels().length - 1, 0)));
+      restoreActiveMonth();
       applyFilters();
     });
 
     const requestedView = params.get('view');
     const initialView = requestedView === 'agenda' || requestedView === 'upcoming' || requestedView === 'month' ? requestedView : 'month';
     showView(initialView);
-    void enhanceCalendarWithLiveEvents(root).then(() => {
-      markPastUpcoming();
-      showMonth(0);
-      applyFilters();
-    });
+    // Month lists are incomplete until live Firestore occurrences merge in.
+    setMonthNavEnabled(false);
+    root.setAttribute('data-calendar-ready', 'false');
+    void enhanceCalendarWithLiveEvents(root)
+      .then(() => {
+        markPastUpcoming();
+        restoreActiveMonth();
+        applyFilters();
+        setMonthNavEnabled(true);
+        root.setAttribute('data-calendar-ready', 'true');
+      })
+      .catch(() => {
+        restoreActiveMonth();
+        applyFilters();
+        setMonthNavEnabled(true);
+        root.setAttribute('data-calendar-ready', 'true');
+      });
   }
 </script>

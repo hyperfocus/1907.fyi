@@ -290,16 +290,20 @@ test.describe('auth, profiles, and admin gates', () => {
     await expect(page.getByRole('link', { name: 'Emulator lodge social' }).first()).toBeVisible();
 
     await page.goto('/calendar/?view=month');
-    await expect(page.locator('[data-month-label]')).toBeVisible();
-    await expect(page.locator('[data-month-panel]').first()).toBeVisible({ timeout: 15_000 });
-    // Combined static + live months: step until February 2027 (published weekly series).
-    for (let step = 0; step < 12; step += 1) {
-      const label = await page.locator('[data-month-label]').textContent();
-      if (label?.includes('February') && label.includes('2027')) break;
+    // Wait for live merge to finish before month nav; static-only panels omit February 2027.
+    await expect(page.locator('[data-calendar][data-calendar-ready="true"]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[data-live-status]')).toContainText(/live occurrence/i);
+    await expect(page.locator('[data-month-panel][data-month-key="2027-02"]')).toBeAttached();
+    await expect(page.locator('[data-month-next]')).toBeEnabled();
+
+    // Step by key so a mid-navigation rebuild cannot leave the suite asserting the wrong month.
+    for (let step = 0; step < 24; step += 1) {
+      if (await page.locator('[data-month-panel][data-month-key="2027-02"]:not([hidden])').count()) break;
       await page.locator('[data-month-next]').click();
     }
+    await expect(page.locator('[data-month-panel][data-month-key="2027-02"]:not([hidden])')).toBeVisible();
     await expect(page.locator('[data-month-label]')).toContainText('February');
-    await expect(page.locator('[data-month-panel]:not([hidden]) a[data-date="2027-02-02"]')).toBeVisible();
+    await expect(page.locator('[data-month-panel][data-month-key="2027-02"]:not([hidden]) a[data-date="2027-02-02"]')).toBeVisible();
 
     await page.goto(`/calendar/event/?id=${eventId}&date=2027-02-09`);
     await expect(page.locator('[data-live-event-ready]')).toBeVisible({ timeout: 15_000 });
