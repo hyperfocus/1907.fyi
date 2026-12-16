@@ -14,12 +14,52 @@ import { EVENT_TIMEZONE } from '../../../lib/events/types';
     </p>
     <p id="calendar-admin-status" class="mt-4 font-bold" role="status" data-calendar-status>Loading calendar tools…</p>
 
-    <div class="mt-8 grid gap-8 lg:grid-cols-[16rem_1fr]">
+    <section
+      class="mt-8 rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2 sm:p-5"
+      aria-labelledby="bulk-title"
+      data-calendar-bulk
+    >
+      <h2 id="bulk-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Bulk management</h2>
+      <p class="mt-2 max-w-3xl text-sm text-muted dark:text-mist">
+        Download a CSV template, import drafts, export existing events, or act on selected rows.
+        Format details live in <code class="text-xs">docs/calendar-csv.md</code>. New imports stay unpublished
+        and unverified. Election-related listings remain on publication hold.
+      </p>
+      <div class="form-actions mt-4">
+        <button type="button" id="csv-template" class="btn btn-secondary" data-action="csv-template">Download CSV template</button>
+        <button type="button" id="csv-export" class="btn btn-secondary" data-action="csv-export">Export CSV</button>
+        <label class="btn btn-secondary cursor-pointer">
+          Import CSV
+          <input id="csv-import-file" type="file" accept=".csv,text/csv" class="sr-only" />
+        </label>
+        <button type="button" id="bulk-publish" class="btn btn-secondary" data-action="bulk-publish">Publish selected drafts</button>
+        <button type="button" id="bulk-cancel" class="btn btn-secondary" data-action="bulk-cancel">Cancel selected</button>
+        <button type="button" id="bulk-archive" class="btn btn-secondary" data-action="bulk-archive">Archive selected</button>
+      </div>
+      <p id="bulk-status" class="mt-3 text-sm" role="status" data-bulk-status></p>
+      <div id="csv-import-preview" class="mt-4 hidden" data-csv-preview>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="font-sans text-lg text-navy-900 dark:text-fog">Import preview</h3>
+          <div class="form-actions">
+            <button type="button" id="csv-import-confirm" class="btn btn-primary" data-action="csv-import">Import included rows</button>
+            <button type="button" id="csv-import-dismiss" class="btn btn-secondary">Dismiss</button>
+          </div>
+        </div>
+        <label class="mt-3 flex min-h-11 items-center gap-2 text-sm">
+          <input id="csv-confirm-public" type="checkbox" class="h-5 w-5" />
+          I confirm updates to published or cancelled public events in this import
+        </label>
+        <div id="csv-import-table" class="mt-3 overflow-x-auto"></div>
+      </div>
+    </section>
+
+    <div class="mt-8 grid gap-8 lg:grid-cols-[18rem_1fr]">
       <aside>
         <div class="flex items-center justify-between gap-2">
           <h2 class="font-sans text-xl text-navy-900 dark:text-fog">Events</h2>
           <button type="button" id="ev-new" class="btn btn-secondary text-sm">New</button>
         </div>
+        <p class="mt-2 text-sm text-muted dark:text-mist">Check rows for bulk actions.</p>
         <div id="calendar-event-list" class="mt-3 grid gap-2"></div>
       </aside>
 

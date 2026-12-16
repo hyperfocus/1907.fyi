@@ -275,6 +275,7 @@ test.describe('auth, profiles, and admin gates', () => {
     await page.goto('/admin/calendar/');
     await expect(page.locator(`[data-event-id="${eventId}"]`)).toBeVisible({ timeout: 15_000 });
     await page.locator(`[data-event-id="${eventId}"]`).click();
+    await expect(page.locator('#calendar-admin-status')).toContainText('Editing', { timeout: 15_000 });
     await page.locator('#ev-sourceUrl').fill('https://example.com/social-notice');
     await page.locator('#ev-sourceType').selectOption('independent-editor');
     await page.locator('#ev-verification').selectOption('needs-review');
@@ -316,7 +317,9 @@ test.describe('auth, profiles, and admin gates', () => {
     });
     await page.goto('/admin/calendar/');
     await page.locator(`[data-event-id="${eventId}"]`).click();
+    await expect(page.locator('#calendar-admin-status')).toContainText('Editing', { timeout: 15_000 });
     await page.locator('#ev-cancelNotice').fill('Cancelled for emulator coverage testing.');
+    page.once('dialog', (dialog) => dialog.accept());
     await page.locator('#ev-cancel').click();
     await expect(page.locator('#calendar-admin-status')).toContainText('Cancelled', { timeout: 15_000 });
 
@@ -386,6 +389,13 @@ test.describe('auth, profiles, and admin gates', () => {
     await expect(page.locator('#ev-title')).toHaveValue('Hi');
     await expect(page.locator('#ev-description')).toHaveValue('Too short');
     await expect(page.locator('#app-notifications .app-toast-error')).toBeVisible();
+    // Validation must not auto-focus the first invalid field (summary links still can on click).
+    await expect(page.locator('#ev-title')).not.toBeFocused();
+
+    await page.locator('#ev-timeKnown').check();
+    await expect(page.locator('#ev-startTime')).toHaveAttribute('aria-required', 'true');
+    await page.locator('#ev-timeKnown').uncheck();
+    await expect(page.locator('#ev-startTime')).not.toHaveAttribute('aria-required', 'true');
 
     await page.locator('#ev-title').fill('UX polish lodge social');
     await expect(page.locator('#ev-title')).not.toHaveClass(/field-invalid/);
@@ -403,6 +413,87 @@ test.describe('auth, profiles, and admin gates', () => {
     const events = await getDocs(collection(db, 'calendarEvents'));
     const matches = events.docs.filter((row) => row.data().title === 'UX polish lodge social');
     expect(matches).toHaveLength(1);
+  });
+
+  test('calendar bulk CSV import/export, bulk publish, and concurrent action lock', async ({ page }) => {
+    const email = `bulk-publisher-${Date.now()}@example.com`;
+    await signInAs(page, email, 'Bulk Publisher');
+    await waitForRole(page, 'member');
+    const userCred = await emulatorSignIn(email, 'Bulk Publisher');
+    await setRoleViaEmulator(userCred.user.uid, 'event-publisher');
+    await page.waitForFunction(() => window.__1907AuthSession?.role === 'event-publisher', null, {
+      timeout: 15_000,
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/admin/calendar/');
+    await expect(page.locator('[data-admin-ready]')).toBeVisible();
+    await expect(page.locator('[data-calendar-bulk]')).toBeVisible();
+
+    const templateDownload = page.waitForEvent('download');
+    await page.locator('#csv-template').click();
+    const template = await templateDownload;
+    expect(template.suggestedFilename()).toMatch(/template\.csv$/i);
+
+    const csv = [
+      'eventId,title,description,category,origin,startDate,endDate,timeKnown,startTime,endTime,location,repeats,repeatUntil,weekday,ordinalWeek,exceptionDates,sourceUrl,sourceType,verificationStatus,verifiedDate',
+      ',Bulk CSV social alpha,Imported through browser bulk CSV coverage row.,social,independent,2027-09-01,,false,,,,none,,,,,,independent-editor,unverified,',
+      ',Bulk CSV social beta,Second imported through browser bulk CSV coverage.,social,independent,2027-09-02,,false,,,,none,,,,,,independent-editor,verified,',
+    ].join('\n');
+
+    await page.locator('#csv-import-file').setInputFiles({
+      name: 'bulk-import.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(csv, 'utf8'),
+    });
+    await expect(page.locator('#csv-import-preview')).toBeVisible();
+    await expect(page.locator('#csv-import-table')).toContainText('Bulk CSV social alpha');
+    await expect(page.locator('#csv-import-table')).toContainText(/unverified|verified/i);
+
+    await page.locator('#csv-import-confirm').click();
+    await expect(page.locator('#bulk-status')).toContainText(/succeeded/i, { timeout: 20_000 });
+
+    const afterImport = await getDocs(collection(db, 'calendarEvents'));
+    const imported = afterImport.docs.filter((row) => String(row.data().title).startsWith('Bulk CSV social'));
+    expect(imported.length).toBe(2);
+    expect(imported.every((row) => row.data().status === 'draft')).toBe(true);
+    expect(imported.every((row) => row.data().verificationStatus === 'unverified')).toBe(true);
+
+    const exportDownload = page.waitForEvent('download');
+    await page.locator('#csv-export').click();
+    const exported = await exportDownload;
+    expect(exported.suggestedFilename()).toMatch(/export\.csv$/i);
+
+    for (const row of imported) {
+      await page.locator(`[data-bulk-id="${row.id}"]`).check();
+    }
+    await page.locator('#bulk-publish').click();
+    await expect(page.locator('#bulk-status')).toContainText(/Bulk publish/i, { timeout: 20_000 });
+
+    const published = await getDocs(collection(db, 'calendarEvents'));
+    const publishedImported = published.docs.filter((row) =>
+      String(row.data().title).startsWith('Bulk CSV social'),
+    );
+    expect(publishedImported.every((row) => row.data().status === 'published')).toBe(true);
+
+    await page.locator('#ev-new').click();
+    await page.locator('#ev-title').fill('Concurrent lock event title');
+    await page.locator('#ev-description').fill('Used to ensure save and publish cannot race.');
+    await page.locator('#ev-category').selectOption('social');
+    await page.locator('#ev-origin').selectOption('independent');
+    await page.locator('#ev-startDate').fill('2027-09-10');
+    await page.locator('#ev-status').selectOption('draft');
+    await page.locator('#ev-verification').selectOption('unverified');
+
+    await Promise.all([page.locator('#ev-save').click(), page.locator('#ev-publish').click()]);
+    await expect(page.locator('#calendar-admin-status')).toContainText(/Saved|Please fix|Save the event/i, {
+      timeout: 15_000,
+    });
+    const concurrent = await getDocs(collection(db, 'calendarEvents'));
+    const concurrentMatches = concurrent.docs.filter(
+      (row) => row.data().title === 'Concurrent lock event title',
+    );
+    expect(concurrentMatches.length).toBeLessThanOrEqual(1);
   });
 
   test('authentication recovery after persistence failure', async ({ page }) => {

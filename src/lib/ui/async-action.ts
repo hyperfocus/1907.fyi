@@ -1,3 +1,5 @@
+import type { OperationLock } from './operation-lock';
+
 export type AsyncButton = HTMLButtonElement | HTMLInputElement;
 
 export interface AsyncActionHandle {
@@ -8,13 +10,18 @@ export interface AsyncActionHandle {
 
 /**
  * Prevents duplicate submissions and shows immediate loading feedback on a button.
+ * When a shared OperationLock is provided, all locked actions compete for one gate.
  */
-export function createAsyncAction(button: AsyncButton, labels?: { busy?: string }): AsyncActionHandle {
-  let busy = false;
+export function createAsyncAction(
+  button: AsyncButton,
+  labels?: { busy?: string },
+  lock?: OperationLock,
+): AsyncActionHandle {
+  let localBusy = false;
   const idleLabel = button.textContent ?? (button instanceof HTMLInputElement ? button.value : '');
 
   const setBusy = (next: boolean, message?: string) => {
-    busy = next;
+    localBusy = next;
     button.disabled = next;
     button.setAttribute('aria-busy', next ? 'true' : 'false');
     button.classList.toggle('is-loading', next);
@@ -27,10 +34,20 @@ export function createAsyncAction(button: AsyncButton, labels?: { busy?: string 
 
   return {
     get busy() {
-      return busy;
+      return localBusy || Boolean(lock?.isBusy);
     },
     async run(work) {
-      if (busy || button.disabled) return undefined;
+      if (localBusy || button.disabled || lock?.isBusy) return undefined;
+      if (lock) {
+        return lock.run(async () => {
+          setBusy(true);
+          try {
+            return await work();
+          } finally {
+            setBusy(false);
+          }
+        });
+      }
       setBusy(true);
       try {
         return await work();
