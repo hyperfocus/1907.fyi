@@ -56,11 +56,13 @@ describe('shared membership meeting schedule', () => {
     const mark = read('src/components/MooseMark.astro');
     const home = read('src/pages/index.astro');
     expect(mark).toContain('aria-hidden="true"');
-    expect(mark).toContain('focusable="false"');
-    expect(mark).toContain('currentColor');
+    expect(mark).toContain('moose-outline-mask.png');
+    expect(mark).toContain('bg-current');
+    expect(mark).toContain('mask-image');
     expect(mark).not.toMatch(/animation|@keyframes|animate-/i);
     expect(home).toContain('<MooseMark');
     expect(home).toContain('text-navy-900');
     expect(home).toContain('dark:text-fog');
   });
 });
+

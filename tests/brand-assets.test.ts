@@ -34,6 +34,15 @@ function svgColors(file: string): string[] {
 }
 
 describe('approved brand files', () => {
+  it('keeps the extracted concept-board moose outline mask', () => {
+    for (const name of ['moose-outline-mask.png', 'moose-outline.png', 'moose-outline-fog.png']) {
+      expect(existsSync(path.join(publicDir, 'brand', name)), name).toBe(true);
+    }
+    const mark = readFileSync(path.join(root, 'src', 'components', 'MooseMark.astro'), 'utf8');
+    expect(mark).toContain('/brand/moose-outline-mask.png');
+    expect(mark).toContain('bg-current');
+  });
+
   it('keeps the supplied pine-and-river logos', () => {
     for (const name of ['logo-light.svg', 'logo-dark.svg', 'logo-navy.svg']) {
       const svg = readFileSync(path.join(publicDir, 'brand', name), 'utf8');

@@ -1,8 +1,8 @@
 ---
 /**
- * Left-facing outlined moose head for homepage composition.
- * Visual reference: left column of Lacey_Moose_Identity_Concept_Board —
- * mono-line bust, palmated open antlers, ear, drooping muzzle, open neck.
+ * Left-facing moose bust extracted from the upper-left panel of
+ * Lacey_Moose_Identity_Concept_Board. The PNG is a luminance mask;
+ * currentColor supplies navy / fog from the page theme.
  */
 interface Props {
   class?: string;
@@ -11,50 +11,8 @@ interface Props {
 const { class: className = '' } = Astro.props;
 ---
 
-<svg
-  class:list={['moose-mark', className]}
-  viewBox="0 0 200 210"
-  xmlns="http://www.w3.org/2000/svg"
-  fill="none"
+<span
+  class:list={['moose-mark inline-block shrink-0 bg-current', className]}
+  style="mask-image: url('/brand/moose-outline-mask.png'); mask-size: contain; mask-repeat: no-repeat; mask-position: center; -webkit-mask-image: url('/brand/moose-outline-mask.png'); -webkit-mask-size: contain; -webkit-mask-repeat: no-repeat; -webkit-mask-position: center;"
   aria-hidden="true"
-  focusable="false"
->
-  <g
-    stroke="currentColor"
-    stroke-width="6.5"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    fill="none"
-  >
-    <!-- Palmated antler: stem, broad palm, four open tips -->
-    <path
-      d="M100 78
-         C106 58 122 46 142 40
-         C156 36 170 30 184 20"
-    />
-    <path d="M142 40 C138 24 132 12 124 6" />
-    <path d="M156 36 C158 20 164 10 172 4" />
-    <path d="M170 30 C176 18 184 10 192 6" />
-    <path d="M122 48 C108 40 92 34 76 30" />
-    <path d="M92 34 C84 22 74 14 62 10" />
-    <!-- Pointed ear -->
-    <path d="M112 82 C120 70 134 68 140 78 C132 90 120 92 112 82" />
-    <!-- Head facing left with drooping muzzle -->
-    <path
-      d="M100 84
-         C84 88 66 98 52 114
-         C40 128 32 146 38 162
-         C42 174 56 182 72 180
-         C84 178 94 170 100 158
-         C108 170 122 178 138 176
-         C154 174 166 160 166 142
-         C166 120 154 100 136 90
-         C124 84 110 82 100 84"
-    />
-    <path d="M46 148 C40 158 44 168 56 172" />
-    <!-- Open neck: throat + nape -->
-    <path d="M100 158 C92 174 82 190 76 206" />
-    <path d="M138 176 C150 188 164 198 176 206" />
-  </g>
-  <path d="M76 132 H90" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" />
-</svg>
+></span>
