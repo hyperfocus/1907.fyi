@@ -1,6 +1,6 @@
 ---
-title: Privacy
-description: What 1907.fyi stores on your device, what optional Google sign-in stores, and how hosting logs fit in.
+title: Privacy Policy
+description: How 1907.fyi uses Google account information, manages volunteer records and handles privacy requests.
 section: about
 category: policy
 tags:
@@ -14,46 +14,39 @@ draft: false
 authority: site-editorial
 featured: false
 related:
+  - terms
   - corrections
   - editorial-standards
 ---
 
-1907.fyi is a reading site first. You can open educational pages, search, and published listings without creating an account.
+You can read articles, search, view the calendar and browse volunteer opportunities without signing in. 1907.fyi is an independent resource for members of Lacey Moose Lodge #1907. A website account does not verify Moose membership.
 
-Optional Google sign-in exists for write actions and the administrative portal. It is not a Moose International membership check, and this site must not become a lodge membership directory.
+## Google sign-in and your profile
 
-## Information this site does not collect by default
+When you choose Google sign-in, Google and Firebase Authentication identify your account. We store a user ID, email address, display name, profile photo URL when available, website role and creation and update times in Cloud Firestore. We use this information to recognize you, display your account, control access and connect you to your volunteer commitments. You and site administrators can view your profile.
 
-Browsing alone does not ask for your membership number, home address, or phone number. Do not send private member records, executive-session material, or allegations to the site or through public issue trackers.
+The site uses Google sign-in for identity. It does not request access to your Gmail messages, contacts or Google Calendar. We do not sell Google account data or use it for advertising.
 
-There are no advertising cookies and no analytics service in this version of the site.
+## Volunteer registrations
 
-## Optional account information
+When you register, we save your user ID, a copy of your display name, the opportunity, your registration status, timestamps and a reference to the change history. You can see your own commitments. Volunteer organizers and administrators can see rosters to coordinate the work. Public listings can show the number of filled places. Names and individual registrations stay private.
 
-If you choose **Sign in with Google**, Firebase Authentication stores the account identifiers Google provides for that sign-in (typically email address, display name, and photo URL). This site also keeps a minimal Firestore profile with your role on 1907.fyi. New accounts start as participating members with no elevated privileges.
+Cancelling releases your place and records the cancellation. It does not erase the registration history.
 
-Sign-out ends the browser session on this device. It does not delete cloud records.
+## Service providers and activity records
 
-Deleting a Firebase Authentication account and deleting the Firestore profile are **separate** operations. Removing one does not automatically remove the other. An administrator must delete each record deliberately when account removal is requested. Clearing site data on your device removes local session state only; it does not delete the Authentication account or the Firestore profile.
+We use Google Firebase for hosting, authentication and database storage. These services process information to operate and protect the site. Hosting logs may include your IP address, browser and requested page. See [Google’s Privacy Policy](https://policies.google.com/privacy).
 
-## Information stored on your device
+We record changes to calendar events, volunteer opportunities, registrations and announcements so authorized managers can review what changed and when. These records may include account IDs, actions, timestamps and change summaries. Access depends on the manager’s website role.
 
-**Theme.** If you choose a light, dark, or system color theme, that choice is saved in your browser’s local storage under the name `theme`. It stays on your device.
+## Your device
 
-**Install banner.** If you dismiss the install prompt, that choice is saved locally so the banner stays quiet for a while.
+Your browser can keep you signed in between visits. Sign out on shared devices. We save your theme choice and whether you dismissed the installation prompt. Public pages may be saved for offline reading. The service worker excludes account and administration pages. Search runs in your browser. We use no advertising cookies or third-party analytics.
 
-**Pages for offline reading.** If you use the installed site, or if your browser keeps a service worker, public pages you open can be saved on the device so they can open again without a connection. While you are online, the site asks the network for a fresh page first, so a saved copy is a fallback rather than the copy you keep seeing. Account and administrative pages are not kept in that cache.
+## Retention and your choices
 
-You can remove local data by clearing this site’s data in your browser, or by removing the home-screen icon and clearing the site.
+The site does not automatically expire profiles, volunteer registrations or change histories. Records can remain until separately removed. Signing out or clearing browser data only affects your device. You can also [remove the Google connection](https://myaccount.google.com/connections). Removing access does not erase information already stored by 1907.fyi.
 
-## Search
+To ask about your data, request a correction or request deletion, email [support@1907.fyi](mailto:support@1907.fyi) from the address you use to sign in. We may need to confirm account ownership. Never send a password, sign-in code or private lodge records. Keep personal information out of public issue trackers.
 
-Search runs in your browser against an index that is part of this website. The words you type are not sent to a separate search vendor by this site.
-
-## Hosting
-
-The public site is prepared for Firebase Hosting. A host can keep ordinary server logs, such as an IP address, the page requested, and the browser name, as part of running the network. This project does not add its own tracking on top of that. No hosting or Firebase service-account credentials are stored in the repository.
-
-## Corrections and privacy
-
-A correction request sent through the repository issue tracker is as public as that tracker. Do not put private member information in an issue. See [Corrections](/about/corrections/).
+Account removal requires separate handling of your Firebase sign-in account, profile and related records. We review volunteer commitments and change histories separately and explain what can be removed and what remains.

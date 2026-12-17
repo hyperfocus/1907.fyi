@@ -1,4 +1,5 @@
 ---
+import GoogleSignInNotice from '../../components/GoogleSignInNotice.astro';
 import PermissionMatrix from '../../components/PermissionMatrix.astro';
 import SectionLayout from '../../layouts/SectionLayout.astro';
 ---
@@ -22,6 +23,7 @@ import SectionLayout from '../../layouts/SectionLayout.astro';
         <button type="button" class="btn btn-primary" data-dash-sign-in hidden>Sign in with Google</button>
         <a class="btn btn-secondary" href="/volunteer/">Back to opportunities</a>
       </div>
+      <GoogleSignInNotice />
     </div>
 
     <div data-dash-ready hidden>

@@ -18,6 +18,7 @@ related:
   - how-we-label-information
   - corrections
   - privacy
+  - terms
 ---
 
 These standards apply to everything published on 1907.fyi.
