@@ -1,5 +1,5 @@
 import { capacitySummary, publicContact, remainingLabel, statusNote } from '../lib/coordination';
-import { isFirebaseConfigured } from '../lib/firebase/config';
+import { FIREBASE_USE_EMULATORS, isFirebaseConfigured } from '../lib/firebase/config';
 import { eventDetailHref } from '../lib/firebase/calendar-events';
 import { subscribeToAuthSession, signInWithGoogle, type AuthSession } from '../lib/firebase/session';
 import {
@@ -40,15 +40,24 @@ function originNote(origin: string): string {
   return ' · independent';
 }
 
-/** Prefer emulator test hooks when present so browser tests can simulate refresh failures. */
+/**
+ * Emulator-only refresh hooks for browser tests. Gated so production bundles DCE the
+ * `__1907TestAuth` marker (assert-firebase-build forbids shipping it).
+ */
 function readMyRegistration(opportunityId: string, uid: string): Promise<VolunteerRegistrationDoc | null> {
-  const hook = typeof window !== 'undefined' ? window.__1907TestAuth?.getMyRegistration : undefined;
-  return hook ? hook(opportunityId, uid) : getMyRegistration(opportunityId, uid);
+  if (FIREBASE_USE_EMULATORS) {
+    const hook = window.__1907TestAuth?.getMyRegistration;
+    if (hook) return hook(opportunityId, uid);
+  }
+  return getMyRegistration(opportunityId, uid);
 }
 
 function readOpportunity(opportunityId: string): Promise<VolunteerOpportunityDoc | null> {
-  const hook = typeof window !== 'undefined' ? window.__1907TestAuth?.getVolunteerOpportunity : undefined;
-  return hook ? hook(opportunityId) : getVolunteerOpportunity(opportunityId);
+  if (FIREBASE_USE_EMULATORS) {
+    const hook = window.__1907TestAuth?.getVolunteerOpportunity;
+    if (hook) return hook(opportunityId);
+  }
+  return getVolunteerOpportunity(opportunityId);
 }
 
 export async function initVolunteerOpportunityPage(root: HTMLElement) {

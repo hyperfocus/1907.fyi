@@ -7,6 +7,7 @@ import {
 } from '../lib/firebase/volunteer-opportunities';
 import { volunteerKinds } from '../lib/schemas';
 import { humanizeError } from '../lib/ui/errors';
+import { mergeById } from '../lib/volunteers/paging';
 import type { VolunteerOpportunityDoc } from '../lib/volunteers/types';
 import { capacityLine, h, isOpportunityOver, kindLabel, opportunityWhen, statusLabel } from './volunteer-ui';
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
@@ -53,15 +54,6 @@ function buildCard(item: VolunteerOpportunityDoc): HTMLElement {
   details.appendChild(detailsLink);
   article.appendChild(details);
   return article;
-}
-
-function mergeById(
-  existing: VolunteerOpportunityDoc[],
-  incoming: VolunteerOpportunityDoc[],
-): VolunteerOpportunityDoc[] {
-  const map = new Map(existing.map((item) => [item.id, item]));
-  for (const item of incoming) map.set(item.id, item);
-  return [...map.values()];
 }
 
 export async function initVolunteerBoard(root: HTMLElement) {

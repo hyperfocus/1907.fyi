@@ -8,34 +8,13 @@ import {
   opportunityDetailHref,
 } from '../lib/firebase/volunteer-opportunities';
 import { humanizeError } from '../lib/ui/errors';
+import { computeDashboardStats, type DashboardStats } from '../lib/volunteers/dashboard-stats';
+import { loadedRecordsStatsNote, mergeById } from '../lib/volunteers/paging';
 import type { VolunteerOpportunityDoc, VolunteerRegistrationDoc } from '../lib/volunteers/types';
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
-import { h, isOpportunityOver, opportunityWhen, setHidden, statusLabel } from './volunteer-ui';
+import { h, opportunityWhen, setHidden, statusLabel } from './volunteer-ui';
 
-export interface DashboardStats {
-  open: number;
-  filled: number;
-  upcoming: number;
-  requested: number;
-  confirmed: number;
-  remaining: number;
-}
-
-function computeStats(items: VolunteerOpportunityDoc[]): DashboardStats {
-  const stats: DashboardStats = { open: 0, filled: 0, upcoming: 0, requested: 0, confirmed: 0, remaining: 0 };
-  for (const item of items) {
-    if (item.status === 'open') stats.open += 1;
-    if (item.status === 'filled') stats.filled += 1;
-    const live = (item.status === 'open' || item.status === 'filled') && !isOpportunityOver(item);
-    if (live) {
-      stats.upcoming += 1;
-      stats.requested += item.volunteersRequested;
-      stats.confirmed += item.confirmedCount;
-      stats.remaining += Math.max(0, item.volunteersRequested - item.confirmedCount);
-    }
-  }
-  return stats;
-}
+export type { DashboardStats };
 
 async function fillRoster(cell: HTMLElement, opportunityId: string) {
   cell.replaceChildren(h('p', 'text-sm text-muted dark:text-mist', 'Loading roster…'));
@@ -104,6 +83,7 @@ function initVolunteerDashboard(root: HTMLElement) {
   const rows = root.querySelector('[data-dash-rows]');
   const empty = root.querySelector('[data-dash-empty]');
   const loadMoreButton = root.querySelector('[data-dash-load-more]');
+  const statsPartial = root.querySelector('[data-dash-stats-partial]');
 
   let items: VolunteerOpportunityDoc[] = [];
   let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
@@ -125,10 +105,15 @@ function initVolunteerDashboard(root: HTMLElement) {
   };
 
   const renderStats = (list: VolunteerOpportunityDoc[]) => {
-    const stats = computeStats(list);
+    const stats = computeDashboardStats(list);
     for (const key of Object.keys(stats) as Array<keyof DashboardStats>) {
       const node = root.querySelector(`[data-stat="${key}"]`);
       if (node) node.textContent = String(stats[key]);
+    }
+    const note = loadedRecordsStatsNote(list.length, hasMore);
+    if (statsPartial instanceof HTMLElement) {
+      statsPartial.textContent = note ?? '';
+      setHidden(statsPartial, !note);
     }
   };
 
@@ -206,12 +191,7 @@ function initVolunteerDashboard(root: HTMLElement) {
 
   const loadPage = async (append: boolean) => {
     const page = await listManagedVolunteerOpportunitiesPage(undefined, append ? cursor : null);
-    if (append) {
-      const seen = new Set(items.map((item) => item.id));
-      items = [...items, ...page.items.filter((item) => !seen.has(item.id))];
-    } else {
-      items = page.items;
-    }
+    items = append ? mergeById(items, page.items) : page.items;
     cursor = page.nextCursor;
     hasMore = Boolean(page.nextCursor);
     renderStats(items);

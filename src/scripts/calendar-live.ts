@@ -8,13 +8,17 @@ import { formatWhen, isUpcoming } from '../lib/dates';
 import { isFirebaseConfigured } from '../lib/firebase/config';
 import { listPublicCalendarEvents, publicOccurrencesFromEvents } from '../lib/firebase/calendar-events';
 import {
-  listPublicVolunteerOpportunities,
+  listUpcomingPublicVolunteerOpportunitiesPage,
   publicOccurrencesFromOpportunities,
 } from '../lib/firebase/volunteer-opportunities';
 import { remainingLabel } from '../lib/coordination';
 import { safeSourceHref } from '../lib/events/validate';
 import { eventCategories, type EventCategory } from '../lib/schemas';
 import { eventCategoryLabels } from '../lib/site';
+import { mergeById } from '../lib/volunteers/paging';
+import type { VolunteerOpportunityDoc } from '../lib/volunteers/types';
+import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
+import { humanizeError } from '../lib/ui/errors';
 
 function originLabel(origin?: string): string {
   if (origin === 'lodge-official') return 'Official lodge';
@@ -259,57 +263,118 @@ function renderCombined(root: HTMLElement, items: CalendarOccurrence[]) {
 
 export async function enhanceCalendarWithLiveEvents(root: HTMLElement) {
   const status = root.querySelector('[data-live-status]');
+  const loadMore = root.querySelector('[data-live-volunteers-more]');
   const staticItems = readStaticOccurrences(root);
 
-  const refresh = async () => {
-    let liveEvents: CalendarOccurrence[] = [];
-    let liveVolunteers: CalendarOccurrence[] = [];
-    if (isFirebaseConfigured()) {
-      if (status instanceof HTMLElement) status.textContent = 'Loading published lodge events and volunteer opportunities…';
-      const failures: string[] = [];
-      const [eventsResult, volunteersResult] = await Promise.allSettled([
-        listPublicCalendarEvents(),
-        listPublicVolunteerOpportunities(),
-      ]);
-      if (eventsResult.status === 'fulfilled') {
-        liveEvents = publicOccurrencesFromEvents(eventsResult.value);
+  let liveEvents: CalendarOccurrence[] = [];
+  let volunteerDocs: VolunteerOpportunityDoc[] = [];
+  let volunteerCursor: QueryDocumentSnapshot<DocumentData> | null = null;
+  let volunteerHasMore = false;
+  let volunteerFailure: string | null = null;
+  let eventFailure: string | null = null;
+
+  const setLoadMoreVisible = (visible: boolean) => {
+    if (!(loadMore instanceof HTMLButtonElement)) return;
+    loadMore.hidden = !visible;
+    loadMore.disabled = !visible;
+    loadMore.textContent = 'Load more volunteer opportunities';
+  };
+
+  const paint = () => {
+    const liveVolunteers = publicOccurrencesFromOpportunities(volunteerDocs);
+    const failures = [eventFailure, volunteerFailure].filter(Boolean) as string[];
+    if (status instanceof HTMLElement) {
+      if (!isFirebaseConfigured()) {
+        status.textContent = 'Live lodge events load when Firebase is configured for this build.';
+      } else if (failures.length) {
+        status.textContent = failures.join(' ');
       } else {
-        failures.push(
-          eventsResult.reason instanceof Error ? eventsResult.reason.message : 'Could not load live calendar events.',
-        );
-      }
-      if (volunteersResult.status === 'fulfilled') {
-        liveVolunteers = publicOccurrencesFromOpportunities(volunteersResult.value);
-      } else {
-        failures.push(
-          volunteersResult.reason instanceof Error
-            ? volunteersResult.reason.message
-            : 'Could not load live volunteer opportunities.',
-        );
-      }
-      if (status instanceof HTMLElement) {
         const total = liveEvents.length + liveVolunteers.length;
-        if (failures.length) {
-          status.textContent = failures.join(' ');
-        } else {
-          status.textContent =
-            total === 0
-              ? 'No published Firestore events or volunteer opportunities yet. Demonstration Markdown listings still appear when present.'
-              : `Loaded ${total} live occurrence${total === 1 ? '' : 's'} from Firestore (${liveEvents.length} event${liveEvents.length === 1 ? '' : 's'}, ${liveVolunteers.length} volunteer). Drafts stay private.`;
-        }
+        const moreNote = volunteerHasMore
+          ? ` More volunteer opportunities are available — use Load more.`
+          : '';
+        status.textContent =
+          total === 0
+            ? 'No published Firestore events or volunteer opportunities yet. Demonstration Markdown listings still appear when present.'
+            : `Loaded ${total} live occurrence${total === 1 ? '' : 's'} from Firestore (${liveEvents.length} event${liveEvents.length === 1 ? '' : 's'}, ${liveVolunteers.length} volunteer). Drafts stay private.${moreNote}`;
       }
-    } else if (status instanceof HTMLElement) {
-      status.textContent = 'Live lodge events load when Firebase is configured for this build.';
+    }
+    setLoadMoreVisible(isFirebaseConfigured() && volunteerHasMore && !volunteerFailure);
+    renderCombined(root, sortOccurrences([...staticItems, ...liveEvents, ...liveVolunteers]));
+  };
+
+  const loadVolunteerPage = async (append: boolean) => {
+    const page = await listUpcomingPublicVolunteerOpportunitiesPage(
+      undefined,
+      append ? volunteerCursor : null,
+    );
+    volunteerDocs = append ? mergeById(volunteerDocs, page.items) : page.items;
+    volunteerCursor = page.nextCursor;
+    volunteerHasMore = Boolean(page.nextCursor);
+    volunteerFailure = null;
+  };
+
+  const refresh = async () => {
+    liveEvents = [];
+    volunteerDocs = [];
+    volunteerCursor = null;
+    volunteerHasMore = false;
+    volunteerFailure = null;
+    eventFailure = null;
+
+    if (!isFirebaseConfigured()) {
+      paint();
+      return;
     }
 
-    const combined = sortOccurrences([...staticItems, ...liveEvents, ...liveVolunteers]);
-    renderCombined(root, combined);
+    if (status instanceof HTMLElement) {
+      status.textContent = 'Loading published lodge events and volunteer opportunities…';
+    }
+    setLoadMoreVisible(false);
+
+    const [eventsResult, volunteersResult] = await Promise.allSettled([
+      listPublicCalendarEvents(),
+      loadVolunteerPage(false),
+    ]);
+    if (eventsResult.status === 'fulfilled') {
+      liveEvents = publicOccurrencesFromEvents(eventsResult.value);
+    } else {
+      eventFailure =
+        eventsResult.reason instanceof Error
+          ? eventsResult.reason.message
+          : 'Could not load live calendar events.';
+    }
+    if (volunteersResult.status === 'rejected') {
+      volunteerFailure =
+        volunteersResult.reason instanceof Error
+          ? humanizeError(volunteersResult.reason)
+          : 'Could not load live volunteer opportunities.';
+    }
+    paint();
   };
+
+  if (loadMore instanceof HTMLButtonElement) {
+    loadMore.addEventListener('click', () => {
+      if (!volunteerHasMore) return;
+      loadMore.disabled = true;
+      loadMore.textContent = 'Loading…';
+      void loadVolunteerPage(true)
+        .then(() => paint())
+        .catch((error: unknown) => {
+          volunteerFailure = `Could not load more volunteer opportunities (${humanizeError(error)}).`;
+          paint();
+          if (loadMore instanceof HTMLButtonElement) {
+            loadMore.disabled = false;
+            loadMore.textContent = 'Load more volunteer opportunities';
+          }
+        });
+    });
+  }
 
   await refresh();
   for (const filter of root.querySelectorAll('[data-category-filter]')) {
     filter.addEventListener('change', () => {
-      void refresh();
+      paint();
     });
   }
 }

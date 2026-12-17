@@ -226,8 +226,9 @@ export async function listPastPublicVolunteerOpportunitiesPage(
 }
 
 /**
- * First page of upcoming public opportunities (calendar merge).
- * Boards that can exceed one page should use the page helpers + Load More.
+ * First page of upcoming public opportunities only.
+ * Calendar, agenda, and boards must use listUpcomingPublicVolunteerOpportunitiesPage
+ * (and past-page helpers) with Load More / cursor pagination — never assume one page is complete.
  */
 export async function listPublicVolunteerOpportunities(): Promise<VolunteerOpportunityDoc[]> {
   const page = await listUpcomingPublicVolunteerOpportunitiesPage();
