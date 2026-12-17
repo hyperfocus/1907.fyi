@@ -38,6 +38,11 @@ on:
         type: string
         required: false
         default: ''
+      firebase_vapid_key:
+        description: Public Web Push VAPID key (repository variable PUBLIC_FIREBASE_VAPID_KEY; never the private key)
+        type: string
+        required: false
+        default: ''
 
 jobs:
   verify:
@@ -51,6 +56,7 @@ jobs:
       PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ inputs.firebase_storage_bucket }}
       PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ inputs.firebase_messaging_sender_id }}
       PUBLIC_FIREBASE_APP_ID: ${{ inputs.firebase_app_id }}
+      PUBLIC_FIREBASE_VAPID_KEY: ${{ inputs.firebase_vapid_key }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -82,6 +88,15 @@ jobs:
       - name: Test
         run: npm test
 
+      - name: Test notification processor
+        # Unit tests only. No Google credentials, no Cloud Run deploy, no preview sends.
+        working-directory: services/notifications
+        run: npm ci && npm test
+
+      - name: Build notification container without pushing
+        # Proves the Dockerfile still builds on every PR. No Artifact Registry auth, no push, no deploy.
+        run: docker build -t "notifications-pr-verify:${GITHUB_SHA}" services/notifications
+
       - name: Emulator rules tests
         run: npm run test:rules
 
@@ -96,6 +111,7 @@ jobs:
           PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ inputs.firebase_storage_bucket || 'fyi-7fa4a.appspot.com' }}
           PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ inputs.firebase_messaging_sender_id || '999' }}
           PUBLIC_FIREBASE_APP_ID: ${{ inputs.firebase_app_id || '1:999:web:prod' }}
+          PUBLIC_FIREBASE_VAPID_KEY: ${{ inputs.firebase_vapid_key || 'ci-placeholder-vapid-public-key' }}
           PUBLIC_FIREBASE_USE_EMULATORS: 'false'
 
       - name: Build and assert unconfigured production output
@@ -109,6 +125,7 @@ jobs:
           PUBLIC_FIREBASE_STORAGE_BUCKET: ''
           PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ''
           PUBLIC_FIREBASE_APP_ID: ''
+          PUBLIC_FIREBASE_VAPID_KEY: ''
           PUBLIC_FIREBASE_USE_EMULATORS: ''
 
       - name: Build and assert configured production output
@@ -123,7 +140,9 @@ jobs:
             export PUBLIC_FIREBASE_STORAGE_BUCKET='demo-1907-fyi.appspot.com'
             export PUBLIC_FIREBASE_MESSAGING_SENDER_ID='1234567890'
             export PUBLIC_FIREBASE_APP_ID='1:1234567890:web:ciabcdef'
+            export PUBLIC_FIREBASE_VAPID_KEY='ci-placeholder-vapid-public-key'
           fi
+          # Public VAPID key only. Never export or require a private Web Push key.
           unset PUBLIC_FIREBASE_USE_EMULATORS || true
           npm run build
           node scripts/assert-firebase-build.mjs --mode configured

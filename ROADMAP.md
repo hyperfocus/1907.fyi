@@ -19,7 +19,7 @@ The public site is a foundation: navigation, publishing rules, search, and an in
 - Review the site with members, including on a phone, and adjust language that is still too abstract.
 - Add one-page printable guides after the underlying rules are verified.
 - Upgrade Node.js and Astro together when the local and CI environments meet Astro’s newer engine requirement. Astro is pinned to 7.3.8 so the site builds on Node 22.12 through 22.21.
-- Finish classic Firebase Hosting go-live for project and site `fyi-7fa4a`. Follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): configure Workload Identity Federation, enable Auth and Firestore, grant least-privilege Firestore deploy roles after approval, set public web config build secrets, then let merges to `main` deploy. Attach `https://1907.fyi` in the Firebase console. Do not store service-account keys in the repository. Stay on Spark unless quotas force a documented Blaze upgrade.
+- Finish classic Firebase Hosting go-live for project and site `fyi-7fa4a`. Follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): configure Workload Identity Federation, enable Auth and Firestore, grant least-privilege Firestore deploy roles after approval, set public web config build secrets, then let merges to `main` deploy. Attach `https://1907.fyi` in the Firebase console. Do not store service-account keys in the repository. Blaze is approved for the notification services in [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md). Hosting may keep its existing deploy path. Scott still approves provisioning.
 
 ## Planned increments
 
@@ -31,9 +31,10 @@ The public site is a foundation: navigation, publishing rules, search, and an in
 4. **Protected `/admin`** — role-aware navigation. Calendar, volunteer, announcement, and website-account role management are live. Administrator elevation remains bootstrap-only. Unauthenticated visitors are refused in the UI; data access is refused by security rules.
 5. **PWA install banner** — branded, dismissible; native Android prompt and iOS instructions; suppressed when already installed.
 6. **Calendar and event management** — Firestore `calendarEvents` and append-only `calendarEventAudits`; public calendar merges live published/cancelled events with labeled demonstration Markdown; `/admin/calendar/` create/edit/preview/publish/cancel/archive with America/New_York recurrence; separate production Firestore deploy job; emulator rule and browser coverage.
-7. **Volunteer management and member registration** — Firestore `volunteerOpportunities`, per-user `registrations/{uid}`, private metadata, and append-only `volunteerAudits`; public board and shareable detail URLs; authenticated sign-up/cancel with atomic capacity; organizer dashboard and private rosters; calendar merge of published opportunities; demonstration Markdown stays labeled and never writes commitments. Hours, waitlists, recurring per-occurrence registration, and notifications remain deferred.
-8. **Operational announcements** — Firestore `announcements`, private metadata, and append-only `announcementAudits`; `/admin/announcements/` for administrators only, with preview, scheduling, pinning, publish/unpublish/archive, and an election-content warning; live notices merge into `/updates/` by category and pinned notices appear on the homepage. Visibility is decided at read time from `publishAt`/`expiresAt` because Spark has no scheduler (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
+7. **Volunteer management and member registration** — Firestore `volunteerOpportunities`, per-user `registrations/{uid}`, private metadata, and append-only `volunteerAudits`; public board and shareable detail URLs; authenticated sign-up/cancel with atomic capacity; organizer dashboard and private rosters; calendar merge of published opportunities; demonstration Markdown stays labeled and never writes commitments. Hours, waitlists, and recurring per-occurrence registration remain deferred.
+8. **Operational announcements** — Firestore `announcements`, private metadata, and append-only `announcementAudits`; `/admin/announcements/` for administrators only, with preview, scheduling, pinning, publish/unpublish/archive, and an election-content warning; live notices merge into `/updates/` by category and pinned notices appear on the homepage. Visibility is decided at read time from `publishAt`/`expiresAt`. The notification scheduler does not rewrite announcement status (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
 9. **My 1907 personal dashboard** — `/account/` shows a signed-in dashboard with commitments, upcoming events, pinned updates, role-aware quick actions, and private `users/{uid}/savedItems` bookmarks for articles, events, opportunities, and announcements. Public browsing and Google sign-in remain available without requiring authentication to read the site.
+10. **Notifications** — Optional inbox reminders and browser push. Members set preferences, quiet hours, and push opt-in on My 1907. A Cloud Run reconciler creates `reminderWork` from registrations and saved calendar items; clients cannot create jobs. Cloud Scheduler in `us-central1` ticks the worker. FCM reuses `public/sw.js` at `CACHE_VERSION` v4. Election-pattern copy is suppressed. Blaze is active; Firestore is nam5. Provisioning and production deploy stay behind Scott’s approval and the gates in [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md). Preview must not deploy this stack or send real notifications.
 
 ### Still ahead
 
@@ -46,7 +47,7 @@ Confirmed counts and rosters stay out of the repository. Demonstration listings 
 Surfaces that wait on later increments:
 
 - Member-submitted volunteer requests and moderator approval
-- Reminders and attendance tracking
+- Attendance tracking
 - Volunteer hour tracking
 - Waitlists and recurring volunteer shifts with independent capacity
 Sharing a page and downloading ICS files already work because they do not store a commitment. The lodge ICS feed should stay limited to verified dates. Facebook integration stays out until a dedicated increment.
@@ -62,7 +63,7 @@ Verified educational articles, meeting explainers, resource descriptions, and si
 - Enforce authorization in Firestore security rules, not merely by hiding controls.
 - Do not cache `/account/`, `/admin/`, credentials, or private records through the service worker.
 - No permanent service-account key files. Prefer Application Default Credentials or Workload Identity Federation.
-- Remain on Spark unless a documented quota or product requirement mandates Blaze.
+- Blaze is approved for the documented notification services (FCM, Cloud Run, Cloud Scheduler, Firestore, Artifact Registry). Do not enable other paid products. Hosting may keep its existing path.
 - Enable calendar, volunteer, and announcement persistence independently of each other.
 
 ## Out of scope until a dedicated increment says otherwise
@@ -71,8 +72,7 @@ Verified educational articles, meeting explainers, resource descriptions, and si
 - Comment threads or voting
 - Analytics
 - Reproducing copyrighted manuals
-- Push notifications
 - Self-service privilege elevation
 - Facebook event integration
 - Seeding production calendar events, volunteer opportunities, or announcements from the repository
-- Scheduled jobs or Cloud Functions that rewrite announcement status (visibility stays a read-time check on Spark)
+- Scheduled jobs that rewrite announcement status (visibility stays a read-time check; the notification scheduler does not publish or expire announcements)

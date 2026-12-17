@@ -1,6 +1,10 @@
 # Deployment
 
-1907.fyi is a static site. Production hosting is classic Firebase Hosting, not Firebase App Hosting. There is no `apphosting.yaml`, no Cloud Run service, and no server runtime.
+1907.fyi is a static site. Production hosting is classic Firebase Hosting, not Firebase App Hosting. There is no `apphosting.yaml`. Pages are not served by Cloud Run.
+
+Scott approved the Firebase **Blaze** plan for notification delivery on project `fyi-7fa4a`. Blaze is active, Firestore is in `nam5`, and the required notification APIs are enabled. That approval covers Firebase Cloud Messaging, Cloud Run, Cloud Scheduler, Firestore, Artifact Registry, and the existing GitHub Actions Workload Identity Federation. Cloud Run, Scheduler, and Artifact Registry use **us-central1**. Hosting may still use the classic Hosting path in this document. Notification architecture, cost, IAM, and provisioning steps are in [NOTIFICATIONS.md](NOTIFICATIONS.md). Scott retains approval for every remaining provisioning step (service accounts, WIF, Cloud Run deploy). Automated contributors must not run `scripts/setup-notifications-wif.ps1` or deploy the notification service.
+
+Public Web Push uses repository variable `PUBLIC_FIREBASE_VAPID_KEY` (public key only). CI forwards it into verify and Hosting builds. Never store or export the private VAPID key.
 
 The production domain is `https://1907.fyi`. The Firebase project ID and Hosting site ID are both `fyi-7fa4a` (project number `314903008502`). Those identifiers are recorded in `.firebaserc` and `firebase.json`. This repository does not create cloud resources, change DNS, or run `firebase deploy` from an automated contributor session.
 
@@ -56,6 +60,10 @@ The workflow does not merge pull requests.
 
 Automatic production Firestore deploys run only from `firebase-hosting.yml` (before Hosting) via reusable `.github/workflows/deploy-firestore.yml`. `.github/workflows/firebase-firestore.yml` is `workflow_dispatch` only (manual rules/indexes deploy with emulator tests). It never runs on `push` or pull requests.
 
+### Notification deploy workflow
+
+`.github/workflows/firebase-notifications.yml` is separate from Hosting. It has no `pull_request` trigger. A pull request preview must not deploy Cloud Run or send real notifications. Cloud Run deploy runs only on `main`, only when `NOTIFICATIONS_PRODUCTION_DEPLOY` is the string `true`, and only when the notifications Workload Identity variables are set. A push to `main` also requires `NOTIFICATIONS_DEPLOY_ENABLED=true`. Scott sets those gates. The procedure is in [NOTIFICATIONS.md](NOTIFICATIONS.md).
+
 ### Separate Hosting and Firestore deploy identities (trust boundary)
 
 Preview Hosting credentials must not be able to change production Firestore rules. The setup script prepares two service accounts and two Workload Identity Pools (still one GCP project):
@@ -84,7 +92,7 @@ Do **not** run these steps from an automated contributor session without explici
 1. Firebase project `fyi-7fa4a` (number `314903008502`) exists with classic Hosting site `fyi-7fa4a`.
 2. Local `gcloud` is authenticated with permission to administer that project.
 3. Local `gh` is authenticated with admin access to `hyperfocus/1907.fyi` (unless you will set GitHub variables by hand).
-4. Preview channels are a Firebase Hosting feature and do **not** require upgrading to Blaze by themselves ([manage hosting resources](https://firebase.google.com/docs/hosting/manage-hosting-resources), [test/preview/deploy](https://firebase.google.com/docs/hosting/test-preview-deploy)). Stay on Spark unless Hosting storage or transfer exceeds the no-cost quotas described in [Hosting usage and pricing](https://firebase.google.com/docs/hosting/usage-quotas-pricing).
+4. Preview channels are a Firebase Hosting feature and do **not** require Blaze by themselves ([manage hosting resources](https://firebase.google.com/docs/hosting/manage-hosting-resources), [test/preview/deploy](https://firebase.google.com/docs/hosting/test-preview-deploy)). Blaze is already approved for the notification services in [NOTIFICATIONS.md](NOTIFICATIONS.md). Do not enable extra products for Hosting. Hosting storage and transfer still follow [Hosting usage and pricing](https://firebase.google.com/docs/hosting/usage-quotas-pricing).
 
 ### Dry run
 
@@ -128,7 +136,7 @@ Use `-SkipGitHubVariables` if you will set the GitHub variables yourself.
 
 ## Authentication and Firestore (requires approval)
 
-Do **not** enable these products or deploy rules from an automated contributor session without explicit approval. Stay on the Spark plan unless a documented quota or product requirement mandates Blaze.
+Do **not** enable these products or deploy rules from an automated contributor session without explicit approval. Blaze is approved for the notification stack in [NOTIFICATIONS.md](NOTIFICATIONS.md). That approval does not add products to this Hosting and Firestore checklist. Scott still approves each provisioning step.
 
 ### Exact Firebase console prerequisites
 

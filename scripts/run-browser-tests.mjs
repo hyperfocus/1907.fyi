@@ -65,4 +65,5 @@ function assertEmulatorBuildArtifact() {
 
 run('npm', ['run', 'build']);
 assertEmulatorBuildArtifact();
-run('npx', ['playwright', 'test']);
+const playwrightArgs = ['playwright', 'test', ...process.argv.slice(2)];
+run('npx', playwrightArgs);

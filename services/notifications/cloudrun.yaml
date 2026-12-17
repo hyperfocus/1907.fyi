@@ -1,0 +1,43 @@
+# Cloud Run service shape for the notification processor.
+# Region: us-central1 (Firestore is nam5). Request-based billing: CPU only during requests.
+# Do not set CPU always-allocated (that is --no-cpu-throttling / instance-based billing).
+# Min instances stay 0. Preview and pull requests must not deploy this service.
+# CI flags in .github/workflows/firebase-notifications.yml must match these limits.
+# See docs/NOTIFICATIONS.md.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: notifications
+  labels:
+    app: notifications
+  annotations:
+    # Cloud Scheduler is not on the project VPC, so ingress is all.
+    # IAM still requires the scheduler service account (no allUsers).
+    run.googleapis.com/ingress: all
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "2"
+        # Request-based billing. "false" would keep CPU allocated and can exceed the budget.
+        run.googleapis.com/cpu-throttling: "true"
+    spec:
+      containerConcurrency: 4
+      timeoutSeconds: 60
+      serviceAccountName: notifications-runtime@fyi-7fa4a.iam.gserviceaccount.com
+      containers:
+        - image: us-central1-docker.pkg.dev/fyi-7fa4a/notifications/processor:latest
+          ports:
+            - name: http1
+              containerPort: 8080
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          env:
+            - name: REGION
+              value: us-central1
+            # Safe default. Scott sets NOTIFICATIONS_DRY_RUN=false only after a reviewed tick.
+            - name: NOTIFICATIONS_DRY_RUN
+              value: "true"

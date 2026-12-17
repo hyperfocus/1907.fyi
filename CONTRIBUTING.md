@@ -70,13 +70,17 @@ Dates in front matter are calendar dates, not timestamps. Quote them: `"2026-12-
 
 `/account/` is the personal My 1907 dashboard for signed-in members. Bookmarks live in `users/{uid}/savedItems` and must stay owner-private. Do not cache dashboard data in the service worker. Do not treat the first page of registrations (ordered by `updatedAt`) as a complete chronological schedule—disclose partial results and link to `/volunteer/mine/`.
 
+### Notifications
+
+Optional inbox reminders and browser push are processed by `services/notifications` on Cloud Run. Browser clients cannot create `reminderWork`. Preview and pull-request workflows must not deploy that service or send real notifications. Election-pattern notice text is suppressed. Quiet hours use Eastern Time. See [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md). Do not run `scripts/setup-notifications-wif.ps1` or deploy Cloud Run without Scott’s approval. Blaze is approved for that documented stack only.
+
 ### Live announcements (administrators)
 
 Short-lived operational notices are managed in Firestore at `/admin/announcements/` by administrators only. They are not Markdown files and are not reviewed through pull requests, so the same rules apply at the form:
 
 - Save as a draft first. Publish only after the notice is verified and has a `verifiedDate`. An official lodge announcement needs an `https` source URL.
 - No election content. The form shows the election editorial policy and warns on likely election wording; do not publish past that warning.
-- Leave “Publish at” blank to publish immediately, or set a future time (America/New_York) to schedule. Leave “Expires at” blank for no expiration. Nothing runs on a schedule: a notice appears and disappears because readers’ queries compare those times, so it can take a few seconds to show up in lists and leaves lists about a minute before it expires.
+- Leave “Publish at” blank to publish immediately, or set a future time (America/New_York) to schedule. Leave “Expires at” blank for no expiration. Announcement visibility is still decided when someone reads the notice. The notification scheduler does not publish, unpublish, or rewrite announcement status. A notice can take a few seconds to show up in lists and leaves lists about a minute before it expires.
 - Unpublish or archive instead of deleting. Every change is recorded in an append-only audit.
 - Lasting member updates still belong in `src/content/announcements/`.
 
@@ -92,6 +96,7 @@ npm run test:rules
 npm run test:browser
 npm run build
 npm run test:links
+npm ci --prefix services/notifications && npm test --prefix services/notifications
 ```
 
 `npm run test:rules` and `npm run test:browser` need Java for the Firestore emulator. Browser tests also need Playwright Chromium (`npx playwright install chromium`). GitHub Actions runs the same steps on pull requests.

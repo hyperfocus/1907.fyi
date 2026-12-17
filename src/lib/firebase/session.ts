@@ -78,6 +78,8 @@ const unconfiguredSession = (): AuthSession => ({
 let currentSession: AuthSession = unconfiguredSession();
 let bootstrapped = false;
 let bootstrapPromise: Promise<void> | null = null;
+/** Last uid that may still own this browser's FCM device registration. */
+let pushDeviceUid: string | null = null;
 /**
  * Invalidates in-flight bootstrapAuthListener work when retryAuthInitialization
  * starts a new attempt. Without this, an earlier startup that is still awaiting
@@ -234,7 +236,19 @@ async function bootstrapAuthListener(epoch: number): Promise<void> {
   unsubscribeAuth = onAuthStateChanged(auth, (user) => {
     const generation = ++authGeneration;
     stopProfileListener();
+    const previousPushUid = pushDeviceUid;
     if (!user) {
+      pushDeviceUid = null;
+      // Cross-tab / external sign-out: drop the stale memory mirror and re-read
+      // durable auth. Do not clear IndexedDB here — another tab may already hold
+      // a newer enrollment.
+      void import('./push-delivery-auth')
+        .then(({ discardPushDeliveryAuthMemory, refreshPushDeliveryAuthFromDurable }) => {
+          if (generation !== authGeneration) return;
+          discardPushDeliveryAuthMemory();
+          return refreshPushDeliveryAuthFromDurable();
+        })
+        .catch(() => undefined);
       emit({
         user: null,
         profile: null,
@@ -245,6 +259,25 @@ async function bootstrapAuthListener(epoch: number): Promise<void> {
       });
       return;
     }
+    void import('./notification-session')
+      .then(async ({ beginDetachCurrentDeviceFromAccount, flushPendingPushDetach }) => {
+        if (generation !== authGeneration) return;
+        await flushPendingPushDetach();
+        if (generation !== authGeneration) return;
+        if (previousPushUid && previousPushUid !== user.uid) {
+          // Do not await network cleanup on account switch; UI must clear immediately.
+          beginDetachCurrentDeviceFromAccount(previousPushUid);
+        }
+      })
+      .catch(() => undefined);
+    // Account present: resync delivery auth from durable store (may be empty until enroll).
+    void import('./push-delivery-auth')
+      .then(({ refreshPushDeliveryAuthFromDurable }) => {
+        if (generation !== authGeneration) return;
+        return refreshPushDeliveryAuthFromDurable();
+      })
+      .catch(() => undefined);
+    pushDeviceUid = user.uid;
     emit({
       user,
       profile: null,
@@ -342,8 +375,19 @@ export async function signInWithEmulatorGoogle(email: string, displayName = 'Tes
 
 export async function signOutCurrentUser(): Promise<void> {
   const auth = getFirebaseAuth();
+  const previousUid = auth?.currentUser?.uid ?? currentSession?.user?.uid ?? null;
   authGeneration += 1;
+  pushDeviceUid = null;
   stopProfileListener();
+  // Persist pending push detach synchronously, then sign out immediately.
+  // Network cleanup must not block logout while offline.
+  let cleanup: Promise<void> = Promise.resolve();
+  try {
+    const { beginDetachCurrentDeviceFromAccount } = await import('./notification-session');
+    cleanup = beginDetachCurrentDeviceFromAccount(previousUid).cleanup;
+  } catch {
+    // Continue signing out even if detach bootstrap fails.
+  }
   if (!auth) {
     emit({
       user: null,
@@ -353,6 +397,7 @@ export async function signOutCurrentUser(): Promise<void> {
       status: 'ready',
       error: null,
     });
+    void cleanup.catch(() => undefined);
     return;
   }
   await signOut(auth);
@@ -364,6 +409,7 @@ export async function signOutCurrentUser(): Promise<void> {
     status: 'ready',
     error: null,
   });
+  void cleanup.catch(() => undefined);
 }
 
 /** Reload the signed-in profile (for role changes applied out-of-band). */

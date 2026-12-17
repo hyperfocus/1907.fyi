@@ -21,8 +21,8 @@ test.describe('privacy and terms (signed out)', () => {
     await expect(page.locator('a[href="https://policies.google.com/privacy"]')).toBeVisible();
 
     await expectPolicyPage(page, '/about/terms/', 'Terms of Service');
-    await expect(page.locator('.prose a[href="/about/privacy/"]')).toBeVisible();
-    await expect(page.locator('.prose a[href="/about/editorial-standards/"]')).toBeVisible();
+    await expect(page.locator('.prose a[href="/about/privacy/"]').first()).toBeVisible();
+    await expect(page.locator('.prose a[href="/about/editorial-standards/"]').first()).toBeVisible();
 
     await page.goto('/');
     const homeIntro = page.locator('#main > section').first();

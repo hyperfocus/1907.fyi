@@ -1,0 +1,164 @@
+name: Firebase Notifications
+
+# Production Cloud Run deploy for services/notifications only.
+# There is no pull_request trigger. Hosting preview must never run this workflow,
+# impersonate the notifications deploy service account, or send real notifications.
+#
+# Scott must set repository variable NOTIFICATIONS_PRODUCTION_DEPLOY to the string
+# true before any image push or Cloud Run deploy. A push to main also requires
+# NOTIFICATIONS_DEPLOY_ENABLED=true. workflow_dispatch on main does not read
+# NOTIFICATIONS_DEPLOY_ENABLED, and it still requires the production gate.
+#
+# Unset NOTIFICATIONS_DRY_RUN deploys with dry run on. CI sets the kill switch
+# environment variable only when NOTIFICATIONS_KILL_SWITCH is true, and never
+# clears it.
+#
+# See docs/NOTIFICATIONS.md. Do not run scripts/setup-notifications-wif.ps1 from CI.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+# Deny all scopes by default; each job grants the minimum it needs.
+permissions: {}
+
+env:
+  FIREBASE_PROJECT_ID: fyi-7fa4a
+  NOTIFICATIONS_REGION: us-central1
+  NOTIFICATIONS_SERVICE: notifications
+  NOTIFICATIONS_REPOSITORY: notifications
+  IMAGE_REPOSITORY: us-central1-docker.pkg.dev/fyi-7fa4a/notifications/processor
+
+jobs:
+  test:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: services/notifications/package-lock.json
+
+      - name: Test notification processor
+        working-directory: services/notifications
+        run: npm ci && npm test
+
+  # Proves the container builds. Does not authenticate and does not push.
+  image:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build container without pushing
+        run: docker build -t "${IMAGE_REPOSITORY}:${GITHUB_SHA}" services/notifications
+
+  deploy:
+    needs: image
+    if: >
+      github.event_name != 'pull_request' &&
+      github.ref == 'refs/heads/main' &&
+      vars.NOTIFICATIONS_PRODUCTION_DEPLOY == 'true' &&
+      vars.GCP_NOTIFICATIONS_WORKLOAD_IDENTITY_PROVIDER != '' &&
+      vars.NOTIFICATIONS_DEPLOY_SERVICE_ACCOUNT != '' &&
+      vars.NOTIFICATIONS_RUNTIME_SERVICE_ACCOUNT != '' &&
+      vars.NOTIFICATIONS_SCHEDULER_SERVICE_ACCOUNT != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'push' && vars.NOTIFICATIONS_DEPLOY_ENABLED == 'true'))
+    runs-on: ubuntu-latest
+    concurrency:
+      group: firebase-notifications-live
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ env.FIREBASE_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_NOTIFICATIONS_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.NOTIFICATIONS_DEPLOY_SERVICE_ACCOUNT }}
+          create_credentials_file: true
+          export_environment_variables: true
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.FIREBASE_PROJECT_ID }}
+
+      - name: Build and push container
+        id: image
+        run: |
+          set -euo pipefail
+          IMAGE="${IMAGE_REPOSITORY}:${GITHUB_SHA}"
+          docker build -t "${IMAGE}" services/notifications
+          gcloud auth configure-docker "${NOTIFICATIONS_REGION}-docker.pkg.dev" --quiet
+          docker push "${IMAGE}"
+          echo "image=${IMAGE}" >> "${GITHUB_OUTPUT}"
+
+      - name: Deploy Cloud Run
+        env:
+          NOTIFICATIONS_DRY_RUN: ${{ vars.NOTIFICATIONS_DRY_RUN }}
+          NOTIFICATIONS_KILL_SWITCH: ${{ vars.NOTIFICATIONS_KILL_SWITCH }}
+          NOTIFICATIONS_RUNTIME_SERVICE_ACCOUNT: ${{ vars.NOTIFICATIONS_RUNTIME_SERVICE_ACCOUNT }}
+          NOTIFICATIONS_SCHEDULER_SERVICE_ACCOUNT: ${{ vars.NOTIFICATIONS_SCHEDULER_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          DRY="${NOTIFICATIONS_DRY_RUN:-true}"
+          if [ "${DRY}" != "true" ] && [ "${DRY}" != "false" ]; then
+            echo "NOTIFICATIONS_DRY_RUN must be true or false. Unset means true."
+            exit 1
+          fi
+          # Do not pass KILL_SWITCH=false. CI must not clear an emergency stop.
+          ENV_VARS="REGION=${NOTIFICATIONS_REGION},NOTIFICATIONS_DRY_RUN=${DRY}"
+          if [ "${NOTIFICATIONS_KILL_SWITCH:-}" = "true" ]; then
+            ENV_VARS="${ENV_VARS},NOTIFICATIONS_KILL_SWITCH=true"
+          fi
+          # Limits match services/notifications/cloudrun.yaml.
+          gcloud run deploy "${NOTIFICATIONS_SERVICE}" \
+            --project "${FIREBASE_PROJECT_ID}" \
+            --region "${NOTIFICATIONS_REGION}" \
+            --image "${{ steps.image.outputs.image }}" \
+            --service-account "${NOTIFICATIONS_RUNTIME_SERVICE_ACCOUNT}" \
+            --no-allow-unauthenticated \
+            --ingress all \
+            --min-instances 0 \
+            --max-instances 2 \
+            --cpu 1 \
+            --memory 512Mi \
+            --timeout 60 \
+            --concurrency 4 \
+            --port 8080 \
+            --cpu-throttling \
+            --update-env-vars "${ENV_VARS}" \
+            --quiet
+          SERVICE_URL="$(gcloud run services describe "${NOTIFICATIONS_SERVICE}" \
+            --project "${FIREBASE_PROJECT_ID}" \
+            --region "${NOTIFICATIONS_REGION}" \
+            --format 'value(status.url)')"
+          if [ -z "${SERVICE_URL}" ]; then
+            echo "Cloud Run URL missing after deploy"
+            exit 1
+          fi
+          gcloud run services update "${NOTIFICATIONS_SERVICE}" \
+            --project "${FIREBASE_PROJECT_ID}" \
+            --region "${NOTIFICATIONS_REGION}" \
+            --update-env-vars "NOTIFICATIONS_OIDC_AUDIENCE=${SERVICE_URL},NOTIFICATIONS_OIDC_EMAIL=${NOTIFICATIONS_SCHEDULER_SERVICE_ACCOUNT}" \
+            --quiet
+          echo "Deployed ${SERVICE_URL} dry_run=${DRY}"

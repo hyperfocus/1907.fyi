@@ -145,6 +145,22 @@ const catalogJson = JSON.stringify(articleCatalog).replace(/</g, '\\u003c');
         <button type="button" class="btn btn-secondary mt-3" data-my1907-saved-more hidden>Load more saved items</button>
       </section>
 
+      <section class="mt-8" aria-labelledby="my1907-notifications-title">
+        <div class="flex items-end justify-between gap-3">
+          <h3 id="my1907-notifications-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Notifications</h3>
+          <a class="text-sm font-bold underline-offset-4 hover:underline" href="/account/notifications/">Notification center</a>
+        </div>
+        <p class="mt-2 text-sm text-muted dark:text-mist">
+          Reminders for commitments, saved events, and important updates stay private to your account. Push is optional
+          and opt-in.
+        </p>
+        <p class="mt-3" data-my1907-notifications-summary>
+          <a class="font-bold underline-offset-4 hover:underline" href="/account/notifications/">Open notifications</a>
+          ·
+          <a class="font-bold underline-offset-4 hover:underline" href="/account/notifications/settings/">Preferences</a>
+        </p>
+      </section>
+
       <section class="mt-8" aria-labelledby="my1907-actions-title">
         <h3 id="my1907-actions-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Quick access</h3>
         <ul class="mt-3 grid gap-2 sm:grid-cols-2" data-my1907-actions></ul>

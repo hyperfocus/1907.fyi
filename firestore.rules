@@ -383,6 +383,183 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isSelf(userId);
       }
+
+      // Notification preferences — owner only. Never readable by administrators via client rules.
+      match /notificationPreferences/{docId} {
+        allow get, list: if isSelf(userId) && docId == 'settings';
+        allow create, update: if isSelf(userId)
+          && docId == 'settings'
+          && validNotificationPreferencesShape(request.resource.data)
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
+
+      // FCM device registrations — owner only. Tokens must never be readable by other users or admins.
+      match /notificationDevices/{deviceId} {
+        allow get, list: if isSelf(userId);
+        allow create: if isSelf(userId)
+          && validNotificationDeviceShape(request.resource.data)
+          && request.resource.data.tokenFingerprint is string
+          && deviceId == request.resource.data.tokenFingerprint[0:40]
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.lastSeenAt == request.time;
+        allow update: if isSelf(userId)
+          && validNotificationDeviceShape(request.resource.data)
+          && request.resource.data.tokenFingerprint == resource.data.tokenFingerprint
+          && (
+            !('deliveryAuth' in resource.data)
+            || request.resource.data.deliveryAuth == resource.data.deliveryAuth
+          )
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.lastSeenAt == request.time;
+        allow delete: if isSelf(userId);
+      }
+
+      // Inbox history — owner read; owner may only flip read/dismiss timestamps. Creates are server-only.
+      match /notifications/{notificationId} {
+        allow get, list: if isSelf(userId);
+        allow create: if false;
+        allow update: if isSelf(userId)
+          && validInboxNotificationUpdate(resource.data, request.resource.data);
+        allow delete: if false;
+      }
+    }
+
+    function reminderOffsetValues() {
+      return ['15m', '30m', '1h', '2h', '1d', '2d', '1w'];
+    }
+
+    function notificationCategoryKeys() {
+      return [
+        'volunteerCommitments',
+        'savedCalendarEvents',
+        'importantAnnouncements',
+        'volunteerCancellations',
+        'savedEventCancellations',
+        'materialScheduleChanges'
+      ];
+    }
+
+    function validReminderOffsets(value) {
+      return value is list
+        && value.size() >= 1
+        && value.size() <= 4
+        && value[0] in reminderOffsetValues()
+        && (value.size() < 2 || value[1] in reminderOffsetValues())
+        && (value.size() < 3 || value[2] in reminderOffsetValues())
+        && (value.size() < 4 || value[3] in reminderOffsetValues());
+    }
+
+    function validTimedCategoryPref(data) {
+      return data.keys().hasOnly(['enabled', 'offsets'])
+        && data.enabled is bool
+        && validReminderOffsets(data.offsets);
+    }
+
+    function validFlagCategoryPref(data) {
+      return data.keys().hasOnly(['enabled'])
+        && data.enabled is bool;
+    }
+
+    function validNotificationCategories(data) {
+      return data.keys().hasOnly(notificationCategoryKeys())
+        && validTimedCategoryPref(data.volunteerCommitments)
+        && validTimedCategoryPref(data.savedCalendarEvents)
+        && validFlagCategoryPref(data.importantAnnouncements)
+        && validFlagCategoryPref(data.volunteerCancellations)
+        && validFlagCategoryPref(data.savedEventCancellations)
+        && validFlagCategoryPref(data.materialScheduleChanges);
+    }
+
+    function validQuietHours(data) {
+      return data.keys().hasOnly(['enabled', 'startMinute', 'endMinute'])
+        && data.enabled is bool
+        && data.startMinute is int
+        && data.endMinute is int
+        && data.startMinute >= 0
+        && data.startMinute <= 1439
+        && data.endMinute >= 0
+        && data.endMinute <= 1439;
+    }
+
+    function validNotificationPreferencesShape(data) {
+      return data.keys().hasOnly([
+          'masterEnabled', 'pushOptIn', 'timezone', 'quietHours', 'categories', 'updatedAt'
+        ])
+        && data.masterEnabled is bool
+        && data.pushOptIn is bool
+        && data.timezone == 'America/New_York'
+        && validQuietHours(data.quietHours)
+        && validNotificationCategories(data.categories)
+        && data.updatedAt is timestamp;
+    }
+
+    function validNotificationDeviceShape(data) {
+      return data.keys().hasOnly([
+          'tokenFingerprint', 'token', 'deliveryAuth', 'enabled', 'label', 'userAgent', 'platform',
+          'createdAt', 'updatedAt', 'lastSeenAt'
+        ])
+        && data.tokenFingerprint is string
+        && data.tokenFingerprint.size() == 64
+        && data.token is string
+        && data.token.size() >= 20
+        && data.token.size() <= 4096
+        && data.deliveryAuth is string
+        && data.deliveryAuth.size() == 64
+        && data.enabled is bool
+        && data.label is string
+        && data.label.size() >= 1
+        && data.label.size() <= 80
+        && data.userAgent is string
+        && data.userAgent.size() <= 400
+        && data.platform is string
+        && data.platform.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.lastSeenAt is timestamp;
+    }
+
+    function validInboxNotificationUpdate(before, after) {
+      return after.keys().hasOnly([
+          'type', 'category', 'title', 'body', 'href', 'sourceType', 'sourceId',
+          'occurrenceId', 'createdAt', 'readAt', 'dismissedAt', 'deliveryKey'
+        ])
+        && after.type == before.type
+        && after.category == before.category
+        && after.title == before.title
+        && after.body == before.body
+        && after.href == before.href
+        && after.sourceType == before.sourceType
+        && after.sourceId == before.sourceId
+        && after.occurrenceId == before.occurrenceId
+        && after.createdAt == before.createdAt
+        && after.deliveryKey == before.deliveryKey
+        && (after.readAt == before.readAt || after.readAt == request.time)
+        && (after.dismissedAt == before.dismissedAt || after.dismissedAt == request.time)
+        && (before.dismissedAt == null || after.dismissedAt == before.dismissedAt);
+    }
+
+    // Trusted delivery queue — Admin SDK / Cloud Run only. Browser clients cannot create jobs.
+    match /reminderWork/{workId} {
+      allow read, write: if false;
+    }
+
+    match /notificationDeliveries/{deliveryId} {
+      allow read, write: if false;
+    }
+
+    match /notificationDryRuns/{deliveryId} {
+      allow read, write: if false;
+    }
+
+    match /notificationOps/{docId} {
+      allow read, write: if false;
+    }
+
+    match /announcementDispatch/{announcementId} {
+      allow read, write: if false;
     }
 
     // Administrator-only append-only website role history. No emails or display names.

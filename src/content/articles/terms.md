@@ -1,6 +1,6 @@
 ---
 title: Terms of Service
-description: How to use 1907.fyi, manage your account and volunteer responsibly.
+description: How to use 1907.fyi, manage your account, optional notifications, and volunteer responsibly.
 section: about
 category: policy
 tags:
@@ -8,8 +8,8 @@ tags:
   - account
   - volunteer
 pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
-verifiedDate: "2026-12-16"
+updatedDate: "2026-12-17"
+verifiedDate: "2026-12-17"
 author: 1907.fyi Editors
 draft: false
 authority: site-editorial
@@ -32,10 +32,16 @@ Public browsing is open to everyone. Use your own Google account for volunteer r
 
 Register only for opportunities you intend to attend. If plans change, cancel promptly through My Commitments so another person can take the place. Contact support if you cannot update your registration.
 
+## Notifications
+
+Inbox reminders and browser push are optional. They are a convenience on this website, not an official lodge notice and not a promise that a message will arrive on time. Quiet hours, a signed-out browser, or a denied permission can delay or skip a push. Turning notifications off does not cancel a volunteer registration.
+
+You can turn notifications off, turn off a category, turn off push, or remove a device on My 1907. Do not use a notification to campaign, nominate, or announce election results. Our [Privacy Policy](/about/privacy/) describes preferences, device tokens, and delivery.
+
 ## Responsible use
 
 Respect other people’s privacy. Use roster information only to coordinate volunteer work. Do not share confidential lodge records, impersonate another person, bypass access controls or interfere with the site. Authorized publishers should verify information, distinguish official notices from independent updates and follow our [editorial standards](/about/editorial-standards/).
 
 ## Sources and corrections
 
-Linked documents and third-party materials belong to their respective owners. A link does not grant permission to republish the material. If you notice an error, see [Corrections](/about/corrections/). For account help or private concerns, email [support@1907.fyi](mailto:support@1907.fyi). Our [Privacy Policy](/about/privacy/) explains how we handle account and volunteer information.
+Linked documents and third-party materials belong to their respective owners. A link does not grant permission to republish the material. If you notice an error, see [Corrections](/about/corrections/). For account help or private concerns, email [support@1907.fyi](mailto:support@1907.fyi). Our [Privacy Policy](/about/privacy/) explains how we handle account, volunteer, and notification information.

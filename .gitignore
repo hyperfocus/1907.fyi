@@ -1,5 +1,7 @@
 node_modules/
 dist/
+services/**/node_modules/
+services/**/dist/
 .astro/
 .firebase/
 firebase-debug.log

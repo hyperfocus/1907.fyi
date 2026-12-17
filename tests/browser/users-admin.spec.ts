@@ -196,6 +196,10 @@ test.describe('website account administration', () => {
   }) => {
     const stamp = Date.now();
     await page.emulateMedia({ colorScheme: 'dark' });
+    // Auto-accept confirm dialogs for role saves and sort/refresh discard prompts.
+    page.on('dialog', (dialog) => {
+      void dialog.accept();
+    });
     const adminUid = await signInWithRole(
       page,
       `admin-users-${stamp}@example.com`,
@@ -211,6 +215,10 @@ test.describe('website account administration', () => {
     await expect(page.locator('#users-admin-status')).toContainText('Ready', { timeout: 15_000 });
     await expect(page.locator('html')).toHaveClass(/dark/);
 
+    // Newest-first keeps these just-created accounts inside the first loaded page.
+    await page.selectOption('#users-sort', 'createdAt-desc');
+    await expect(page.locator('#users-admin-status')).toContainText(/refreshed|Ready/i, { timeout: 15_000 });
+
     await page.fill('#users-search', 'Role Target');
     await expect(page.locator(`[data-user-id="${memberUid}"]`)).toBeVisible({ timeout: 15_000 });
     await page.locator(`[data-user-id="${memberUid}"]`).click();
@@ -219,13 +227,13 @@ test.describe('website account administration', () => {
 
     await page.selectOption('#users-next-role', 'event-publisher');
     await page.fill('#users-role-reason', 'Publish calendar notices for the lodge.');
-    page.once('dialog', (dialog) => dialog.accept());
     await page.locator('#users-role-save').click();
     await expect(page.locator('#users-admin-status')).toContainText('Updated website role', { timeout: 15_000 });
     await expect(page.locator('#users-detail-role')).toContainText('event publisher');
     await expect(page.locator('#users-audit-list li')).toHaveCount(1);
 
-    await page.fill('#users-search', '');
+    await page.fill('#users-search', `admin-users-${stamp}@`);
+    await expect(page.locator(`[data-user-id="${adminUid}"]`)).toBeVisible({ timeout: 15_000 });
     await page.locator(`[data-user-id="${adminUid}"]`).click();
     await expect(page.locator('#users-role-readonly')).toContainText('cannot change your own');
     await expect(page.locator('[data-users-role-panel]')).toBeHidden();
@@ -240,7 +248,6 @@ test.describe('website account administration', () => {
     await page.locator(`[data-user-id="${memberUid}"]`).click();
     await page.selectOption('#users-next-role', 'member');
     await page.fill('#users-role-reason', 'Return to member after temporary publish access.');
-    page.once('dialog', (dialog) => dialog.accept());
     await page.locator('#users-role-save').click();
     await expect(page.locator('#users-admin-status')).toContainText('Updated website role', { timeout: 15_000 });
 
