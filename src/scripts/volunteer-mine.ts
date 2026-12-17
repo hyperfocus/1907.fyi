@@ -36,7 +36,13 @@ function buildRow(entry: Entry, bucket: Bucket, onCancel: (entry: Entry) => void
     li.appendChild(h('p', 'font-bold', 'Opportunity no longer available'));
     return li;
   }
-  li.appendChild(h('p', 'text-sm font-bold uppercase tracking-wide text-muted dark:text-mist', `${kindLabel(opportunity.kind)} · ${statusLabel(opportunity.status)}`));
+  li.appendChild(
+    h(
+      'p',
+      'text-sm font-bold uppercase tracking-wide text-muted dark:text-mist',
+      `${kindLabel(opportunity.kind)} · ${statusLabel(opportunity.status)}`,
+    ),
+  );
   const heading = h('h3', 'mt-1 font-sans text-xl text-navy-900 dark:text-fog');
   const link = h('a', 'no-underline', opportunity.title);
   link.href = opportunityDetailHref(opportunity.id);
@@ -71,12 +77,22 @@ function initVolunteerMine(root: HTMLElement) {
   const ready = root.querySelector('[data-mine-ready]');
   const lock = new OperationLock();
   let uid: string | null = null;
+  let loadGeneration = 0;
 
   const setStatus = (text: string, isError = false) => {
     if (!(status instanceof HTMLElement)) return;
     status.textContent = text;
     status.classList.toggle('text-red-800', isError);
     status.classList.toggle('dark:text-red-200', isError);
+  };
+
+  const clearLists = () => {
+    for (const bucket of ['upcoming', 'completed', 'cancelled'] as const) {
+      const list = root.querySelector(`[data-mine-list="${bucket}"]`);
+      const empty = root.querySelector(`[data-mine-empty="${bucket}"]`);
+      if (list instanceof HTMLElement) list.replaceChildren();
+      setHidden(empty, false);
+    }
   };
 
   const render = (entries: Entry[]) => {
@@ -98,16 +114,18 @@ function initVolunteerMine(root: HTMLElement) {
     }
   };
 
-  const load = async () => {
-    if (!uid) return;
+  const load = async (expectedUid: string, generation: number) => {
     setStatus('Loading your commitments…');
     try {
-      const entries = await listMyRegistrations(uid);
+      const entries = await listMyRegistrations(expectedUid);
+      if (generation !== loadGeneration || uid !== expectedUid) return;
       render(entries);
       setHidden(ready, false);
       setStatus(entries.length === 0 ? 'You have no volunteer registrations yet.' : '');
     } catch (error) {
+      if (generation !== loadGeneration || uid !== expectedUid) return;
       setHidden(ready, true);
+      clearLists();
       setStatus(`Could not load your commitments (${humanizeError(error)}).`, true);
     }
   };
@@ -115,14 +133,31 @@ function initVolunteerMine(root: HTMLElement) {
   const cancel = async (entry: Entry) => {
     if (!uid) return;
     const title = entry.opportunity?.title ?? 'this opportunity';
-    if (!window.confirm(`Cancel your registration for “${title}”? Your place will be released.`)) return;
+    const when = entry.opportunity ? opportunityWhen(entry.opportunity) : 'the scheduled date';
+    if (
+      !window.confirm(
+        `Cancel your registration for “${title}” on ${when}?\n\nChoose OK to release your place, or Cancel to keep your registration.`,
+      )
+    ) {
+      return;
+    }
     await lock.run(async () => {
       for (const button of root.querySelectorAll<HTMLButtonElement>('[data-mine-cancel]')) button.disabled = true;
       try {
         await cancelOpportunityRegistration(entry.registration.opportunityId, uid!);
         notify('Your registration was cancelled.', 'success');
-        await load();
         setStatus('Your registration was cancelled.');
+        const generation = loadGeneration;
+        const expectedUid = uid;
+        try {
+          if (expectedUid) await load(expectedUid, generation);
+        } catch (refreshError) {
+          setStatus(
+            `Your registration was cancelled. The list could not refresh (${humanizeError(refreshError)}). Do not cancel again.`,
+            true,
+          );
+          notify('Cancelled, but the list could not refresh.', 'error');
+        }
       } catch (error) {
         const text = humanizeError(error);
         setStatus(text, true);
@@ -152,6 +187,8 @@ function initVolunteerMine(root: HTMLElement) {
     if (!session.user) {
       uid = null;
       lastUid = null;
+      loadGeneration += 1;
+      clearLists();
       setHidden(ready, true);
       setHidden(signedOut, false);
       setStatus('You are signed out.');
@@ -159,6 +196,7 @@ function initVolunteerMine(root: HTMLElement) {
     }
     if (session.status === 'error' || !session.profile) {
       setHidden(ready, true);
+      clearLists();
       setStatus(session.error || 'Your profile could not be loaded. Sign out and sign in again.', true);
       return;
     }
@@ -166,7 +204,9 @@ function initVolunteerMine(root: HTMLElement) {
     uid = session.user.uid;
     if (uid !== lastUid) {
       lastUid = uid;
-      void load();
+      loadGeneration += 1;
+      clearLists();
+      void load(uid, loadGeneration);
     }
   });
 }

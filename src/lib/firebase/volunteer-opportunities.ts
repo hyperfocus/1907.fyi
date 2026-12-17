@@ -4,14 +4,18 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
+  orderBy,
   query,
   runTransaction,
   serverTimestamp,
+  updateDoc,
   where,
   writeBatch,
   type Firestore,
 } from 'firebase/firestore';
 import { occurrencesFor, type Schedulable } from '../calendar';
+import { organizerContactLabelForVisibility } from '../volunteers/contact';
 import type {
   OpportunityStatus,
   VolunteerAuditRecord,
@@ -26,13 +30,24 @@ import {
   deriveCapacityStatus,
   parseVolunteerOpportunityInput,
   toOpportunityFirestorePayload,
+  type VolunteerOpportunityInput,
 } from '../volunteers/validate';
+import { isOpportunityOver } from '../volunteers/schedule';
 import { assertOperationalMutationsAllowed } from './write-env';
 import { getFirestoreDb } from './client';
 
 const OPPORTUNITIES = 'volunteerOpportunities';
 const PRIVATE = 'volunteerOpportunityPrivate';
 const AUDITS = 'volunteerAudits';
+
+/** Soft caps so public and admin pages do not pull unbounded history. */
+export const VOLUNTEER_QUERY_LIMITS = {
+  publicOpportunities: 100,
+  managedOpportunities: 100,
+  myRegistrations: 50,
+  opportunityRegistrations: 200,
+  opportunityAudits: 40,
+} as const;
 
 function db(): Firestore {
   const instance = getFirestoreDb();
@@ -99,6 +114,7 @@ async function commitOpportunityMutation(input: {
   afterStatus: OpportunityStatus;
   existingPrivate?: VolunteerOpportunityPrivateRecord | null;
   hasRegistrationHistory?: boolean;
+  organizerContactLabel?: string | null;
 }): Promise<void> {
   assertOperationalMutationsAllowed('Volunteer');
   const auditId = input.existingPrivate ? newAuditId() : input.opportunityId;
@@ -126,6 +142,10 @@ async function commitOpportunityMutation(input: {
     lastAuditId: auditId,
     hasRegistrationHistory:
       input.hasRegistrationHistory ?? input.existingPrivate?.hasRegistrationHistory ?? false,
+    organizerContactLabel:
+      input.organizerContactLabel !== undefined
+        ? input.organizerContactLabel
+        : (input.existingPrivate?.organizerContactLabel ?? null),
     createdAt: input.existingPrivate?.createdAt ?? now,
     updatedAt: now,
   } satisfies Omit<VolunteerOpportunityPrivateRecord, 'createdAt' | 'updatedAt'> & {
@@ -136,11 +156,17 @@ async function commitOpportunityMutation(input: {
   await batch.commit();
 }
 
+function organizerContactFromInput(input: VolunteerOpportunityInput): string | null {
+  return organizerContactLabelForVisibility(input.contactVisibility, input.contactLabel);
+}
+
 export async function listPublicVolunteerOpportunities(): Promise<VolunteerOpportunityDoc[]> {
   const snap = await getDocs(
     query(
       collection(db(), OPPORTUNITIES),
       where('status', 'in', ['open', 'filled', 'cancelled', 'completed']),
+      orderBy('startDate', 'asc'),
+      limit(VOLUNTEER_QUERY_LIMITS.publicOpportunities),
     ),
   );
   return snap.docs
@@ -149,10 +175,10 @@ export async function listPublicVolunteerOpportunities(): Promise<VolunteerOppor
 }
 
 export async function listManagedVolunteerOpportunities(): Promise<VolunteerOpportunityDoc[]> {
-  const snap = await getDocs(collection(db(), OPPORTUNITIES));
-  return snap.docs
-    .map((row) => asDoc(row.id, row.data() as VolunteerOpportunityRecord))
-    .sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')));
+  const snap = await getDocs(
+    query(collection(db(), OPPORTUNITIES), orderBy('updatedAt', 'desc'), limit(VOLUNTEER_QUERY_LIMITS.managedOpportunities)),
+  );
+  return snap.docs.map((row) => asDoc(row.id, row.data() as VolunteerOpportunityRecord));
 }
 
 export async function getVolunteerOpportunity(id: string): Promise<VolunteerOpportunityDoc | null> {
@@ -161,7 +187,9 @@ export async function getVolunteerOpportunity(id: string): Promise<VolunteerOppo
   return asDoc(snap.id, snap.data() as VolunteerOpportunityRecord);
 }
 
-async function getPrivate(id: string): Promise<VolunteerOpportunityPrivateRecord | null> {
+export async function getVolunteerOpportunityPrivate(
+  id: string,
+): Promise<VolunteerOpportunityPrivateRecord | null> {
   const snap = await getDoc(doc(db(), PRIVATE, id));
   if (!snap.exists()) return null;
   return snap.data() as VolunteerOpportunityPrivateRecord;
@@ -178,9 +206,6 @@ export async function createVolunteerOpportunity(raw: unknown, uid: string): Pro
     { createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
     0,
   );
-  if (!canTransitionOpportunity('draft', payload.status, { confirmedCount: 0, volunteersRequested: payload.volunteersRequested }) && payload.status !== 'draft') {
-    // Creating directly as open is allowed from the draft transition table via open.
-  }
   await commitOpportunityMutation({
     opportunityId: ref.id,
     payload: { ...payload },
@@ -188,6 +213,7 @@ export async function createVolunteerOpportunity(raw: unknown, uid: string): Pro
     action: 'create',
     summary: `Created “${payload.title}” as ${payload.status}.`,
     afterStatus: payload.status,
+    organizerContactLabel: organizerContactFromInput(input),
   });
   return asDoc(ref.id, payload as VolunteerOpportunityRecord);
 }
@@ -199,7 +225,7 @@ export async function updateVolunteerOpportunity(
 ): Promise<VolunteerOpportunityDoc> {
   const existing = await getVolunteerOpportunity(id);
   if (!existing) throw new Error('Opportunity not found');
-  const privateMeta = await getPrivate(id);
+  const privateMeta = await getVolunteerOpportunityPrivate(id);
   const input = parseVolunteerOpportunityInput(raw);
 
   if (input.volunteersRequested < existing.confirmedCount) {
@@ -232,6 +258,7 @@ export async function updateVolunteerOpportunity(
     beforeStatus: existing.status,
     afterStatus: payload.status,
     existingPrivate: privateMeta,
+    organizerContactLabel: organizerContactFromInput(input),
   });
   return asDoc(id, payload as VolunteerOpportunityRecord);
 }
@@ -244,7 +271,7 @@ export async function setVolunteerOpportunityStatus(
 ): Promise<VolunteerOpportunityDoc> {
   const existing = await getVolunteerOpportunity(id);
   if (!existing) throw new Error('Opportunity not found');
-  const privateMeta = await getPrivate(id);
+  const privateMeta = await getVolunteerOpportunityPrivate(id);
 
   if (
     !canTransitionOpportunity(existing.status, status, {
@@ -287,16 +314,26 @@ export async function setVolunteerOpportunityStatus(
 }
 
 export async function listOpportunityAudits(opportunityId: string): Promise<VolunteerAuditRecord[]> {
-  const snap = await getDocs(query(collection(db(), AUDITS), where('opportunityId', '==', opportunityId)));
-  return snap.docs
-    .map((row) => row.data() as VolunteerAuditRecord)
-    .sort((a, b) => String(b.at ?? '').localeCompare(String(a.at ?? '')));
+  const snap = await getDocs(
+    query(
+      collection(db(), AUDITS),
+      where('opportunityId', '==', opportunityId),
+      orderBy('at', 'desc'),
+      limit(VOLUNTEER_QUERY_LIMITS.opportunityAudits),
+    ),
+  );
+  return snap.docs.map((row) => row.data() as VolunteerAuditRecord);
 }
 
 export async function listOpportunityRegistrations(
   opportunityId: string,
 ): Promise<VolunteerRegistrationDoc[]> {
-  const snap = await getDocs(collection(db(), OPPORTUNITIES, opportunityId, 'registrations'));
+  const snap = await getDocs(
+    query(
+      collection(db(), OPPORTUNITIES, opportunityId, 'registrations'),
+      limit(VOLUNTEER_QUERY_LIMITS.opportunityRegistrations),
+    ),
+  );
   return snap.docs.map((row) => ({ id: row.id, ...(row.data() as VolunteerRegistrationRecord) }));
 }
 
@@ -312,7 +349,13 @@ export async function getMyRegistration(
 export async function listMyRegistrations(uid: string): Promise<
   Array<{ registration: VolunteerRegistrationDoc; opportunity: VolunteerOpportunityDoc | null }>
 > {
-  const snap = await getDocs(query(collectionGroup(db(), 'registrations'), where('uid', '==', uid)));
+  const snap = await getDocs(
+    query(
+      collectionGroup(db(), 'registrations'),
+      where('uid', '==', uid),
+      limit(VOLUNTEER_QUERY_LIMITS.myRegistrations),
+    ),
+  );
   const results: Array<{ registration: VolunteerRegistrationDoc; opportunity: VolunteerOpportunityDoc | null }> =
     [];
   for (const row of snap.docs) {
@@ -338,6 +381,7 @@ export async function registerForOpportunity(
   const safeName = displayName.trim().slice(0, 120) || 'Member';
   const opportunityRef = doc(db(), OPPORTUNITIES, opportunityId);
   const registrationRef = doc(db(), OPPORTUNITIES, opportunityId, 'registrations', uid);
+  const privateRef = doc(db(), PRIVATE, opportunityId);
   const auditId = newAuditId();
   const auditRef = doc(db(), AUDITS, auditId);
 
@@ -348,17 +392,12 @@ export async function registerForOpportunity(
     if (opportunity.status !== 'open') {
       throw new Error(opportunity.status === 'filled' ? 'Opportunity filled' : 'This opportunity is not open for registration.');
     }
-    const today = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'America/New_York',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
-    const lastDate = opportunity.endDate || opportunity.startDate;
-    if (lastDate < today) {
+    if (isOpportunityOver(opportunity)) {
       throw new Error('This opportunity has already ended.');
     }
 
+    // Do not read volunteerOpportunityPrivate here — members cannot get that doc
+    // (organizer-only contact). Mark registration history in a follow-up write.
     const registrationSnap = await tx.get(registrationRef);
     if (registrationSnap.exists()) {
       const existing = registrationSnap.data() as VolunteerRegistrationRecord;
@@ -380,6 +419,7 @@ export async function registerForOpportunity(
       uid,
       status: 'confirmed',
       displayName: safeName,
+      lastAuditId: auditId,
       createdAt: registrationSnap.exists()
         ? (registrationSnap.data() as VolunteerRegistrationRecord).createdAt
         : now,
@@ -407,6 +447,15 @@ export async function registerForOpportunity(
       registrationStatus: 'confirmed',
     });
   });
+
+  try {
+    await updateDoc(privateRef, {
+      hasRegistrationHistory: true,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Best-effort: already true, or private doc missing. Registration already committed.
+  }
 
   const saved = await getMyRegistration(opportunityId, uid);
   if (!saved) throw new Error('Registration did not save.');
@@ -448,6 +497,7 @@ export async function cancelOpportunityRegistration(
 
     tx.update(registrationRef, {
       status: 'cancelled',
+      lastAuditId: auditId,
       updatedAt: now,
     });
 

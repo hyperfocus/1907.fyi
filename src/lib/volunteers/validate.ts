@@ -2,6 +2,7 @@ import { z } from 'astro/zod';
 import { contactVisibilities, volunteerKinds } from '../schemas';
 import { eventOrigins, eventSourceTypes, eventVerificationStatuses } from '../events/types';
 import { isHttpOrHttpsUrl, isRealCalendarDate } from '../events/validate';
+import { containsPersonalContact, publicContactLabelForVisibility } from './contact';
 import {
   VOLUNTEER_TIMEZONE,
   opportunityStatuses,
@@ -20,7 +21,7 @@ const httpUrl = z
   .url()
   .refine((value) => /^https?:\/\//i.test(value), { message: 'Source URL must be http or https' });
 
-const MANAGER_TRANSITIONS: Record<OpportunityStatus, readonly OpportunityStatus[]> = {
+export const MANAGER_TRANSITIONS: Record<OpportunityStatus, readonly OpportunityStatus[]> = {
   draft: ['draft', 'open', 'cancelled', 'archived'],
   open: ['open', 'filled', 'cancelled', 'completed', 'archived'],
   filled: ['filled', 'open', 'cancelled', 'completed', 'archived'],
@@ -109,17 +110,24 @@ export const volunteerOpportunityInputSchema = z
       ctx.addIssue({ code: 'custom', message: 'endDate cannot be before startDate', path: ['endDate'] });
     }
 
-    if (data.contactVisibility === 'public' && !data.contactLabel) {
+    if (data.contactVisibility === 'public' && !data.contactLabel?.trim()) {
       ctx.addIssue({
         code: 'custom',
         message: 'A public contact label is required when contact is public',
         path: ['contactLabel'],
       });
     }
-    if (data.contactLabel?.includes('@')) {
+    if (data.contactVisibility === 'organizers-only' && !data.contactLabel?.trim()) {
       ctx.addIssue({
         code: 'custom',
-        message: 'Do not put an email address in the public contact label',
+        message: 'An organizer contact label is required when contact is organizers-only',
+        path: ['contactLabel'],
+      });
+    }
+    if (data.contactLabel && containsPersonalContact(data.contactLabel)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Do not put an email address or phone number in the contact label',
         path: ['contactLabel'],
       });
     }
@@ -199,7 +207,7 @@ export function toOpportunityFirestorePayload(
     status,
     cancellationNotice: status === 'cancelled' ? (input.cancellationNotice?.trim() ?? null) : null,
     contactVisibility: input.contactVisibility,
-    contactLabel: input.contactLabel?.trim() || null,
+    contactLabel: publicContactLabelForVisibility(input.contactVisibility, input.contactLabel),
     demonstration: false,
     sourceUrl: input.sourceUrl ?? null,
     sourceType: input.sourceType ?? null,

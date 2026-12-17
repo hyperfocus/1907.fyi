@@ -716,11 +716,11 @@
 }
 
 @media print {
-  header,
+  /* Site chrome only — do not match the article masthead (no longer a <header>). */
+  header.sticky,
   footer,
   nav,
   .no-print,
-  .article-toolbar,
   .article-toc,
   [data-article-details] > summary,
   [data-view-panel='month'],
@@ -729,6 +729,9 @@
   }
 
   /* Include article metadata even when the disclosure stays collapsed on screen. */
+  .article-masthead,
+  [data-article-title],
+  [data-article-description],
   [data-article-details],
   [data-article-details-panel],
   [data-article-details] > *:not(summary) {

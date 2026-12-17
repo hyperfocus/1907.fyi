@@ -83,10 +83,13 @@ const detailsFreshness =
         </p>
       )
     }
-    <header class="max-w-3xl">
+    {/* Use a div, not <header>, so print CSS can hide the site header without hiding the title. */}
+    <div class="article-masthead max-w-3xl">
       {kicker && <p class="mb-2 text-sm font-bold tracking-[0.14em] text-copper uppercase">{kicker}</p>}
-      <h1 class="font-sans text-4xl leading-tight text-navy-900 sm:text-5xl dark:text-fog">{title}</h1>
-      <p class="mt-3 text-lg text-muted dark:text-mist">{description}</p>
+      <h1 class="font-sans text-4xl leading-tight text-navy-900 sm:text-5xl dark:text-fog" data-article-title>
+        {title}
+      </h1>
+      <p class="mt-3 text-lg text-muted dark:text-mist" data-article-description>{description}</p>
       {
         notice && (
           <p class="mt-3 text-sm text-muted dark:text-mist" data-article-notice>
@@ -95,9 +98,13 @@ const detailsFreshness =
         )
       }
 
-      <div class="article-toolbar no-print mt-4" role="toolbar" aria-label="Article tools">
+      {/*
+        Interactive controls use .no-print. The details panel itself is not inside a
+        no-print ancestor so title + metadata remain printable after beforeprint opens details.
+      */}
+      <div class="article-toolbar mt-4" role="toolbar" aria-label="Article tools">
         <details class="article-details" data-article-details>
-          <summary class="article-tool-btn">
+          <summary class="article-tool-btn no-print">
             <Icon name="info" class="h-5 w-5 shrink-0" />
             <span>Article details</span>
           </summary>
@@ -139,14 +146,14 @@ const detailsFreshness =
 
         {
           hasSources && (
-            <a class="article-tool-btn" href="#sources" data-article-sources-link>
+            <a class="article-tool-btn no-print" href="#sources" data-article-sources-link>
               <Icon name="book" class="h-5 w-5 shrink-0" />
               <span>Sources</span>
             </a>
           )
         }
 
-        <button type="button" data-print class="article-tool-btn">
+        <button type="button" data-print class="article-tool-btn no-print">
           <Icon name="print" class="h-5 w-5 shrink-0" />
           <span>Print</span>
         </button>
@@ -154,7 +161,7 @@ const detailsFreshness =
 
       {
         toc.length > 1 && (
-          <details class="article-toc mt-4 max-w-3xl" data-article-toc>
+          <details class="article-toc no-print mt-4 max-w-3xl" data-article-toc>
             <summary class="article-toc-summary">
               <span>On this page</span>
             </summary>
@@ -175,7 +182,7 @@ const detailsFreshness =
           </details>
         )
       }
-    </header>
+    </div>
     <div class="prose mt-6 max-w-3xl">
       <slot />
     </div>

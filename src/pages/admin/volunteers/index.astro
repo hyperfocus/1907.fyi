@@ -123,7 +123,7 @@ const contactLabels: Record<(typeof contactVisibilities)[number], string> = {
             </label>
             <p id="vo-capacity-hint" class="field-hint sm:col-span-2">
               Confirmed count: <strong id="vo-confirmed">0</strong>. It changes only when members sign up or cancel; it cannot be edited here.
-              “Save draft” keeps the status shown above. Use “Publish” to open sign-ups.
+              “Save draft” always stores a draft. “Save changes” updates an existing record without changing its publication intent. Use “Publish” to open sign-ups.
             </p>
             <label class="field sm:col-span-2">
               <span class="field-label" id="vo-cancelNotice-label">Cancellation notice</span>
@@ -136,10 +136,12 @@ const contactLabels: Record<(typeof contactVisibilities)[number], string> = {
               </select>
             </label>
             <label class="field">
-              <span class="field-label" id="vo-contactLabel-label">Public contact label</span>
+              <span class="field-label" id="vo-contactLabel-label">Contact label</span>
               <input id="vo-contactLabel" name="contactLabel" class="field-control" aria-describedby="vo-contact-hint" />
             </label>
-            <p id="vo-contact-hint" class="field-hint sm:col-span-2">A role or place (for example “Ask at the bar”). Never an email address or phone number.</p>
+            <p id="vo-contact-hint" class="field-hint sm:col-span-2">
+              Public labels appear on the board. Organizers-only labels stay in the private Firestore document. Never an email address or phone number.
+            </p>
             <label class="field">
               <span class="field-label field-required">Verification</span>
               <select id="vo-verification" name="verificationStatus" required class="field-control">
@@ -170,10 +172,16 @@ const contactLabels: Record<(typeof contactVisibilities)[number], string> = {
 
             <div class="form-actions sm:col-span-2">
               <button type="submit" id="vo-save" class="btn btn-primary" data-action="save">Save draft</button>
+              <button type="button" id="vo-preview" class="btn btn-secondary" data-action="preview">Preview</button>
               <button type="button" id="vo-publish" class="btn btn-secondary" data-action="publish">Publish</button>
               <button type="button" id="vo-cancel" class="btn btn-secondary" data-action="cancel">Cancel opportunity</button>
               <button type="button" id="vo-complete" class="btn btn-secondary" data-action="complete">Complete</button>
               <button type="button" id="vo-archive" class="btn btn-secondary" data-action="archive">Archive</button>
+            </div>
+            <div id="vo-preview-panel" class="sm:col-span-2 rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2" hidden>
+              <h3 class="font-sans text-xl text-navy-900 dark:text-fog">Organizer preview</h3>
+              <p class="mt-1 text-sm text-muted dark:text-mist">Uses the unsaved form values. Nothing is written until you save or publish.</p>
+              <div id="vo-preview-body" class="mt-3 grid gap-2 text-sm"></div>
             </div>
           </form>
         </section>

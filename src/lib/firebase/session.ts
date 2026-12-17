@@ -26,7 +26,9 @@ import type { SiteRole } from '../access';
 import {
   cancelOpportunityRegistration,
   createVolunteerOpportunity,
+  getMyRegistration,
   getVolunteerOpportunity,
+  listMyRegistrations,
   listOpportunityRegistrations,
   listPublicVolunteerOpportunities,
   registerForOpportunity,
@@ -398,6 +400,8 @@ declare global {
       createVolunteerOpportunity: typeof createVolunteerOpportunity;
       updateVolunteerOpportunity: typeof updateVolunteerOpportunity;
       getVolunteerOpportunity: typeof getVolunteerOpportunity;
+      getMyRegistration: typeof getMyRegistration;
+      listMyRegistrations: typeof listMyRegistrations;
       listPublicVolunteerOpportunities: typeof listPublicVolunteerOpportunities;
       listOpportunityRegistrations: typeof listOpportunityRegistrations;
       registerForOpportunity: typeof registerForOpportunity;
@@ -417,6 +421,8 @@ if (typeof window !== 'undefined' && FIREBASE_USE_EMULATORS) {
     createVolunteerOpportunity,
     updateVolunteerOpportunity,
     getVolunteerOpportunity,
+    getMyRegistration,
+    listMyRegistrations,
     listPublicVolunteerOpportunities,
     listOpportunityRegistrations,
     registerForOpportunity,

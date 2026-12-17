@@ -216,4 +216,104 @@ test.describe('volunteer opportunities and registration', () => {
     await page.goto('/admin/volunteers/');
     await expect(page.locator('[data-admin-denied]')).toBeVisible();
   });
+
+  test('member confirm dialog decline writes nothing; accept registers, cancels, and re-registers', async ({
+    page,
+  }) => {
+    const stamp = Date.now();
+    const organizerEmail = `organizer-flow-${stamp}@example.com`;
+    const memberEmail = `member-flow-${stamp}@example.com`;
+
+    await signInAs(page, organizerEmail, 'Organizer Flow');
+    const organizerCred = await emulatorSignIn(organizerEmail, 'Organizer Flow');
+    await setRoleViaEmulator(organizerCred.user.uid, 'volunteer-organizer');
+    await page.evaluate(async () => {
+      await window.__1907TestAuth?.refreshAuthProfile();
+    });
+    await page.waitForFunction(() => window.__1907AuthSession?.role === 'volunteer-organizer', null, {
+      timeout: 15_000,
+    });
+
+    const opportunityId = await page.evaluate(async () => {
+      const api = window.__1907TestAuth;
+      const uid = api?.getAuthSession().user?.uid;
+      if (!api?.createVolunteerOpportunity || !uid) throw new Error('volunteer create hook missing');
+      const created = await api.createVolunteerOpportunity(
+        {
+          title: 'Confirm dialog kitchen help',
+          description: 'Need members for table setup before dinner.',
+          kind: 'preparation',
+          origin: 'independent',
+          startDate: '2027-07-01',
+          endDate: null,
+          timeKnown: true,
+          startTime: '16:00',
+          endTime: '18:00',
+          location: 'Social Quarters',
+          timezone: 'America/New_York',
+          skills: null,
+          volunteersRequested: 2,
+          status: 'open',
+          cancellationNotice: null,
+          contactVisibility: 'none',
+          contactLabel: null,
+          demonstration: false,
+          sourceUrl: null,
+          sourceType: null,
+          verificationStatus: 'unverified',
+          verifiedDate: null,
+          relatedCalendarEventId: null,
+        },
+        uid,
+      );
+      return created.id;
+    });
+
+    await page.evaluate(async () => {
+      await window.__1907TestAuth?.signOutCurrentUser();
+    });
+    await signInAs(page, memberEmail, 'Member Flow');
+    await page.goto(`/volunteer/opportunity/?id=${encodeURIComponent(opportunityId)}`);
+    await expect(page.locator('[data-opp-title]')).toContainText('Confirm dialog kitchen help', {
+      timeout: 15_000,
+    });
+
+    page.once('dialog', (dialog) => dialog.dismiss());
+    await page.locator('[data-opp-volunteer]').click();
+    await expect(page.locator('[data-opp-volunteer]')).toBeVisible();
+    const declined = await page.evaluate(async (id) => {
+      const api = window.__1907TestAuth;
+      const uid = api?.getAuthSession().user?.uid;
+      if (!api?.getMyRegistration || !uid) throw new Error('registration hook missing');
+      return api.getMyRegistration(id, uid);
+    }, opportunityId);
+    expect(declined).toBeNull();
+
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.locator('[data-opp-volunteer]').click();
+    await expect(page.locator('[data-opp-reg-message]')).toContainText("You're signed up", {
+      timeout: 15_000,
+    });
+
+    await page.goto('/volunteer/mine/');
+    await expect(page.locator('[data-mine-item]')).toContainText('Confirm dialog kitchen help', {
+      timeout: 15_000,
+    });
+
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.locator('[data-mine-cancel]').click();
+    await expect(page.locator('[data-mine-list="cancelled"] [data-mine-item]')).toContainText(
+      'Confirm dialog kitchen help',
+      { timeout: 15_000 },
+    );
+    await expect(page.locator('[data-mine-list="cancelled"]')).toContainText('You cancelled this registration.');
+
+    await page.goto(`/volunteer/opportunity/?id=${encodeURIComponent(opportunityId)}`);
+    await expect(page.locator('[data-opp-volunteer]')).toBeVisible({ timeout: 15_000 });
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.locator('[data-opp-volunteer]').click();
+    await expect(page.locator('[data-opp-reg-message]')).toContainText("You're signed up", {
+      timeout: 15_000,
+    });
+  });
 });

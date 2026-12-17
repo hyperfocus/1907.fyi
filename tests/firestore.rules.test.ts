@@ -8,12 +8,15 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   collection,
+  collectionGroup,
   doc,
   getDoc,
   getDocs,
+  query,
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -398,6 +401,7 @@ describe('firestore security rules', () => {
     opportunity: Record<string, unknown>,
     uid: string,
     auditId: string,
+    organizerContactLabel: string | null = null,
   ) {
     const now = Timestamp.now();
     const batch = writeBatch(db);
@@ -418,6 +422,7 @@ describe('firestore security rules', () => {
       updatedByUid: uid,
       lastAuditId: auditId,
       hasRegistrationHistory: false,
+      organizerContactLabel,
       createdAt: now,
       updatedAt: now,
     });
@@ -433,6 +438,7 @@ describe('firestore security rules', () => {
     displayName: string,
     before: Record<string, unknown>,
     auditId: string,
+    options: { markRegistrationHistory?: boolean } = {},
   ) {
     const now = Timestamp.now();
     const nextCount = Number(before.confirmedCount) + 1;
@@ -443,6 +449,7 @@ describe('firestore security rules', () => {
       uid,
       status: 'confirmed',
       displayName,
+      lastAuditId: auditId,
       createdAt: now,
       updatedAt: now,
     });
@@ -463,6 +470,13 @@ describe('firestore security rules', () => {
       registrationUid: uid,
       registrationStatus: 'confirmed',
     });
+    // Members may flip hasRegistrationHistory false → true once; later signups omit this write.
+    if (options.markRegistrationHistory !== false) {
+      batch.update(doc(db, `volunteerOpportunityPrivate/${opportunityId}`), {
+        hasRegistrationHistory: true,
+        updatedAt: now,
+      });
+    }
     return batch.commit();
   }
 
@@ -544,6 +558,281 @@ describe('firestore security rules', () => {
         status: 'filled',
         updatedAt: Timestamp.now(),
       }),
+    );
+  });
+
+  it('rejects public contact labels with email or phone and keeps organizers-only labels private', async () => {
+    await seedOrganizer();
+    const organizer = testEnv.authenticatedContext('user-organizer', { email: 'organizer@example.com' }).firestore();
+    await assertFails(
+      commitOpportunityBatch(
+        organizer,
+        'vol-email',
+        volunteerOpportunity({
+          status: 'open',
+          contactVisibility: 'public',
+          contactLabel: 'reach me@example.com',
+        }),
+        'user-organizer',
+        'vol-email',
+      ),
+    );
+    await assertFails(
+      commitOpportunityBatch(
+        organizer,
+        'vol-leak',
+        volunteerOpportunity({
+          status: 'open',
+          contactVisibility: 'organizers-only',
+          contactLabel: 'House Committee phone',
+        }),
+        'user-organizer',
+        'vol-leak',
+      ),
+    );
+    await assertSucceeds(
+      commitOpportunityBatch(
+        organizer,
+        'vol-private-contact',
+        volunteerOpportunity({
+          status: 'open',
+          contactVisibility: 'organizers-only',
+          contactLabel: null,
+        }),
+        'user-organizer',
+        'vol-private-contact',
+        'Ask the House Committee',
+      ),
+    );
+  });
+
+  it('rejects registration capacity updates that omit the matching audit', async () => {
+    await seedOrganizer();
+    const organizer = testEnv.authenticatedContext('user-organizer', { email: 'organizer@example.com' }).firestore();
+    const openOpp = volunteerOpportunity({ status: 'open', volunteersRequested: 2, confirmedCount: 0 });
+    await assertSucceeds(commitOpportunityBatch(organizer, 'vol-audit', openOpp, 'user-organizer', 'vol-audit'));
+
+    const member = testEnv.authenticatedContext('user-member', { email: 'member@example.com' }).firestore();
+    const now = Timestamp.now();
+    const batch = writeBatch(member);
+    batch.set(doc(member, 'volunteerOpportunities/vol-audit/registrations/user-member'), {
+      opportunityId: 'vol-audit',
+      uid: 'user-member',
+      status: 'confirmed',
+      displayName: 'Member',
+      lastAuditId: 'missing-audit',
+      createdAt: now,
+      updatedAt: now,
+    });
+    batch.set(doc(member, 'volunteerOpportunities/vol-audit'), {
+      ...openOpp,
+      confirmedCount: 1,
+      status: 'open',
+      updatedAt: now,
+    });
+    await assertFails(batch.commit());
+  });
+
+  function updateOpportunityBatch(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    db: any,
+    opportunityId: string,
+    before: Record<string, unknown>,
+    after: Record<string, unknown>,
+    uid: string,
+    auditId: string,
+  ) {
+    const now = Timestamp.now();
+    const batch = writeBatch(db);
+    batch.set(doc(db, `volunteerAudits/${auditId}`), {
+      opportunityId,
+      action: 'update',
+      at: now,
+      byUid: uid,
+      summary: 'Updated opportunity.',
+      beforeStatus: before.status,
+      afterStatus: after.status,
+      registrationUid: null,
+      registrationStatus: null,
+    });
+    batch.update(doc(db, `volunteerOpportunityPrivate/${opportunityId}`), {
+      updatedByUid: uid,
+      lastAuditId: auditId,
+      updatedAt: now,
+    });
+    batch.set(doc(db, `volunteerOpportunities/${opportunityId}`), { ...after, updatedAt: now });
+    return batch.commit();
+  }
+
+  function cancelRegistrationBatch(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    db: any,
+    opportunityId: string,
+    uid: string,
+    before: Record<string, unknown>,
+    auditId: string,
+  ) {
+    const now = Timestamp.now();
+    const nextCount = Number(before.confirmedCount) - 1;
+    const nextStatus =
+      before.status === 'cancelled'
+        ? 'cancelled'
+        : nextCount >= Number(before.volunteersRequested)
+          ? 'filled'
+          : 'open';
+    const batch = writeBatch(db);
+    batch.update(doc(db, `volunteerOpportunities/${opportunityId}/registrations/${uid}`), {
+      status: 'cancelled',
+      lastAuditId: auditId,
+      updatedAt: now,
+    });
+    batch.set(doc(db, `volunteerOpportunities/${opportunityId}`), {
+      ...before,
+      confirmedCount: nextCount,
+      status: nextStatus,
+      updatedAt: now,
+    });
+    batch.set(doc(db, `volunteerAudits/${auditId}`), {
+      opportunityId,
+      action: 'cancel-registration',
+      at: now,
+      byUid: uid,
+      summary: `Registration cancelled (${nextCount}/${before.volunteersRequested}).`,
+      beforeStatus: before.status,
+      afterStatus: nextStatus,
+      registrationUid: uid,
+      registrationStatus: 'cancelled',
+    });
+    return batch.commit();
+  }
+
+  it('rejects invalid manager lifecycle transitions and unverified lodge-official opens', async () => {
+    await seedOrganizer();
+    const organizer = testEnv.authenticatedContext('user-organizer', { email: 'organizer@example.com' }).firestore();
+    const draft = volunteerOpportunity({ status: 'draft' });
+    await assertSucceeds(commitOpportunityBatch(organizer, 'vol-life', draft, 'user-organizer', 'vol-life'));
+
+    await assertFails(
+      updateOpportunityBatch(
+        organizer,
+        'vol-life',
+        draft,
+        { ...draft, status: 'completed' },
+        'user-organizer',
+        'vol-life-bad',
+      ),
+    );
+
+    await assertFails(
+      commitOpportunityBatch(
+        organizer,
+        'vol-official',
+        volunteerOpportunity({
+          status: 'open',
+          origin: 'lodge-official',
+          sourceUrl: null,
+          verificationStatus: 'unverified',
+          verifiedDate: null,
+        }),
+        'user-organizer',
+        'vol-official',
+      ),
+    );
+
+    await assertSucceeds(
+      commitOpportunityBatch(
+        organizer,
+        'vol-official-ok',
+        volunteerOpportunity({
+          status: 'open',
+          origin: 'lodge-official',
+          sourceUrl: 'https://example.com/lodge-notice',
+          sourceType: 'lodge-notice',
+          verificationStatus: 'verified',
+          verifiedDate: '2026-12-16',
+        }),
+        'user-organizer',
+        'vol-official-ok',
+      ),
+    );
+  });
+
+  it('rejects registration after the opportunity end date and preserves cancelled status on cancel', async () => {
+    await seedOrganizer();
+    const organizer = testEnv.authenticatedContext('user-organizer', { email: 'organizer@example.com' }).firestore();
+    const expired = volunteerOpportunity({
+      status: 'open',
+      startDate: '2020-01-01',
+      endDate: '2020-01-02',
+      timeKnown: true,
+      startTime: '09:00',
+      endTime: '11:00',
+      volunteersRequested: 2,
+      confirmedCount: 0,
+    });
+    await assertSucceeds(commitOpportunityBatch(organizer, 'vol-expired', expired, 'user-organizer', 'vol-expired'));
+
+    const member = testEnv.authenticatedContext('user-member', { email: 'member@example.com' }).firestore();
+    await assertFails(registerBatch(member, 'vol-expired', 'user-member', 'Member Example', expired, 'reg-expired'));
+
+    const openOpp = volunteerOpportunity({ status: 'open', volunteersRequested: 2, confirmedCount: 0 });
+    await assertSucceeds(commitOpportunityBatch(organizer, 'vol-keep', openOpp, 'user-organizer', 'vol-keep'));
+    await assertSucceeds(registerBatch(member, 'vol-keep', 'user-member', 'Member Example', openOpp, 'reg-keep-1'));
+
+    const afterReg = {
+      ...openOpp,
+      confirmedCount: 1,
+      status: 'open',
+    };
+    await assertSucceeds(
+      updateOpportunityBatch(
+        organizer,
+        'vol-keep',
+        afterReg,
+        {
+          ...afterReg,
+          status: 'cancelled',
+          cancellationNotice: 'Weather forced a postponement.',
+        },
+        'user-organizer',
+        'vol-keep-cancel',
+      ),
+    );
+
+    const cancelledOpp = {
+      ...afterReg,
+      status: 'cancelled',
+      cancellationNotice: 'Weather forced a postponement.',
+    };
+    await assertSucceeds(
+      cancelRegistrationBatch(member, 'vol-keep', 'user-member', cancelledOpp, 'reg-keep-cancel'),
+    );
+    const kept = await getDoc(doc(member, 'volunteerOpportunities/vol-keep'));
+    expect(kept.data()?.status).toBe('cancelled');
+    expect(kept.data()?.confirmedCount).toBe(0);
+  });
+
+  it('lets members query only their own registration collection group', async () => {
+    await seedOrganizer();
+    const organizer = testEnv.authenticatedContext('user-organizer', { email: 'organizer@example.com' }).firestore();
+    const openOpp = volunteerOpportunity({ status: 'open', volunteersRequested: 3, confirmedCount: 0 });
+    await assertSucceeds(commitOpportunityBatch(organizer, 'vol-cg', openOpp, 'user-organizer', 'vol-cg'));
+
+    const member = testEnv.authenticatedContext('user-member', { email: 'member@example.com' }).firestore();
+    const member2 = testEnv.authenticatedContext('user-member-2', { email: 'member2@example.com' }).firestore();
+    await assertSucceeds(registerBatch(member, 'vol-cg', 'user-member', 'Member Example', openOpp, 'reg-cg-1'));
+    const afterFirst = { ...openOpp, confirmedCount: 1, status: 'open' };
+    await assertSucceeds(
+      registerBatch(member2, 'vol-cg', 'user-member-2', 'Member Two', afterFirst, 'reg-cg-2', {
+        markRegistrationHistory: false,
+      }),
+    );
+
+    await assertSucceeds(
+      getDocs(query(collectionGroup(member, 'registrations'), where('uid', '==', 'user-member'))),
+    );
+    await assertFails(
+      getDocs(query(collectionGroup(member, 'registrations'), where('uid', '==', 'user-member-2'))),
     );
   });
 });

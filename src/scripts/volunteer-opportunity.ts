@@ -261,14 +261,30 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
   volunteerButton?.addEventListener('click', () => {
     const session = latestSession;
     const user = session?.user;
-    if (!user) return;
+    if (!user || !current) return;
+    const when = opportunityWhen(current);
+    if (
+      !window.confirm(
+        `Volunteer for “${current.title}” on ${when}?\n\nChoose OK to create your registration, or Cancel to leave without writing anything.`,
+      )
+    ) {
+      return;
+    }
     void volunteerAction?.run(async () => {
       try {
         const name = session?.profile?.displayName || user.displayName || 'Member';
         await registerForOpportunity(id, user.uid, name);
-        await reload(user.uid).catch(() => undefined);
         notify("You're signed up.", 'success');
         setMessage("You're signed up for this opportunity.");
+        try {
+          await reload(user.uid);
+        } catch (refreshError) {
+          setMessage(
+            `You're signed up. Details could not refresh (${humanizeError(refreshError)}). Do not volunteer again.`,
+            true,
+          );
+          notify("You're signed up, but the page could not refresh. Do not duplicate the registration.", 'error');
+        }
       } catch (error) {
         const text = humanizeError(error);
         setMessage(text, true);
@@ -281,14 +297,28 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
 
   cancelButton?.addEventListener('click', () => {
     const user = latestSession?.user;
-    if (!user) return;
-    if (!window.confirm('Cancel your registration for this opportunity? Your place will be released.')) return;
+    if (!user || !current) return;
+    if (
+      !window.confirm(
+        `Cancel your registration for “${current.title}” on ${opportunityWhen(current)}?\n\nChoose OK to release your place, or Cancel to keep your registration.`,
+      )
+    ) {
+      return;
+    }
     void cancelAction?.run(async () => {
       try {
         await cancelOpportunityRegistration(id, user.uid);
-        await reload(user.uid).catch(() => undefined);
         notify('Your registration was cancelled.', 'success');
         setMessage('Your registration was cancelled.');
+        try {
+          await reload(user.uid);
+        } catch (refreshError) {
+          setMessage(
+            `Your registration was cancelled. Details could not refresh (${humanizeError(refreshError)}). Do not cancel again.`,
+            true,
+          );
+          notify('Cancelled, but the page could not refresh.', 'error');
+        }
       } catch (error) {
         const text = humanizeError(error);
         setMessage(text, true);

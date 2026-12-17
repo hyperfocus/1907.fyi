@@ -4,6 +4,7 @@ import { operationalMutationsAllowed } from '../lib/firebase/write-env';
 import {
   createVolunteerOpportunity,
   getVolunteerOpportunity,
+  getVolunteerOpportunityPrivate,
   listManagedVolunteerOpportunities,
   listOpportunityAudits,
   listOpportunityRegistrations,
@@ -19,7 +20,7 @@ import { OperationLock } from '../lib/ui/operation-lock';
 import { StaleEditorGuard } from '../lib/ui/stale-editor';
 import { VOLUNTEER_TIMEZONE, type OpportunityStatus, type VolunteerOpportunityDoc } from '../lib/volunteers/types';
 import { volunteerOpportunityInputSchema } from '../lib/volunteers/validate';
-import { byId as el, h, statusLabel, timestampMillis } from './volunteer-ui';
+import { byId as el, h, opportunityWhen, statusLabel, timestampMillis } from './volunteer-ui';
 
 const fieldMap: Record<string, string> = {
   title: 'vo-title',
@@ -192,9 +193,20 @@ function syncAll() {
 
   setRequired('vo-startTime', 'vo-startTime-label', known);
   setRequired('vo-cancelNotice', 'vo-cancelNotice-label', status === 'cancelled');
-  setRequired('vo-contactLabel', 'vo-contactLabel-label', contact === 'public');
+  setRequired('vo-contactLabel', 'vo-contactLabel-label', contact === 'public' || contact === 'organizers-only');
   setRequired('vo-verifiedDate', 'vo-verifiedDate-label', verification === 'verified' || (official && publicStatus));
   setRequired('vo-sourceUrl', 'vo-sourceUrl-label', official && publicStatus);
+  syncSaveButtonLabel();
+}
+
+function syncSaveButtonLabel() {
+  const button = document.getElementById('vo-save');
+  if (!(button instanceof HTMLButtonElement)) return;
+  const selectedId = el<HTMLInputElement>('vo-id').value.trim();
+  const status = el<HTMLSelectElement>('vo-status').value;
+  const isNewOrDraft = !selectedId || status === 'draft';
+  button.textContent = isNewOrDraft ? 'Save draft' : 'Save changes';
+  button.setAttribute('data-save-mode', isNewOrDraft ? 'draft' : 'changes');
 }
 
 function setRequired(controlId: string, labelId: string, required: boolean) {
@@ -342,7 +354,16 @@ export function initAdminVolunteersPage() {
     const archiveAction = createAsyncAction(el<HTMLButtonElement>('vo-archive'), { busy: 'Archiving…' }, opLock);
 
     const setControlsBusy = (busy: boolean) => {
-      for (const id of ['vo-new', 'vo-refresh', 'vo-save', 'vo-publish', 'vo-cancel', 'vo-complete', 'vo-archive']) {
+      for (const id of [
+        'vo-new',
+        'vo-refresh',
+        'vo-save',
+        'vo-preview',
+        'vo-publish',
+        'vo-cancel',
+        'vo-complete',
+        'vo-archive',
+      ]) {
         const node = document.getElementById(id);
         if (node instanceof HTMLButtonElement) node.disabled = busy || node.classList.contains('is-loading');
       }
@@ -356,14 +377,27 @@ export function initAdminVolunteersPage() {
       el<HTMLElement>(id).addEventListener('change', syncAll);
     }
 
-    const loadIntoEditor = (doc: VolunteerOpportunityDoc | null) => {
+    const loadIntoEditor = async (doc: VolunteerOpportunityDoc | null) => {
       state.selectedId = doc?.id ?? null;
       state.loadedUpdatedAt = timestampMillis(doc?.updatedAt);
       state.loadedConfirmed = doc?.confirmedCount ?? 0;
       fillForm(doc);
+      if (doc?.id && doc.contactVisibility === 'organizers-only') {
+        try {
+          const privateMeta = await getVolunteerOpportunityPrivate(doc.id);
+          if (privateMeta?.organizerContactLabel) {
+            el<HTMLInputElement>('vo-contactLabel').value = privateMeta.organizerContactLabel;
+          }
+        } catch {
+          // Private read failure leaves the public form fields as-is.
+        }
+      }
       formUi.clearErrors();
       formUi.markClean();
       staleEditor.clear();
+      syncSaveButtonLabel();
+      const preview = document.getElementById('vo-preview-panel');
+      if (preview instanceof HTMLElement) preview.hidden = true;
     };
 
     const refreshList = async () => {
@@ -438,7 +472,7 @@ export function initAdminVolunteersPage() {
         notify('Opportunity not found. Previous selection kept.', 'error');
         return;
       }
-      loadIntoEditor(doc);
+      await loadIntoEditor(doc);
       try {
         await refreshList();
         await refreshPanels();
@@ -465,7 +499,7 @@ export function initAdminVolunteersPage() {
     el<HTMLButtonElement>('vo-new').addEventListener('click', () => {
       void opLock.run(async () => {
         if (formUi.isDirty() && !window.confirm('Discard unsaved changes to this opportunity?')) return;
-        loadIntoEditor(null);
+        await loadIntoEditor(null);
         try {
           await refreshList();
           await refreshPanels();
@@ -487,8 +521,8 @@ export function initAdminVolunteersPage() {
               return;
             }
             const doc = await getVolunteerOpportunity(state.selectedId);
-            if (doc) loadIntoEditor(doc);
-            else loadIntoEditor(null);
+            if (doc) await loadIntoEditor(doc);
+            else await loadIntoEditor(null);
           }
           await refreshPanels();
           setStatus('Refreshed.');
@@ -502,7 +536,11 @@ export function initAdminVolunteersPage() {
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       void saveAction.run(async () => {
-        const payload = readForm(state.loadedConfirmed);
+        const saveMode = el<HTMLButtonElement>('vo-save').getAttribute('data-save-mode') || 'draft';
+        const payload =
+          saveMode === 'draft'
+            ? { ...readForm(state.loadedConfirmed), status: 'draft' as const }
+            : readForm(state.loadedConfirmed);
         const checked = validateForm(payload);
         if (!checked.ok) {
           formUi.showFieldErrors(fieldErrorsFromZod(checked.error));
@@ -516,12 +554,57 @@ export function initAdminVolunteersPage() {
             ? await updateVolunteerOpportunity(state.selectedId, checked.data, uid)
             : await createVolunteerOpportunity(checked.data, uid);
           const reloaded = await getVolunteerOpportunity(saved.id).catch(() => null);
-          loadIntoEditor(reloaded ?? saved);
-          await afterCommit(`Saved “${saved.title}” (${statusLabel(saved.status)}).`);
+          await loadIntoEditor(reloaded ?? saved);
+          await afterCommit(
+            saveMode === 'draft'
+              ? `Saved draft “${saved.title}”.`
+              : `Saved changes to “${saved.title}” (${statusLabel(saved.status)}).`,
+          );
         } catch (error) {
           reportFailure(error);
         }
       });
+    });
+
+    el<HTMLButtonElement>('vo-preview').addEventListener('click', () => {
+      const payload = readForm(state.loadedConfirmed);
+      const panel = el<HTMLElement>('vo-preview-panel');
+      const body = el<HTMLElement>('vo-preview-body');
+      body.replaceChildren();
+      const lines: Array<[string, string]> = [
+        ['Title', payload.title || '(untitled)'],
+        ['Status', statusLabel(String(payload.status))],
+        [
+          'When',
+          opportunityWhen({
+            ...payload,
+            id: state.selectedId || 'preview',
+            confirmedCount: state.loadedConfirmed,
+            createdAt: null,
+            updatedAt: null,
+            demonstration: false,
+          } as VolunteerOpportunityDoc),
+        ],
+        ['Location', payload.location || 'Not stated'],
+        ['Capacity', `${state.loadedConfirmed} of ${payload.volunteersRequested || '?'} confirmed`],
+        [
+          'Contact',
+          payload.contactVisibility === 'none'
+            ? 'No public contact'
+            : `${payload.contactVisibility}: ${payload.contactLabel || '(blank)'}`,
+        ],
+        ['Skills', payload.skills || 'None listed'],
+      ];
+      for (const [label, value] of lines) {
+        const row = h('p');
+        row.appendChild(h('strong', undefined, `${label}: `));
+        row.appendChild(document.createTextNode(value));
+        body.appendChild(row);
+      }
+      const description = h('p', 'whitespace-pre-line', payload.description || '');
+      body.appendChild(description);
+      panel.hidden = false;
+      setStatus('Preview uses the current unsaved form values. Nothing was written.');
     });
 
     el<HTMLButtonElement>('vo-publish').addEventListener('click', async () => {
@@ -541,7 +624,7 @@ export function initAdminVolunteersPage() {
             ? await updateVolunteerOpportunity(state.selectedId, checked.data, uid)
             : await createVolunteerOpportunity(checked.data, uid);
           const reloaded = await getVolunteerOpportunity(saved.id).catch(() => null);
-          loadIntoEditor(reloaded ?? saved);
+          await loadIntoEditor(reloaded ?? saved);
           await afterCommit(`Published “${saved.title}” (${statusLabel(saved.status)}).`);
         } catch (error) {
           reportFailure(error);
@@ -577,7 +660,7 @@ export function initAdminVolunteersPage() {
               cancellationNotice: notice,
             });
             const reloaded = await getVolunteerOpportunity(saved.id).catch(() => null);
-            loadIntoEditor(reloaded ?? saved);
+            await loadIntoEditor(reloaded ?? saved);
             await afterCommit(`${past} “${saved.title}”.`);
           } catch (error) {
             reportFailure(error);
@@ -593,7 +676,7 @@ export function initAdminVolunteersPage() {
 
     void (async () => {
       try {
-        loadIntoEditor(null);
+        await loadIntoEditor(null);
         await refreshList();
         await renderRoster(null);
         await renderAudits(null);

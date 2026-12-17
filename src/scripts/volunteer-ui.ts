@@ -1,7 +1,14 @@
 import { formatWhen } from '../lib/dates';
 import { remainingLabel } from '../lib/coordination';
 import { volunteerKindLabels, volunteerStatusLabels } from '../lib/site';
+import {
+  isOpportunityOver,
+  opportunityLastDate,
+  todayEastern,
+} from '../lib/volunteers/schedule';
 import type { VolunteerOpportunityDoc } from '../lib/volunteers/types';
+
+export { isOpportunityOver, opportunityLastDate, todayEastern };
 
 /** Tiny DOM helper. All text goes through textContent, never innerHTML. */
 export function h<K extends keyof HTMLElementTagNameMap>(
@@ -23,27 +30,6 @@ export function byId<T extends HTMLElement>(id: string): T {
 
 export function setHidden(node: Element | null, hidden: boolean): void {
   if (node instanceof HTMLElement) node.hidden = hidden;
-}
-
-/** Today in the lodge's scheduling zone, as YYYY-MM-DD. */
-export function todayEastern(now = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/New_York',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(now);
-}
-
-export function opportunityLastDate(opportunity: Pick<VolunteerOpportunityDoc, 'startDate' | 'endDate'>): string {
-  return opportunity.endDate || opportunity.startDate;
-}
-
-export function isOpportunityOver(
-  opportunity: Pick<VolunteerOpportunityDoc, 'startDate' | 'endDate'>,
-  today = todayEastern(),
-): boolean {
-  return opportunityLastDate(opportunity) < today;
 }
 
 export function opportunityWhen(opportunity: VolunteerOpportunityDoc): string {

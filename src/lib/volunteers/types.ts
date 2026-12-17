@@ -43,6 +43,10 @@ export interface VolunteerOpportunityRecord {
   status: OpportunityStatus;
   cancellationNotice?: string | null;
   contactVisibility: ContactVisibility;
+  /**
+   * Public-safe contact label only. Never store phone numbers or email addresses.
+   * Must be null unless contactVisibility is `public`.
+   */
   contactLabel?: string | null;
   demonstration: false;
   sourceUrl?: string | null;
@@ -55,7 +59,7 @@ export interface VolunteerOpportunityRecord {
   updatedAt: unknown;
 }
 
-/** Manager-only companion. Holds UIDs and the audit pointer. */
+/** Manager-only companion. Holds UIDs, audit pointer, and organizer-only contact. */
 export interface VolunteerOpportunityPrivateRecord {
   opportunityId: string;
   createdByUid: string;
@@ -63,6 +67,8 @@ export interface VolunteerOpportunityPrivateRecord {
   lastAuditId: string;
   /** True once any registration document has ever existed (blocks destructive delete). */
   hasRegistrationHistory: boolean;
+  /** Organizer-only contact label; never mirrored onto the public opportunity document. */
+  organizerContactLabel?: string | null;
   createdAt: unknown;
   updatedAt: unknown;
 }
@@ -89,6 +95,8 @@ export interface VolunteerRegistrationRecord {
   uid: string;
   status: RegistrationStatus;
   displayName: string;
+  /** Audit document created in the same transaction as this registration write. */
+  lastAuditId: string;
   createdAt: unknown;
   updatedAt: unknown;
 }

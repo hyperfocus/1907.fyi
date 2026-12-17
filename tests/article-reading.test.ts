@@ -16,8 +16,11 @@ describe('article reading experience', () => {
     expect(layout).toContain('data-article-toc');
     expect(layout).toContain('data-print');
     expect(layout).toContain('data-article-details-panel');
+    expect(layout).toContain('article-masthead');
+    expect(layout).toContain('data-article-title');
     expect(layout).not.toContain('Print this page');
     expect(layout).toMatch(/details[\s\S]*data-article-details/);
+    expect(layout).not.toMatch(/class="article-toolbar no-print/);
   });
 
   it('keeps Sources as a single anchored section', () => {
