@@ -28,7 +28,7 @@ related:
 - [Updates](/updates/) holds announcements, educational posts, and community news. Each one says whether it is an official lodge announcement or independent writing.
 - [Resource Center](/resources/) links to official documents and public legal references. It does not reprint the General Laws.
 - [Meetings](/meetings/) will explain agendas, motions, minutes, quorum, and conduct once each topic is checked.
-- [Learning Center](/learn/) holds orientation and reference pages, including this one and [How Members May Discuss Lodge Elections](/learn/how-members-may-discuss-lodge-elections/).
+- [Learning Center](/learn/) holds orientation and reference pages, including [New Member Orientation](/learn/new-member-orientation/), this page, and [How Members May Discuss Lodge Elections](/learn/how-members-may-discuss-lodge-elections/).
 - [Get Involved](/get-involved/) explains committees and participation. [Volunteer opportunities](/volunteer/) are listed separately and do not require a committee seat. Sign-up on those pages is a demonstration and does not record a commitment.
 - [About](/about/) explains the site’s purpose, independence, corrections, and privacy.
 
