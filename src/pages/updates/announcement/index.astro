@@ -1,0 +1,57 @@
+---
+import SharePage from '../../../components/SharePage.astro';
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+---
+
+<BaseLayout
+  title="Announcement"
+  description="A live, time-limited announcement from 1907.fyi. Official lodge announcements are labeled and tied to a source."
+  section="Member updates"
+  noindex
+>
+  <div class="mx-auto max-w-3xl px-4 py-10" data-announcement-detail>
+    <p class="text-sm font-bold uppercase tracking-wide text-muted dark:text-mist">
+      <a href="/updates/">Member updates</a>
+    </p>
+    <div data-ann-loading class="mt-6">
+      <p class="font-bold" role="status">Loading announcement…</p>
+    </div>
+    <div data-ann-missing hidden class="mt-6">
+      <h1 class="font-sans text-3xl text-navy-900 dark:text-fog">Announcement not available</h1>
+      <p class="mt-3 text-muted dark:text-mist" data-ann-missing-reason>
+        This announcement is missing, not yet published, expired, or archived. Public visitors only see announcements during
+        their publication window.
+      </p>
+      <p class="mt-4"><a href="/updates/">Back to member updates</a></p>
+    </div>
+
+    <article data-ann-ready hidden class="mt-6">
+      <p class="mt-2 callout font-bold" data-ann-not-public hidden></p>
+      <p class="text-sm font-bold uppercase tracking-wide text-copper" data-ann-meta></p>
+      <h1 class="mt-2 font-sans text-4xl text-navy-900 dark:text-fog" data-ann-title></h1>
+      <p class="mt-4 text-lg text-muted dark:text-mist" data-ann-summary></p>
+      <dl class="mt-4 grid gap-1 text-sm sm:grid-cols-[auto_1fr] sm:gap-x-4">
+        <dt class="font-bold">Posted</dt>
+        <dd data-ann-posted></dd>
+        <dt class="font-bold">Expires</dt>
+        <dd data-ann-expires></dd>
+      </dl>
+      <div class="mt-6 text-lg leading-relaxed" data-ann-body></div>
+      <dl class="mt-6 grid gap-3">
+        <div data-ann-source-row hidden>
+          <dt class="font-bold">Source</dt>
+          <dd><a data-ann-source-link href="#" rel="noopener noreferrer">Source</a></dd>
+        </div>
+      </dl>
+      <p class="mt-4 text-sm text-muted dark:text-mist" data-ann-verification></p>
+      <div class="mt-8 flex flex-wrap gap-3">
+        <a class="btn btn-secondary" href="/updates/">All updates</a>
+      </div>
+      <SharePage note="An announcement from the 1907.fyi independent site." />
+    </article>
+  </div>
+</BaseLayout>
+
+<script>
+  import '../../../scripts/announcement-detail';
+</script>

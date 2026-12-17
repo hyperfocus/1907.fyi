@@ -1,5 +1,5 @@
 import { mission } from './brand';
-import type { ArticleSection, EventCategory, ResourceCategory } from './schemas';
+import type { AnnouncementCategory, ArticleSection, EventCategory, ResourceCategory } from './schemas';
 
 export const site = {
   name: '1907.fyi',
@@ -278,6 +278,12 @@ export const eventCategoryLabels: Record<EventCategory, string> = {
   social: 'Social event',
   volunteer: 'Volunteer opportunity',
   committee: 'Committee activity',
+};
+
+export const announcementCategoryLabels: Record<AnnouncementCategory, string> = {
+  announcement: 'Announcement',
+  education: 'Educational post',
+  community: 'Community news',
 };
 
 export const volunteerKindLabels = {

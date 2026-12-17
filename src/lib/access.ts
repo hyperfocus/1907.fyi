@@ -11,6 +11,7 @@ export interface RolePermissions {
   publishOfficialEvents: boolean;
   editOfficialListings: boolean;
   cancelOfficialListings: boolean;
+  manageAnnouncements: boolean;
   submitVolunteerRequest: boolean;
   moderateVolunteerRequests: boolean;
   organizeOpportunities: boolean;
@@ -39,8 +40,7 @@ const roleLabels: Record<SiteRole, string> = {
  * Public browsing stays open without sign-in. `activeRole` is the anonymous default
  * used at build time. Signed-in roles come from Firestore profiles at runtime.
  *
- * `persistenceAvailable` stays false until volunteer/announcement operational writes exist.
- * Calendar persistence is independent via `calendarPersistenceAvailable()`.
+ * Calendar, volunteer, and announcement persistence each follow Firebase config independently.
  */
 export const activeRole: SiteRole = 'member';
 
@@ -50,11 +50,18 @@ export function firebaseConfigured(): boolean {
 }
 
 /**
- * Announcement write helpers remain off until that Firestore collection ships.
- * Volunteer persistence is independent via `volunteerPersistenceAvailable()`.
+ * Announcement CRUD is available when the public Firebase web config is present.
+ * Independent of calendar and volunteer persistence.
+ */
+export function announcementPersistenceAvailable(): boolean {
+  return isFirebaseConfigured();
+}
+
+/**
+ * Alias for announcement operational writes (historical name used by coordination/docs).
  */
 export function persistenceAvailable(): boolean {
-  return false;
+  return announcementPersistenceAvailable();
 }
 
 /**
@@ -85,6 +92,7 @@ export function permissionsFor(role: SiteRole): RolePermissions {
     publishOfficialEvents: publisher,
     editOfficialListings: publisher,
     cancelOfficialListings: publisher,
+    manageAnnouncements: role === 'administrator',
     submitVolunteerRequest: participant,
     moderateVolunteerRequests: publisher || organizer,
     organizeOpportunities: organizer,
@@ -108,6 +116,12 @@ export function canManageCalendarEvents(role: SiteRole | null | undefined): bool
 export function canManageVolunteers(role: SiteRole | null | undefined): boolean {
   if (!role) return false;
   return volunteerPersistenceAvailable() && permissionsFor(role).organizeOpportunities;
+}
+
+/** Announcement management is administrators only — never inherited by publishers or organizers. */
+export function canManageAnnouncements(role: SiteRole | null | undefined): boolean {
+  if (!role) return false;
+  return announcementPersistenceAvailable() && permissionsFor(role).manageAnnouncements;
 }
 
 export function canAccessAdminPortal(role: SiteRole | null | undefined): boolean {
@@ -143,8 +157,8 @@ export const adminRoutes: readonly AdminRoute[] = [
   {
     href: '/admin/announcements/',
     label: 'Announcements',
-    description: 'Placeholder for short-lived operational notices.',
-    roles: ['administrator', 'event-publisher'],
+    description: 'Create, schedule, publish, and archive short-lived operational notices.',
+    roles: ['administrator'],
   },
   {
     href: '/admin/users/',

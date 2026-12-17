@@ -9,9 +9,11 @@ import {
 import {
   collection,
   collectionGroup,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -19,6 +21,7 @@ import {
   updateDoc,
   where,
   writeBatch,
+  type QueryConstraint,
 } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { registrationClosesAtDate } from '../src/lib/volunteers/schedule';
@@ -889,7 +892,376 @@ describe('firestore security rules', () => {
       getDocs(query(collectionGroup(member, 'registrations'), where('uid', '==', 'user-member-2'))),
     );
   });
+
+  describe('announcements', () => {
+    async function seedAnnouncementRoles() {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        const db = context.firestore();
+        await setDoc(
+          doc(db, 'users/user-admin'),
+          profile({ uid: 'user-admin', email: 'admin@example.com', displayName: 'Admin', role: 'administrator' }),
+        );
+        await setDoc(
+          doc(db, 'users/user-publisher'),
+          profile({ uid: 'user-publisher', email: 'publisher@example.com', displayName: 'Publisher', role: 'event-publisher' }),
+        );
+        await setDoc(
+          doc(db, 'users/user-organizer'),
+          profile({ uid: 'user-organizer', email: 'organizer@example.com', displayName: 'Organizer', role: 'volunteer-organizer' }),
+        );
+        await setDoc(doc(db, 'users/user-member'), profile());
+      });
+    }
+
+    const contexts = () => ({
+      admin: testEnv.authenticatedContext('user-admin', { email: 'admin@example.com' }).firestore(),
+      publisher: testEnv.authenticatedContext('user-publisher', { email: 'publisher@example.com' }).firestore(),
+      organizer: testEnv.authenticatedContext('user-organizer', { email: 'organizer@example.com' }).firestore(),
+      member: testEnv.authenticatedContext('user-member', { email: 'member@example.com' }).firestore(),
+      anon: testEnv.unauthenticatedContext().firestore(),
+    });
+
+    function createAnnouncementBatch(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      db: any,
+      id: string,
+      record: Record<string, unknown>,
+      uid: string,
+      options: { auditId?: string; skipAudit?: boolean; skipPrivate?: boolean } = {},
+    ) {
+      const auditId = options.auditId ?? id;
+      const batch = writeBatch(db);
+      if (!options.skipAudit) {
+        batch.set(doc(db, `announcementAudits/${auditId}`), {
+          announcementId: id,
+          action: 'create',
+          at: serverTimestamp(),
+          byUid: uid,
+          summary: 'Created announcement.',
+          beforeStatus: null,
+          afterStatus: record.status ?? 'draft',
+        });
+      }
+      if (!options.skipPrivate) {
+        batch.set(doc(db, `announcementPrivate/${id}`), {
+          announcementId: id,
+          createdByUid: uid,
+          updatedByUid: uid,
+          lastAuditId: auditId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      batch.set(doc(db, `announcements/${id}`), record);
+      return batch.commit();
+    }
+
+    function updateAnnouncementBatch(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      db: any,
+      id: string,
+      before: Record<string, unknown>,
+      after: Record<string, unknown>,
+      uid: string,
+      auditId: string,
+      options: { movePointer?: boolean } = {},
+    ) {
+      const batch = writeBatch(db);
+      batch.set(doc(db, `announcementAudits/${auditId}`), {
+        announcementId: id,
+        action: 'update',
+        at: serverTimestamp(),
+        byUid: uid,
+        summary: 'Updated announcement.',
+        beforeStatus: before.status,
+        afterStatus: after.status,
+      });
+      if (options.movePointer !== false) {
+        batch.update(doc(db, `announcementPrivate/${id}`), {
+          updatedByUid: uid,
+          lastAuditId: auditId,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      batch.set(doc(db, `announcements/${id}`), {
+        ...before,
+        ...after,
+        createdAt: 'createdAt' in after ? after.createdAt : before.createdAt,
+        updatedAt: serverTimestamp(),
+      });
+      return batch.commit();
+    }
+
+    function liveQuery(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      db: any,
+      extra: QueryConstraint[] = [],
+      bounds = { publish: Date.now() - 5_000, expire: Date.now() + 60_000 },
+    ) {
+      return getDocs(
+        query(
+          collection(db, 'announcements'),
+          where('status', '==', 'published'),
+          ...extra,
+          where('publishAt', '<=', Timestamp.fromMillis(bounds.publish)),
+          where('expiresAt', '>', Timestamp.fromMillis(bounds.expire)),
+          orderBy('publishAt', 'desc'),
+          orderBy('expiresAt', 'desc'),
+        ),
+      );
+    }
+
+    it('lets administrators create drafts atomically and keeps drafts private', async () => {
+      await seedAnnouncementRoles();
+      const { admin, publisher, organizer, member, anon } = contexts();
+      await assertSucceeds(createAnnouncementBatch(admin, 'ann-draft', announcement(), 'user-admin'));
+
+      for (const db of [anon, member, publisher, organizer]) {
+        await assertFails(getDoc(doc(db, 'announcements/ann-draft')));
+        await assertFails(getDoc(doc(db, 'announcementPrivate/ann-draft')));
+        await assertFails(getDoc(doc(db, 'announcementAudits/ann-draft')));
+      }
+      await assertSucceeds(getDoc(doc(admin, 'announcements/ann-draft')));
+      await assertSucceeds(getDoc(doc(admin, 'announcementPrivate/ann-draft')));
+      await assertSucceeds(getDocs(collection(admin, 'announcements')));
+      await assertSucceeds(
+        getDocs(query(collection(admin, 'announcementAudits'), where('announcementId', '==', 'ann-draft'))),
+      );
+      await assertFails(getDocs(collection(anon, 'announcements')));
+    });
+
+    it('denies event publishers, volunteer organizers, and members from writing announcements', async () => {
+      await seedAnnouncementRoles();
+      const { publisher, organizer, member, anon } = contexts();
+      await assertFails(createAnnouncementBatch(publisher, 'ann-pub', announcement(), 'user-publisher'));
+      await assertFails(createAnnouncementBatch(organizer, 'ann-org', announcement(), 'user-organizer'));
+      await assertFails(createAnnouncementBatch(member, 'ann-mem', announcement(), 'user-member'));
+      await assertFails(
+        createAnnouncementBatch(
+          publisher,
+          'ann-pub-live',
+          announcement({ status: 'published', verificationStatus: 'verified', verifiedDate: '2027-01-01' }),
+          'user-publisher',
+        ),
+      );
+      await assertFails(createAnnouncementBatch(anon, 'ann-anon', announcement(), 'anon'));
+    });
+
+    it('shows published announcements only inside the publishAt/expiresAt window', async () => {
+      await seedAnnouncementRoles();
+      const { admin, anon, member } = contexts();
+      const verified = { status: 'published', verificationStatus: 'verified', verifiedDate: '2027-01-01' };
+      const hour = 3_600_000;
+      await assertSucceeds(
+        createAnnouncementBatch(
+          admin,
+          'ann-live',
+          announcement({ ...verified, publishAt: Timestamp.fromMillis(Date.now() - 60_000) }),
+          'user-admin',
+        ),
+      );
+      await assertSucceeds(createAnnouncementBatch(admin, 'ann-now', announcement(verified), 'user-admin'));
+      await assertSucceeds(
+        createAnnouncementBatch(
+          admin,
+          'ann-scheduled',
+          announcement({ ...verified, publishAt: Timestamp.fromMillis(Date.now() + hour) }),
+          'user-admin',
+        ),
+      );
+      await assertSucceeds(
+        createAnnouncementBatch(
+          admin,
+          'ann-expired',
+          announcement({
+            ...verified,
+            publishAt: Timestamp.fromMillis(Date.now() - 2 * hour),
+            expiresAt: Timestamp.fromMillis(Date.now() - hour),
+          }),
+          'user-admin',
+        ),
+      );
+      await assertSucceeds(
+        createAnnouncementBatch(
+          admin,
+          'ann-expiring-soon',
+          announcement({ ...verified, expiresAt: Timestamp.fromMillis(Date.now() + 10_000) }),
+          'user-admin',
+        ),
+      );
+
+      // publishAt == commit time is readable by id right after the write.
+      await assertSucceeds(getDoc(doc(anon, 'announcements/ann-now')));
+      await assertSucceeds(getDoc(doc(anon, 'announcements/ann-live')));
+      await assertSucceeds(getDoc(doc(member, 'announcements/ann-live')));
+      await assertFails(getDoc(doc(anon, 'announcements/ann-scheduled')));
+      await assertFails(getDoc(doc(anon, 'announcements/ann-expired')));
+      await assertSucceeds(getDoc(doc(anon, 'announcements/ann-expiring-soon')));
+      await assertSucceeds(getDoc(doc(admin, 'announcements/ann-scheduled')));
+      await assertSucceeds(getDoc(doc(admin, 'announcements/ann-expired')));
+
+      // List queries must bound publishAt/expiresAt so every row satisfies the rule.
+      // The skewed bounds hide just-published and nearly expired rows.
+      const live = await assertSucceeds(liveQuery(anon));
+      expect(live.docs.map((row) => row.id)).toEqual(['ann-live']);
+      await assertSucceeds(liveQuery(anon, [where('pinned', '==', false)]));
+      await assertSucceeds(liveQuery(anon, [where('category', '==', 'announcement')]));
+      await assertFails(getDocs(query(collection(anon, 'announcements'), where('status', '==', 'published'))));
+      await assertFails(liveQuery(anon, [], { publish: Date.now() + hour, expire: Date.now() + 60_000 }));
+      await assertFails(liveQuery(anon, [], { publish: Date.now() - 5_000, expire: Date.now() - hour }));
+    });
+
+    it('rejects expiresAt at or before publishAt and missing schedule fields', async () => {
+      await seedAnnouncementRoles();
+      const { admin } = contexts();
+      const at = Timestamp.fromMillis(Date.now() + 3_600_000);
+      await assertFails(createAnnouncementBatch(admin, 'ann-equal', announcement({ publishAt: at, expiresAt: at }), 'user-admin'));
+      await assertFails(
+        createAnnouncementBatch(
+          admin,
+          'ann-before',
+          announcement({ publishAt: at, expiresAt: Timestamp.fromMillis(at.toMillis() - 1) }),
+          'user-admin',
+        ),
+      );
+      const missing = announcement();
+      delete (missing as Record<string, unknown>).expiresAt;
+      await assertFails(createAnnouncementBatch(admin, 'ann-missing', missing, 'user-admin'));
+      await assertFails(createAnnouncementBatch(admin, 'ann-string', announcement({ publishAt: '2027-01-01' }), 'user-admin'));
+    });
+
+    it('requires verification to publish and an https source for official announcements', async () => {
+      await seedAnnouncementRoles();
+      const { admin } = contexts();
+      await assertFails(createAnnouncementBatch(admin, 'ann-unverified', announcement({ status: 'published' }), 'user-admin'));
+      await assertFails(
+        createAnnouncementBatch(admin, 'ann-verified-nodate', announcement({ verificationStatus: 'verified' }), 'user-admin'),
+      );
+      const official = {
+        status: 'published',
+        origin: 'lodge-official',
+        verificationStatus: 'verified',
+        verifiedDate: '2027-01-01',
+      };
+      await assertFails(createAnnouncementBatch(admin, 'ann-off-none', announcement(official), 'user-admin'));
+      await assertFails(
+        createAnnouncementBatch(
+          admin,
+          'ann-off-http',
+          announcement({ ...official, sourceUrl: 'http://example.org/notice' }),
+          'user-admin',
+        ),
+      );
+      await assertSucceeds(
+        createAnnouncementBatch(
+          admin,
+          'ann-off-https',
+          announcement({ ...official, sourceUrl: 'https://example.org/notice' }),
+          'user-admin',
+        ),
+      );
+      await assertSucceeds(
+        createAnnouncementBatch(admin, 'ann-off-draft', announcement({ origin: 'lodge-official' }), 'user-admin'),
+      );
+      await assertFails(
+        createAnnouncementBatch(admin, 'ann-uid', announcement({ createdByUid: 'user-admin' }), 'user-admin'),
+      );
+    });
+
+    it('requires the audit and private companion in the same batch', async () => {
+      await seedAnnouncementRoles();
+      const { admin } = contexts();
+      await assertFails(createAnnouncementBatch(admin, 'ann-no-audit', announcement(), 'user-admin', { skipAudit: true }));
+      await assertFails(createAnnouncementBatch(admin, 'ann-no-private', announcement(), 'user-admin', { skipPrivate: true }));
+      await assertFails(
+        createAnnouncementBatch(admin, 'ann-wrong-audit', announcement(), 'user-admin', { auditId: 'other-audit' }),
+      );
+      await assertFails(
+        setDoc(doc(admin, 'announcementAudits/orphan'), {
+          announcementId: 'ann-ghost',
+          action: 'create',
+          at: serverTimestamp(),
+          byUid: 'user-admin',
+          summary: 'Orphan audit.',
+          beforeStatus: null,
+          afterStatus: 'draft',
+        }),
+      );
+    });
+
+    it('supports publish/unpublish/archive updates with paired audits and blocks replays', async () => {
+      await seedAnnouncementRoles();
+      const { admin, anon, publisher } = contexts();
+      await assertSucceeds(createAnnouncementBatch(admin, 'ann-life', announcement(), 'user-admin'));
+      const draft = (await getDoc(doc(admin, 'announcements/ann-life'))).data() as Record<string, unknown>;
+      const publish = { status: 'published', verificationStatus: 'verified', verifiedDate: '2027-01-01', publishAt: serverTimestamp() };
+
+      await assertFails(updateAnnouncementBatch(publisher, 'ann-life', draft, publish, 'user-publisher', 'pub-attempt'));
+      await assertFails(
+        updateAnnouncementBatch(admin, 'ann-life', draft, publish, 'user-admin', 'no-pointer', { movePointer: false }),
+      );
+      await assertSucceeds(updateAnnouncementBatch(admin, 'ann-life', draft, publish, 'user-admin', 'audit-publish'));
+      await assertSucceeds(getDoc(doc(anon, 'announcements/ann-life')));
+
+      const published = (await getDoc(doc(admin, 'announcements/ann-life'))).data() as Record<string, unknown>;
+      // Concurrent/stale replay: reusing an existing audit id is rejected.
+      await assertFails(
+        updateAnnouncementBatch(admin, 'ann-life', published, { status: 'draft' }, 'user-admin', 'audit-publish'),
+      );
+      await assertFails(
+        updateAnnouncementBatch(admin, 'ann-life', published, { createdAt: Timestamp.now(), status: 'draft' }, 'user-admin', 'audit-created'),
+      );
+      await assertSucceeds(
+        updateAnnouncementBatch(admin, 'ann-life', published, { status: 'draft' }, 'user-admin', 'audit-unpublish'),
+      );
+      await assertFails(getDoc(doc(anon, 'announcements/ann-life')));
+
+      const unpublished = (await getDoc(doc(admin, 'announcements/ann-life'))).data() as Record<string, unknown>;
+      await assertSucceeds(
+        updateAnnouncementBatch(admin, 'ann-life', unpublished, { status: 'archived' }, 'user-admin', 'audit-archive'),
+      );
+      await assertFails(getDoc(doc(anon, 'announcements/ann-life')));
+
+      const audits = await getDocs(
+        query(collection(admin, 'announcementAudits'), where('announcementId', '==', 'ann-life')),
+      );
+      expect(audits.docs.map((row) => row.id).sort()).toEqual(
+        ['ann-life', 'audit-archive', 'audit-publish', 'audit-unpublish'].sort(),
+      );
+    });
+
+    it('keeps audits append-only and denies deletes', async () => {
+      await seedAnnouncementRoles();
+      const { admin } = contexts();
+      await assertSucceeds(createAnnouncementBatch(admin, 'ann-del', announcement(), 'user-admin'));
+      await assertFails(updateDoc(doc(admin, 'announcementAudits/ann-del'), { summary: 'Rewritten.' }));
+      await assertFails(deleteDoc(doc(admin, 'announcementAudits/ann-del')));
+      await assertFails(deleteDoc(doc(admin, 'announcements/ann-del')));
+      await assertFails(deleteDoc(doc(admin, 'announcementPrivate/ann-del')));
+    });
+  });
 });
+
+function announcement(overrides: Record<string, unknown> = {}) {
+  return {
+    title: 'Kitchen closed Saturday',
+    summary: 'The kitchen will be closed Saturday morning for cleaning.',
+    body: 'The kitchen reopens at noon.',
+    category: 'announcement',
+    origin: 'independent',
+    status: 'draft',
+    pinned: false,
+    publishAt: serverTimestamp(),
+    expiresAt: Timestamp.fromDate(new Date('2100-01-01T00:00:00.000Z')),
+    sourceUrl: null,
+    sourceType: null,
+    verificationStatus: 'unverified',
+    verifiedDate: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...overrides,
+  };
+}
 
 function volunteerOpportunity(overrides: Record<string, unknown> = {}) {
   const startDate = (overrides.startDate as string) || '2027-03-15';

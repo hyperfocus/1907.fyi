@@ -72,6 +72,18 @@ const events = (await getEvents())
     </ul>
   </section>
 
+  <section class="mt-10" aria-labelledby="pinned-title" data-home-announcements hidden>
+    <div class="flex items-end justify-between gap-3">
+      <h2 id="pinned-title" class="font-sans text-3xl text-navy-900 dark:text-fog">Pinned announcements</h2>
+      <a class="inline-flex min-h-12 items-center font-bold text-navy-800 underline dark:text-sand" href="/updates/">All updates</a>
+    </div>
+    <ul class="mt-4 grid gap-3 lg:grid-cols-2" data-home-pinned-list></ul>
+    <p class="mt-3 font-bold" role="status" data-home-pinned-status hidden></p>
+    <button type="button" class="btn btn-secondary mt-3 text-sm" data-home-pinned-load-more hidden>
+      Load more pinned announcements
+    </button>
+  </section>
+
   <div class="mt-10 grid gap-10 lg:grid-cols-2">
     <section aria-labelledby="events-title">
       <div class="flex items-end justify-between gap-3">
@@ -162,3 +174,7 @@ const events = (await getEvents())
     </ul>
   </section>
 </BaseLayout>
+
+<script>
+  import '../scripts/home-announcements';
+</script>

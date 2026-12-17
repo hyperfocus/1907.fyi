@@ -1,13 +1,201 @@
 ---
 import AdminLayout from '../../../layouts/AdminLayout.astro';
+import {
+  ANNOUNCEMENT_TIMEZONE,
+  announcementCategories,
+  announcementOrigins,
+  announcementSourceTypes,
+  announcementVerificationStatuses,
+  announcementVisibilities,
+} from '../../../lib/announcements/types';
+import { announcementVisibilityLabels } from '../../../lib/announcements/visibility';
+import { announcementCategoryLabels, electionEditorialPolicy } from '../../../lib/site';
+
+const originLabels: Record<(typeof announcementOrigins)[number], string> = {
+  independent: 'Independent',
+  'lodge-official': 'Official lodge',
+};
+const sourceTypeLabels: Record<(typeof announcementSourceTypes)[number], string> = {
+  'lodge-notice': 'Lodge notice',
+  'moose-international': 'Moose International',
+  'member-report': 'Member report',
+  'independent-editor': 'Independent editor',
+  other: 'Other',
+};
+const verificationLabels: Record<(typeof announcementVerificationStatuses)[number], string> = {
+  unverified: 'Unverified',
+  verified: 'Verified',
+  'needs-review': 'Needs review',
+};
 ---
 
 <AdminLayout
   title="Announcement administration"
-  description="Placeholder for short-lived operational notices stored in Firestore. Lasting governance text remains Markdown in git."
+  description="Create, schedule, publish, unpublish, and archive short-lived operational notices. Administrators only. Lasting governance text remains Markdown in git."
 >
-  <p class="max-w-3xl text-muted dark:text-mist">
-    Editors will publish time-sensitive notices here in a later increment. Source-controlled articles and policies are
-    unchanged.
-  </p>
+  <div class="max-w-5xl" data-admin-announcements>
+    <p class="max-w-3xl text-muted dark:text-mist">
+      Schedule times use <strong>{ANNOUNCEMENT_TIMEZONE}</strong>. Leave “Publish at” empty to go live when you publish, and
+      leave “Expires at” empty for no expiration. Visibility is decided when someone reads the page: nothing rewrites the
+      status when a schedule window opens or closes. Bodies are plain text with light Markdown (headings, lists, bold,
+      links); HTML is not allowed.
+    </p>
+    <div class="callout mt-4 max-w-3xl" data-election-policy>
+      <p class="font-bold">Election editorial policy</p>
+      <p class="mt-1">{electionEditorialPolicy}</p>
+    </div>
+    <p id="announcement-admin-status" class="mt-4 font-bold" role="status" data-announcement-status>
+      Loading announcement tools…
+    </p>
+
+    <div class="mt-8 grid gap-8 lg:grid-cols-[18rem_1fr]">
+      <aside>
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="font-sans text-xl text-navy-900 dark:text-fog">Announcements</h2>
+          <div class="flex gap-2">
+            <button type="button" id="an-refresh" class="btn btn-secondary text-sm">Refresh</button>
+            <button type="button" id="an-new" class="btn btn-secondary text-sm">New</button>
+          </div>
+        </div>
+        <div class="mt-3 grid gap-2">
+          <label class="field">
+            <span class="field-label field-optional">Search loaded announcements</span>
+            <input id="an-search" type="search" class="field-control" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span class="field-label field-optional">Visibility</span>
+            <select id="an-filter-status" class="field-control">
+              <option value="">All</option>
+              {announcementVisibilities.map((value) => <option value={value}>{announcementVisibilityLabels[value]}</option>)}
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label field-optional">Category</span>
+            <select id="an-filter-category" class="field-control">
+              <option value="">All</option>
+              {announcementCategories.map((value) => <option value={value}>{announcementCategoryLabels[value]}</option>)}
+            </select>
+          </label>
+        </div>
+        <p id="an-list-note" class="mt-2 text-sm text-muted dark:text-mist" hidden></p>
+        <div id="announcement-list" class="mt-3 grid gap-2"></div>
+        <button type="button" id="an-load-more" class="btn btn-secondary mt-3 w-full text-sm" hidden>
+          Load more announcements
+        </button>
+      </aside>
+
+      <div class="grid gap-6">
+        <section
+          class="rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2 sm:p-5"
+          aria-labelledby="an-edit-title"
+        >
+          <h2 id="an-edit-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Edit announcement</h2>
+          <p class="mt-1 text-sm text-muted dark:text-mist">
+            Current status: <strong id="an-current-status">New draft</strong>
+          </p>
+          <form id="announcement-form" class="mt-4 grid gap-4 sm:grid-cols-2" novalidate data-announcement-form>
+            <input type="hidden" id="an-id" name="id" value="" />
+            <label class="field sm:col-span-2">
+              <span class="field-label field-required">Title</span>
+              <input id="an-title" name="title" required maxlength="160" class="field-control" autocomplete="off" />
+            </label>
+            <label class="field sm:col-span-2">
+              <span class="field-label field-required">Summary</span>
+              <textarea id="an-summary" name="summary" required rows="2" maxlength="300" class="field-control" aria-describedby="an-summary-hint"></textarea>
+            </label>
+            <p id="an-summary-hint" class="field-hint sm:col-span-2">20–300 characters. Shown on cards and the homepage.</p>
+            <label class="field sm:col-span-2">
+              <span class="field-label field-required">Body</span>
+              <textarea id="an-body" name="body" required rows="8" class="field-control" aria-describedby="an-body-hint"></textarea>
+            </label>
+            <p id="an-body-hint" class="field-hint sm:col-span-2">
+              Plain text. Optional Markdown: <code>## Heading</code>, <code>- list item</code>, <code>**bold**</code>,
+              <code>[label](https://example.org)</code>.
+            </p>
+            <p id="an-election-warning" class="callout sm:col-span-2" role="alert" hidden data-election-warning></p>
+            <label class="field">
+              <span class="field-label field-required">Category</span>
+              <select id="an-category" name="category" required class="field-control">
+                {announcementCategories.map((value) => <option value={value}>{announcementCategoryLabels[value]}</option>)}
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label field-required">Origin</span>
+              <select id="an-origin" name="origin" required class="field-control">
+                {announcementOrigins.map((value) => <option value={value}>{originLabels[value]}</option>)}
+              </select>
+            </label>
+            <label class="flex min-h-12 items-center gap-3 sm:col-span-2">
+              <input id="an-pinned" name="pinned" type="checkbox" class="h-5 w-5" />
+              <span class="font-bold">Pinned <span class="font-normal text-muted dark:text-mist">(listed first and shown on the homepage)</span></span>
+            </label>
+            <label class="field">
+              <span class="field-label field-optional">Publish at</span>
+              <input id="an-publishAt" name="publishAt" type="datetime-local" class="field-control" aria-describedby="an-schedule-hint" />
+            </label>
+            <label class="field">
+              <span class="field-label field-optional">Expires at</span>
+              <input id="an-expiresAt" name="expiresAt" type="datetime-local" class="field-control" aria-describedby="an-schedule-hint" />
+            </label>
+            <p id="an-schedule-hint" class="field-hint sm:col-span-2">
+              {ANNOUNCEMENT_TIMEZONE} wall time. A future “Publish at” schedules the announcement; it appears on its own once
+              that time passes. Empty “Expires at” means it stays up until you unpublish or archive it.
+            </p>
+            <label class="field">
+              <span class="field-label field-required">Verification</span>
+              <select id="an-verification" name="verificationStatus" required class="field-control">
+                {announcementVerificationStatuses.map((value) => <option value={value}>{verificationLabels[value]}</option>)}
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label" id="an-verifiedDate-label">Verified date</span>
+              <input id="an-verifiedDate" name="verifiedDate" type="date" class="field-control" />
+            </label>
+            <label class="field">
+              <span class="field-label field-optional">Source type</span>
+              <select id="an-sourceType" name="sourceType" class="field-control">
+                <option value="">None</option>
+                {announcementSourceTypes.map((value) => <option value={value}>{sourceTypeLabels[value]}</option>)}
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label" id="an-sourceUrl-label">Source URL</span>
+              <input id="an-sourceUrl" name="sourceUrl" type="url" class="field-control" inputmode="url" aria-describedby="an-source-hint" />
+            </label>
+            <p id="an-source-hint" class="field-hint sm:col-span-2">
+              Publishing requires Verified and a verified date. Official lodge announcements also need an https:// source.
+            </p>
+
+            <div id="announcement-form-summary" class="form-summary sm:col-span-2" hidden data-form-summary></div>
+
+            <div class="form-actions sm:col-span-2">
+              <button type="submit" id="an-save" class="btn btn-primary" data-action="save">Save draft</button>
+              <button type="button" id="an-preview" class="btn btn-secondary" data-action="preview">Preview</button>
+              <button type="button" id="an-publish" class="btn btn-secondary" data-action="publish">Publish</button>
+              <button type="button" id="an-unpublish" class="btn btn-secondary" data-action="unpublish">Unpublish</button>
+              <button type="button" id="an-archive" class="btn btn-secondary" data-action="archive">Archive</button>
+            </div>
+            <div id="an-preview-panel" class="sm:col-span-2 rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2" hidden>
+              <h3 class="font-sans text-xl text-navy-900 dark:text-fog">Preview</h3>
+              <p class="mt-1 text-sm text-muted dark:text-mist">Uses the unsaved form values. Nothing is written until you save or publish.</p>
+              <div id="an-preview-body" class="mt-3"></div>
+            </div>
+          </form>
+        </section>
+
+        <section aria-labelledby="an-audit-title">
+          <h2 id="an-audit-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Audit history</h2>
+          <p class="mt-2 text-sm text-muted dark:text-mist">Append-only. Entries store uid only — no email or display name.</p>
+          <div id="announcement-audit-list" class="mt-3"></div>
+          <button type="button" id="an-audit-load-more" class="btn btn-secondary mt-3 text-sm" hidden>
+            Load more audit entries
+          </button>
+        </section>
+      </div>
+    </div>
+  </div>
 </AdminLayout>
+
+<script>
+  import '../../../scripts/admin-announcements';
+</script>

@@ -20,18 +20,26 @@ const groups = [
   ]}
   section="Member updates"
 >
-  <div class="grid gap-8">
+  <div class="grid gap-8" data-updates-live>
+    <p class="font-bold" role="status" data-updates-live-status hidden></p>
     {
       groups.map((group) => {
         const items = updates.filter((update) => update.entry.data.category === group.id);
         return (
-          <section aria-labelledby={`updates-${group.id}`}>
+          <section aria-labelledby={`updates-${group.id}`} data-live-section={group.id}>
             <h2 id={`updates-${group.id}`} class="font-sans text-3xl text-navy-900 dark:text-fog">
               {group.title}
             </h2>
             <p class="mt-2 text-muted dark:text-mist">{group.text}</p>
+            <ul class="mt-4 grid gap-3" data-live-list hidden />
+            <button type="button" class="btn btn-secondary mt-3 text-sm" data-live-load-more hidden>
+              Load more announcements
+            </button>
             {items.length === 0 ? (
-              <p class="mt-4 rounded-2xl border border-dashed border-line px-4 py-5 text-muted dark:border-line-dark dark:text-mist">
+              <p
+                class="mt-4 rounded-2xl border border-dashed border-line px-4 py-5 text-muted dark:border-line-dark dark:text-mist"
+                data-static-empty
+              >
                 Nothing published in this category yet.
               </p>
             ) : (
@@ -57,3 +65,7 @@ const groups = [
     }
   </div>
 </SectionLayout>
+
+<script>
+  import '../../scripts/updates-live';
+</script>

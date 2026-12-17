@@ -34,6 +34,15 @@ import {
   registerForOpportunity,
   updateVolunteerOpportunity,
 } from './volunteer-opportunities';
+import {
+  createAnnouncement,
+  getAnnouncement,
+  listManagedAnnouncementsPage,
+  listPinnedPublicAnnouncementsPage,
+  listPublicAnnouncementsPage,
+  setAnnouncementStatus,
+  updateAnnouncement,
+} from './announcements';
 
 export type AuthStatus = 'idle' | 'initializing' | 'ready' | 'error';
 
@@ -406,6 +415,15 @@ declare global {
       listOpportunityRegistrations: typeof listOpportunityRegistrations;
       registerForOpportunity: typeof registerForOpportunity;
       cancelOpportunityRegistration: typeof cancelOpportunityRegistration;
+      createAnnouncement: typeof createAnnouncement;
+      updateAnnouncement: typeof updateAnnouncement;
+      setAnnouncementStatus: typeof setAnnouncementStatus;
+      getAnnouncement: typeof getAnnouncement;
+      listManagedAnnouncements: (limit?: number) => Promise<Awaited<ReturnType<typeof listManagedAnnouncementsPage>>['items']>;
+      listPublicAnnouncements: (limit?: number) => Promise<Awaited<ReturnType<typeof listPublicAnnouncementsPage>>['items']>;
+      listPinnedPublicAnnouncements: () => Promise<Awaited<ReturnType<typeof listPinnedPublicAnnouncementsPage>>['items']>;
+      /** Admin page reads go through these when present so tests can force refresh failures. */
+      listManagedAnnouncementsPage?: typeof listManagedAnnouncementsPage;
     };
   }
 }
@@ -427,5 +445,13 @@ if (typeof window !== 'undefined' && FIREBASE_USE_EMULATORS) {
     listOpportunityRegistrations,
     registerForOpportunity,
     cancelOpportunityRegistration,
+    createAnnouncement,
+    updateAnnouncement,
+    setAnnouncementStatus,
+    getAnnouncement,
+    listManagedAnnouncements: async (limit) => (await listManagedAnnouncementsPage(limit)).items,
+    listPublicAnnouncements: async (limit) => (await listPublicAnnouncementsPage(limit)).items,
+    listPinnedPublicAnnouncements: async () => (await listPinnedPublicAnnouncementsPage()).items,
+    listManagedAnnouncementsPage,
   };
 }

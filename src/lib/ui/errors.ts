@@ -39,6 +39,11 @@ const fieldLabels: Record<string, string> = {
   contactVisibility: 'Contact visibility',
   contactLabel: 'Public contact label',
   relatedCalendarEventId: 'Related calendar event',
+  summary: 'Summary',
+  body: 'Body',
+  pinned: 'Pinned',
+  publishAt: 'Publish at',
+  expiresAt: 'Expires at',
 };
 
 const knownMessages: Record<string, string> = {
@@ -68,6 +73,13 @@ const knownMessages: Record<string, string> = {
   'verifiedDate required when verified': 'Enter the verified date when verification is Verified.',
   'Verified lodge-official events need a source URL': 'Verified lodge-official events need a source URL.',
   'cancellationNotice required when cancelled': 'Enter a cancellation notice (at least a short sentence).',
+  'Announcements must be verified before publishing': 'Set verification to Verified before publishing.',
+  'verifiedDate required to publish': 'Enter the verified date before publishing.',
+  'Official lodge announcements need an https source URL before publication':
+    'Official lodge announcements need an https:// source URL before publishing.',
+  'expiresAt must be after publishAt': 'The expiration must be after the publish time.',
+  'Use plain text or Markdown; HTML, scripts, and script links are not allowed':
+    'Use plain text or Markdown. HTML, scripts, and script links are not allowed.',
 };
 
 export interface FieldError {

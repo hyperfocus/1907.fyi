@@ -28,7 +28,7 @@ Keep educational and governance material separate from operational lodge data. C
 | Plane | Source of truth | Examples | Who changes it |
 | --- | --- | --- | --- |
 | Static educational and governance | Markdown in `src/content/`, schemas in `src/lib/schemas.ts`, built into `dist/` | Learning articles, meeting explainers, resource links, site-editorial pages | Editors through git pull requests |
-| Dynamic operational | Firestore | User profiles and roles; calendar events and administrative audits (live); volunteer opportunities, registrations, and audits (live); short-lived announcements (later) | Organizers, editors, and administrators through `/admin` and member-facing forms |
+| Dynamic operational | Firestore | User profiles and roles; calendar events and administrative audits (live); volunteer opportunities, registrations, and audits (live); short-lived operational announcements and audits (live) | Organizers, editors, and administrators through `/admin` and member-facing forms |
 
 Verified educational and governance Markdown stays source-controlled forever. Operational records that need live capacity, rosters, or frequent edits move to Firestore. Do not rewrite lasting governance text into the database.
 
@@ -39,10 +39,10 @@ Verified educational and governance Markdown stays source-controlled forever. Op
 - **Profiles.** `users/{uid}` documents hold `uid`, `email`, `displayName`, `photoURL`, `role`, `createdAt`, and `updatedAt`. First sign-in creates `role: "member"` only.
 - **Roles.** Map through `src/lib/access.ts`: registered user → `member`, organizer → `volunteer-organizer`, editor → `event-publisher`, administrator → `administrator`. UI asks permission helpers; Firestore rules enforce the same boundaries.
 - **Bootstrap.** `scripts/bootstrap-admin.mjs` promotes an existing profile to administrator using Application Default Credentials or the Auth/Firestore emulators. There is no self-service elevation in the browser.
-- **`/admin`.** Role-aware shell. Calendar event management is live for `event-publisher` and `administrator`. Volunteer opportunity management is live for `volunteer-organizer` and `administrator` (an event publisher does not inherit volunteer management). Announcements and in-portal user-role UI remain placeholders except bootstrap/admin role tools. Unauthenticated or under-privileged visitors see a denial state. Sitemap omits `/admin` and `/account`.
+- **`/admin`.** Role-aware shell. Calendar event management is live for `event-publisher` and `administrator`. Volunteer opportunity management is live for `volunteer-organizer` and `administrator` (an event publisher does not inherit volunteer management). Announcement management is live for `administrator` only. In-portal user-role UI remains a placeholder except bootstrap/admin role tools. Unauthenticated or under-privileged visitors see a denial state. Sitemap omits `/admin` and `/account`.
 - **Client config.** Public web config uses `PUBLIC_FIREBASE_*` environment variables (see `.env.example`). Builds without those variables keep public pages working and show “sign-in not configured” states.
 
-`firebaseConfigured()` returns true when the public Firebase web config is present. `calendarPersistenceAvailable()` and `volunteerPersistenceAvailable()` each follow that config so calendar and volunteer CRUD can ship independently. `persistenceAvailable()` stays false until announcement operational writes exist—Firebase Auth alone must not unlock those controls. Demonstration Markdown volunteer listings never write commitments.
+`firebaseConfigured()` returns true when the public Firebase web config is present. `calendarPersistenceAvailable()`, `volunteerPersistenceAvailable()`, and `announcementPersistenceAvailable()` each follow that config so calendar, volunteer, and announcement CRUD can ship independently. `persistenceAvailable()` is an alias for `announcementPersistenceAvailable()`. Role checks still gate every write; Firebase Auth alone does not unlock management controls. Demonstration Markdown volunteer listings never write commitments.
 
 ## Reusable components and data interfaces
 
@@ -54,8 +54,9 @@ Pages and components should depend on plain TypeScript contracts, not on a stora
 | `src/lib/events/*` | Firestore calendar event schema, America/New_York recurrence (including ordinal weekdays), validation, and audit shapes |
 | `src/lib/coordination.ts` | Shared volunteer UI helpers (capacity labels, remaining seats) plus reserved shapes for hours, reminders, and member-submitted requests not yet implemented |
 | `src/lib/volunteers/*` | Firestore opportunity/registration types, lifecycle transitions, and validation |
-| `src/lib/access.ts` | Role permission matrix and helpers such as `canManageCalendarEvents()`, `canManageVolunteers()`, `canAccessAdminPortal()`, `calendarPersistenceAvailable()`, `volunteerPersistenceAvailable()`, `persistenceAvailable()` |
-| `src/lib/firebase/*` | Public config, client init, session helpers, profile helpers, `calendar-events` and `volunteer-opportunities` adapters, and shared preview write-env guards |
+| `src/lib/announcements/*` | Firestore announcement types, validation, time-window visibility, paging, and the safe Markdown subset renderer |
+| `src/lib/access.ts` | Role permission matrix and helpers such as `canManageCalendarEvents()`, `canManageVolunteers()`, `canManageAnnouncements()`, `canAccessAdminPortal()`, `calendarPersistenceAvailable()`, `volunteerPersistenceAvailable()`, `announcementPersistenceAvailable()`, `persistenceAvailable()` |
+| `src/lib/firebase/*` | Public config, client init, session helpers, profile helpers, `calendar-events`, `volunteer-opportunities`, and `announcements` adapters, the shared `resolveAfterCommit` helper, and preview write-env guards |
 | `src/lib/ui/*` | Reusable form validation feedback, async-action loading/dedupe, and accessible notifications |
 | `src/lib/schemas.ts` / content collections | Front-matter validation for Markdown educational and demonstration operational files |
 
@@ -126,6 +127,32 @@ Registration and cancellation use Firestore transactions with deterministic IDs 
 
 Hours tracking, waitlists, recurring per-occurrence registration, email/SMS reminders, and member-submitted opportunity moderation remain deferred.
 
+## Announcements (Firestore)
+
+Short-lived operational notices (kitchen closures, schedule changes, reminders) live in Firestore. Lasting member updates stay Markdown in `src/content/announcements/` at `/updates/[slug]/`; live records never replace them.
+
+| Path | Visibility | Purpose |
+| --- | --- | --- |
+| `announcements/{id}` | Public only while `published` and inside the `publishAt`/`expiresAt` window; administrators read every state | Title, summary, body, category, origin, pinned flag, schedule, source and verification metadata. No UIDs. |
+| `announcementPrivate/{id}` | Administrators only | Creator/updater UIDs and the latest audit pointer |
+| `announcementAudits/{auditId}` | Administrators only | Append-only create/update/publish/unpublish/archive summaries |
+
+- **Who manages them.** `administrator` only, at `/admin/announcements/`. Event publishers and volunteer organizers do not inherit announcement management.
+- **Lifecycle.** `draft` → `published` → `draft` (unpublish) or `archived`. Delete is refused. Every write is one batch: the announcement, its private document, and an audit validated with `getAfter`/`existsAfter`. `createdAt`, `updatedAt`, and audit `at` must equal `request.time`. Hosting preview domains cannot write (`assertOperationalMutationsAllowed('Announcement')`).
+- **Publication requirements.** Publishing requires `verificationStatus: verified` with a `verifiedDate`. A published `lodge-official` announcement needs an `https` source URL. Validation rejects HTML and script markup; bodies use a small Markdown subset (headings, paragraphs, lists, bold, http(s) links) rendered with DOM text nodes, never `innerHTML`.
+- **Election policy.** The admin form shows `electionEditorialPolicy`, warns when the text looks like election content, and asks for confirmation before publishing it. Announcements must not carry candidate information, campaign materials, nominations, election schedules, open positions, or results.
+- **Public surfaces.** `/updates/` merges live announcements into the matching category below the Markdown updates; each category pages 100 at a time with Load More. Pinned live announcements appear on the homepage above Latest updates. Detail pages are `/updates/announcement/?id=…`.
+
+### Scheduling on Spark
+
+There are no Cloud Functions or scheduled jobs. Nothing rewrites `status` when a notice starts or ends. Visibility is decided at read time by comparing `publishAt` and `expiresAt` with the current time, both in client queries and in rules (`request.time`).
+
+- Every document always has `publishAt` and `expiresAt` timestamps so queries and rules can range over them. “Publish now” stores the server commit time. “No expiration” stores the sentinel `2100-01-01T00:00:00Z`.
+- Public list queries must prove the rule from their filters, so they use `status == published`, `publishAt <=` a bound slightly in the past, and `expiresAt >` a bound slightly in the future. A newly live notice can take about 5 seconds to appear in lists, and a notice disappears from lists up to about 60 seconds before it expires. A permission-denied query is retried once with 15-minute margins to absorb a badly skewed device clock.
+- Reads by id (detail pages) use `request.time` directly and switch exactly at the boundaries.
+- A page that is already open does not re-query when a notice starts or expires. Visitors see the change on their next load.
+- Composite indexes cover `status + publishAt + expiresAt`, with `pinned` or `category` for the homepage and per-category lists. `announcementAudits` are indexed by `announcementId + at`.
+
 ## Security rules posture
 
 Authorization is enforced in `firestore.rules`:
@@ -139,7 +166,8 @@ Authorization is enforced in `firestore.rules`:
 - `calendarEventAudits` are manager-read and append-only create; never public.
 - `volunteerOpportunities` follow the same public/private split. Anonymous clients may read public statuses; create/update require `volunteer-organizer` or `administrator` (not event publishers alone), schema validation, and paired private + audit writes.
 - Registrations are self-writable only for the signed-in UID, with atomic capacity validation. Rosters are manager-only. Audits never store personal contact details.
-- Hosting preview domains cannot mutate calendar or volunteer records in the client; emulator writes remain available for tests.
+- `announcements` are readable by anyone only while published and inside their time window. Create/update require `administrator`, schema validation, and paired private + audit writes. Audits are append-only; delete is refused.
+- Hosting preview domains cannot mutate calendar, volunteer, or announcement records in the client; emulator writes remain available for tests.
 - Unknown collections deny all access until a later increment adds them deliberately.
 
 Emulator tests in `tests/firestore.rules.test.ts` cover allowed and denied operations. Run `npm run test:rules` (requires Java for the Firestore emulator).
