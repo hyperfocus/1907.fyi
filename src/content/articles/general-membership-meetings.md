@@ -51,6 +51,8 @@ related:
 
 If you’re an active member of Lacey Moose Lodge #1907, you can attend its regular membership meetings. Active members of another lodge need an invitation. The Board of Officers meets separately and has its own attendance rules. If you arrive while the Board is meeting, ask where to wait for the membership meeting—that arrival advice is practical guidance, not a published Lacey house rule.
 
+Bring your Moose membership card.
+
 The General Laws require at least two regular membership meetings each month. The lodge bylaws set the schedule. Check with the lodge for changes before you leave.
 
 ## What happens in the room?
