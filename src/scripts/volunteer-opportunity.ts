@@ -273,11 +273,19 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     void volunteerAction?.run(async () => {
       try {
         const name = session?.profile?.displayName || user.displayName || 'Member';
-        await registerForOpportunity(id, user.uid, name);
+        const result = await registerForOpportunity(id, user.uid, name);
+        myRegistration = result.value;
         notify("You're signed up.", 'success');
         setMessage("You're signed up for this opportunity.");
         try {
           await reload(user.uid);
+          if (result.refreshError) {
+            setMessage(
+              `You're signed up. Details could not refresh (${result.refreshError}). Do not volunteer again.`,
+              true,
+            );
+            notify("You're signed up, but the page could not refresh. Do not duplicate the registration.", 'error');
+          }
         } catch (refreshError) {
           setMessage(
             `You're signed up. Details could not refresh (${humanizeError(refreshError)}). Do not volunteer again.`,
@@ -307,11 +315,19 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     }
     void cancelAction?.run(async () => {
       try {
-        await cancelOpportunityRegistration(id, user.uid);
+        const result = await cancelOpportunityRegistration(id, user.uid);
+        myRegistration = result.value;
         notify('Your registration was cancelled.', 'success');
         setMessage('Your registration was cancelled.');
         try {
           await reload(user.uid);
+          if (result.refreshError) {
+            setMessage(
+              `Your registration was cancelled. Details could not refresh (${result.refreshError}). Do not cancel again.`,
+              true,
+            );
+            notify('Cancelled, but the page could not refresh.', 'error');
+          }
         } catch (refreshError) {
           setMessage(
             `Your registration was cancelled. Details could not refresh (${humanizeError(refreshError)}). Do not cancel again.`,

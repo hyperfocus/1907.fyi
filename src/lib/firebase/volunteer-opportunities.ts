@@ -9,13 +9,18 @@ import {
   query,
   runTransaction,
   serverTimestamp,
-  updateDoc,
+  startAfter,
+  Timestamp,
   where,
   writeBatch,
+  type DocumentData,
   type Firestore,
+  type QueryConstraint,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { occurrencesFor, type Schedulable } from '../calendar';
 import { organizerContactLabelForVisibility } from '../volunteers/contact';
+import { isOpportunityOver, registrationClosesAtDate, todayEastern } from '../volunteers/schedule';
 import type {
   OpportunityStatus,
   VolunteerAuditRecord,
@@ -32,7 +37,7 @@ import {
   toOpportunityFirestorePayload,
   type VolunteerOpportunityInput,
 } from '../volunteers/validate';
-import { isOpportunityOver } from '../volunteers/schedule';
+import { resolveAfterCommit } from './volunteer-commit';
 import { assertOperationalMutationsAllowed } from './write-env';
 import { getFirestoreDb } from './client';
 
@@ -40,14 +45,25 @@ const OPPORTUNITIES = 'volunteerOpportunities';
 const PRIVATE = 'volunteerOpportunityPrivate';
 const AUDITS = 'volunteerAudits';
 
-/** Soft caps so public and admin pages do not pull unbounded history. */
+/** Per-request page sizes (Spark-friendly). Callers may fetch additional pages. */
 export const VOLUNTEER_QUERY_LIMITS = {
   publicOpportunities: 100,
   managedOpportunities: 100,
   myRegistrations: 50,
   opportunityRegistrations: 200,
   opportunityAudits: 40,
+  maxPages: 20,
 } as const;
+
+export type VolunteerPage<T> = {
+  items: T[];
+  nextCursor: QueryDocumentSnapshot<DocumentData> | null;
+};
+
+export type VolunteerCommitResult<T> = {
+  value: T;
+  refreshError?: string;
+};
 
 function db(): Firestore {
   const instance = getFirestoreDb();
@@ -62,6 +78,24 @@ function asDoc(id: string, data: VolunteerOpportunityRecord): VolunteerOpportuni
 function newAuditId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
   return `audit_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function closesAtTimestamp(opportunity: Parameters<typeof registrationClosesAtDate>[0]): Timestamp {
+  return Timestamp.fromDate(registrationClosesAtDate(opportunity));
+}
+
+async function collectPages<T>(
+  fetchPage: (cursor: QueryDocumentSnapshot<DocumentData> | null) => Promise<VolunteerPage<T>>,
+): Promise<T[]> {
+  const items: T[] = [];
+  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+  for (let page = 0; page < VOLUNTEER_QUERY_LIMITS.maxPages; page += 1) {
+    const result = await fetchPage(cursor);
+    items.push(...result.items);
+    if (!result.nextCursor) break;
+    cursor = result.nextCursor;
+  }
+  return items;
 }
 
 export function opportunityDetailHref(opportunityId: string): string {
@@ -113,7 +147,6 @@ async function commitOpportunityMutation(input: {
   beforeStatus?: OpportunityStatus | null;
   afterStatus: OpportunityStatus;
   existingPrivate?: VolunteerOpportunityPrivateRecord | null;
-  hasRegistrationHistory?: boolean;
   organizerContactLabel?: string | null;
 }): Promise<void> {
   assertOperationalMutationsAllowed('Volunteer');
@@ -140,8 +173,6 @@ async function commitOpportunityMutation(input: {
     createdByUid: input.existingPrivate?.createdByUid ?? input.uid,
     updatedByUid: input.uid,
     lastAuditId: auditId,
-    hasRegistrationHistory:
-      input.hasRegistrationHistory ?? input.existingPrivate?.hasRegistrationHistory ?? false,
     organizerContactLabel:
       input.organizerContactLabel !== undefined
         ? input.organizerContactLabel
@@ -160,25 +191,84 @@ function organizerContactFromInput(input: VolunteerOpportunityInput): string | n
   return organizerContactLabelForVisibility(input.contactVisibility, input.contactLabel);
 }
 
-export async function listPublicVolunteerOpportunities(): Promise<VolunteerOpportunityDoc[]> {
-  const snap = await getDocs(
-    query(
-      collection(db(), OPPORTUNITIES),
-      where('status', 'in', ['open', 'filled', 'cancelled', 'completed']),
-      orderBy('startDate', 'asc'),
-      limit(VOLUNTEER_QUERY_LIMITS.publicOpportunities),
-    ),
-  );
-  return snap.docs
-    .map((row) => asDoc(row.id, row.data() as VolunteerOpportunityRecord))
-    .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.title.localeCompare(b.title));
+function publicStatusConstraints(extra: QueryConstraint[] = []) {
+  return [
+    where('status', 'in', ['open', 'filled', 'cancelled', 'completed']),
+    ...extra,
+  ];
 }
 
+/** Upcoming / still-open public opportunities (registrationClosesAt >= now), cursor-paginated. */
+export async function listUpcomingPublicVolunteerOpportunitiesPage(
+  pageSize = VOLUNTEER_QUERY_LIMITS.publicOpportunities,
+  cursor: QueryDocumentSnapshot<DocumentData> | null = null,
+): Promise<VolunteerPage<VolunteerOpportunityDoc>> {
+  const constraints: QueryConstraint[] = [
+    ...publicStatusConstraints([
+      where('registrationClosesAt', '>=', Timestamp.now()),
+      orderBy('registrationClosesAt', 'asc'),
+      orderBy('startDate', 'asc'),
+    ]),
+    limit(pageSize),
+  ];
+  if (cursor) constraints.push(startAfter(cursor));
+  const snap = await getDocs(query(collection(db(), OPPORTUNITIES), ...constraints));
+  return {
+    items: snap.docs.map((row) => asDoc(row.id, row.data() as VolunteerOpportunityRecord)),
+    nextCursor: snap.docs.length === pageSize ? (snap.docs[snap.docs.length - 1] ?? null) : null,
+  };
+}
+
+/** Past public opportunities (registrationClosesAt < now), newest first. */
+export async function listPastPublicVolunteerOpportunitiesPage(
+  pageSize = VOLUNTEER_QUERY_LIMITS.publicOpportunities,
+  cursor: QueryDocumentSnapshot<DocumentData> | null = null,
+): Promise<VolunteerPage<VolunteerOpportunityDoc>> {
+  const constraints: QueryConstraint[] = [
+    ...publicStatusConstraints([
+      where('registrationClosesAt', '<', Timestamp.now()),
+      orderBy('registrationClosesAt', 'desc'),
+      orderBy('startDate', 'desc'),
+    ]),
+    limit(pageSize),
+  ];
+  if (cursor) constraints.push(startAfter(cursor));
+  const snap = await getDocs(query(collection(db(), OPPORTUNITIES), ...constraints));
+  return {
+    items: snap.docs.map((row) => asDoc(row.id, row.data() as VolunteerOpportunityRecord)),
+    nextCursor: snap.docs.length === pageSize ? (snap.docs[snap.docs.length - 1] ?? null) : null,
+  };
+}
+
+/**
+ * Public board feed: all upcoming pages, plus past pages when includePast is true.
+ * Upcoming is queried independently so historical rows cannot conceal open opportunities.
+ */
+export async function listPublicVolunteerOpportunities(
+  options: { includePast?: boolean } = {},
+): Promise<VolunteerOpportunityDoc[]> {
+  const upcoming = await collectPages((cursor) => listUpcomingPublicVolunteerOpportunitiesPage(undefined, cursor));
+  if (!options.includePast) return upcoming;
+  const past = await collectPages((cursor) => listPastPublicVolunteerOpportunitiesPage(undefined, cursor));
+  return [...upcoming, ...past];
+}
+
+export async function listManagedVolunteerOpportunitiesPage(
+  pageSize = VOLUNTEER_QUERY_LIMITS.managedOpportunities,
+  cursor: QueryDocumentSnapshot<DocumentData> | null = null,
+): Promise<VolunteerPage<VolunteerOpportunityDoc>> {
+  const constraints: QueryConstraint[] = [orderBy('updatedAt', 'desc'), limit(pageSize)];
+  if (cursor) constraints.push(startAfter(cursor));
+  const snap = await getDocs(query(collection(db(), OPPORTUNITIES), ...constraints));
+  return {
+    items: snap.docs.map((row) => asDoc(row.id, row.data() as VolunteerOpportunityRecord)),
+    nextCursor: snap.docs.length === pageSize ? (snap.docs[snap.docs.length - 1] ?? null) : null,
+  };
+}
+
+/** Admin/dashboard: walk pages so records beyond the first page remain reachable. */
 export async function listManagedVolunteerOpportunities(): Promise<VolunteerOpportunityDoc[]> {
-  const snap = await getDocs(
-    query(collection(db(), OPPORTUNITIES), orderBy('updatedAt', 'desc'), limit(VOLUNTEER_QUERY_LIMITS.managedOpportunities)),
-  );
-  return snap.docs.map((row) => asDoc(row.id, row.data() as VolunteerOpportunityRecord));
+  return collectPages((cursor) => listManagedVolunteerOpportunitiesPage(undefined, cursor));
 }
 
 export async function getVolunteerOpportunity(id: string): Promise<VolunteerOpportunityDoc | null> {
@@ -205,6 +295,16 @@ export async function createVolunteerOpportunity(raw: unknown, uid: string): Pro
     input,
     { createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
     0,
+    {
+      hasRegistrationHistory: false,
+      registrationClosesAt: closesAtTimestamp({
+        startDate: input.startDate,
+        endDate: input.endDate ?? null,
+        timeKnown: input.timeKnown,
+        endTime: input.timeKnown ? (input.endTime ?? null) : null,
+        timezone: input.timezone,
+      }),
+    },
   );
   await commitOpportunityMutation({
     opportunityId: ref.id,
@@ -247,6 +347,16 @@ export async function updateVolunteerOpportunity(
     input,
     { createdAt: existing.createdAt, updatedAt: serverTimestamp() },
     existing.confirmedCount,
+    {
+      hasRegistrationHistory: existing.hasRegistrationHistory === true,
+      registrationClosesAt: closesAtTimestamp({
+        startDate: input.startDate,
+        endDate: input.endDate ?? null,
+        timeKnown: input.timeKnown,
+        endTime: input.timeKnown ? (input.endTime ?? null) : null,
+        timezone: input.timezone,
+      }),
+    },
   );
 
   await commitOpportunityMutation({
@@ -290,6 +400,8 @@ export async function setVolunteerOpportunityStatus(
       nextStatus === 'cancelled'
         ? (extras.cancellationNotice?.trim() || existing.cancellationNotice || null)
         : null,
+    hasRegistrationHistory: existing.hasRegistrationHistory === true,
+    registrationClosesAt: existing.registrationClosesAt ?? closesAtTimestamp(existing),
     updatedAt: serverTimestamp(),
   };
 
@@ -313,28 +425,48 @@ export async function setVolunteerOpportunityStatus(
   return asDoc(id, record as VolunteerOpportunityRecord);
 }
 
+export async function listOpportunityAuditsPage(
+  opportunityId: string,
+  pageSize = VOLUNTEER_QUERY_LIMITS.opportunityAudits,
+  cursor: QueryDocumentSnapshot<DocumentData> | null = null,
+): Promise<VolunteerPage<VolunteerAuditRecord>> {
+  const constraints: QueryConstraint[] = [
+    where('opportunityId', '==', opportunityId),
+    orderBy('at', 'desc'),
+    limit(pageSize),
+  ];
+  if (cursor) constraints.push(startAfter(cursor));
+  const snap = await getDocs(query(collection(db(), AUDITS), ...constraints));
+  return {
+    items: snap.docs.map((row) => row.data() as VolunteerAuditRecord),
+    nextCursor: snap.docs.length === pageSize ? (snap.docs[snap.docs.length - 1] ?? null) : null,
+  };
+}
+
 export async function listOpportunityAudits(opportunityId: string): Promise<VolunteerAuditRecord[]> {
+  return collectPages((cursor) => listOpportunityAuditsPage(opportunityId, undefined, cursor));
+}
+
+export async function listOpportunityRegistrationsPage(
+  opportunityId: string,
+  pageSize = VOLUNTEER_QUERY_LIMITS.opportunityRegistrations,
+  cursor: QueryDocumentSnapshot<DocumentData> | null = null,
+): Promise<VolunteerPage<VolunteerRegistrationDoc>> {
+  const constraints: QueryConstraint[] = [orderBy('uid', 'asc'), limit(pageSize)];
+  if (cursor) constraints.push(startAfter(cursor));
   const snap = await getDocs(
-    query(
-      collection(db(), AUDITS),
-      where('opportunityId', '==', opportunityId),
-      orderBy('at', 'desc'),
-      limit(VOLUNTEER_QUERY_LIMITS.opportunityAudits),
-    ),
+    query(collection(db(), OPPORTUNITIES, opportunityId, 'registrations'), ...constraints),
   );
-  return snap.docs.map((row) => row.data() as VolunteerAuditRecord);
+  return {
+    items: snap.docs.map((row) => ({ id: row.id, ...(row.data() as VolunteerRegistrationRecord) })),
+    nextCursor: snap.docs.length === pageSize ? (snap.docs[snap.docs.length - 1] ?? null) : null,
+  };
 }
 
 export async function listOpportunityRegistrations(
   opportunityId: string,
 ): Promise<VolunteerRegistrationDoc[]> {
-  const snap = await getDocs(
-    query(
-      collection(db(), OPPORTUNITIES, opportunityId, 'registrations'),
-      limit(VOLUNTEER_QUERY_LIMITS.opportunityRegistrations),
-    ),
-  );
-  return snap.docs.map((row) => ({ id: row.id, ...(row.data() as VolunteerRegistrationRecord) }));
+  return collectPages((cursor) => listOpportunityRegistrationsPage(opportunityId, undefined, cursor));
 }
 
 export async function getMyRegistration(
@@ -346,20 +478,31 @@ export async function getMyRegistration(
   return { id: snap.id, ...(snap.data() as VolunteerRegistrationRecord) };
 }
 
+export async function listMyRegistrationsPage(
+  uid: string,
+  pageSize = VOLUNTEER_QUERY_LIMITS.myRegistrations,
+  cursor: QueryDocumentSnapshot<DocumentData> | null = null,
+): Promise<VolunteerPage<VolunteerRegistrationDoc>> {
+  const constraints: QueryConstraint[] = [
+    where('uid', '==', uid),
+    orderBy('updatedAt', 'desc'),
+    limit(pageSize),
+  ];
+  if (cursor) constraints.push(startAfter(cursor));
+  const snap = await getDocs(query(collectionGroup(db(), 'registrations'), ...constraints));
+  return {
+    items: snap.docs.map((row) => ({ id: row.id, ...(row.data() as VolunteerRegistrationRecord) })),
+    nextCursor: snap.docs.length === pageSize ? (snap.docs[snap.docs.length - 1] ?? null) : null,
+  };
+}
+
 export async function listMyRegistrations(uid: string): Promise<
   Array<{ registration: VolunteerRegistrationDoc; opportunity: VolunteerOpportunityDoc | null }>
 > {
-  const snap = await getDocs(
-    query(
-      collectionGroup(db(), 'registrations'),
-      where('uid', '==', uid),
-      limit(VOLUNTEER_QUERY_LIMITS.myRegistrations),
-    ),
-  );
+  const registrations = await collectPages((cursor) => listMyRegistrationsPage(uid, undefined, cursor));
   const results: Array<{ registration: VolunteerRegistrationDoc; opportunity: VolunteerOpportunityDoc | null }> =
     [];
-  for (const row of snap.docs) {
-    const registration = { id: row.id, ...(row.data() as VolunteerRegistrationRecord) };
+  for (const registration of registrations) {
     const opportunity = await getVolunteerOpportunity(registration.opportunityId);
     results.push({ registration, opportunity });
   }
@@ -370,20 +513,20 @@ export async function listMyRegistrations(uid: string): Promise<
 
 /**
  * Atomic signup: creates/reactivates registrations/{uid} and bumps confirmedCount.
- * Registration document id is always the authenticated uid.
+ * A failed post-commit refresh never turns a committed write into a thrown failure.
  */
 export async function registerForOpportunity(
   opportunityId: string,
   uid: string,
   displayName: string,
-): Promise<VolunteerRegistrationDoc> {
+): Promise<VolunteerCommitResult<VolunteerRegistrationDoc>> {
   assertOperationalMutationsAllowed('Volunteer');
   const safeName = displayName.trim().slice(0, 120) || 'Member';
   const opportunityRef = doc(db(), OPPORTUNITIES, opportunityId);
   const registrationRef = doc(db(), OPPORTUNITIES, opportunityId, 'registrations', uid);
-  const privateRef = doc(db(), PRIVATE, opportunityId);
   const auditId = newAuditId();
   const auditRef = doc(db(), AUDITS, auditId);
+  let preservedCreatedAt: unknown = serverTimestamp();
 
   await runTransaction(db(), async (tx) => {
     const opportunitySnap = await tx.get(opportunityRef);
@@ -396,14 +539,13 @@ export async function registerForOpportunity(
       throw new Error('This opportunity has already ended.');
     }
 
-    // Do not read volunteerOpportunityPrivate here — members cannot get that doc
-    // (organizer-only contact). Mark registration history in a follow-up write.
     const registrationSnap = await tx.get(registrationRef);
     if (registrationSnap.exists()) {
       const existing = registrationSnap.data() as VolunteerRegistrationRecord;
       if (existing.status === 'confirmed') {
         throw new Error("You're already signed up for this opportunity.");
       }
+      preservedCreatedAt = existing.createdAt;
     }
 
     if (opportunity.confirmedCount >= opportunity.volunteersRequested) {
@@ -420,9 +562,7 @@ export async function registerForOpportunity(
       status: 'confirmed',
       displayName: safeName,
       lastAuditId: auditId,
-      createdAt: registrationSnap.exists()
-        ? (registrationSnap.data() as VolunteerRegistrationRecord).createdAt
-        : now,
+      createdAt: preservedCreatedAt,
       updatedAt: now,
     } satisfies Omit<VolunteerRegistrationRecord, 'createdAt' | 'updatedAt'> & {
       createdAt: unknown;
@@ -432,6 +572,7 @@ export async function registerForOpportunity(
     tx.update(opportunityRef, {
       confirmedCount: nextCount,
       status: nextStatus,
+      hasRegistrationHistory: true,
       updatedAt: now,
     });
 
@@ -448,29 +589,30 @@ export async function registerForOpportunity(
     });
   });
 
-  try {
-    await updateDoc(privateRef, {
-      hasRegistrationHistory: true,
-      updatedAt: serverTimestamp(),
-    });
-  } catch {
-    // Best-effort: already true, or private doc missing. Registration already committed.
-  }
+  const committed: VolunteerRegistrationDoc = {
+    id: uid,
+    opportunityId,
+    uid,
+    status: 'confirmed',
+    displayName: safeName,
+    lastAuditId: auditId,
+    createdAt: preservedCreatedAt,
+    updatedAt: null,
+  };
 
-  const saved = await getMyRegistration(opportunityId, uid);
-  if (!saved) throw new Error('Registration did not save.');
-  return saved;
+  return resolveAfterCommit(committed, () => getMyRegistration(opportunityId, uid));
 }
 
 export async function cancelOpportunityRegistration(
   opportunityId: string,
   uid: string,
-): Promise<VolunteerRegistrationDoc> {
+): Promise<VolunteerCommitResult<VolunteerRegistrationDoc>> {
   assertOperationalMutationsAllowed('Volunteer');
   const opportunityRef = doc(db(), OPPORTUNITIES, opportunityId);
   const registrationRef = doc(db(), OPPORTUNITIES, opportunityId, 'registrations', uid);
   const auditId = newAuditId();
   const auditRef = doc(db(), AUDITS, auditId);
+  let committed: VolunteerRegistrationDoc | null = null;
 
   await runTransaction(db(), async (tx) => {
     const opportunitySnap = await tx.get(opportunityRef);
@@ -518,9 +660,24 @@ export async function cancelOpportunityRegistration(
       registrationUid: uid,
       registrationStatus: 'cancelled',
     });
+
+    committed = {
+      id: uid,
+      opportunityId,
+      uid,
+      status: 'cancelled',
+      displayName: registration.displayName,
+      lastAuditId: auditId,
+      createdAt: registration.createdAt,
+      updatedAt: null,
+    };
   });
 
-  const saved = await getMyRegistration(opportunityId, uid);
-  if (!saved) throw new Error('Cancellation did not save.');
-  return saved;
+  if (!committed) throw new Error('Cancellation did not commit.');
+  return resolveAfterCommit(committed, () => getMyRegistration(opportunityId, uid));
+}
+
+/** @deprecated Prefer listUpcoming / listPast page helpers; kept for calendar merge defaults. */
+export function publicBoardToday(): string {
+  return todayEastern();
 }

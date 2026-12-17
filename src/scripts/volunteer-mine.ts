@@ -127,6 +127,7 @@ function initVolunteerMine(root: HTMLElement) {
       setHidden(ready, true);
       clearLists();
       setStatus(`Could not load your commitments (${humanizeError(error)}).`, true);
+      throw error;
     }
   };
 
@@ -144,13 +145,20 @@ function initVolunteerMine(root: HTMLElement) {
     await lock.run(async () => {
       for (const button of root.querySelectorAll<HTMLButtonElement>('[data-mine-cancel]')) button.disabled = true;
       try {
-        await cancelOpportunityRegistration(entry.registration.opportunityId, uid!);
+        const result = await cancelOpportunityRegistration(entry.registration.opportunityId, uid!);
         notify('Your registration was cancelled.', 'success');
         setStatus('Your registration was cancelled.');
         const generation = loadGeneration;
         const expectedUid = uid;
         try {
           if (expectedUid) await load(expectedUid, generation);
+          if (result.refreshError) {
+            setStatus(
+              `Your registration was cancelled. The list could not refresh (${result.refreshError}). Do not cancel again.`,
+              true,
+            );
+            notify('Cancelled, but the list could not refresh.', 'error');
+          }
         } catch (refreshError) {
           setStatus(
             `Your registration was cancelled. The list could not refresh (${humanizeError(refreshError)}). Do not cancel again.`,

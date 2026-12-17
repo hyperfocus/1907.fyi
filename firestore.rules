@@ -343,7 +343,8 @@ service cloud.firestore {
       return newlyCreatedVolunteerAudit(opportunityId)
         && getAfter(volunteerAuditPath(opportunityId)).data.opportunityId == opportunityId
         && getAfter(volunteerAuditPath(opportunityId)).data.byUid == request.auth.uid
-        && getAfter(volunteerAuditPath(opportunityId)).data.action == 'create';
+        && getAfter(volunteerAuditPath(opportunityId)).data.action == 'create'
+        && getAfter(volunteerAuditPath(opportunityId)).data.at == request.time;
     }
 
     function matchingVolunteerPrivateCreate(opportunityId) {
@@ -351,14 +352,17 @@ service cloud.firestore {
         && getAfter(volunteerPrivatePath(opportunityId)).data.opportunityId == opportunityId
         && getAfter(volunteerPrivatePath(opportunityId)).data.lastAuditId == opportunityId
         && getAfter(volunteerPrivatePath(opportunityId)).data.createdByUid == request.auth.uid
-        && getAfter(volunteerPrivatePath(opportunityId)).data.updatedByUid == request.auth.uid;
+        && getAfter(volunteerPrivatePath(opportunityId)).data.updatedByUid == request.auth.uid
+        && getAfter(volunteerPrivatePath(opportunityId)).data.createdAt == request.time
+        && getAfter(volunteerPrivatePath(opportunityId)).data.updatedAt == request.time;
     }
 
     function matchingVolunteerUpdateAudit(opportunityId, auditId, afterStatus) {
       return newlyCreatedVolunteerAudit(auditId)
         && getAfter(volunteerAuditPath(auditId)).data.opportunityId == opportunityId
         && getAfter(volunteerAuditPath(auditId)).data.byUid == request.auth.uid
-        && getAfter(volunteerAuditPath(auditId)).data.afterStatus == afterStatus;
+        && getAfter(volunteerAuditPath(auditId)).data.afterStatus == afterStatus
+        && getAfter(volunteerAuditPath(auditId)).data.at == request.time;
     }
 
     function volunteerPrivateAuditPointerMoved(opportunityId) {
@@ -366,7 +370,9 @@ service cloud.firestore {
         && existsAfter(volunteerPrivatePath(opportunityId))
         && getAfter(volunteerPrivatePath(opportunityId)).data.lastAuditId is string
         && getAfter(volunteerPrivatePath(opportunityId)).data.lastAuditId != get(volunteerPrivatePath(opportunityId)).data.lastAuditId
-        && getAfter(volunteerPrivatePath(opportunityId)).data.updatedByUid == request.auth.uid;
+        && getAfter(volunteerPrivatePath(opportunityId)).data.updatedByUid == request.auth.uid
+        && getAfter(volunteerPrivatePath(opportunityId)).data.updatedAt == request.time
+        && getAfter(volunteerPrivatePath(opportunityId)).data.createdAt == get(volunteerPrivatePath(opportunityId)).data.createdAt;
     }
 
     function validOpportunityShape(data) {
@@ -376,12 +382,14 @@ service cloud.firestore {
           'volunteersRequested', 'confirmedCount', 'status', 'cancellationNotice',
           'contactVisibility', 'contactLabel', 'demonstration',
           'sourceUrl', 'sourceType', 'verificationStatus', 'verifiedDate',
-          'relatedCalendarEventId', 'createdAt', 'updatedAt'
+          'relatedCalendarEventId', 'registrationClosesAt', 'hasRegistrationHistory',
+          'createdAt', 'updatedAt'
         ])
         && data.keys().hasAll([
           'title', 'description', 'kind', 'origin', 'startDate', 'timeKnown',
           'timezone', 'volunteersRequested', 'confirmedCount', 'status',
           'contactVisibility', 'demonstration', 'verificationStatus',
+          'registrationClosesAt', 'hasRegistrationHistory',
           'createdAt', 'updatedAt'
         ])
         && data.title is string
@@ -419,6 +427,8 @@ service cloud.firestore {
         && data.verificationStatus in ['unverified', 'verified', 'needs-review']
         && (data.verifiedDate == null || (data.verifiedDate is string && isIsoDate(data.verifiedDate)))
         && (data.relatedCalendarEventId == null || data.relatedCalendarEventId is string)
+        && data.registrationClosesAt is timestamp
+        && data.hasRegistrationHistory is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && !data.keys().hasAny(['email', 'displayName', 'createdByUid', 'updatedByUid', 'lastAuditId'])
@@ -459,8 +469,10 @@ service cloud.firestore {
     function validOpportunityManagerUpdate(opportunityId, data) {
       return validOpportunityShape(data)
         && data.createdAt == resource.data.createdAt
+        && data.updatedAt == request.time
         && data.confirmedCount == resource.data.confirmedCount
         && data.volunteersRequested >= resource.data.confirmedCount
+        && (resource.data.hasRegistrationHistory == false || data.hasRegistrationHistory == true)
         && validManagerLifecycleTransition(resource.data.status, data.status)
         && (data.status != 'filled' || data.confirmedCount == data.volunteersRequested)
         && (data.status != 'open' || data.confirmedCount < data.volunteersRequested)
@@ -472,32 +484,28 @@ service cloud.firestore {
         );
     }
 
-    // Wall-clock end in America/New_York is stored on the opportunity; compare against
-    // request.time with a +4h offset (EDT). Slightly early close under EST is acceptable.
+    // registrationClosesAt is a UTC Timestamp computed from America/New_York wall time.
     function opportunityAcceptsRegistration(data) {
-      let lastDate = data.endDate != null ? data.endDate : data.startDate;
-      let day = timestamp.date(int(lastDate[0:4]), int(lastDate[5:7]), int(lastDate[8:10]));
-      let closeAt = data.timeKnown == true && data.endTime is string
-        ? day + duration.time(int(data.endTime[0:2]), int(data.endTime[3:5]), 0, 0)
-        : day + duration.time(23, 59, 59, 0);
-      return request.time <= closeAt + duration.time(4, 0, 0, 0);
+      return data.registrationClosesAt is timestamp
+        && request.time <= data.registrationClosesAt;
     }
 
-    function memberRegistrationAuditMatches(opportunityId, auditId, action, afterStatus) {
+    function memberRegistrationAuditMatches(opportunityId, auditId, action, beforeStatus, afterStatus, registrationStatus) {
       return newlyCreatedVolunteerAudit(auditId)
         && getAfter(volunteerAuditPath(auditId)).data.opportunityId == opportunityId
         && getAfter(volunteerAuditPath(auditId)).data.byUid == request.auth.uid
         && getAfter(volunteerAuditPath(auditId)).data.registrationUid == request.auth.uid
         && getAfter(volunteerAuditPath(auditId)).data.action == action
-        && getAfter(volunteerAuditPath(auditId)).data.afterStatus == afterStatus;
+        && getAfter(volunteerAuditPath(auditId)).data.beforeStatus == beforeStatus
+        && getAfter(volunteerAuditPath(auditId)).data.afterStatus == afterStatus
+        && getAfter(volunteerAuditPath(auditId)).data.registrationStatus == registrationStatus
+        && getAfter(volunteerAuditPath(auditId)).data.at == request.time;
     }
 
-    // Member capacity updates may change only confirmedCount/status/updatedAt.
-    // Shape was already validated on create/manager update — do not re-run validOpportunityShape
-    // (expression budget is shared across the whole register/cancel batch).
+    // Member capacity updates may change confirmedCount/status/updatedAt/hasRegistrationHistory.
     function memberCapacityKeysUnchanged(data) {
       return data.diff(resource.data).affectedKeys()
-        .hasOnly(['confirmedCount', 'status', 'updatedAt']);
+        .hasOnly(['confirmedCount', 'status', 'updatedAt', 'hasRegistrationHistory']);
     }
 
     function validMemberRegisterUpdate(opportunityId, data) {
@@ -507,7 +515,8 @@ service cloud.firestore {
         && data.confirmedCount <= resource.data.volunteersRequested
         && data.status in ['open', 'filled']
         && (data.status == 'filled') == (data.confirmedCount == resource.data.volunteersRequested)
-        && data.updatedAt is timestamp
+        && data.updatedAt == request.time
+        && data.hasRegistrationHistory == true
         && memberCapacityKeysUnchanged(data)
         && opportunityAcceptsRegistration(resource.data)
         && existsAfter(registrationPath(opportunityId, request.auth.uid))
@@ -518,7 +527,9 @@ service cloud.firestore {
           opportunityId,
           getAfter(registrationPath(opportunityId, request.auth.uid)).data.lastAuditId,
           'register',
-          data.status
+          resource.data.status,
+          data.status,
+          'confirmed'
         );
     }
 
@@ -533,7 +544,8 @@ service cloud.firestore {
         )
         && (data.status == 'filled') == (data.confirmedCount == resource.data.volunteersRequested)
         && (data.status != 'open' || data.confirmedCount < resource.data.volunteersRequested || resource.data.status == 'cancelled')
-        && data.updatedAt is timestamp
+        && data.updatedAt == request.time
+        && data.hasRegistrationHistory == resource.data.hasRegistrationHistory
         && memberCapacityKeysUnchanged(data)
         && exists(registrationPath(opportunityId, request.auth.uid))
         && existsAfter(registrationPath(opportunityId, request.auth.uid))
@@ -544,7 +556,9 @@ service cloud.firestore {
           opportunityId,
           getAfter(registrationPath(opportunityId, request.auth.uid)).data.lastAuditId,
           'cancel-registration',
-          data.status
+          resource.data.status,
+          data.status,
+          'cancelled'
         );
     }
 
@@ -555,7 +569,7 @@ service cloud.firestore {
         ])
         && data.opportunityId is string
         && data.action is string
-        && data.at is timestamp
+        && data.at == request.time
         && data.byUid == request.auth.uid
         && data.summary is string
         && (data.beforeStatus == null || data.beforeStatus in ['draft', 'open', 'filled', 'cancelled', 'completed', 'archived'])
@@ -601,7 +615,10 @@ service cloud.firestore {
       allow create: if isVolunteerManager()
         && validOpportunityShape(request.resource.data)
         && request.resource.data.confirmedCount == 0
+        && request.resource.data.hasRegistrationHistory == false
         && request.resource.data.status in ['draft', 'open']
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
         && matchingVolunteerCreateAudit(opportunityId)
         && matchingVolunteerPrivateCreate(opportunityId);
 
@@ -614,67 +631,77 @@ service cloud.firestore {
         || (isVolunteerManager() && validOpportunityManagerUpdate(opportunityId, request.resource.data));
 
       allow delete: if false;
+
+      // Writes are restricted to this nested path (not the collection-group wildcard).
+      match /registrations/{regUid} {
+        allow get: if isSelf(regUid) || isVolunteerManager();
+        allow list: if isVolunteerManager()
+          || (signedIn() && resource.data.uid == request.auth.uid);
+
+        allow create: if isSelf(regUid)
+          && request.resource.data.keys().hasOnly([
+            'opportunityId', 'uid', 'status', 'displayName', 'lastAuditId', 'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.opportunityId == opportunityId
+          && request.resource.data.uid == regUid
+          && request.resource.data.status == 'confirmed'
+          && request.resource.data.displayName is string
+          && request.resource.data.displayName.size() >= 1
+          && request.resource.data.displayName.size() <= 120
+          && request.resource.data.lastAuditId is string
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time
+          && !request.resource.data.keys().hasAny(['email'])
+          && get(volunteerOpportunityPath(opportunityId)).data.status == 'open'
+          && getAfter(volunteerOpportunityPath(opportunityId)).data.confirmedCount
+            == get(volunteerOpportunityPath(opportunityId)).data.confirmedCount + 1
+          && newlyCreatedVolunteerAudit(request.resource.data.lastAuditId)
+          && getAfter(volunteerAuditPath(request.resource.data.lastAuditId)).data.action == 'register';
+
+        allow update: if isSelf(regUid)
+          && request.resource.data.keys().hasOnly([
+            'opportunityId', 'uid', 'status', 'displayName', 'lastAuditId', 'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.opportunityId == opportunityId
+          && request.resource.data.opportunityId == resource.data.opportunityId
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.displayName is string
+          && request.resource.data.displayName.size() >= 1
+          && request.resource.data.displayName.size() <= 120
+          && request.resource.data.lastAuditId is string
+          && request.resource.data.lastAuditId != resource.data.lastAuditId
+          && request.resource.data.updatedAt == request.time
+          && newlyCreatedVolunteerAudit(request.resource.data.lastAuditId)
+          && (
+            (
+              resource.data.status == 'confirmed'
+              && request.resource.data.status == 'cancelled'
+              && getAfter(volunteerAuditPath(request.resource.data.lastAuditId)).data.action == 'cancel-registration'
+              && getAfter(volunteerOpportunityPath(opportunityId)).data.confirmedCount
+                == get(volunteerOpportunityPath(opportunityId)).data.confirmedCount - 1
+            )
+            || (
+              resource.data.status == 'cancelled'
+              && request.resource.data.status == 'confirmed'
+              && get(volunteerOpportunityPath(opportunityId)).data.status == 'open'
+              && getAfter(volunteerAuditPath(request.resource.data.lastAuditId)).data.action == 'register'
+              && getAfter(volunteerOpportunityPath(opportunityId)).data.confirmedCount
+                == get(volunteerOpportunityPath(opportunityId)).data.confirmedCount + 1
+              && request.resource.data.createdAt == resource.data.createdAt
+            )
+          );
+
+        allow delete: if false;
+      }
     }
 
-    // Recursive wildcard so collection-group queries on registrations are authorized
-    // (nested matches alone are not enough for collectionGroup('registrations')).
+    // Collection-group reads only — writes stay on the nested volunteerOpportunities path.
     match /{path=**}/registrations/{regUid} {
       allow get: if isSelf(regUid) || isVolunteerManager();
       allow list: if isVolunteerManager()
         || (signedIn() && resource.data.uid == request.auth.uid);
-
-      allow create: if isSelf(regUid)
-        && request.resource.data.keys().hasOnly([
-          'opportunityId', 'uid', 'status', 'displayName', 'lastAuditId', 'createdAt', 'updatedAt'
-        ])
-        && request.resource.data.opportunityId is string
-        && request.resource.data.uid == regUid
-        && request.resource.data.status == 'confirmed'
-        && request.resource.data.displayName is string
-        && request.resource.data.displayName.size() >= 1
-        && request.resource.data.displayName.size() <= 120
-        && request.resource.data.lastAuditId is string
-        && request.resource.data.createdAt is timestamp
-        && request.resource.data.updatedAt is timestamp
-        && !request.resource.data.keys().hasAny(['email'])
-        && get(volunteerOpportunityPath(request.resource.data.opportunityId)).data.status == 'open'
-        && getAfter(volunteerOpportunityPath(request.resource.data.opportunityId)).data.confirmedCount
-          == get(volunteerOpportunityPath(request.resource.data.opportunityId)).data.confirmedCount + 1
-        && newlyCreatedVolunteerAudit(request.resource.data.lastAuditId)
-        && getAfter(volunteerAuditPath(request.resource.data.lastAuditId)).data.action == 'register';
-
-      allow update: if isSelf(regUid)
-        && request.resource.data.keys().hasOnly([
-          'opportunityId', 'uid', 'status', 'displayName', 'lastAuditId', 'createdAt', 'updatedAt'
-        ])
-        && request.resource.data.opportunityId == resource.data.opportunityId
-        && request.resource.data.uid == resource.data.uid
-        && request.resource.data.createdAt == resource.data.createdAt
-        && request.resource.data.displayName is string
-        && request.resource.data.displayName.size() >= 1
-        && request.resource.data.displayName.size() <= 120
-        && request.resource.data.lastAuditId is string
-        && request.resource.data.lastAuditId != resource.data.lastAuditId
-        && newlyCreatedVolunteerAudit(request.resource.data.lastAuditId)
-        && (
-          (
-            resource.data.status == 'confirmed'
-            && request.resource.data.status == 'cancelled'
-            && getAfter(volunteerAuditPath(request.resource.data.lastAuditId)).data.action == 'cancel-registration'
-            && getAfter(volunteerOpportunityPath(resource.data.opportunityId)).data.confirmedCount
-              == get(volunteerOpportunityPath(resource.data.opportunityId)).data.confirmedCount - 1
-          )
-          || (
-            resource.data.status == 'cancelled'
-            && request.resource.data.status == 'confirmed'
-            && get(volunteerOpportunityPath(resource.data.opportunityId)).data.status == 'open'
-            && getAfter(volunteerAuditPath(request.resource.data.lastAuditId)).data.action == 'register'
-            && getAfter(volunteerOpportunityPath(resource.data.opportunityId)).data.confirmedCount
-              == get(volunteerOpportunityPath(resource.data.opportunityId)).data.confirmedCount + 1
-          )
-        );
-
-      allow delete: if false;
+      allow create, update, delete: if false;
     }
 
     match /volunteerOpportunityPrivate/{opportunityId} {
@@ -683,62 +710,44 @@ service cloud.firestore {
       allow create: if isVolunteerManager()
         && request.resource.data.keys().hasOnly([
           'opportunityId', 'createdByUid', 'updatedByUid', 'lastAuditId',
-          'hasRegistrationHistory', 'organizerContactLabel', 'createdAt', 'updatedAt'
+          'organizerContactLabel', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.opportunityId == opportunityId
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.updatedByUid == request.auth.uid
         && request.resource.data.lastAuditId == opportunityId
-        && request.resource.data.hasRegistrationHistory is bool
         && (request.resource.data.organizerContactLabel == null
           || (request.resource.data.organizerContactLabel is string
             && request.resource.data.organizerContactLabel.size() <= 120
             && !request.resource.data.organizerContactLabel.matches('.*@.*')
             && !request.resource.data.organizerContactLabel.matches('.*[0-9]{3}.*[0-9]{4}.*')))
-        && request.resource.data.createdAt is timestamp
-        && request.resource.data.updatedAt is timestamp
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
         && matchingVolunteerCreateAudit(opportunityId);
 
-      allow update: if (isVolunteerManager()
-          && request.resource.data.keys().hasOnly([
-            'opportunityId', 'createdByUid', 'updatedByUid', 'lastAuditId',
-            'hasRegistrationHistory', 'organizerContactLabel', 'createdAt', 'updatedAt'
-          ])
-          && request.resource.data.opportunityId == opportunityId
-          && request.resource.data.createdByUid == resource.data.createdByUid
-          && request.resource.data.updatedByUid == request.auth.uid
-          && request.resource.data.lastAuditId is string
-          && request.resource.data.lastAuditId != resource.data.lastAuditId
-          && request.resource.data.createdAt == resource.data.createdAt
-          && request.resource.data.updatedAt is timestamp
-          && request.resource.data.hasRegistrationHistory is bool
-          && (request.resource.data.organizerContactLabel == null
-            || (request.resource.data.organizerContactLabel is string
-              && request.resource.data.organizerContactLabel.size() <= 120
-              && !request.resource.data.organizerContactLabel.matches('.*@.*')
-              && !request.resource.data.organizerContactLabel.matches('.*[0-9]{3}.*[0-9]{4}.*')))
-          && existsAfter(volunteerOpportunityPath(opportunityId))
-          && matchingVolunteerUpdateAudit(
-            opportunityId,
-            request.resource.data.lastAuditId,
-            getAfter(volunteerOpportunityPath(opportunityId)).data.status
-          ))
-        || (signedIn()
-          && request.resource.data.keys().hasOnly([
-            'opportunityId', 'createdByUid', 'updatedByUid', 'lastAuditId',
-            'hasRegistrationHistory', 'organizerContactLabel', 'createdAt', 'updatedAt'
-          ])
-          && request.resource.data.opportunityId == resource.data.opportunityId
-          && request.resource.data.createdByUid == resource.data.createdByUid
-          && request.resource.data.updatedByUid == resource.data.updatedByUid
-          && request.resource.data.lastAuditId == resource.data.lastAuditId
-          && request.resource.data.createdAt == resource.data.createdAt
-          && request.resource.data.organizerContactLabel == resource.data.organizerContactLabel
-          && resource.data.hasRegistrationHistory == false
-          && request.resource.data.hasRegistrationHistory == true
-          && request.resource.data.updatedAt is timestamp
-          && existsAfter(registrationPath(opportunityId, request.auth.uid))
-          && getAfter(registrationPath(opportunityId, request.auth.uid)).data.status == 'confirmed');
+      allow update: if isVolunteerManager()
+        && request.resource.data.keys().hasOnly([
+          'opportunityId', 'createdByUid', 'updatedByUid', 'lastAuditId',
+          'organizerContactLabel', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.opportunityId == opportunityId
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && request.resource.data.updatedByUid == request.auth.uid
+        && request.resource.data.lastAuditId is string
+        && request.resource.data.lastAuditId != resource.data.lastAuditId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (request.resource.data.organizerContactLabel == null
+          || (request.resource.data.organizerContactLabel is string
+            && request.resource.data.organizerContactLabel.size() <= 120
+            && !request.resource.data.organizerContactLabel.matches('.*@.*')
+            && !request.resource.data.organizerContactLabel.matches('.*[0-9]{3}.*[0-9]{4}.*')))
+        && existsAfter(volunteerOpportunityPath(opportunityId))
+        && matchingVolunteerUpdateAudit(
+          opportunityId,
+          request.resource.data.lastAuditId,
+          getAfter(volunteerOpportunityPath(opportunityId)).data.status
+        );
 
       allow delete: if false;
     }

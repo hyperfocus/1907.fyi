@@ -55,6 +55,13 @@ export interface VolunteerOpportunityRecord {
   verifiedDate?: string | null;
   /** Optional link to a calendar event; not a duplicated calendar record. */
   relatedCalendarEventId?: string | null;
+  /**
+   * UTC instant when registration closes, derived from America/New_York wall time
+   * (end time when known, otherwise end of the last date). Compared to request.time in rules.
+   */
+  registrationClosesAt: unknown;
+  /** True once any registration has been written; never reset to false. */
+  hasRegistrationHistory: boolean;
   createdAt: unknown;
   updatedAt: unknown;
 }
@@ -65,8 +72,6 @@ export interface VolunteerOpportunityPrivateRecord {
   createdByUid: string;
   updatedByUid: string;
   lastAuditId: string;
-  /** True once any registration document has ever existed (blocks destructive delete). */
-  hasRegistrationHistory: boolean;
   /** Organizer-only contact label; never mirrored onto the public opportunity document. */
   organizerContactLabel?: string | null;
   createdAt: unknown;

@@ -121,22 +121,29 @@ export async function initVolunteerBoard(root: HTMLElement) {
     }
   };
 
-  pastToggle?.addEventListener('change', render);
+  const load = async () => {
+    const includePast = pastToggle instanceof HTMLInputElement && pastToggle.checked;
+    setStatus('Loading live opportunities…');
+    try {
+      items = await listPublicVolunteerOpportunities({ includePast });
+      setStatus(
+        items.length === 0
+          ? ''
+          : `Showing ${items.length} live opportunit${items.length === 1 ? 'y' : 'ies'} in the live list. Drafts stay private.`,
+      );
+      buildFilters();
+      render();
+    } catch (error) {
+      setStatus(`Could not load live opportunities (${humanizeError(error)}).`);
+      setEmpty(false);
+    }
+  };
 
-  setStatus('Loading live opportunities…');
-  try {
-    items = await listPublicVolunteerOpportunities();
-    setStatus(
-      items.length === 0
-        ? ''
-        : `Showing ${items.length} live opportunit${items.length === 1 ? 'y' : 'ies'} in the live list. Drafts stay private.`,
-    );
-    buildFilters();
-    render();
-  } catch (error) {
-    setStatus(`Could not load live opportunities (${humanizeError(error)}).`);
-    setEmpty(false);
-  }
+  pastToggle?.addEventListener('change', () => {
+    void load();
+  });
+
+  await load();
 }
 
 const board = document.querySelector('[data-volunteer-board]');

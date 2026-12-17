@@ -43,6 +43,8 @@ describe('volunteer opportunity validation', () => {
     expect(payload.status).toBe('draft');
     expect(payload.confirmedCount).toBe(0);
     expect(payload.demonstration).toBe(false);
+    expect(payload.hasRegistrationHistory).toBe(false);
+    expect(payload.registrationClosesAt).toBeInstanceOf(Date);
   });
 
   it('derives filled when capacity is met and reopens when a seat frees', () => {

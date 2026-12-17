@@ -3,6 +3,7 @@ import { contactVisibilities, volunteerKinds } from '../schemas';
 import { eventOrigins, eventSourceTypes, eventVerificationStatuses } from '../events/types';
 import { isHttpOrHttpsUrl, isRealCalendarDate } from '../events/validate';
 import { containsPersonalContact, publicContactLabelForVisibility } from './contact';
+import { registrationClosesAtDate } from './schedule';
 import {
   VOLUNTEER_TIMEZONE,
   opportunityStatuses,
@@ -184,11 +185,21 @@ export function toOpportunityFirestorePayload(
   input: VolunteerOpportunityInput,
   timestamps: { createdAt: unknown; updatedAt: unknown },
   confirmedCount: number,
-): Omit<VolunteerOpportunityRecord, 'createdAt' | 'updatedAt'> & {
+  options: { hasRegistrationHistory?: boolean; registrationClosesAt?: unknown } = {},
+): Omit<VolunteerOpportunityRecord, 'createdAt' | 'updatedAt' | 'registrationClosesAt'> & {
   createdAt: unknown;
   updatedAt: unknown;
+  registrationClosesAt: unknown;
+  hasRegistrationHistory: boolean;
 } {
   const status = deriveCapacityStatus(input.status, confirmedCount, input.volunteersRequested);
+  const schedule = {
+    startDate: input.startDate,
+    endDate: input.endDate ?? null,
+    timeKnown: input.timeKnown,
+    endTime: input.timeKnown ? (input.endTime ?? null) : null,
+    timezone: VOLUNTEER_TIMEZONE,
+  };
   return {
     title: input.title.trim(),
     description: input.description.trim(),
@@ -214,6 +225,8 @@ export function toOpportunityFirestorePayload(
     verificationStatus: input.verificationStatus,
     verifiedDate: input.verifiedDate ?? null,
     relatedCalendarEventId: input.relatedCalendarEventId ?? null,
+    registrationClosesAt: options.registrationClosesAt ?? registrationClosesAtDate(schedule),
+    hasRegistrationHistory: options.hasRegistrationHistory ?? false,
     createdAt: timestamps.createdAt,
     updatedAt: timestamps.updatedAt,
   };
