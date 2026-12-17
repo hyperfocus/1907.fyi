@@ -50,8 +50,14 @@ const DELIVERY_AUTH_STORE = 'delivery';
 const DELIVERY_AUTH_KEY = 'auth';
 /** undefined = not loaded; null = cleared/unauthorized; string = enrolled opaque auth. */
 let deliveryAuthMemory = undefined;
-/** Durable fallback when IndexedDB is unavailable (unit harness). */
-let deliveryAuthDurableFallback = null;
+/**
+ * Test-only durable substitute. Production never falls back to a cache when
+ * IndexedDB open/read fails — those paths return null (fail closed).
+ */
+let deliveryAuthTestStoreEnabled = false;
+let deliveryAuthTestValue = null;
+/** Test-only: force durable reads to fail closed (simulates IDB errors). */
+let deliveryAuthForceReadFailure = false;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -79,12 +85,12 @@ self.addEventListener('message', (event) => {
   }
   if (event.data?.type === '1907:CLEAR_DELIVERY_AUTH') {
     deliveryAuthMemory = null;
-    deliveryAuthDurableFallback = null;
+    if (deliveryAuthTestStoreEnabled) deliveryAuthTestValue = null;
     event.waitUntil?.(clearDeliveryAuthIdb());
   }
   if (event.data?.type === '1907:SET_DELIVERY_AUTH' && typeof event.data.deliveryAuth === 'string') {
     deliveryAuthMemory = event.data.deliveryAuth;
-    deliveryAuthDurableFallback = event.data.deliveryAuth;
+    if (deliveryAuthTestStoreEnabled) deliveryAuthTestValue = event.data.deliveryAuth;
     event.waitUntil?.(writeDeliveryAuthIdb(event.data.deliveryAuth));
   }
 });
@@ -261,20 +267,24 @@ function openDeliveryAuthDb() {
 }
 
 async function readDurableDeliveryAuth() {
+  if (deliveryAuthForceReadFailure) return null;
+  if (deliveryAuthTestStoreEnabled) return deliveryAuthTestValue;
+
   const db = await openDeliveryAuthDb();
-  if (!db) return deliveryAuthDurableFallback;
+  // Fail closed: missing IndexedDB or open failure never authorizes from cache.
+  if (!db) return null;
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(DELIVERY_AUTH_STORE, 'readonly');
+      tx.onabort = () => resolve(null);
+      tx.onerror = () => resolve(null);
       const request = tx.objectStore(DELIVERY_AUTH_STORE).get(DELIVERY_AUTH_KEY);
       request.onsuccess = () => {
-        const value = isValidDeliveryAuth(request.result) ? request.result : null;
-        deliveryAuthDurableFallback = value;
-        resolve(value);
+        resolve(isValidDeliveryAuth(request.result) ? request.result : null);
       };
-      request.onerror = () => resolve(deliveryAuthDurableFallback);
+      request.onerror = () => resolve(null);
     } catch {
-      resolve(deliveryAuthDurableFallback);
+      resolve(null);
     }
   });
 }
@@ -288,15 +298,16 @@ async function readLocalDeliveryAuth() {
 
 async function writeDeliveryAuthIdb(value) {
   if (!isValidDeliveryAuth(value)) return;
-  deliveryAuthDurableFallback = value;
+  if (deliveryAuthTestStoreEnabled) deliveryAuthTestValue = value;
   const db = await openDeliveryAuthDb();
   if (!db) return;
   await new Promise((resolve) => {
     try {
       const tx = db.transaction(DELIVERY_AUTH_STORE, 'readwrite');
-      tx.objectStore(DELIVERY_AUTH_STORE).put(value, DELIVERY_AUTH_KEY);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+      tx.objectStore(DELIVERY_AUTH_STORE).put(value, DELIVERY_AUTH_KEY);
     } catch {
       resolve();
     }
@@ -304,15 +315,16 @@ async function writeDeliveryAuthIdb(value) {
 }
 
 async function clearDeliveryAuthIdb() {
-  deliveryAuthDurableFallback = null;
+  if (deliveryAuthTestStoreEnabled) deliveryAuthTestValue = null;
   const db = await openDeliveryAuthDb();
   if (!db) return;
   await new Promise((resolve) => {
     try {
       const tx = db.transaction(DELIVERY_AUTH_STORE, 'readwrite');
-      tx.objectStore(DELIVERY_AUTH_STORE).delete(DELIVERY_AUTH_KEY);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+      tx.objectStore(DELIVERY_AUTH_STORE).delete(DELIVERY_AUTH_KEY);
     } catch {
       resolve();
     }
@@ -478,17 +490,21 @@ self.__1907SwTest = {
     return deliveryAuthMemory;
   },
   setDeliveryAuthMemory(value) {
+    deliveryAuthTestStoreEnabled = true;
+    deliveryAuthForceReadFailure = false;
     deliveryAuthMemory = value;
-    if (typeof value === 'string') {
-      deliveryAuthDurableFallback = value;
-    } else if (value === null) {
-      deliveryAuthDurableFallback = null;
-    }
+    deliveryAuthTestValue = typeof value === 'string' ? value : null;
   },
   /** Test-only: leave durable cleared while seeding a stale memory mirror. */
   seedStaleDeliveryAuthMemory(value) {
-    deliveryAuthDurableFallback = null;
+    deliveryAuthTestStoreEnabled = true;
+    deliveryAuthForceReadFailure = false;
+    deliveryAuthTestValue = null;
     deliveryAuthMemory = value;
+  },
+  /** Test-only: simulate IndexedDB open/read failure (fail closed). */
+  forceDeliveryAuthReadFailure(enabled) {
+    deliveryAuthForceReadFailure = Boolean(enabled);
   },
   resetDedupe() {
     handledPushIds.clear();
@@ -498,6 +514,8 @@ self.__1907SwTest = {
     messagingConfigPromise = null;
     handledPushIds.clear();
     deliveryAuthMemory = undefined;
-    deliveryAuthDurableFallback = null;
+    deliveryAuthTestStoreEnabled = false;
+    deliveryAuthTestValue = null;
+    deliveryAuthForceReadFailure = false;
   },
 };

@@ -11,11 +11,18 @@ export const PUSH_DELIVERY_AUTH_LENGTH = 64;
 
 /** In-memory mirror for the page process (SW has its own). */
 let memoryAuth: string | null | undefined;
+
 /**
- * Fallback when IndexedDB is unavailable (SSR / unit tests). Also updated
- * alongside IndexedDB writes so durable reads stay coherent in one process.
+ * Test-only durable substitute. Never consulted unless explicitly installed by tests.
+ * Production never falls back to cached credentials when IndexedDB fails.
  */
-let durableFallback: string | null = null;
+type TestDurableStore = {
+  read: () => Promise<string | null>;
+  write: (value: string) => Promise<void>;
+  clear: () => Promise<void>;
+};
+
+let testDurableStore: TestDurableStore | null = null;
 
 export function createPushDeliveryAuth(): string {
   const bytes = new Uint8Array(PUSH_DELIVERY_AUTH_LENGTH / 2);
@@ -39,6 +46,7 @@ function openDb(): Promise<IDBDatabase | null> {
         }
       };
       request.onsuccess = () => resolve(request.result);
+      // Fail closed: open failure is not "use cache".
       request.onerror = () => resolve(null);
     } catch {
       resolve(null);
@@ -46,21 +54,35 @@ function openDb(): Promise<IDBDatabase | null> {
   });
 }
 
+/**
+ * Read durable authorization. Fail closed on missing IndexedDB, open failure,
+ * transaction failure, or read error — never authorize from a prior cache.
+ */
 async function readDurablePushDeliveryAuth(): Promise<string | null> {
+  if (testDurableStore) {
+    try {
+      return await testDurableStore.read();
+    } catch {
+      return null;
+    }
+  }
+
   const db = await openDb();
-  if (!db) return durableFallback;
+  // Fail closed: unavailable IndexedDB or open failure never authorizes from cache.
+  if (!db) return null;
+
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(PUSH_DELIVERY_AUTH_STORE, 'readonly');
+      tx.onabort = () => resolve(null);
+      tx.onerror = () => resolve(null);
       const request = tx.objectStore(PUSH_DELIVERY_AUTH_STORE).get(PUSH_DELIVERY_AUTH_KEY);
       request.onsuccess = () => {
-        const value = isValidPushDeliveryAuth(request.result) ? request.result : null;
-        durableFallback = value;
-        resolve(value);
+        resolve(isValidPushDeliveryAuth(request.result) ? request.result : null);
       };
-      request.onerror = () => resolve(durableFallback);
+      request.onerror = () => resolve(null);
     } catch {
-      resolve(durableFallback);
+      resolve(null);
     }
   });
 }
@@ -95,16 +117,22 @@ export async function readPushDeliveryAuth(): Promise<string | null> {
 export async function writePushDeliveryAuth(value: string): Promise<void> {
   if (!isValidPushDeliveryAuth(value)) return;
   memoryAuth = value;
-  durableFallback = value;
   notifyServiceWorkerDeliveryAuth(value);
+
+  if (testDurableStore) {
+    await testDurableStore.write(value);
+    return;
+  }
+
   const db = await openDb();
   if (!db) return;
   await new Promise<void>((resolve) => {
     try {
       const tx = db.transaction(PUSH_DELIVERY_AUTH_STORE, 'readwrite');
-      tx.objectStore(PUSH_DELIVERY_AUTH_STORE).put(value, PUSH_DELIVERY_AUTH_KEY);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+      tx.objectStore(PUSH_DELIVERY_AUTH_STORE).put(value, PUSH_DELIVERY_AUTH_KEY);
     } catch {
       resolve();
     }
@@ -118,20 +146,24 @@ export async function writePushDeliveryAuth(value: string): Promise<void> {
  */
 export function invalidatePushDeliveryAuth(): Promise<void> {
   memoryAuth = null;
-  durableFallback = null;
   notifyServiceWorkerDeliveryAuth(null);
   return clearPushDeliveryAuthIdb();
 }
 
 async function clearPushDeliveryAuthIdb(): Promise<void> {
+  if (testDurableStore) {
+    await testDurableStore.clear();
+    return;
+  }
   const db = await openDb();
   if (!db) return;
   await new Promise<void>((resolve) => {
     try {
       const tx = db.transaction(PUSH_DELIVERY_AUTH_STORE, 'readwrite');
-      tx.objectStore(PUSH_DELIVERY_AUTH_STORE).delete(PUSH_DELIVERY_AUTH_KEY);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+      tx.objectStore(PUSH_DELIVERY_AUTH_STORE).delete(PUSH_DELIVERY_AUTH_KEY);
     } catch {
       resolve();
     }
@@ -151,10 +183,48 @@ function notifyServiceWorkerDeliveryAuth(value: string | null): void {
   }
 }
 
+/** Install an in-memory durable store for unit tests (isolated from production). */
+export function installPushDeliveryAuthTestStore(): void {
+  let value: string | null = null;
+  testDurableStore = {
+    read: async () => value,
+    write: async (next) => {
+      value = next;
+    },
+    clear: async () => {
+      value = null;
+    },
+  };
+}
+
+/** Remove the test durable store so production fail-closed behavior is restored. */
+export function uninstallPushDeliveryAuthTestStore(): void {
+  testDurableStore = null;
+}
+
+/** Test helper: durable reads throw (caught → null), simulating IDB transaction/read failure. */
+export function installPushDeliveryAuthFailingTestStore(): void {
+  testDurableStore = {
+    read: async () => {
+      throw new Error('indexeddb read failed');
+    },
+    write: async () => undefined,
+    clear: async () => undefined,
+  };
+}
+
+/** Test helper: durable store unavailable / empty (IndexedDB open failure). */
+export function installPushDeliveryAuthUnavailableTestStore(): void {
+  testDurableStore = {
+    read: async () => null,
+    write: async () => undefined,
+    clear: async () => undefined,
+  };
+}
+
 /** Test helper: reset in-memory mirror between cases. */
 export function resetPushDeliveryAuthMemoryForTests(): void {
   memoryAuth = undefined;
-  durableFallback = null;
 }
 
 /** Test helper: seed only the in-memory mirror (simulates a stale cross-tab cache). */
@@ -164,14 +234,13 @@ export function setPushDeliveryAuthMemoryForTests(value: string | null | undefin
 
 /** Test helper: clear durable store without touching memory (other-tab logout). */
 export async function clearDurablePushDeliveryAuthForTests(): Promise<void> {
-  durableFallback = null;
   await clearPushDeliveryAuthIdb();
 }
 
 /**
  * Validate payload auth against current durable authorization.
- * Always re-reads IndexedDB so a stale in-memory value from before another tab
- * signed out cannot authorize display.
+ * Always re-reads durable storage so a stale in-memory value cannot authorize display.
+ * Storage failures fail closed (no match).
  */
 export async function payloadMatchesPushDeliveryAuth(payloadAuth: unknown): Promise<boolean> {
   if (!isValidPushDeliveryAuth(payloadAuth)) return false;

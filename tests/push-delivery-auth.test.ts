@@ -1,8 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clearDurablePushDeliveryAuthForTests,
   createPushDeliveryAuth,
   discardPushDeliveryAuthMemory,
+  installPushDeliveryAuthFailingTestStore,
+  installPushDeliveryAuthTestStore,
+  installPushDeliveryAuthUnavailableTestStore,
   invalidatePushDeliveryAuth,
   isValidPushDeliveryAuth,
   payloadMatchesPushDeliveryAuth,
@@ -10,10 +13,16 @@ import {
   refreshPushDeliveryAuthFromDurable,
   resetPushDeliveryAuthMemoryForTests,
   setPushDeliveryAuthMemoryForTests,
+  uninstallPushDeliveryAuthTestStore,
   writePushDeliveryAuth,
 } from '../src/lib/firebase/push-delivery-auth';
 
+beforeEach(() => {
+  installPushDeliveryAuthTestStore();
+});
+
 afterEach(() => {
+  uninstallPushDeliveryAuthTestStore();
   resetPushDeliveryAuthMemoryForTests();
   vi.restoreAllMocks();
 });
@@ -47,16 +56,13 @@ describe('push delivery authorization', () => {
   });
 
   it('cross-tab: stale memoryAuth cannot authorize after durable store is cleared', async () => {
-    // Tab 2 had an authorized foreground session for A.
     const authA = 'ab'.repeat(32);
     await writePushDeliveryAuth(authA);
 
-    // Tab 1 signs A out and clears IndexedDB. Tab 2's memory mirror is still stale.
     await clearDurablePushDeliveryAuthForTests();
     setPushDeliveryAuthMemoryForTests(authA);
 
-    // Tab 2 observes signed-out / B signs in; delayed A payload must not display.
-    expect(await readPushDeliveryAuth()).toBe(authA); // stale memory hit
+    expect(await readPushDeliveryAuth()).toBe(authA);
     expect(await payloadMatchesPushDeliveryAuth(authA)).toBe(false);
 
     discardPushDeliveryAuthMemory();
@@ -67,11 +73,50 @@ describe('push delivery authorization', () => {
   it('cross-tab: refresh does not clear a newer account enrollment in durable store', async () => {
     const authB = 'cd'.repeat(32);
     await writePushDeliveryAuth(authB);
-    // Simulate Tab 2 still holding A's memory while durable already has B.
     setPushDeliveryAuthMemoryForTests('ab'.repeat(32));
     discardPushDeliveryAuthMemory();
     expect(await refreshPushDeliveryAuthFromDurable()).toBe(authB);
     expect(await payloadMatchesPushDeliveryAuth(authB)).toBe(true);
+    expect(await payloadMatchesPushDeliveryAuth('ab'.repeat(32))).toBe(false);
+  });
+
+  it('fails closed when IndexedDB is unavailable even with stale memory credentials', async () => {
+    const authA = 'ab'.repeat(32);
+    await writePushDeliveryAuth(authA);
+    setPushDeliveryAuthMemoryForTests(authA);
+
+    installPushDeliveryAuthUnavailableTestStore();
+    expect(await payloadMatchesPushDeliveryAuth(authA)).toBe(false);
+    expect(await refreshPushDeliveryAuthFromDurable()).toBeNull();
+  });
+
+  it('fails closed when durable read throws (IndexedDB transaction/read failure)', async () => {
+    const authA = 'ab'.repeat(32);
+    await writePushDeliveryAuth(authA);
+    setPushDeliveryAuthMemoryForTests(authA);
+
+    installPushDeliveryAuthFailingTestStore();
+    expect(await payloadMatchesPushDeliveryAuth(authA)).toBe(false);
+    expect(await refreshPushDeliveryAuthFromDurable()).toBeNull();
+  });
+
+  it('recovers and authorizes again after durable storage is restored', async () => {
+    const auth = 'ab'.repeat(32);
+    await writePushDeliveryAuth(auth);
+
+    installPushDeliveryAuthFailingTestStore();
+    expect(await payloadMatchesPushDeliveryAuth(auth)).toBe(false);
+
+    installPushDeliveryAuthTestStore();
+    await writePushDeliveryAuth(auth);
+    expect(await payloadMatchesPushDeliveryAuth(auth)).toBe(true);
+  });
+
+  it('production path without test store fails closed when IndexedDB is missing', async () => {
+    uninstallPushDeliveryAuthTestStore();
+    setPushDeliveryAuthMemoryForTests('ab'.repeat(32));
+    // No indexedDB in Node unit harness → openDb returns null → fail closed.
+    expect(await refreshPushDeliveryAuthFromDurable()).toBeNull();
     expect(await payloadMatchesPushDeliveryAuth('ab'.repeat(32))).toBe(false);
   });
 });

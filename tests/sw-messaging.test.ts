@@ -17,6 +17,7 @@ type SwTestApi = {
   deliveryAuthMemory: string | null | undefined;
   setDeliveryAuthMemory: (value: string | null | undefined) => void;
   seedStaleDeliveryAuthMemory: (value: string | null) => void;
+  forceDeliveryAuthReadFailure: (enabled: boolean) => void;
   resetDedupe: () => void;
   resetMessagingState: () => void;
 };
@@ -245,6 +246,21 @@ describe('service worker messaging behavior', () => {
     api.seedStaleDeliveryAuthMemory(DELIVERY_AUTH);
     await dispatchPush(fcmPayload({ deliveryKey: 'stale-memory', title: 'Should not show' }));
     expect(notifications).toHaveLength(0);
+  });
+
+  it('fails closed on IndexedDB read failure even with stale memory credentials', async () => {
+    const { api, notifications, dispatchPush, enrollDeliveryAuth } = loadWorkerHarness({
+      fetchConfig: VALID_CONFIG,
+    });
+    enrollDeliveryAuth();
+    api.forceDeliveryAuthReadFailure(true);
+    await dispatchPush(fcmPayload({ deliveryKey: 'idb-fail', title: 'Should not show' }));
+    expect(notifications).toHaveLength(0);
+
+    api.forceDeliveryAuthReadFailure(false);
+    await dispatchPush(fcmPayload({ deliveryKey: 'idb-recovered', title: 'Recovered' }));
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]?.title).toBe('Recovered');
   });
 
   it('suppresses push with missing or mismatched deliveryAuth', async () => {
