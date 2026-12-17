@@ -471,6 +471,8 @@ test.describe('My 1907 personal dashboard', () => {
       if (!api) throw new Error('__1907TestAuth missing');
       await api.signOutCurrentUser();
       await api.signInWithEmulatorGoogle('my1907-race-b@example.com', 'Race Beta');
+      // Drop the delayed-read hook so only the stale in-flight call can resolve.
+      delete api.isItemSaved;
     });
     await page.waitForFunction(() => window.__1907AuthSession?.role === 'member');
     await expect(save).toHaveAttribute('aria-label', 'Save for later');
@@ -505,5 +507,108 @@ test.describe('My 1907 personal dashboard', () => {
     await expect(page.locator('#my1907-commitments-title')).toBeVisible();
     await expect(page.locator('#my1907-saved-title')).toBeVisible();
     await expect(page.locator('[data-my1907-actions] a[href="/calendar/"]')).toBeVisible();
+  });
+
+  test('account switch during a pending bookmark write leaves the new account control usable', async ({
+    page,
+  }) => {
+    await signInAs(page, 'my1907-write-a@example.com', 'Write Alpha');
+    await waitForRole(page, 'member');
+    await page.goto('/about/privacy/');
+    const save = page.locator('[data-save-control][data-save-source="privacy"]');
+    await expect(save).toHaveAttribute('aria-label', 'Save for later');
+
+    await page.evaluate(() => {
+      const api = window.__1907TestAuth as
+        | (NonNullable<Window['__1907TestAuth']> & {
+            saveItem?: (input: {
+              uid: string;
+              type: string;
+              sourceId: string;
+              occurrenceId?: string | null;
+            }) => Promise<unknown>;
+          })
+        | undefined;
+      if (!api) throw new Error('__1907TestAuth missing');
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      api.saveItem = async () => {
+        await gate;
+        return {
+          id: 'article_privacy',
+          type: 'article',
+          sourceId: 'privacy',
+          savedAt: null,
+          occurrenceId: null,
+        };
+      };
+      (window as unknown as { __1907ReleaseSavedWrite?: () => void }).__1907ReleaseSavedWrite = release;
+    });
+
+    await save.click();
+    await expect.poll(async () => save.isDisabled()).toBe(true);
+
+    await page.evaluate(async () => {
+      const api = window.__1907TestAuth as
+        | (NonNullable<Window['__1907TestAuth']> & { saveItem?: unknown })
+        | undefined;
+      if (!api) throw new Error('__1907TestAuth missing');
+      await api.signOutCurrentUser();
+      await api.signInWithEmulatorGoogle('my1907-write-b@example.com', 'Write Beta');
+      delete api.saveItem;
+    });
+    await page.waitForFunction(() => window.__1907AuthSession?.role === 'member');
+
+    await expect(save).toBeEnabled();
+    await expect(save).toHaveAttribute('aria-pressed', 'false');
+    await expect(save).toHaveAttribute('aria-label', 'Save for later');
+
+    await page.evaluate(() => {
+      (window as unknown as { __1907ReleaseSavedWrite?: () => void }).__1907ReleaseSavedWrite?.();
+    });
+
+    await expect(save).toBeEnabled();
+    await save.click();
+    await expect(save).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('delayed bookmark read after a successful write keeps the saved state', async ({ page }) => {
+    await signInAs(page, 'my1907-stale-read@example.com', 'Stale Reader');
+    await waitForRole(page, 'member');
+    await page.goto('/about/privacy/');
+    const save = page.locator('[data-save-control][data-save-source="privacy"]');
+    await expect(save).toHaveAttribute('aria-label', 'Save for later');
+
+    await page.evaluate(() => {
+      const api = window.__1907TestAuth;
+      if (!api) throw new Error('__1907TestAuth missing');
+      let release: (value: boolean) => void = () => undefined;
+      const gate = new Promise<boolean>((resolve) => {
+        release = resolve;
+      });
+      let calls = 0;
+      api.isItemSaved = async () => {
+        calls += 1;
+        if (calls === 1) return gate;
+        return true;
+      };
+      (window as unknown as { __1907ReleaseSavedRead?: (value: boolean) => void }).__1907ReleaseSavedRead =
+        release;
+      document.dispatchEvent(new CustomEvent('1907:saved-controls-refresh'));
+    });
+
+    await save.click();
+    await expect(save).toHaveAttribute('aria-pressed', 'true');
+
+    await page.evaluate(() => {
+      (window as unknown as { __1907ReleaseSavedRead?: (value: boolean) => void }).__1907ReleaseSavedRead?.(
+        false,
+      );
+    });
+
+    await expect.poll(async () => save.getAttribute('aria-pressed')).toBe('true');
+    await expect(save).toHaveAttribute('aria-label', 'Remove from saved items');
   });
 });

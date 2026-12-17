@@ -14,6 +14,12 @@ import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
 import { OperationLock } from '../lib/ui/operation-lock';
 
+type SaveTarget = {
+  type: SavedItemType;
+  sourceId: string;
+  occurrenceId: string | null;
+};
+
 function paintControl(button: HTMLButtonElement, saved: boolean, signedIn: boolean) {
   const label = button.querySelector('[data-save-label]');
   const unsavedIcon = button.querySelector('[data-save-icon-unsaved]');
@@ -29,11 +35,22 @@ function paintControl(button: HTMLButtonElement, saved: boolean, signedIn: boole
   );
 }
 
-function clearControls(signedIn: boolean) {
-  for (const node of document.querySelectorAll<HTMLButtonElement>('[data-save-control]')) {
-    paintControl(node, false, signedIn);
-    delete node.dataset.saveId;
-  }
+function readTarget(button: HTMLButtonElement): SaveTarget | null {
+  const type = button.getAttribute('data-save-type');
+  const sourceId = button.getAttribute('data-save-source');
+  const occurrenceId = button.getAttribute('data-save-occurrence');
+  if (!isSavedItemType(type) || !sourceId) return null;
+  return { type, sourceId, occurrenceId: occurrenceId || null };
+}
+
+function sameTarget(button: HTMLButtonElement, expected: SaveTarget): boolean {
+  const current = readTarget(button);
+  return Boolean(
+    current &&
+      current.type === expected.type &&
+      current.sourceId === expected.sourceId &&
+      current.occurrenceId === expected.occurrenceId,
+  );
 }
 
 async function readIsItemSaved(
@@ -49,8 +66,49 @@ async function readIsItemSaved(
   return isItemSaved(uid, type, sourceId, occurrenceId);
 }
 
+async function writeSaveItem(input: {
+  uid: string;
+  type: SavedItemType;
+  sourceId: string;
+  occurrenceId?: string | null;
+}) {
+  if (FIREBASE_USE_EMULATORS) {
+    const hooks = window.__1907TestAuth as
+      | { saveItem?: typeof saveItem }
+      | undefined;
+    if (hooks?.saveItem) return hooks.saveItem(input);
+  }
+  return saveItem(input);
+}
+
+async function writeRemoveSavedItem(input: {
+  uid: string;
+  type: SavedItemType;
+  sourceId: string;
+  occurrenceId?: string | null;
+}) {
+  if (FIREBASE_USE_EMULATORS) {
+    const hooks = window.__1907TestAuth as
+      | { removeSavedItemByTarget?: typeof removeSavedItemByTarget }
+      | undefined;
+    if (hooks?.removeSavedItemByTarget) return hooks.removeSavedItemByTarget(input);
+  }
+  return removeSavedItemByTarget(input);
+}
+
 let started = false;
 const lock = new OperationLock();
+const operationGeneration = new WeakMap<HTMLButtonElement, number>();
+
+function bumpOperation(button: HTMLButtonElement): number {
+  const next = (operationGeneration.get(button) ?? 0) + 1;
+  operationGeneration.set(button, next);
+  return next;
+}
+
+function currentOperation(button: HTMLButtonElement): number {
+  return operationGeneration.get(button) ?? 0;
+}
 
 export function initSaveControls(): void {
   if (started || !isFirebaseConfigured()) return;
@@ -70,29 +128,51 @@ export function initSaveControls(): void {
   const isCurrent = (expectedGen: number, expectedUid: string | null) =>
     expectedGen === authGeneration && actorUid === expectedUid;
 
+  const clearControls = (signedIn: boolean) => {
+    for (const node of document.querySelectorAll<HTMLButtonElement>('[data-save-control]')) {
+      bumpOperation(node);
+      node.disabled = false;
+      paintControl(node, false, signedIn);
+      delete node.dataset.saveId;
+    }
+  };
+
   const syncControl = async (
     button: HTMLButtonElement,
     expectedGen: number,
     expectedUid: string | null,
   ) => {
-    const type = button.getAttribute('data-save-type');
-    const sourceId = button.getAttribute('data-save-source');
-    const occurrenceId = button.getAttribute('data-save-occurrence');
-    if (!isSavedItemType(type) || !sourceId) return;
+    const target = readTarget(button);
+    if (!target) return;
 
     if (!expectedUid) {
       if (isCurrent(expectedGen, expectedUid) && button.isConnected) {
+        bumpOperation(button);
+        button.disabled = false;
         paintControl(button, false, false);
       }
       return;
     }
 
+    const opGen = bumpOperation(button);
     try {
-      const saved = await readIsItemSaved(expectedUid, type, sourceId, occurrenceId);
+      const saved = await readIsItemSaved(
+        expectedUid,
+        target.type,
+        target.sourceId,
+        target.occurrenceId,
+      );
       if (!isCurrent(expectedGen, expectedUid) || !button.isConnected) return;
+      if (currentOperation(button) !== opGen) return;
+      if (!sameTarget(button, target)) return;
+      // A mid-flight write owns the control chrome until it settles.
+      if (button.disabled) return;
       paintControl(button, saved, true);
     } catch {
       if (!isCurrent(expectedGen, expectedUid) || !button.isConnected) return;
+      if (currentOperation(button) !== opGen) return;
+      if (!sameTarget(button, target)) return;
+      if (button.disabled) return;
       paintControl(button, false, true);
     }
   };
@@ -110,9 +190,10 @@ export function initSaveControls(): void {
     if (replaced) {
       authGeneration += 1;
       actorUid = nextUid;
-      // Drop prior account bookmark chrome before any delayed read can repaint it.
+      // Drop prior account bookmark chrome and re-enable any mid-write controls.
       clearControls(Boolean(nextUid));
     }
+    // Keep controls in sync after navigation/bootstrap; per-control op gens ignore stale reads.
     refreshAll(authGeneration, actorUid);
   });
 
@@ -128,11 +209,9 @@ export function initSaveControls(): void {
     event.preventDefault();
 
     void lock.run(async () => {
-      const typeAttr = button.getAttribute('data-save-type');
-      const sourceId = button.getAttribute('data-save-source');
-      const occurrenceId = button.getAttribute('data-save-occurrence');
-      if (!isSavedItemType(typeAttr) || !sourceId) return;
-      const type = typeAttr as SavedItemType;
+      const saveTarget = readTarget(button);
+      if (!saveTarget) return;
+      const { type, sourceId, occurrenceId } = saveTarget;
 
       let uid = session.user?.uid ?? null;
       if (!uid) {
@@ -146,25 +225,38 @@ export function initSaveControls(): void {
       }
 
       // Bind the write to the account that is active after any sign-in side effects.
-      if (!uid || actorUid !== uid) return;
+      if (!uid) return;
+      if (actorUid && actorUid !== uid) return;
+      if (!actorUid) {
+        authGeneration += 1;
+        actorUid = uid;
+      }
       const writeGen = authGeneration;
       const writeUid = uid;
       const currentlySaved = button.dataset.saveState === 'saved';
+      let opGen = bumpOperation(button);
       button.disabled = true;
       try {
         if (currentlySaved) {
-          await removeSavedItemByTarget({ uid: writeUid, type, sourceId, occurrenceId });
+          await writeRemoveSavedItem({ uid: writeUid, type, sourceId, occurrenceId });
           if (!isCurrent(writeGen, writeUid)) return;
+          if (!sameTarget(button, saveTarget)) return;
+          // Claim the latest op so concurrent reads cannot overwrite this result.
+          opGen = bumpOperation(button);
           paintControl(button, false, true);
           notify('Removed from saved items.', 'info');
         } else {
-          await saveItem({ uid: writeUid, type, sourceId, occurrenceId });
+          await writeSaveItem({ uid: writeUid, type, sourceId, occurrenceId });
           if (!isCurrent(writeGen, writeUid)) return;
+          if (!sameTarget(button, saveTarget)) return;
+          opGen = bumpOperation(button);
           paintControl(button, true, true);
           button.dataset.saveId = savedItemDocumentId(type, sourceId, occurrenceId);
           notify('Saved to My 1907.', 'success');
         }
         if (!isCurrent(writeGen, writeUid)) return;
+        if (currentOperation(button) !== opGen) return;
+        if (!sameTarget(button, saveTarget)) return;
         document.dispatchEvent(
           new CustomEvent('1907:saved-items-changed', {
             detail: {
@@ -178,9 +270,12 @@ export function initSaveControls(): void {
         );
       } catch (error) {
         if (!isCurrent(writeGen, writeUid)) return;
+        if (currentOperation(button) !== opGen) return;
         notify(humanizeError(error), 'error');
       } finally {
-        if (isCurrent(writeGen, writeUid)) button.disabled = false;
+        if (isCurrent(writeGen, writeUid) && currentOperation(button) === opGen) {
+          button.disabled = false;
+        }
       }
     });
   });
