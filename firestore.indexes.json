@@ -181,8 +181,7 @@
       "queryScope": "COLLECTION_GROUP",
       "fields": [
         { "fieldPath": "type", "order": "ASCENDING" },
-        { "fieldPath": "savedAt", "order": "ASCENDING" },
-        { "fieldPath": "__name__", "order": "ASCENDING" }
+        { "fieldPath": "savedAt", "order": "ASCENDING" }
       ]
     },
     {
@@ -206,8 +205,7 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "pinned", "order": "ASCENDING" },
-        { "fieldPath": "publishAt", "order": "ASCENDING" },
-        { "fieldPath": "__name__", "order": "ASCENDING" }
+        { "fieldPath": "publishAt", "order": "ASCENDING" }
       ]
     },
     {

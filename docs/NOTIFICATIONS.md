@@ -371,9 +371,9 @@ Single-field collection-group indexes (`fieldOverrides`). Collection-group singl
 
 Composite indexes:
 
-- Collection group `savedItems`: `type` ASC, `savedAt` ASC, `__name__` ASC (high-water scan and repair sweep); `type` ASC, `savedAt` DESC (newest rows during catch-up, and the member-facing list); `type` ASC, `sourceId` ASC (bookmarks of one changed event)
+- Collection group `savedItems`: `type` ASC, `savedAt` ASC (implicit `__name__` ASC; high-water scan and repair sweep); `type` ASC, `savedAt` DESC (newest rows during catch-up, and the member-facing list); `type` ASC, `sourceId` ASC (bookmarks of one changed event)
 - `reminderWork`: `status` + `dueAt`; `status` + `leaseExpiresAt`
-- `announcements`: `pinned` + `publishAt` + `__name__`
+- `announcements`: `pinned` + `publishAt` (implicit `__name__` ASC)
 - `announcementDispatch`: `status` + `leaseExpiresAt`
 
 Served by automatic single-field indexes, with no entry in the file: `calendarEvents.updatedAt` and `volunteerOpportunities.updatedAt` (change watermarks), `volunteerOpportunities/{id}/registrations` and `users/{uid}/savedItems` by document id, and `announcementDispatch` `status == paging` ordered by document id. A composite made of one field plus `__name__` is rejected as unnecessary, so those are not listed as composites.
