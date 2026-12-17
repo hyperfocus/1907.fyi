@@ -30,11 +30,15 @@ sources:
 - title: Lodge General Membership Meeting Agenda, effective May 1, 2021
   publisher: Moose International
   url: https://www.mooseintl.org/wp-content/uploads/2021/03/Lodge-General-Membership-Meeting.pdf
-  note: Printed pp. 1–6 (PDF pp. 3–8). Standard sequence only; item 12 on printed p. 4 is subject to §42.8.
+  note: Printed pp. 1–6 (PDF pp. 3–8). Standard Moose agenda sequence only; item 12 on printed p. 4 is subject to §42.8.
+- title: Robert’s Rules of Order Newly Revised, 12th edition
+  publisher: Robert’s Rules Association
+  url: https://robertsrules.com/
+  note: §§3–4 and 23 support the definitions of recognition, motions, seconds, and points of order used here. The book is copyrighted and is not reproduced on this site.
 - title: Frequently Asked Questions
   publisher: Robert’s Rules Association
   url: https://robertsrules.com/frequently-asked-questions/
-  note: RONR, 12th edition, §§3–4 and 23 for recognition, motions, seconds, and points of order (parliamentary procedure).
+  note: Companion public FAQ on the official Robert’s Rules site. It does not replace the 12th-edition text.
 related:
 - written-new-business
 - motions-and-voting
@@ -45,7 +49,7 @@ related:
 
 ## Before you go
 
-If you’re an active member of Lacey Moose Lodge #1907, you can attend its regular membership meetings. Active members of another lodge need an invitation. The Board of Officers meets separately and has its own attendance rules. If you arrive while the Board is meeting, ask where to wait for the membership meeting.
+If you’re an active member of Lacey Moose Lodge #1907, you can attend its regular membership meetings. Active members of another lodge need an invitation. The Board of Officers meets separately and has its own attendance rules. If you arrive while the Board is meeting, ask where to wait for the membership meeting—that arrival advice is practical guidance, not a published Lacey house rule.
 
 The General Laws require at least two regular membership meetings each month. The lodge bylaws set the schedule. Check with the lodge for changes before you leave.
 
@@ -53,7 +57,7 @@ The General Laws require at least two regular membership meetings each month. Th
 
 The President normally chairs the meeting. If the President is absent, the Vice President is next in line. The General Laws specify who follows if both are absent.
 
-Here’s a short version of the standard Moose agenda. Lacey’s order for a particular night may vary.
+Here’s a short version of the **standard Moose agenda** from Moose International. Lacey’s order for a particular night may vary; confirm with the lodge.
 
 1. **Opening and minutes.** After the opening, members review the previous meeting’s minutes. Listen for anything that needs correcting.
 2. **Finances and reports.** You may hear a financial summary, bills for payment, notices, committee reports and news of members who need support. Listen for the difference between a report for information and a request for a decision.
@@ -71,11 +75,11 @@ The General Laws take priority. Robert’s Rules of Order Newly Revised governs 
 
 ## How do I bring an idea?
 
-Suppose you want the lodge to hold a book drive. Write down what you propose, who would receive the books, and what help you need. Ask the lodge how to deliver it to the Board of Officers.
+**Editorial example.** Suppose you want the lodge to hold a book drive. Write down what you propose, who would receive the books, and what help you need. Ask the lodge how to deliver it to the Board of Officers.
 
 All New Business must be in writing and go to the Board first. The Board considers it and reports at the next regular lodge meeting. A report does not automatically approve the project or guarantee a vote that evening. Use the [written New Business](/meetings/written-new-business/) guide for a fuller checklist.
 
-If the proposal is properly before the membership for a decision, a member might move to hold the book drive. Another member seconds it. The chair states the motion, members discuss it, and the chair puts it to a vote and announces the result. That’s an example of how a decision can unfold.
+If the proposal is properly before the membership for a decision, a member might move to hold the book drive. Another member seconds it. The chair states the motion, members discuss it, and the chair puts it to a vote and announces the result. That book-drive path is an illustration of how a decision can unfold, not a Lacey schedule.
 
 ## Do I have to be there in person to vote?
 

@@ -30,18 +30,19 @@ const events = (await getEvents())
     <p class="mt-5 text-xl leading-relaxed">
       Find your next meeting, bring an idea to the lodge, or lend a hand in Lacey.
     </p>
-    <div class="mt-6 flex flex-col gap-3 sm:flex-row">
-      <a class="inline-flex min-h-12 items-center justify-center rounded-xl bg-navy-900 px-5 font-bold text-cream no-underline dark:bg-fog dark:text-night" href="/learn/">
-        Learning Center
-      </a>
-      <a class="inline-flex min-h-12 items-center justify-center rounded-xl border border-line bg-cream px-5 font-bold text-navy-900 no-underline dark:border-line-dark dark:bg-night-2 dark:text-fog" href="/calendar/">
-        Calendar
-      </a>
-    </div>
   </section>
 
-  <div class="mt-8 max-w-3xl">
-    <MembershipMeetingSchedule />
+  <div class="mt-6 max-w-3xl">
+    <MembershipMeetingSchedule emphasizeGuideLink />
+  </div>
+
+  <div class="mt-5 flex max-w-3xl flex-col gap-3 sm:flex-row">
+    <a class="inline-flex min-h-12 items-center justify-center rounded-xl border border-line bg-cream px-5 font-bold text-navy-900 no-underline dark:border-line-dark dark:bg-night-2 dark:text-fog" href="/learn/">
+      Learning Center
+    </a>
+    <a class="inline-flex min-h-12 items-center justify-center rounded-xl border border-line bg-cream px-5 font-bold text-navy-900 no-underline dark:border-line-dark dark:bg-night-2 dark:text-fog" href="/calendar/">
+      Calendar
+    </a>
   </div>
 
   <p class="mt-6 max-w-3xl text-base leading-relaxed text-muted dark:text-mist">

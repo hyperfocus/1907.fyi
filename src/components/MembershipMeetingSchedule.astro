@@ -4,10 +4,12 @@ import { membershipMeetingSchedule as schedule } from '../lib/local-meetings';
 interface Props {
   /** When false, omit the Meeting Details link (guide page or Meetings index with TopicList). */
   showGuideLink?: boolean;
+  /** Style Meeting Details as the primary next action (homepage). */
+  emphasizeGuideLink?: boolean;
   class?: string;
 }
 
-const { showGuideLink = true, class: className = '' } = Astro.props;
+const { showGuideLink = true, emphasizeGuideLink = false, class: className = '' } = Astro.props;
 ---
 
 <section
@@ -18,11 +20,13 @@ const { showGuideLink = true, class: className = '' } = Astro.props;
   <h2 id="membership-meeting-schedule-title" class="font-sans text-2xl text-navy-900 dark:text-fog">
     {schedule.title}
   </h2>
-  <p class="mt-2 text-sm font-bold text-copper">{schedule.qualification}</p>
+  <p class="mt-2 text-sm font-bold text-copper" data-meeting-schedule-qualification>
+    {schedule.qualification}
+  </p>
   <ul class="mt-4 grid gap-3">
     {
       schedule.sessions.map((session) => (
-        <li>
+        <li data-meeting-session={session.id}>
           <p class="font-bold text-navy-900 dark:text-fog">{session.label}</p>
           <p class="mt-1 text-muted dark:text-mist">{session.detail}</p>
         </li>
@@ -32,12 +36,27 @@ const { showGuideLink = true, class: className = '' } = Astro.props;
   <p class="mt-4 font-bold text-navy-900 dark:text-fog">{schedule.venue.name}</p>
   <p class="text-muted dark:text-mist">{schedule.venue.street}</p>
   {
-    showGuideLink && (
-      <p class="mt-4">
-        <a class="font-bold text-navy-800 underline dark:text-sand" href={schedule.guideHref}>
-          {schedule.guideLabel}
-        </a>
-      </p>
-    )
+    showGuideLink &&
+      (emphasizeGuideLink ? (
+        <p class="mt-5">
+          <a
+            class="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-navy-900 px-5 font-bold text-cream no-underline sm:w-auto dark:bg-fog dark:text-night"
+            href={schedule.guideHref}
+            data-meeting-details-link
+          >
+            {schedule.guideLabel}
+          </a>
+        </p>
+      ) : (
+        <p class="mt-4">
+          <a
+            class="font-bold text-navy-800 underline dark:text-sand"
+            href={schedule.guideHref}
+            data-meeting-details-link
+          >
+            {schedule.guideLabel}
+          </a>
+        </p>
+      ))
   }
 </section>

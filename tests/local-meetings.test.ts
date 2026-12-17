@@ -32,9 +32,15 @@ describe('shared membership meeting schedule', () => {
 
     expect(component).toContain("from '../lib/local-meetings'");
     expect(component).toContain('showGuideLink');
-    expect(home).toContain('<MembershipMeetingSchedule');
+    expect(home).toContain('<MembershipMeetingSchedule emphasizeGuideLink');
     expect(home).toContain('Find your next meeting, bring an idea to the lodge, or lend a hand in Lacey.');
     expect(home).toContain('Browse without signing in.');
+    const introAt = home.indexOf('Find your next meeting, bring an idea to the lodge, or lend a hand in Lacey.');
+    const scheduleAt = home.indexOf('<MembershipMeetingSchedule emphasizeGuideLink');
+    const learnAt = home.indexOf('href="/learn/"');
+    expect(introAt).toBeGreaterThan(-1);
+    expect(scheduleAt).toBeGreaterThan(introAt);
+    expect(learnAt).toBeGreaterThan(scheduleAt);
     expect(meetings).toContain('<MembershipMeetingSchedule showGuideLink={false}');
     expect(meetings).not.toContain('Use this section to prepare for a meeting.');
     expect(articlePage).toContain("article.slug === 'general-membership-meetings'");
