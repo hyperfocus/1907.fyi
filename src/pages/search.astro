@@ -51,7 +51,8 @@ const payload = JSON.stringify(documents).replace(/</g, '\\u003c');
         input.className = 'mt-2 min-h-12 w-full rounded-xl border-2 border-line bg-cream px-4 text-ink';
         const button = document.createElement('button');
         button.type = 'submit';
-        button.className = 'mt-3 inline-flex min-h-12 items-center rounded-xl bg-navy-900 px-4 font-bold text-cream';
+        button.className =
+          'mt-3 inline-flex min-h-12 items-center rounded-xl bg-navy-900 px-4 font-bold text-fog dark:bg-fog dark:text-night';
         button.textContent = 'Search';
         const results = document.createElement('div');
         results.className = 'mt-6 grid gap-3';
