@@ -7,7 +7,7 @@ import {
   signInWithCredential,
   type Auth,
 } from 'firebase/auth';
-import { connectFirestoreEmulator, getFirestore, type Firestore } from 'firebase/firestore';
+import { connectFirestoreEmulator, doc, getDoc, getFirestore, type Firestore } from 'firebase/firestore';
 import { BROWSER_EMULATOR_PROJECT_ID } from '../../scripts/emulator-browser-env.mjs';
 
 const PROJECT_ID = BROWSER_EMULATOR_PROJECT_ID;
@@ -315,5 +315,97 @@ test.describe('volunteer opportunities and registration', () => {
     await expect(page.locator('[data-opp-reg-message]')).toContainText("You're signed up", {
       timeout: 15_000,
     });
+  });
+
+  test('keeps committed registration UI when post-commit refresh read fails', async ({ page }) => {
+    const stamp = Date.now();
+    const organizerEmail = `organizer-refresh-${stamp}@example.com`;
+    const memberEmail = `member-refresh-${stamp}@example.com`;
+
+    await signInAs(page, organizerEmail, 'Organizer Refresh');
+    const organizerCred = await emulatorSignIn(organizerEmail, 'Organizer Refresh');
+    await setRoleViaEmulator(organizerCred.user.uid, 'volunteer-organizer');
+    await page.evaluate(async () => {
+      await window.__1907TestAuth?.refreshAuthProfile();
+    });
+    await page.waitForFunction(() => window.__1907AuthSession?.role === 'volunteer-organizer', null, {
+      timeout: 15_000,
+    });
+
+    const opportunityId = await page.evaluate(async () => {
+      const api = window.__1907TestAuth;
+      const uid = api?.getAuthSession().user?.uid;
+      if (!api?.createVolunteerOpportunity || !uid) throw new Error('volunteer create hook missing');
+      const created = await api.createVolunteerOpportunity(
+        {
+          title: 'Refresh failure kitchen help',
+          description: 'Confirm committed UI survives a failed registration re-read.',
+          kind: 'preparation',
+          origin: 'independent',
+          startDate: '2027-08-01',
+          endDate: null,
+          timeKnown: true,
+          startTime: '16:00',
+          endTime: '18:00',
+          location: 'Social Quarters',
+          timezone: 'America/New_York',
+          skills: null,
+          volunteersRequested: 2,
+          status: 'open',
+          cancellationNotice: null,
+          contactVisibility: 'none',
+          contactLabel: null,
+          demonstration: false,
+          sourceUrl: null,
+          sourceType: null,
+          verificationStatus: 'unverified',
+          verifiedDate: null,
+          relatedCalendarEventId: null,
+        },
+        uid,
+      );
+      return created.id;
+    });
+
+    await page.evaluate(async () => {
+      await window.__1907TestAuth?.signOutCurrentUser();
+    });
+    await signInAs(page, memberEmail, 'Member Refresh');
+    await page.goto(`/volunteer/opportunity/?id=${encodeURIComponent(opportunityId)}`);
+    await expect(page.locator('[data-opp-title]')).toContainText('Refresh failure kitchen help', {
+      timeout: 15_000,
+    });
+    await expect(page.locator('[data-opp-volunteer]')).toBeVisible({ timeout: 15_000 });
+
+    await page.evaluate(() => {
+      const api = window.__1907TestAuth;
+      if (!api?.getMyRegistration) throw new Error('getMyRegistration hook missing');
+      api.getMyRegistration = async () => {
+        throw new Error('forced registration refresh failure');
+      };
+    });
+
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.locator('[data-opp-volunteer]').click();
+    await expect(page.locator('[data-opp-reg-message]')).toContainText("You're signed up", {
+      timeout: 15_000,
+    });
+    await expect(page.locator('[data-opp-reg-message]')).toContainText('could not refresh');
+    await expect(page.locator('[data-opp-reg-message]')).toContainText('Do not volunteer again');
+    await expect(page.locator('[data-opp-cancel-registration]')).toBeVisible();
+    await expect(page.locator('[data-opp-volunteer]')).toBeHidden();
+
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.locator('[data-opp-cancel-registration]').click();
+    await expect(page.locator('[data-opp-reg-message]')).toContainText('cancelled', {
+      timeout: 15_000,
+    });
+    await expect(page.locator('[data-opp-reg-message]')).toContainText('could not refresh');
+    await expect(page.locator('[data-opp-reg-message]')).toContainText('Do not cancel again');
+
+    const memberUid = await page.evaluate(() => window.__1907TestAuth?.getAuthSession().user?.uid ?? null);
+    expect(memberUid).toBeTruthy();
+    const stored = await getDoc(doc(db, 'volunteerOpportunities', opportunityId, 'registrations', memberUid!));
+    expect(stored.data()?.status).toBe('cancelled');
   });
 });

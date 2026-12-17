@@ -40,6 +40,17 @@ function originNote(origin: string): string {
   return ' · independent';
 }
 
+/** Prefer emulator test hooks when present so browser tests can simulate refresh failures. */
+function readMyRegistration(opportunityId: string, uid: string): Promise<VolunteerRegistrationDoc | null> {
+  const hook = typeof window !== 'undefined' ? window.__1907TestAuth?.getMyRegistration : undefined;
+  return hook ? hook(opportunityId, uid) : getMyRegistration(opportunityId, uid);
+}
+
+function readOpportunity(opportunityId: string): Promise<VolunteerOpportunityDoc | null> {
+  const hook = typeof window !== 'undefined' ? window.__1907TestAuth?.getVolunteerOpportunity : undefined;
+  return hook ? hook(opportunityId) : getVolunteerOpportunity(opportunityId);
+}
+
 export async function initVolunteerOpportunityPage(root: HTMLElement) {
   const loading = query(root, '[data-opp-loading]');
   const missing = query(root, '[data-opp-missing]');
@@ -64,7 +75,7 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
 
   let opportunity: VolunteerOpportunityDoc | null;
   try {
-    opportunity = await getVolunteerOpportunity(id);
+    opportunity = await readOpportunity(id);
   } catch {
     showMissing('This opportunity could not be loaded. Try again in a moment.');
     return;
@@ -233,15 +244,50 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     setHidden(volunteerButton, false);
   };
 
-  const reload = async (uid: string | null) => {
-    const [fresh, mine] = await Promise.all([
-      getVolunteerOpportunity(id),
-      uid ? getMyRegistration(id, uid).catch(() => null) : Promise.resolve(null),
-    ]);
+  /**
+   * Refresh opportunity + registration. When `preserveRegistration` is set, a failed or
+   * empty registration read keeps that committed value instead of clearing the UI.
+   */
+  const reload = async (
+    uid: string | null,
+    options: { preserveRegistration?: VolunteerRegistrationDoc } = {},
+  ): Promise<{ refreshError?: string }> => {
+    let refreshError: string | undefined;
+    let nextRegistration: VolunteerRegistrationDoc | null = uid ? myRegistration : null;
+
+    const freshPromise = readOpportunity(id).catch((error: unknown) => {
+      refreshError = humanizeError(error);
+      return null;
+    });
+
+    const minePromise = uid
+      ? readMyRegistration(id, uid)
+          .then((registration) => {
+            if (registration) {
+              nextRegistration = registration;
+              return;
+            }
+            if (options.preserveRegistration) {
+              nextRegistration = options.preserveRegistration;
+              refreshError =
+                refreshError || 'Could not re-read your registration after the write succeeded.';
+            } else {
+              nextRegistration = null;
+            }
+          })
+          .catch((error: unknown) => {
+            nextRegistration = options.preserveRegistration ?? myRegistration;
+            refreshError = humanizeError(error);
+          })
+      : Promise.resolve();
+
+    const fresh = await freshPromise;
+    await minePromise;
     if (fresh) current = fresh;
-    myRegistration = mine;
+    myRegistration = nextRegistration;
     renderDetails();
     renderRegistration();
+    return refreshError ? { refreshError } : {};
   };
 
   signInButton?.addEventListener('click', () => {
@@ -275,20 +321,16 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
         const name = session?.profile?.displayName || user.displayName || 'Member';
         const result = await registerForOpportunity(id, user.uid, name);
         myRegistration = result.value;
+        renderRegistration();
         notify("You're signed up.", 'success');
         setMessage("You're signed up for this opportunity.");
-        try {
-          await reload(user.uid);
-          if (result.refreshError) {
-            setMessage(
-              `You're signed up. Details could not refresh (${result.refreshError}). Do not volunteer again.`,
-              true,
-            );
-            notify("You're signed up, but the page could not refresh. Do not duplicate the registration.", 'error');
-          }
-        } catch (refreshError) {
+        const followUp = await reload(user.uid, { preserveRegistration: result.value });
+        const refreshError = followUp.refreshError || result.refreshError;
+        if (refreshError) {
+          myRegistration = result.value;
+          renderRegistration();
           setMessage(
-            `You're signed up. Details could not refresh (${humanizeError(refreshError)}). Do not volunteer again.`,
+            `You're signed up. Details could not refresh (${refreshError}). Do not volunteer again.`,
             true,
           );
           notify("You're signed up, but the page could not refresh. Do not duplicate the registration.", 'error');
@@ -317,20 +359,16 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
       try {
         const result = await cancelOpportunityRegistration(id, user.uid);
         myRegistration = result.value;
+        renderRegistration();
         notify('Your registration was cancelled.', 'success');
         setMessage('Your registration was cancelled.');
-        try {
-          await reload(user.uid);
-          if (result.refreshError) {
-            setMessage(
-              `Your registration was cancelled. Details could not refresh (${result.refreshError}). Do not cancel again.`,
-              true,
-            );
-            notify('Cancelled, but the page could not refresh.', 'error');
-          }
-        } catch (refreshError) {
+        const followUp = await reload(user.uid, { preserveRegistration: result.value });
+        const refreshError = followUp.refreshError || result.refreshError;
+        if (refreshError) {
+          myRegistration = result.value;
+          renderRegistration();
           setMessage(
-            `Your registration was cancelled. Details could not refresh (${humanizeError(refreshError)}). Do not cancel again.`,
+            `Your registration was cancelled. Details could not refresh (${refreshError}). Do not cancel again.`,
             true,
           );
           notify('Cancelled, but the page could not refresh.', 'error');
@@ -355,7 +393,7 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     if (session.status === 'ready' && uid && session.profile) {
       if (uid !== lastUid) {
         lastUid = uid;
-        void getMyRegistration(id, uid)
+        void readMyRegistration(id, uid)
           .catch(() => null)
           .then((registration) => {
             myRegistration = registration;

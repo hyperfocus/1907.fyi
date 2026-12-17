@@ -45,14 +45,13 @@ const OPPORTUNITIES = 'volunteerOpportunities';
 const PRIVATE = 'volunteerOpportunityPrivate';
 const AUDITS = 'volunteerAudits';
 
-/** Per-request page sizes (Spark-friendly). Callers may fetch additional pages. */
+/** Per-request page sizes (Spark-friendly). UI loads further pages via Load More. */
 export const VOLUNTEER_QUERY_LIMITS = {
   publicOpportunities: 100,
   managedOpportunities: 100,
   myRegistrations: 50,
   opportunityRegistrations: 200,
   opportunityAudits: 40,
-  maxPages: 20,
 } as const;
 
 export type VolunteerPage<T> = {
@@ -82,20 +81,6 @@ function newAuditId(): string {
 
 function closesAtTimestamp(opportunity: Parameters<typeof registrationClosesAtDate>[0]): Timestamp {
   return Timestamp.fromDate(registrationClosesAtDate(opportunity));
-}
-
-async function collectPages<T>(
-  fetchPage: (cursor: QueryDocumentSnapshot<DocumentData> | null) => Promise<VolunteerPage<T>>,
-): Promise<T[]> {
-  const items: T[] = [];
-  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
-  for (let page = 0; page < VOLUNTEER_QUERY_LIMITS.maxPages; page += 1) {
-    const result = await fetchPage(cursor);
-    items.push(...result.items);
-    if (!result.nextCursor) break;
-    cursor = result.nextCursor;
-  }
-  return items;
 }
 
 export function opportunityDetailHref(opportunityId: string): string {
@@ -241,16 +226,12 @@ export async function listPastPublicVolunteerOpportunitiesPage(
 }
 
 /**
- * Public board feed: all upcoming pages, plus past pages when includePast is true.
- * Upcoming is queried independently so historical rows cannot conceal open opportunities.
+ * First page of upcoming public opportunities (calendar merge).
+ * Boards that can exceed one page should use the page helpers + Load More.
  */
-export async function listPublicVolunteerOpportunities(
-  options: { includePast?: boolean } = {},
-): Promise<VolunteerOpportunityDoc[]> {
-  const upcoming = await collectPages((cursor) => listUpcomingPublicVolunteerOpportunitiesPage(undefined, cursor));
-  if (!options.includePast) return upcoming;
-  const past = await collectPages((cursor) => listPastPublicVolunteerOpportunitiesPage(undefined, cursor));
-  return [...upcoming, ...past];
+export async function listPublicVolunteerOpportunities(): Promise<VolunteerOpportunityDoc[]> {
+  const page = await listUpcomingPublicVolunteerOpportunitiesPage();
+  return page.items;
 }
 
 export async function listManagedVolunteerOpportunitiesPage(
@@ -266,9 +247,10 @@ export async function listManagedVolunteerOpportunitiesPage(
   };
 }
 
-/** Admin/dashboard: walk pages so records beyond the first page remain reachable. */
+/** First managed page only — use listManagedVolunteerOpportunitiesPage + Load More for the rest. */
 export async function listManagedVolunteerOpportunities(): Promise<VolunteerOpportunityDoc[]> {
-  return collectPages((cursor) => listManagedVolunteerOpportunitiesPage(undefined, cursor));
+  const page = await listManagedVolunteerOpportunitiesPage();
+  return page.items;
 }
 
 export async function getVolunteerOpportunity(id: string): Promise<VolunteerOpportunityDoc | null> {
@@ -443,8 +425,10 @@ export async function listOpportunityAuditsPage(
   };
 }
 
+/** First audit page only — use listOpportunityAuditsPage + Load More for older entries. */
 export async function listOpportunityAudits(opportunityId: string): Promise<VolunteerAuditRecord[]> {
-  return collectPages((cursor) => listOpportunityAuditsPage(opportunityId, undefined, cursor));
+  const page = await listOpportunityAuditsPage(opportunityId);
+  return page.items;
 }
 
 export async function listOpportunityRegistrationsPage(
@@ -463,10 +447,12 @@ export async function listOpportunityRegistrationsPage(
   };
 }
 
+/** First roster page only — use listOpportunityRegistrationsPage + Load More for the rest. */
 export async function listOpportunityRegistrations(
   opportunityId: string,
 ): Promise<VolunteerRegistrationDoc[]> {
-  return collectPages((cursor) => listOpportunityRegistrationsPage(opportunityId, undefined, cursor));
+  const page = await listOpportunityRegistrationsPage(opportunityId);
+  return page.items;
 }
 
 export async function getMyRegistration(
@@ -496,19 +482,24 @@ export async function listMyRegistrationsPage(
   };
 }
 
-export async function listMyRegistrations(uid: string): Promise<
-  Array<{ registration: VolunteerRegistrationDoc; opportunity: VolunteerOpportunityDoc | null }>
-> {
-  const registrations = await collectPages((cursor) => listMyRegistrationsPage(uid, undefined, cursor));
+export async function enrichMyRegistrationRows(
+  registrations: VolunteerRegistrationDoc[],
+): Promise<Array<{ registration: VolunteerRegistrationDoc; opportunity: VolunteerOpportunityDoc | null }>> {
   const results: Array<{ registration: VolunteerRegistrationDoc; opportunity: VolunteerOpportunityDoc | null }> =
     [];
   for (const registration of registrations) {
     const opportunity = await getVolunteerOpportunity(registration.opportunityId);
     results.push({ registration, opportunity });
   }
-  return results.sort((a, b) =>
-    String(a.opportunity?.startDate ?? '').localeCompare(String(b.opportunity?.startDate ?? '')),
-  );
+  return results;
+}
+
+/** First My Commitments page only — use listMyRegistrationsPage + Load More for older rows. */
+export async function listMyRegistrations(uid: string): Promise<
+  Array<{ registration: VolunteerRegistrationDoc; opportunity: VolunteerOpportunityDoc | null }>
+> {
+  const page = await listMyRegistrationsPage(uid);
+  return enrichMyRegistrationRows(page.items);
 }
 
 /**

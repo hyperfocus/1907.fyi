@@ -52,6 +52,9 @@ const contactLabels: Record<(typeof contactVisibilities)[number], string> = {
           </div>
         </div>
         <div id="volunteer-opportunity-list" class="mt-3 grid gap-2"></div>
+        <button type="button" id="vo-load-more" class="btn btn-secondary mt-3 w-full text-sm" hidden>
+          Load more opportunities
+        </button>
       </aside>
 
       <div class="grid gap-6">
@@ -192,12 +195,18 @@ const contactLabels: Record<(typeof contactVisibilities)[number], string> = {
             Display names only, visible to organizers and administrators. No email addresses are shown or stored here.
           </p>
           <div id="volunteer-roster-list" class="mt-3"></div>
+          <button type="button" id="vo-roster-load-more" class="btn btn-secondary mt-3 text-sm" hidden>
+            Load more roster entries
+          </button>
         </section>
 
         <section aria-labelledby="vo-audit-title">
           <h2 id="vo-audit-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Audit history</h2>
           <p class="mt-2 text-sm text-muted dark:text-mist">Append-only. Entries store uid only — no email or display name.</p>
           <div id="volunteer-audit-list" class="mt-3"></div>
+          <button type="button" id="vo-audit-load-more" class="btn btn-secondary mt-3 text-sm" hidden>
+            Load more audit entries
+          </button>
         </section>
       </div>
     </div>

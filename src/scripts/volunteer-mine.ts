@@ -1,8 +1,10 @@
+import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import { isFirebaseConfigured } from '../lib/firebase/config';
 import { signInWithGoogle, subscribeToAuthSession } from '../lib/firebase/session';
 import {
   cancelOpportunityRegistration,
-  listMyRegistrations,
+  enrichMyRegistrationRows,
+  listMyRegistrationsPage,
   opportunityDetailHref,
 } from '../lib/firebase/volunteer-opportunities';
 import { operationalMutationsAllowed } from '../lib/firebase/write-env';
@@ -75,15 +77,26 @@ function initVolunteerMine(root: HTMLElement) {
   const status = root.querySelector('[data-mine-status]');
   const signedOut = root.querySelector('[data-mine-signed-out]');
   const ready = root.querySelector('[data-mine-ready]');
+  const loadMore = root.querySelector('[data-mine-load-more]');
   const lock = new OperationLock();
   let uid: string | null = null;
   let loadGeneration = 0;
+  let entries: Entry[] = [];
+  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+  let hasMore = false;
 
   const setStatus = (text: string, isError = false) => {
     if (!(status instanceof HTMLElement)) return;
     status.textContent = text;
     status.classList.toggle('text-red-800', isError);
     status.classList.toggle('dark:text-red-200', isError);
+  };
+
+  const setLoadMoreVisible = (visible: boolean) => {
+    if (!(loadMore instanceof HTMLButtonElement)) return;
+    loadMore.hidden = !visible;
+    loadMore.disabled = false;
+    loadMore.textContent = 'Load more commitments';
   };
 
   const clearLists = () => {
@@ -93,9 +106,13 @@ function initVolunteerMine(root: HTMLElement) {
       if (list instanceof HTMLElement) list.replaceChildren();
       setHidden(empty, false);
     }
+    entries = [];
+    cursor = null;
+    hasMore = false;
+    setLoadMoreVisible(false);
   };
 
-  const render = (entries: Entry[]) => {
+  const render = () => {
     const buckets: Record<Bucket, Entry[]> = { upcoming: [], completed: [], cancelled: [] };
     for (const entry of entries) buckets[bucketFor(entry)].push(entry);
     buckets.upcoming.sort((a, b) => (a.opportunity?.startDate ?? '').localeCompare(b.opportunity?.startDate ?? ''));
@@ -112,21 +129,41 @@ function initVolunteerMine(root: HTMLElement) {
       }
       setHidden(empty, buckets[bucket].length > 0);
     }
+    setLoadMoreVisible(hasMore);
   };
 
-  const load = async (expectedUid: string, generation: number) => {
-    setStatus('Loading your commitments…');
+  const load = async (expectedUid: string, generation: number, append = false) => {
+    setStatus(append ? 'Loading more commitments…' : 'Loading your commitments…');
+    if (loadMore instanceof HTMLButtonElement && append) {
+      loadMore.disabled = true;
+      loadMore.textContent = 'Loading…';
+    }
     try {
-      const entries = await listMyRegistrations(expectedUid);
+      const page = await listMyRegistrationsPage(expectedUid, undefined, append ? cursor : null);
       if (generation !== loadGeneration || uid !== expectedUid) return;
-      render(entries);
+      const nextEntries = await enrichMyRegistrationRows(page.items);
+      if (generation !== loadGeneration || uid !== expectedUid) return;
+      if (append) {
+        const seen = new Set(entries.map((entry) => entry.registration.opportunityId));
+        for (const entry of nextEntries) {
+          if (!seen.has(entry.registration.opportunityId)) entries.push(entry);
+        }
+      } else {
+        entries = nextEntries;
+      }
+      cursor = page.nextCursor;
+      hasMore = Boolean(page.nextCursor);
+      render();
       setHidden(ready, false);
       setStatus(entries.length === 0 ? 'You have no volunteer registrations yet.' : '');
     } catch (error) {
       if (generation !== loadGeneration || uid !== expectedUid) return;
-      setHidden(ready, true);
-      clearLists();
+      if (!append) {
+        setHidden(ready, true);
+        clearLists();
+      }
       setStatus(`Could not load your commitments (${humanizeError(error)}).`, true);
+      setLoadMoreVisible(hasMore);
       throw error;
     }
   };
@@ -151,7 +188,7 @@ function initVolunteerMine(root: HTMLElement) {
         const generation = loadGeneration;
         const expectedUid = uid;
         try {
-          if (expectedUid) await load(expectedUid, generation);
+          if (expectedUid) await load(expectedUid, generation, false);
           if (result.refreshError) {
             setStatus(
               `Your registration was cancelled. The list could not refresh (${result.refreshError}). Do not cancel again.`,
@@ -177,6 +214,10 @@ function initVolunteerMine(root: HTMLElement) {
 
   root.querySelector('[data-mine-sign-in]')?.addEventListener('click', () => {
     void signInWithGoogle().catch((error: unknown) => setStatus(humanizeError(error), true));
+  });
+  loadMore?.addEventListener('click', () => {
+    if (!uid || !hasMore) return;
+    void load(uid, loadGeneration, true).catch(() => undefined);
   });
 
   if (!isFirebaseConfigured()) {
@@ -214,7 +255,7 @@ function initVolunteerMine(root: HTMLElement) {
       lastUid = uid;
       loadGeneration += 1;
       clearLists();
-      void load(uid, loadGeneration);
+      void load(uid, loadGeneration, false).catch(() => undefined);
     }
   });
 }

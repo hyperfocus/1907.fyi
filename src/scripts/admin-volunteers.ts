@@ -1,16 +1,18 @@
 import { ZodError } from 'astro/zod';
 import { canManageVolunteers, type SiteRole } from '../lib/access';
 import { operationalMutationsAllowed } from '../lib/firebase/write-env';
+import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import {
   createVolunteerOpportunity,
   getVolunteerOpportunity,
   getVolunteerOpportunityPrivate,
-  listManagedVolunteerOpportunities,
-  listOpportunityAudits,
-  listOpportunityRegistrations,
+  listManagedVolunteerOpportunitiesPage,
+  listOpportunityAuditsPage,
+  listOpportunityRegistrationsPage,
   setVolunteerOpportunityStatus,
   updateVolunteerOpportunity,
 } from '../lib/firebase/volunteer-opportunities';
+import type { VolunteerAuditRecord, VolunteerRegistrationDoc } from '../lib/volunteers/types';
 import { subscribeToAuthSession } from '../lib/firebase/session';
 import { createAsyncAction } from '../lib/ui/async-action';
 import { fieldErrorsFromZod, humanizeError } from '../lib/ui/errors';
@@ -252,14 +254,9 @@ function renderOpportunityList(opportunities: VolunteerOpportunityDoc[], selecte
   }
 }
 
-async function renderRoster(opportunityId: string | null) {
+function paintRoster(registrations: VolunteerRegistrationDoc[]) {
   const box = el<HTMLElement>('volunteer-roster-list');
   box.replaceChildren();
-  if (!opportunityId) {
-    box.appendChild(h('p', 'text-muted dark:text-mist', 'Select an opportunity to see its roster.'));
-    return;
-  }
-  const registrations = await listOpportunityRegistrations(opportunityId);
   if (registrations.length === 0) {
     box.appendChild(h('p', 'text-muted dark:text-mist', 'No one has signed up yet.'));
     return;
@@ -285,14 +282,9 @@ async function renderRoster(opportunityId: string | null) {
   box.appendChild(list);
 }
 
-async function renderAudits(opportunityId: string | null) {
+function paintAudits(audits: VolunteerAuditRecord[]) {
   const box = el<HTMLElement>('volunteer-audit-list');
   box.replaceChildren();
-  if (!opportunityId) {
-    box.appendChild(h('p', 'text-muted dark:text-mist', 'Select an opportunity to see its audit history.'));
-    return;
-  }
-  const audits = await listOpportunityAudits(opportunityId);
   if (audits.length === 0) {
     box.appendChild(h('p', 'text-muted dark:text-mist', 'No audit entries yet.'));
     return;
@@ -306,6 +298,14 @@ async function renderAudits(opportunityId: string | null) {
     list.appendChild(item);
   }
   box.appendChild(list);
+}
+
+function setPagedButton(id: string, visible: boolean, label: string) {
+  const button = document.getElementById(id);
+  if (!(button instanceof HTMLButtonElement)) return;
+  button.hidden = !visible;
+  button.disabled = false;
+  button.textContent = label;
 }
 
 export function initAdminVolunteersPage() {
@@ -332,6 +332,15 @@ export function initAdminVolunteersPage() {
 
     const uid = session.user.uid;
     const state: EditorState = { selectedId: null, loadedUpdatedAt: 0, loadedConfirmed: 0 };
+    let managedItems: VolunteerOpportunityDoc[] = [];
+    let managedCursor: QueryDocumentSnapshot<DocumentData> | null = null;
+    let managedHasMore = false;
+    let rosterItems: VolunteerRegistrationDoc[] = [];
+    let rosterCursor: QueryDocumentSnapshot<DocumentData> | null = null;
+    let rosterHasMore = false;
+    let auditItems: VolunteerAuditRecord[] = [];
+    let auditCursor: QueryDocumentSnapshot<DocumentData> | null = null;
+    let auditHasMore = false;
     const opLock = new OperationLock();
     const staleEditor = new StaleEditorGuard();
     const form = el<HTMLFormElement>('volunteer-opportunity-form');
@@ -363,6 +372,9 @@ export function initAdminVolunteersPage() {
         'vo-cancel',
         'vo-complete',
         'vo-archive',
+        'vo-load-more',
+        'vo-roster-load-more',
+        'vo-audit-load-more',
       ]) {
         const node = document.getElementById(id);
         if (node instanceof HTMLButtonElement) node.disabled = busy || node.classList.contains('is-loading');
@@ -400,14 +412,63 @@ export function initAdminVolunteersPage() {
       if (preview instanceof HTMLElement) preview.hidden = true;
     };
 
-    const refreshList = async () => {
-      const items = await listManagedVolunteerOpportunities();
-      renderOpportunityList(items, state.selectedId);
-      return items;
+    const refreshList = async (append = false) => {
+      const page = await listManagedVolunteerOpportunitiesPage(undefined, append ? managedCursor : null);
+      managedItems = append
+        ? [...managedItems, ...page.items.filter((item) => !managedItems.some((existing) => existing.id === item.id))]
+        : page.items;
+      managedCursor = page.nextCursor;
+      managedHasMore = Boolean(page.nextCursor);
+      renderOpportunityList(managedItems, state.selectedId);
+      setPagedButton('vo-load-more', managedHasMore, 'Load more opportunities');
+      return managedItems;
+    };
+
+    const refreshRoster = async (opportunityId: string | null, append = false) => {
+      const box = el<HTMLElement>('volunteer-roster-list');
+      if (!opportunityId) {
+        rosterItems = [];
+        rosterCursor = null;
+        rosterHasMore = false;
+        box.replaceChildren(h('p', 'text-muted dark:text-mist', 'Select an opportunity to see its roster.'));
+        setPagedButton('vo-roster-load-more', false, 'Load more roster entries');
+        return;
+      }
+      const page = await listOpportunityRegistrationsPage(opportunityId, undefined, append ? rosterCursor : null);
+      rosterItems = append
+        ? [
+            ...rosterItems,
+            ...page.items.filter((item) => !rosterItems.some((existing) => existing.id === item.id)),
+          ]
+        : page.items;
+      rosterCursor = page.nextCursor;
+      rosterHasMore = Boolean(page.nextCursor);
+      paintRoster(rosterItems);
+      setPagedButton('vo-roster-load-more', rosterHasMore, 'Load more roster entries');
+    };
+
+    const refreshAudits = async (opportunityId: string | null, append = false) => {
+      const box = el<HTMLElement>('volunteer-audit-list');
+      if (!opportunityId) {
+        auditItems = [];
+        auditCursor = null;
+        auditHasMore = false;
+        box.replaceChildren(
+          h('p', 'text-muted dark:text-mist', 'Select an opportunity to see its audit history.'),
+        );
+        setPagedButton('vo-audit-load-more', false, 'Load more audit entries');
+        return;
+      }
+      const page = await listOpportunityAuditsPage(opportunityId, undefined, append ? auditCursor : null);
+      auditItems = append ? [...auditItems, ...page.items] : page.items;
+      auditCursor = page.nextCursor;
+      auditHasMore = Boolean(page.nextCursor);
+      paintAudits(auditItems);
+      setPagedButton('vo-audit-load-more', auditHasMore, 'Load more audit entries');
     };
 
     const refreshPanels = async () => {
-      await Promise.all([renderRoster(state.selectedId), renderAudits(state.selectedId)]);
+      await Promise.all([refreshRoster(state.selectedId), refreshAudits(state.selectedId)]);
     };
 
     /** After a committed write: refresh list/roster/audits without ever re-running the write. */
@@ -513,7 +574,7 @@ export function initAdminVolunteersPage() {
     el<HTMLButtonElement>('vo-refresh').addEventListener('click', () => {
       void opLock.run(async () => {
         try {
-          await refreshList();
+          await refreshList(false);
           if (state.selectedId) {
             if (formUi.isDirty() && !window.confirm('Reload the selected opportunity and discard unsaved edits?')) {
               await refreshPanels();
@@ -529,6 +590,40 @@ export function initAdminVolunteersPage() {
         } catch (error) {
           setStatus(`Refresh failed: ${humanizeError(error)}`, true);
           notify(humanizeError(error), 'error');
+        }
+      });
+    });
+
+    el<HTMLButtonElement>('vo-load-more').addEventListener('click', () => {
+      void opLock.run(async () => {
+        try {
+          await refreshList(true);
+          setStatus(`Showing ${managedItems.length} opportunities.`);
+        } catch (error) {
+          setStatus(`Could not load more opportunities (${humanizeError(error)}).`, true);
+          setPagedButton('vo-load-more', managedHasMore, 'Load more opportunities');
+        }
+      });
+    });
+
+    el<HTMLButtonElement>('vo-roster-load-more').addEventListener('click', () => {
+      void opLock.run(async () => {
+        try {
+          await refreshRoster(state.selectedId, true);
+        } catch (error) {
+          setStatus(`Could not load more roster entries (${humanizeError(error)}).`, true);
+          setPagedButton('vo-roster-load-more', rosterHasMore, 'Load more roster entries');
+        }
+      });
+    });
+
+    el<HTMLButtonElement>('vo-audit-load-more').addEventListener('click', () => {
+      void opLock.run(async () => {
+        try {
+          await refreshAudits(state.selectedId, true);
+        } catch (error) {
+          setStatus(`Could not load more audit entries (${humanizeError(error)}).`, true);
+          setPagedButton('vo-audit-load-more', auditHasMore, 'Load more audit entries');
         }
       });
     });
@@ -678,8 +773,8 @@ export function initAdminVolunteersPage() {
       try {
         await loadIntoEditor(null);
         await refreshList();
-        await renderRoster(null);
-        await renderAudits(null);
+        await refreshRoster(null);
+        await refreshAudits(null);
         setStatus('Ready. Drafts stay private until published.');
       } catch (error) {
         setStatus(`Could not load opportunities (${humanizeError(error)}).`, true);

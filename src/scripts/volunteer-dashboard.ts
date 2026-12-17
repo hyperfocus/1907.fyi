@@ -3,12 +3,13 @@ import { remainingLabel } from '../lib/coordination';
 import { isFirebaseConfigured } from '../lib/firebase/config';
 import { signInWithGoogle, subscribeToAuthSession } from '../lib/firebase/session';
 import {
-  listManagedVolunteerOpportunities,
-  listOpportunityRegistrations,
+  listManagedVolunteerOpportunitiesPage,
+  listOpportunityRegistrationsPage,
   opportunityDetailHref,
 } from '../lib/firebase/volunteer-opportunities';
 import { humanizeError } from '../lib/ui/errors';
-import type { VolunteerOpportunityDoc } from '../lib/volunteers/types';
+import type { VolunteerOpportunityDoc, VolunteerRegistrationDoc } from '../lib/volunteers/types';
+import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import { h, isOpportunityOver, opportunityWhen, setHidden, statusLabel } from './volunteer-ui';
 
 export interface DashboardStats {
@@ -39,24 +40,56 @@ function computeStats(items: VolunteerOpportunityDoc[]): DashboardStats {
 async function fillRoster(cell: HTMLElement, opportunityId: string) {
   cell.replaceChildren(h('p', 'text-sm text-muted dark:text-mist', 'Loading roster…'));
   try {
-    const registrations = await listOpportunityRegistrations(opportunityId);
-    const confirmed = registrations
-      .filter((item) => item.status === 'confirmed')
-      .sort((a, b) => a.displayName.localeCompare(b.displayName));
-    const cancelled = registrations.filter((item) => item.status === 'cancelled').length;
-    cell.replaceChildren();
-    if (confirmed.length === 0) {
-      cell.appendChild(h('p', 'text-sm', 'No confirmed volunteers yet.'));
-    } else {
-      const list = h('ul', 'grid gap-1 text-sm');
-      for (const registration of confirmed) list.appendChild(h('li', undefined, registration.displayName));
-      cell.appendChild(list);
-    }
-    if (cancelled > 0) {
-      cell.appendChild(
-        h('p', 'mt-2 text-sm text-muted dark:text-mist', `${cancelled} cancelled registration${cancelled === 1 ? '' : 's'} not listed.`),
-      );
-    }
+    let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+    let hasMore = true;
+    const confirmed: VolunteerRegistrationDoc[] = [];
+    let cancelled = 0;
+
+    const render = () => {
+      cell.replaceChildren();
+      const ordered = [...confirmed].sort((a, b) => a.displayName.localeCompare(b.displayName));
+      if (ordered.length === 0) {
+        cell.appendChild(h('p', 'text-sm', 'No confirmed volunteers yet.'));
+      } else {
+        const list = h('ul', 'grid gap-1 text-sm');
+        for (const registration of ordered) list.appendChild(h('li', undefined, registration.displayName));
+        cell.appendChild(list);
+      }
+      if (cancelled > 0) {
+        cell.appendChild(
+          h(
+            'p',
+            'mt-2 text-sm text-muted dark:text-mist',
+            `${cancelled} cancelled registration${cancelled === 1 ? '' : 's'} not listed.`,
+          ),
+        );
+      }
+      if (hasMore) {
+        const more = h('button', 'btn btn-secondary mt-2 text-sm', 'Load more roster');
+        more.type = 'button';
+        more.addEventListener('click', () => {
+          void loadMore().catch((error: unknown) => {
+            cell.appendChild(
+              h('p', 'mt-2 text-sm text-red-800 dark:text-red-200', `Could not load more (${humanizeError(error)}).`),
+            );
+          });
+        });
+        cell.appendChild(more);
+      }
+    };
+
+    const loadMore = async () => {
+      const page = await listOpportunityRegistrationsPage(opportunityId, undefined, cursor);
+      for (const registration of page.items) {
+        if (registration.status === 'confirmed') confirmed.push(registration);
+        else if (registration.status === 'cancelled') cancelled += 1;
+      }
+      cursor = page.nextCursor;
+      hasMore = Boolean(page.nextCursor);
+      render();
+    };
+
+    await loadMore();
   } catch (error) {
     cell.replaceChildren(h('p', 'text-sm text-red-800 dark:text-red-200', `Could not load roster (${humanizeError(error)}).`));
   }
@@ -70,6 +103,11 @@ function initVolunteerDashboard(root: HTMLElement) {
   const ready = root.querySelector('[data-dash-ready]');
   const rows = root.querySelector('[data-dash-rows]');
   const empty = root.querySelector('[data-dash-empty]');
+  const loadMoreButton = root.querySelector('[data-dash-load-more]');
+
+  let items: VolunteerOpportunityDoc[] = [];
+  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+  let hasMore = false;
 
   const setStatus = (text: string, isError = false) => {
     if (!(status instanceof HTMLElement)) return;
@@ -86,19 +124,24 @@ function initVolunteerDashboard(root: HTMLElement) {
     setStatus('');
   };
 
-  const renderStats = (items: VolunteerOpportunityDoc[]) => {
-    const stats = computeStats(items);
+  const renderStats = (list: VolunteerOpportunityDoc[]) => {
+    const stats = computeStats(list);
     for (const key of Object.keys(stats) as Array<keyof DashboardStats>) {
       const node = root.querySelector(`[data-stat="${key}"]`);
       if (node) node.textContent = String(stats[key]);
     }
   };
 
-  const renderRows = (items: VolunteerOpportunityDoc[]) => {
+  const renderRows = (list: VolunteerOpportunityDoc[]) => {
     if (!(rows instanceof HTMLElement)) return;
     rows.replaceChildren();
-    setHidden(empty, items.length > 0);
-    const ordered = [...items].sort(
+    setHidden(empty, list.length > 0);
+    if (loadMoreButton instanceof HTMLButtonElement) {
+      setHidden(loadMoreButton, !hasMore);
+      loadMoreButton.disabled = !hasMore;
+      loadMoreButton.textContent = 'Load more opportunities';
+    }
+    const ordered = [...list].sort(
       (a, b) => b.startDate.localeCompare(a.startDate) || a.title.localeCompare(b.title),
     );
     for (const item of ordered) {
@@ -161,12 +204,27 @@ function initVolunteerDashboard(root: HTMLElement) {
     }
   };
 
+  const loadPage = async (append: boolean) => {
+    const page = await listManagedVolunteerOpportunitiesPage(undefined, append ? cursor : null);
+    if (append) {
+      const seen = new Set(items.map((item) => item.id));
+      items = [...items, ...page.items.filter((item) => !seen.has(item.id))];
+    } else {
+      items = page.items;
+    }
+    cursor = page.nextCursor;
+    hasMore = Boolean(page.nextCursor);
+    renderStats(items);
+    renderRows(items);
+  };
+
   const load = async () => {
     setStatus('Loading live opportunities…');
     try {
-      const items = await listManagedVolunteerOpportunities();
-      renderStats(items);
-      renderRows(items);
+      items = [];
+      cursor = null;
+      hasMore = false;
+      await loadPage(false);
       setHidden(denied, true);
       setHidden(ready, false);
       setStatus('');
@@ -179,6 +237,23 @@ function initVolunteerDashboard(root: HTMLElement) {
   signInButton?.addEventListener('click', () => {
     void signInWithGoogle().catch((error: unknown) => setStatus(humanizeError(error), true));
   });
+
+  if (loadMoreButton instanceof HTMLButtonElement) {
+    loadMoreButton.addEventListener('click', () => {
+      loadMoreButton.disabled = true;
+      loadMoreButton.textContent = 'Loading…';
+      void loadPage(true)
+        .then(() => setStatus(`Showing ${items.length} opportunities.`))
+        .catch((error: unknown) => {
+          setStatus(`Could not load more (${humanizeError(error)}).`, true);
+          if (loadMoreButton instanceof HTMLButtonElement) {
+            loadMoreButton.disabled = !hasMore;
+            loadMoreButton.textContent = 'Load more opportunities';
+            setHidden(loadMoreButton, !hasMore);
+          }
+        });
+    });
+  }
 
   if (!isFirebaseConfigured()) {
     deny('The organizer dashboard needs Firebase, which is not configured for this build.');

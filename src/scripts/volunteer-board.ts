@@ -1,9 +1,15 @@
 import { isFirebaseConfigured } from '../lib/firebase/config';
-import { listPublicVolunteerOpportunities, opportunityDetailHref } from '../lib/firebase/volunteer-opportunities';
+import {
+  listPastPublicVolunteerOpportunitiesPage,
+  listUpcomingPublicVolunteerOpportunitiesPage,
+  opportunityDetailHref,
+  type VolunteerPage,
+} from '../lib/firebase/volunteer-opportunities';
 import { volunteerKinds } from '../lib/schemas';
 import { humanizeError } from '../lib/ui/errors';
 import type { VolunteerOpportunityDoc } from '../lib/volunteers/types';
 import { capacityLine, h, isOpportunityOver, kindLabel, opportunityWhen, statusLabel } from './volunteer-ui';
+import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 
 function sortChronological(items: VolunteerOpportunityDoc[]): VolunteerOpportunityDoc[] {
   return [...items].sort(
@@ -49,12 +55,22 @@ function buildCard(item: VolunteerOpportunityDoc): HTMLElement {
   return article;
 }
 
+function mergeById(
+  existing: VolunteerOpportunityDoc[],
+  incoming: VolunteerOpportunityDoc[],
+): VolunteerOpportunityDoc[] {
+  const map = new Map(existing.map((item) => [item.id, item]));
+  for (const item of incoming) map.set(item.id, item);
+  return [...map.values()];
+}
+
 export async function initVolunteerBoard(root: HTMLElement) {
   const status = root.querySelector('[data-board-status]');
   const filters = root.querySelector('[data-board-filters]');
   const list = root.querySelector('[data-board-list]');
   const empty = root.querySelector('[data-board-empty]');
   const pastToggle = root.querySelector('[data-board-show-past]');
+  const loadMore = root.querySelector('[data-board-load-more]');
   if (!(list instanceof HTMLElement) || !(filters instanceof HTMLElement)) return;
 
   const setStatus = (text: string) => {
@@ -66,19 +82,42 @@ export async function initVolunteerBoard(root: HTMLElement) {
   const setEmpty = (visible: boolean) => {
     if (empty instanceof HTMLElement) empty.hidden = !visible;
   };
+  const setLoadMoreVisible = (visible: boolean) => {
+    if (loadMore instanceof HTMLButtonElement) {
+      loadMore.hidden = !visible;
+      loadMore.disabled = false;
+      loadMore.textContent = 'Load more opportunities';
+    }
+  };
 
   if (!isFirebaseConfigured()) {
     setStatus('Live opportunities load when Firebase is configured for this build. Demonstration listings below are samples.');
     setEmpty(false);
+    setLoadMoreVisible(false);
     return;
   }
 
-  let items: VolunteerOpportunityDoc[] = [];
+  let upcoming: VolunteerOpportunityDoc[] = [];
+  let past: VolunteerOpportunityDoc[] = [];
+  let upcomingCursor: QueryDocumentSnapshot<DocumentData> | null = null;
+  let pastCursor: QueryDocumentSnapshot<DocumentData> | null = null;
+  let upcomingHasMore = false;
+  let pastHasMore = false;
   const selectedKinds = new Set<string>();
+
+  const items = () => {
+    const showPast = pastToggle instanceof HTMLInputElement && pastToggle.checked;
+    return showPast ? [...upcoming, ...past] : upcoming;
+  };
+
+  const syncLoadMore = () => {
+    const showPast = pastToggle instanceof HTMLInputElement && pastToggle.checked;
+    setLoadMoreVisible(showPast ? upcomingHasMore || pastHasMore : upcomingHasMore);
+  };
 
   const render = () => {
     const showPast = pastToggle instanceof HTMLInputElement && pastToggle.checked;
-    const visible = sortChronological(items).filter(
+    const visible = sortChronological(items()).filter(
       (item) =>
         (showPast || (!isOpportunityOver(item) && item.status !== 'completed')) &&
         (selectedKinds.size === 0 || selectedKinds.has(item.kind)),
@@ -91,25 +130,26 @@ export async function initVolunteerBoard(root: HTMLElement) {
     }
     setEmpty(visible.length === 0);
     if (visible.length === 0) {
-      const none = items.length === 0;
+      const none = items().length === 0;
       if (empty instanceof HTMLElement) {
         empty.textContent = none
           ? 'No live volunteer opportunities are posted right now. Check back soon, or ask at the lodge.'
           : 'No live opportunities match these filters.';
       }
     }
+    syncLoadMore();
   };
 
   const buildFilters = () => {
     filters.replaceChildren();
-    const kinds = volunteerKinds.filter((kind) => items.some((item) => item.kind === kind));
+    const kinds = volunteerKinds.filter((kind) => items().some((item) => item.kind === kind));
     if (kinds.length < 2) return;
     const label = h('span', 'text-sm font-bold', 'Filter by kind of help:');
     filters.appendChild(label);
     for (const kind of kinds) {
       const chip = h('button', 'btn btn-secondary text-sm', kindLabel(kind));
       chip.type = 'button';
-      chip.setAttribute('aria-pressed', 'false');
+      chip.setAttribute('aria-pressed', String(selectedKinds.has(kind)));
       chip.setAttribute('data-kind-filter', kind);
       chip.addEventListener('click', () => {
         if (selectedKinds.has(kind)) selectedKinds.delete(kind);
@@ -121,29 +161,83 @@ export async function initVolunteerBoard(root: HTMLElement) {
     }
   };
 
-  const load = async () => {
+  const applyUpcomingPage = (page: VolunteerPage<VolunteerOpportunityDoc>, append: boolean) => {
+    upcoming = append ? mergeById(upcoming, page.items) : page.items;
+    upcomingCursor = page.nextCursor;
+    upcomingHasMore = Boolean(page.nextCursor);
+  };
+
+  const applyPastPage = (page: VolunteerPage<VolunteerOpportunityDoc>, append: boolean) => {
+    past = append ? mergeById(past, page.items) : page.items;
+    pastCursor = page.nextCursor;
+    pastHasMore = Boolean(page.nextCursor);
+  };
+
+  const loadInitial = async () => {
     const includePast = pastToggle instanceof HTMLInputElement && pastToggle.checked;
     setStatus('Loading live opportunities…');
+    setLoadMoreVisible(false);
     try {
-      items = await listPublicVolunteerOpportunities({ includePast });
+      const upcomingPage = await listUpcomingPublicVolunteerOpportunitiesPage();
+      applyUpcomingPage(upcomingPage, false);
+      if (includePast) {
+        const pastPage = await listPastPublicVolunteerOpportunitiesPage();
+        applyPastPage(pastPage, false);
+      } else {
+        past = [];
+        pastCursor = null;
+        pastHasMore = false;
+      }
+      const total = items().length;
       setStatus(
-        items.length === 0
+        total === 0
           ? ''
-          : `Showing ${items.length} live opportunit${items.length === 1 ? 'y' : 'ies'} in the live list. Drafts stay private.`,
+          : `Showing ${total} live opportunit${total === 1 ? 'y' : 'ies'} in the live list. Drafts stay private.`,
       );
       buildFilters();
       render();
     } catch (error) {
       setStatus(`Could not load live opportunities (${humanizeError(error)}).`);
       setEmpty(false);
+      setLoadMoreVisible(false);
+    }
+  };
+
+  const loadMorePage = async () => {
+    if (!(loadMore instanceof HTMLButtonElement)) return;
+    loadMore.disabled = true;
+    loadMore.textContent = 'Loading…';
+    try {
+      const showPast = pastToggle instanceof HTMLInputElement && pastToggle.checked;
+      if (upcomingHasMore) {
+        const page = await listUpcomingPublicVolunteerOpportunitiesPage(undefined, upcomingCursor);
+        applyUpcomingPage(page, true);
+      } else if (showPast && pastHasMore) {
+        const page = await listPastPublicVolunteerOpportunitiesPage(undefined, pastCursor);
+        applyPastPage(page, true);
+      }
+      const total = items().length;
+      setStatus(`Showing ${total} live opportunit${total === 1 ? 'y' : 'ies'} in the live list. Drafts stay private.`);
+      buildFilters();
+      render();
+    } catch (error) {
+      setStatus(`Could not load more opportunities (${humanizeError(error)}).`);
+      syncLoadMore();
+      if (loadMore instanceof HTMLButtonElement) {
+        loadMore.disabled = false;
+        loadMore.textContent = 'Load more opportunities';
+      }
     }
   };
 
   pastToggle?.addEventListener('change', () => {
-    void load();
+    void loadInitial();
+  });
+  loadMore?.addEventListener('click', () => {
+    void loadMorePage();
   });
 
-  await load();
+  await loadInitial();
 }
 
 const board = document.querySelector('[data-volunteer-board]');
