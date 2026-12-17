@@ -527,6 +527,116 @@ test.describe('website account administration', () => {
     await adminB.close();
   });
 
+  test('ignores delayed account list results after administrator access is revoked', async ({
+    page,
+    browser,
+  }) => {
+    const stamp = Date.now();
+    const memberPage = await browser.newPage();
+    const memberUid = await signInWithRole(
+      memberPage,
+      `revoke-load-target-${stamp}@example.com`,
+      'Revoke Load Target',
+      'member',
+    );
+    await memberPage.close();
+
+    const adminUid = await signInWithRole(
+      page,
+      `admin-revoke-load-${stamp}@example.com`,
+      'Revoke Load Admin',
+      'administrator',
+    );
+    await page.goto('/admin/users/');
+    await expect(page.locator('#users-admin-status')).toContainText('Ready', { timeout: 15_000 });
+    await revealAndClickUser(page, memberUid, 'Revoke Load Target');
+    await expect(page.locator('#users-detail-email')).not.toHaveText('');
+
+    await page.evaluate(() => {
+      const api = window.__1907TestAuth;
+      if (!api?.listManagedUsersPage) throw new Error('listManagedUsersPage hook missing');
+      const original = api.listManagedUsersPage;
+      api.listManagedUsersPage = async (options) => {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        return original(options);
+      };
+    });
+
+    await page.locator('#users-refresh').click();
+    await page.waitForTimeout(200);
+
+    await setRoleViaEmulator(adminUid, 'member');
+    await page.evaluate(async () => {
+      await window.__1907TestAuth?.refreshAuthProfile();
+    });
+    await expect(page.locator('[data-admin-denied]')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('[data-admin-ready]')).toBeHidden();
+
+    await page.waitForTimeout(1800);
+    await expect(page.locator('#users-list [data-user-id]')).toHaveCount(0);
+    await expect(page.locator('#users-detail-email')).toHaveText('');
+    await expect(page.locator('#users-detail-name')).toHaveText('');
+    await expect(page.locator('#users-role-reason')).toHaveValue('');
+    await expect(page.locator('#users-admin-status')).toContainText('administrator role');
+    await expect(page.locator('#app-notifications .app-toast-success')).toHaveCount(0);
+  });
+
+  test('suppresses role-save success UI after administrator access is revoked mid-commit', async ({
+    page,
+    browser,
+  }) => {
+    const stamp = Date.now();
+    const memberPage = await browser.newPage();
+    const memberUid = await signInWithRole(
+      memberPage,
+      `revoke-save-target-${stamp}@example.com`,
+      'Revoke Save Target',
+      'member',
+    );
+    await memberPage.close();
+
+    const adminUid = await signInWithRole(
+      page,
+      `admin-revoke-save-${stamp}@example.com`,
+      'Revoke Save Admin',
+      'administrator',
+    );
+    await page.goto('/admin/users/');
+    await expect(page.locator('#users-admin-status')).toContainText('Ready', { timeout: 15_000 });
+    await revealAndClickUser(page, memberUid, 'Revoke Save Target');
+
+    await page.evaluate(() => {
+      const api = window.__1907TestAuth;
+      if (!api?.changeUserWebsiteRole) throw new Error('changeUserWebsiteRole hook missing');
+      const original = api.changeUserWebsiteRole;
+      api.changeUserWebsiteRole = async (input) => {
+        const result = await original(input);
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        return result;
+      };
+    });
+
+    await page.selectOption('#users-next-role', 'event-publisher');
+    await page.fill('#users-role-reason', 'Should not surface after demotion.');
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.locator('#users-role-save').click();
+
+    await page.waitForTimeout(200);
+    await setRoleViaEmulator(adminUid, 'member');
+    await page.evaluate(async () => {
+      await window.__1907TestAuth?.refreshAuthProfile();
+    });
+    await expect(page.locator('[data-admin-denied]')).toBeVisible({ timeout: 20_000 });
+
+    await page.waitForTimeout(1800);
+    await expect(page.locator('#app-notifications .app-toast-success')).toHaveCount(0);
+    await expect(page.locator('#users-admin-status')).not.toContainText('Revoke Save Target');
+    await expect(page.locator('#users-detail-email')).toHaveText('');
+    await expect(page.locator('#users-detail-name')).toHaveText('');
+    await expect(page.locator('#users-role-reason')).toHaveValue('');
+    await expect(page.locator('#users-audit-list li')).toHaveCount(0);
+  });
+
   test('loads more than 100 accounts across pages and keeps search on loaded rows', async ({
     page,
   }) => {
