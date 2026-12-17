@@ -1,9 +1,36 @@
 import { isPubliclyVisible } from '../announcements/visibility';
+import { occurrencesFor } from '../calendar';
 import { formatWhen, isUpcoming } from '../dates';
+import type { CalendarEventDoc } from '../events/types';
 import { announcementDetailHref, getAnnouncement } from '../firebase/announcements';
-import { eventDetailHref, getCalendarEvent } from '../firebase/calendar-events';
+import {
+  eventDetailHref,
+  eventToSchedulable,
+  getCalendarEvent,
+} from '../firebase/calendar-events';
 import { getVolunteerOpportunity, opportunityDetailHref } from '../firebase/volunteer-opportunities';
 import type { ArticleCatalogEntry, ResolvedSavedItem, SavedItemDoc } from './types';
+
+/**
+ * Resolve a saved calendar occurrence against expanded recurrence (exceptions applied).
+ * Returns null when the date is no longer on the schedule.
+ */
+export function matchSavedCalendarOccurrence(
+  event: CalendarEventDoc,
+  occurrenceId: string | null | undefined,
+): { occurrenceDate: string; startTime?: string; endTime?: string } | null {
+  if (event.status !== 'published' && event.status !== 'cancelled') return null;
+  const wanted = occurrenceId || event.startDate;
+  const match = occurrencesFor(eventToSchedulable(event)).find(
+    (row) => row.occurrenceDate === wanted,
+  );
+  if (!match) return null;
+  return {
+    occurrenceDate: match.occurrenceDate,
+    startTime: match.startTime,
+    endTime: match.endTime,
+  };
+}
 
 export async function resolveSavedItem(
   item: SavedItemDoc,
@@ -52,21 +79,32 @@ export async function resolveSavedItem(
             unavailableReason: 'This calendar event is unavailable, unpublished, or archived.',
           };
         }
-        const occurrence = item.occurrenceId || event.startDate;
+
+        const matched = matchSavedCalendarOccurrence(event, item.occurrenceId);
+        if (!matched) {
+          return {
+            ...base,
+            available: false,
+            title: event.title || 'Saved calendar event',
+            href: null,
+            detail: null,
+            unavailableReason:
+              'This occurrence is no longer on the schedule (exception, cancellation, or schedule change).',
+          };
+        }
+
+        const when = formatWhen(
+          matched.occurrenceDate,
+          matched.startTime,
+          undefined,
+          matched.endTime,
+        );
         return {
           ...base,
           available: true,
           title: event.title,
-          href: eventDetailHref(event.id, occurrence),
-          detail:
-            event.status === 'cancelled'
-              ? `Cancelled · ${formatWhen(occurrence, event.startTime ?? undefined)}`
-              : formatWhen(
-                  occurrence,
-                  event.startTime ?? undefined,
-                  event.endDate ?? undefined,
-                  event.endTime ?? undefined,
-                ),
+          href: eventDetailHref(event.id, matched.occurrenceDate),
+          detail: event.status === 'cancelled' ? `Cancelled · ${when}` : when,
           unavailableReason: null,
         };
       }

@@ -7,9 +7,9 @@ import {
   roleLabel,
   type SiteRole,
 } from '../lib/access';
-import type { CalendarOccurrence } from '../lib/calendar';
+import { sortOccurrences, type CalendarOccurrence } from '../lib/calendar';
 import { formatWhen, isUpcoming } from '../lib/dates';
-import { isFirebaseConfigured } from '../lib/firebase/config';
+import { FIREBASE_USE_EMULATORS, isFirebaseConfigured } from '../lib/firebase/config';
 import {
   announcementDetailHref,
   listPinnedPublicAnnouncementsPage,
@@ -20,6 +20,7 @@ import {
   publicOccurrencesFromEvents,
 } from '../lib/firebase/calendar-events';
 import {
+  isItemSaved,
   listSavedItemsPage,
   removeSavedItem,
 } from '../lib/firebase/saved-items';
@@ -32,6 +33,11 @@ import {
 } from '../lib/firebase/volunteer-opportunities';
 import { operationalMutationsAllowed } from '../lib/firebase/write-env';
 import { buildIcs } from '../lib/ics';
+import {
+  compareSchedule,
+  isCalendarOccurrenceBookmarked,
+  mergeSavedItemPages,
+} from '../lib/saved/bookmarks';
 import { resolveSavedItem } from '../lib/saved/resolve';
 import type { ArticleCatalogEntry, ResolvedSavedItem } from '../lib/saved/types';
 import { humanizeError } from '../lib/ui/errors';
@@ -285,7 +291,20 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
           if (opportunity.status === 'archived') return false;
           return !isOpportunityOver(opportunity);
         })
-        .sort((a, b) => a.opportunity.startDate.localeCompare(b.opportunity.startDate));
+        .sort((a, b) =>
+          compareSchedule(
+            {
+              startDate: a.opportunity.startDate,
+              startTime: a.opportunity.startTime,
+              title: a.opportunity.title,
+            },
+            {
+              startDate: b.opportunity.startDate,
+              startTime: b.opportunity.startTime,
+              title: b.opportunity.title,
+            },
+          ),
+        );
 
       const shown = upcoming.slice(0, COMMITMENT_DISPLAY_LIMIT);
       commitmentCalendarEventIds = new Set(
@@ -363,6 +382,16 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
     }
   };
 
+  const readPublicEvents = async () => {
+    if (FIREBASE_USE_EMULATORS) {
+      const hook = window.__1907TestAuth?.listPublicCalendarEvents;
+      if (hook) {
+        return (await hook()) as Awaited<ReturnType<typeof listPublicCalendarEvents>>;
+      }
+    }
+    return listPublicCalendarEvents();
+  };
+
   const loadEvents = async (authGen: number) => {
     const status = el(root, '[data-my1907-events-status]');
     const list = el<HTMLUListElement>(root, '[data-my1907-events-list]');
@@ -372,31 +401,38 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
     setHidden(empty, true);
     list.replaceChildren();
     try {
-      const events = await listPublicCalendarEvents();
+      const events = await readPublicEvents();
       if (!isAuthorized(authGen)) return;
-      const savedCalendarIds = new Set(
-        resolvedSaved
-          .filter((item) => item.type === 'calendar' && item.available)
-          .map((item) => item.sourceId),
-      );
-      const occurrences = publicOccurrencesFromEvents(events)
-        .filter((item) => isUpcoming(item.occurrenceDate))
-        .filter((item) => !commitmentCalendarEventIds.has(item.id))
-        .sort((a, b) => a.occurrenceDate.localeCompare(b.occurrenceDate))
-        .slice(0, EVENT_DISPLAY_LIMIT);
+      const occurrences = sortOccurrences(
+        publicOccurrencesFromEvents(events)
+          .filter((item) => isUpcoming(item.occurrenceDate))
+          .filter((item) => !commitmentCalendarEventIds.has(item.id)),
+      ).slice(0, EVENT_DISPLAY_LIMIT);
 
       for (const item of occurrences) {
+        let bookmarked = isCalendarOccurrenceBookmarked(
+          item.id,
+          item.occurrenceDate,
+          resolvedSaved,
+        );
+        // Confirm against Firestore so bookmarks past the loaded saved-items page still highlight.
+        if (!bookmarked && actorUid) {
+          bookmarked = await isItemSaved(actorUid, 'calendar', item.id, item.occurrenceDate);
+          if (!isAuthorized(authGen)) return;
+        }
         const li = document.createElement('li');
-        const bookmarked = savedCalendarIds.has(item.id);
         const demo = item.demonstration
           ? '<span class="ml-2 text-xs font-bold uppercase tracking-wide text-copper">Demonstration</span>'
           : '';
         li.className =
           'rounded-xl border border-line px-4 py-3 dark:border-line-dark';
+        li.dataset.eventId = item.id;
+        li.dataset.occurrenceDate = item.occurrenceDate;
+        if (bookmarked) li.dataset.eventSaved = 'true';
         li.innerHTML = `
           <p class="font-sans text-lg text-navy-900 dark:text-fog">
             <a class="no-underline" href="${escapeHtml(eventDetailHref(item.id, item.occurrenceDate))}">${escapeHtml(item.title)}</a>
-            ${bookmarked ? '<span class="ml-2 text-xs font-bold text-copper">Saved</span>' : ''}
+            ${bookmarked ? '<span class="ml-2 text-xs font-bold text-copper" data-event-saved-label>Saved</span>' : ''}
             ${demo}
           </p>
           <p class="mt-1 text-sm">${escapeHtml(formatWhen(item.occurrenceDate, item.startTime, undefined, item.endTime))}</p>
@@ -409,6 +445,7 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
     } catch (error) {
       if (!isAuthorized(authGen)) return;
       setText(status, `Could not load events (${humanizeError(error)}).`);
+      setHidden(empty, true);
     }
   };
 
@@ -486,6 +523,7 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
             savedIds.delete(item.id);
             paintSaved();
             notify('Removed from saved items.', 'info');
+            if (item.type === 'calendar') await loadEvents(authGen);
           } catch (error) {
             if (!isAuthorized(authGen)) return;
             notify(humanizeError(error), 'error');
@@ -506,27 +544,49 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
     );
   };
 
+  const readSavedPage = async (
+    uid: string,
+    pageSize: number | undefined,
+    cursor: Awaited<ReturnType<typeof listSavedItemsPage>>['nextCursor'],
+  ) => {
+    if (FIREBASE_USE_EMULATORS) {
+      const hook = window.__1907TestAuth?.listSavedItemsPage;
+      if (hook) {
+        return (await hook(uid, pageSize, cursor)) as unknown as Awaited<
+          ReturnType<typeof listSavedItemsPage>
+        >;
+      }
+    }
+    return listSavedItemsPage(uid, pageSize, cursor);
+  };
+
   const loadSaved = async (authGen: number, append = false) => {
     if (!actorUid) return;
     const status = el(root, '[data-my1907-saved-status]');
     setText(status, append ? 'Loading more…' : 'Loading saved items…');
     try {
-      const page = await listSavedItemsPage(actorUid, undefined, append ? savedCursor : null);
+      if (!append) savedCursor = null;
+      const page = await readSavedPage(actorUid, undefined, append ? savedCursor : null);
       if (!isAuthorized(authGen)) return;
       const nextResolved: ResolvedSavedItem[] = [];
       for (const item of page.items) {
-        if (savedIds.has(item.id)) continue;
+        // Skip duplicates only while appending; full refresh must re-resolve every row.
+        if (append && savedIds.has(item.id)) continue;
         nextResolved.push(await resolveSavedItem(item, articleCatalog));
         if (!isAuthorized(authGen)) return;
-        savedIds.add(item.id);
       }
-      resolvedSaved = append ? [...resolvedSaved, ...nextResolved] : nextResolved;
-      if (!append) savedIds = new Set(resolvedSaved.map((item) => item.id));
+      const merged = mergeSavedItemPages(resolvedSaved, nextResolved, append);
+      resolvedSaved = merged.items;
+      savedIds = merged.ids;
       savedCursor = page.nextCursor;
       paintSaved();
     } catch (error) {
       if (!isAuthorized(authGen)) return;
       setText(status, `Could not load saved items (${humanizeError(error)}).`);
+      if (!append) {
+        setHidden(el(root, '[data-my1907-saved-empty]'), true);
+        setHidden(el(root, '[data-my1907-saved-more]'), true);
+      }
     }
   };
 
@@ -553,10 +613,15 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
     });
   });
 
-  document.addEventListener('1907:saved-items-changed', () => {
+  document.addEventListener('1907:saved-items-changed', (event) => {
     const authGen = authGeneration;
-    if (!isAuthorized(authGen)) return;
-    void loadSaved(authGen, false).then(() => loadEvents(authGen));
+    if (!isAuthorized(authGen) || !actorUid) return;
+    const detail = (event as CustomEvent<{ uid?: string }>).detail;
+    if (detail?.uid && detail.uid !== actorUid) return;
+    void loadSaved(authGen, false).then(() => {
+      if (!isAuthorized(authGen)) return;
+      return loadEvents(authGen);
+    });
   });
 
   subscribeToAuthSession((session) => {

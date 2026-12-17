@@ -434,6 +434,19 @@ declare global {
       getManagedUser?: typeof getManagedUser;
       listUserRoleAuditsPage?: typeof listUserRoleAuditsPage;
       changeUserWebsiteRole?: typeof changeUserWebsiteRole;
+      /** My 1907 / Save control hooks for delayed reads and partial section failures. */
+      listSavedItemsPage?: (
+        uid: string,
+        pageSize?: number,
+        cursor?: unknown,
+      ) => Promise<{ items: Array<Record<string, unknown> & { id: string }>; nextCursor: unknown }>;
+      listPublicCalendarEvents?: () => Promise<unknown[]>;
+      isItemSaved?: (
+        uid: string,
+        type: string,
+        sourceId: string,
+        occurrenceId?: string | null,
+      ) => Promise<boolean>;
     };
   }
 }
