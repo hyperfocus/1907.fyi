@@ -1,8 +1,8 @@
 ---
 /**
  * Left-facing outlined moose head for homepage composition.
- * Visual reference: left column of the four-panel concept board —
- * open antlers, tapered neck, small eye, generous negative space.
+ * Visual reference: left column of Lacey_Moose_Identity_Concept_Board —
+ * mono-line bust, palmated open antlers, ear, drooping muzzle, open neck.
  */
 interface Props {
   class?: string;
@@ -13,7 +13,7 @@ const { class: className = '' } = Astro.props;
 
 <svg
   class:list={['moose-mark', className]}
-  viewBox="0 0 160 180"
+  viewBox="0 0 200 210"
   xmlns="http://www.w3.org/2000/svg"
   fill="none"
   aria-hidden="true"
@@ -21,52 +21,40 @@ const { class: className = '' } = Astro.props;
 >
   <g
     stroke="currentColor"
-    stroke-width="3.5"
+    stroke-width="6.5"
     stroke-linecap="round"
     stroke-linejoin="round"
     fill="none"
   >
-    <!-- Near antler (open tips, kept inside viewBox) -->
+    <!-- Palmated antler: stem, broad palm, four open tips -->
     <path
-      d="M70 62
-         C62 48 48 36 30 28
-         M30 28 C26 18 20 10 12 6
-         M30 28 C34 16 32 8 24 4
-         M48 36 C46 24 40 14 32 8
-         M48 36 C54 26 56 16 52 8"
+      d="M100 78
+         C106 58 122 46 142 40
+         C156 36 170 30 184 20"
     />
-    <!-- Far antler -->
+    <path d="M142 40 C138 24 132 12 124 6" />
+    <path d="M156 36 C158 20 164 10 172 4" />
+    <path d="M170 30 C176 18 184 10 192 6" />
+    <path d="M122 48 C108 40 92 34 76 30" />
+    <path d="M92 34 C84 22 74 14 62 10" />
+    <!-- Pointed ear -->
+    <path d="M112 82 C120 70 134 68 140 78 C132 90 120 92 112 82" />
+    <!-- Head facing left with drooping muzzle -->
     <path
-      d="M88 60
-         C96 46 112 34 132 26
-         M132 26 C136 16 142 8 150 4
-         M132 26 C128 14 130 6 138 2
-         M112 34 C114 22 120 12 128 6
-         M112 34 C106 24 104 14 108 6"
+      d="M100 84
+         C84 88 66 98 52 114
+         C40 128 32 146 38 162
+         C42 174 56 182 72 180
+         C84 178 94 170 100 158
+         C108 170 122 178 138 176
+         C154 174 166 160 166 142
+         C166 120 154 100 136 90
+         C124 84 110 82 100 84"
     />
-    <!-- Head facing left, tapered neck -->
-    <path
-      d="M78 58
-         C66 60 52 66 42 76
-         C34 84 30 94 34 104
-         C38 112 48 116 58 116
-         C64 126 70 140 74 156
-         C76 166 80 174 88 178
-         M78 58
-         C92 62 102 74 104 88
-         C106 98 100 108 88 114
-         C80 118 70 118 62 116
-         L74 156
-         C78 166 84 174 94 178"
-    />
-    <!-- Muzzle -->
-    <path
-      d="M42 76
-         C30 78 20 84 16 94
-         C14 100 18 106 26 108
-         C32 110 38 106 42 100"
-    />
+    <path d="M46 148 C40 158 44 168 56 172" />
+    <!-- Open neck: throat + nape -->
+    <path d="M100 158 C92 174 82 190 76 206" />
+    <path d="M138 176 C150 188 164 198 176 206" />
   </g>
-  <!-- Small eye -->
-  <circle cx="62" cy="86" r="2.75" fill="currentColor" />
+  <path d="M76 132 H90" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" />
 </svg>
