@@ -25,14 +25,14 @@ test.describe('privacy and terms (signed out)', () => {
     await expect(page.locator('.prose a[href="/about/editorial-standards/"]').first()).toBeVisible();
 
     await page.goto('/');
-    const homeIntro = page.locator('#main > section').first();
-    await expect(homeIntro.locator('a[href="/about/privacy/"]')).toBeVisible();
-    await expect(homeIntro.locator('a[href="/about/terms/"]')).toBeVisible();
-    await homeIntro.locator('a[href="/about/privacy/"]').click();
+    const homeAccountCopy = page.locator('#main p').filter({ hasText: 'Browse without signing in' });
+    await expect(homeAccountCopy.locator('a[href="/about/privacy/"]')).toBeVisible();
+    await expect(homeAccountCopy.locator('a[href="/about/terms/"]')).toBeVisible();
+    await homeAccountCopy.locator('a[href="/about/privacy/"]').click();
     await expect(page).toHaveURL(/\/about\/privacy\/$/);
 
     await page.goto('/');
-    await homeIntro.locator('a[href="/about/terms/"]').click();
+    await page.locator('#main p').filter({ hasText: 'Browse without signing in' }).locator('a[href="/about/terms/"]').click();
     await expect(page).toHaveURL(/\/about\/terms\/$/);
 
     await page.goto('/');
@@ -82,8 +82,9 @@ test.describe('privacy and terms (signed out)', () => {
 
     await page.goto('/');
     await expect(page.locator('html')).toHaveClass(/dark/);
-    await expect(page.locator('#main > section').first().locator('a[href="/about/privacy/"]')).toBeVisible();
-    await expect(page.locator('#main > section').first().locator('a[href="/about/terms/"]')).toBeVisible();
+    const homeAccountCopy = page.locator('#main p').filter({ hasText: 'Browse without signing in' });
+    await expect(homeAccountCopy.locator('a[href="/about/privacy/"]')).toBeVisible();
+    await expect(homeAccountCopy.locator('a[href="/about/terms/"]')).toBeVisible();
     await expect(page.locator('footer a[href="/about/terms/"]')).toBeVisible();
   });
 });

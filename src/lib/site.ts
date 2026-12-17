@@ -75,12 +75,12 @@ export const sectionMeta: Record<
   meetings: {
     href: '/meetings/',
     label: 'Meetings',
-    lede: 'How lodge meetings are organized. Procedure pages are published only after they are checked against official sources.',
+    lede: 'Find out when to go, what to expect, and how to bring an idea to the lodge.',
   },
   'get-involved': {
     href: '/get-involved/',
     label: 'Get Involved',
-    lede: 'Committees, service, and volunteer requests. Helping does not require a committee seat. Real listings are added when the details are verified.',
+    lede: 'Have an afternoon to spare? Look for a one-time volunteer request. If you’d like to help regularly, learn what committees do.',
   },
   about: {
     href: '/about/',
@@ -150,8 +150,8 @@ export const learningTopics: Topic[] = [
 export const meetingTopics: Topic[] = [
   {
     slug: 'general-membership-meetings',
-    title: 'General membership meetings',
-    summary: 'What a membership meeting is for, and where the notice and agenda come from.',
+    title: 'Your first general membership meeting',
+    summary: 'Follow the agenda, know when to speak, and see how an idea reaches the floor.',
   },
   {
     slug: 'board-of-officers-meetings',
@@ -213,8 +213,8 @@ export const involvementTopics: Topic[] = [
   },
   {
     slug: 'community-service',
-    title: 'Community service',
-    summary: 'Service the lodge undertakes in the community, described from verified notices.',
+    title: 'How Lacey members helped local organizations in 2021',
+    summary: 'A 2021 barbecue where members presented checks and collected food for the Lacey Food Bank.',
   },
   {
     slug: 'member-participation',

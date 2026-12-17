@@ -1,0 +1,72 @@
+---
+/**
+ * Left-facing outlined moose head for homepage composition.
+ * Visual reference: left column of the four-panel concept board —
+ * open antlers, tapered neck, small eye, generous negative space.
+ */
+interface Props {
+  class?: string;
+}
+
+const { class: className = '' } = Astro.props;
+---
+
+<svg
+  class:list={['moose-mark', className]}
+  viewBox="0 0 160 180"
+  xmlns="http://www.w3.org/2000/svg"
+  fill="none"
+  aria-hidden="true"
+  focusable="false"
+>
+  <g
+    stroke="currentColor"
+    stroke-width="3.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    fill="none"
+  >
+    <!-- Near antler (open tips, kept inside viewBox) -->
+    <path
+      d="M70 62
+         C62 48 48 36 30 28
+         M30 28 C26 18 20 10 12 6
+         M30 28 C34 16 32 8 24 4
+         M48 36 C46 24 40 14 32 8
+         M48 36 C54 26 56 16 52 8"
+    />
+    <!-- Far antler -->
+    <path
+      d="M88 60
+         C96 46 112 34 132 26
+         M132 26 C136 16 142 8 150 4
+         M132 26 C128 14 130 6 138 2
+         M112 34 C114 22 120 12 128 6
+         M112 34 C106 24 104 14 108 6"
+    />
+    <!-- Head facing left, tapered neck -->
+    <path
+      d="M78 58
+         C66 60 52 66 42 76
+         C34 84 30 94 34 104
+         C38 112 48 116 58 116
+         C64 126 70 140 74 156
+         C76 166 80 174 88 178
+         M78 58
+         C92 62 102 74 104 88
+         C106 98 100 108 88 114
+         C80 118 70 118 62 116
+         L74 156
+         C78 166 84 174 94 178"
+    />
+    <!-- Muzzle -->
+    <path
+      d="M42 76
+         C30 78 20 84 16 94
+         C14 100 18 106 26 108
+         C32 110 38 106 42 100"
+    />
+  </g>
+  <!-- Small eye -->
+  <circle cx="62" cy="86" r="2.75" fill="currentColor" />
+</svg>

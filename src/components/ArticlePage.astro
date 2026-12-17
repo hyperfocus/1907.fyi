@@ -2,6 +2,7 @@
 import { render } from 'astro:content';
 import DocumentLayout from '../layouts/DocumentLayout.astro';
 import AuthorityBadge from './AuthorityBadge.astro';
+import MembershipMeetingSchedule from './MembershipMeetingSchedule.astro';
 import RelatedList from './RelatedList.astro';
 import Sources from './Sources.astro';
 import { getArticles, type ArticleItem } from '../lib/content';
@@ -22,6 +23,7 @@ const related = data.related.flatMap((slug) => {
   if (!match) return [];
   return [{ href: match.href, title: match.entry.data.title, description: match.entry.data.description }];
 });
+const showLocalMeetingSchedule = article.slug === 'general-membership-meetings';
 ---
 
 <DocumentLayout
@@ -45,6 +47,13 @@ const related = data.related.flatMap((slug) => {
   saveType="article"
   saveSourceId={article.slug}
 >
+  {
+    showLocalMeetingSchedule && (
+      <div class="mb-8">
+        <MembershipMeetingSchedule showGuideLink={false} />
+      </div>
+    )
+  }
   <Content />
   <Fragment slot="after">
     {
