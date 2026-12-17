@@ -7,6 +7,11 @@ import {
 import { formatWhen, isUpcoming } from '../lib/dates';
 import { isFirebaseConfigured } from '../lib/firebase/config';
 import { listPublicCalendarEvents, publicOccurrencesFromEvents } from '../lib/firebase/calendar-events';
+import {
+  listPublicVolunteerOpportunities,
+  publicOccurrencesFromOpportunities,
+} from '../lib/firebase/volunteer-opportunities';
+import { remainingLabel } from '../lib/coordination';
 import { safeSourceHref } from '../lib/events/validate';
 import { eventCategories, type EventCategory } from '../lib/schemas';
 import { eventCategoryLabels } from '../lib/site';
@@ -76,6 +81,20 @@ function buildCard(item: CalendarOccurrence): HTMLElement {
     location.className = 'mt-1 text-muted dark:text-mist';
     appendText(location, item.location);
     article.appendChild(location);
+  }
+
+  if (item.volunteersRequested != null && item.volunteersRequested > 0) {
+    const capacity = document.createElement('p');
+    capacity.className = 'mt-1 text-sm';
+    capacity.setAttribute('data-capacity', '');
+    const confirmed = item.confirmedCount ?? 0;
+    appendText(
+      capacity,
+      `${confirmed} of ${item.volunteersRequested} volunteers confirmed${
+        item.demonstration ? ' (demonstration, not a commitment)' : ` · ${remainingLabel(item.volunteersRequested, confirmed)}`
+      }`,
+    );
+    article.appendChild(capacity);
   }
 
   if (item.status === 'cancelled' && item.cancellationNotice) {
@@ -243,28 +262,47 @@ export async function enhanceCalendarWithLiveEvents(root: HTMLElement) {
   const staticItems = readStaticOccurrences(root);
 
   const refresh = async () => {
-    let live: CalendarOccurrence[] = [];
+    let liveEvents: CalendarOccurrence[] = [];
+    let liveVolunteers: CalendarOccurrence[] = [];
     if (isFirebaseConfigured()) {
-      try {
-        if (status instanceof HTMLElement) status.textContent = 'Loading published lodge events…';
-        const events = await listPublicCalendarEvents();
-        live = publicOccurrencesFromEvents(events);
-        if (status instanceof HTMLElement) {
+      if (status instanceof HTMLElement) status.textContent = 'Loading published lodge events and volunteer opportunities…';
+      const failures: string[] = [];
+      const [eventsResult, volunteersResult] = await Promise.allSettled([
+        listPublicCalendarEvents(),
+        listPublicVolunteerOpportunities(),
+      ]);
+      if (eventsResult.status === 'fulfilled') {
+        liveEvents = publicOccurrencesFromEvents(eventsResult.value);
+      } else {
+        failures.push(
+          eventsResult.reason instanceof Error ? eventsResult.reason.message : 'Could not load live calendar events.',
+        );
+      }
+      if (volunteersResult.status === 'fulfilled') {
+        liveVolunteers = publicOccurrencesFromOpportunities(volunteersResult.value);
+      } else {
+        failures.push(
+          volunteersResult.reason instanceof Error
+            ? volunteersResult.reason.message
+            : 'Could not load live volunteer opportunities.',
+        );
+      }
+      if (status instanceof HTMLElement) {
+        const total = liveEvents.length + liveVolunteers.length;
+        if (failures.length) {
+          status.textContent = failures.join(' ');
+        } else {
           status.textContent =
-            live.length === 0
-              ? 'No published Firestore events yet. Demonstration Markdown listings still appear when present.'
-              : `Loaded ${live.length} live occurrence${live.length === 1 ? '' : 's'} from Firestore. Drafts stay private.`;
-        }
-      } catch (error) {
-        if (status instanceof HTMLElement) {
-          status.textContent = error instanceof Error ? error.message : 'Could not load live calendar events.';
+            total === 0
+              ? 'No published Firestore events or volunteer opportunities yet. Demonstration Markdown listings still appear when present.'
+              : `Loaded ${total} live occurrence${total === 1 ? '' : 's'} from Firestore (${liveEvents.length} event${liveEvents.length === 1 ? '' : 's'}, ${liveVolunteers.length} volunteer). Drafts stay private.`;
         }
       }
     } else if (status instanceof HTMLElement) {
       status.textContent = 'Live lodge events load when Firebase is configured for this build.';
     }
 
-    const combined = sortOccurrences([...staticItems, ...live]);
+    const combined = sortOccurrences([...staticItems, ...liveEvents, ...liveVolunteers]);
     renderCombined(root, combined);
   };
 

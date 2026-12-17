@@ -1,0 +1,89 @@
+---
+import SharePage from '../../../components/SharePage.astro';
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+---
+
+<BaseLayout
+  title="Volunteer opportunity"
+  description="Details, capacity, and sign-up for a live volunteer opportunity. Organizers see your display name; the public does not."
+  section="Volunteer"
+  noindex
+>
+  <div class="mx-auto max-w-3xl px-4 py-10" data-volunteer-opportunity>
+    <p class="text-sm font-bold uppercase tracking-wide text-muted dark:text-mist">
+      <a href="/volunteer/">Volunteer</a>
+    </p>
+    <div data-opp-loading class="mt-6">
+      <p class="font-bold" role="status">Loading opportunity…</p>
+    </div>
+    <div data-opp-missing hidden class="mt-6">
+      <h1 class="font-sans text-3xl text-navy-900 dark:text-fog">Opportunity not available</h1>
+      <p class="mt-3 text-muted dark:text-mist" data-opp-missing-reason>
+        This listing is missing, still a draft, or archived. Public visitors only see open, filled, cancelled, or completed opportunities.
+      </p>
+      <p class="mt-4"><a href="/volunteer/">Back to volunteer opportunities</a></p>
+    </div>
+
+    <article data-opp-ready hidden class="mt-6">
+      <p class="text-sm font-bold uppercase tracking-wide text-muted dark:text-mist" data-opp-meta></p>
+      <h1 class="mt-2 font-sans text-4xl text-navy-900 dark:text-fog" data-opp-title></h1>
+      <p class="mt-4 callout" data-opp-cancelled hidden></p>
+      <p class="mt-4 text-lg" data-opp-when></p>
+      <p class="mt-1 text-muted dark:text-mist" data-opp-location></p>
+      <p class="mt-4 whitespace-pre-line" data-opp-description></p>
+      <p class="mt-2 text-sm">Committee membership is not required.</p>
+
+      <dl class="mt-6 grid gap-3">
+        <div>
+          <dt class="font-bold">Status</dt>
+          <dd data-opp-status></dd>
+        </div>
+        <div>
+          <dt class="font-bold">Capacity</dt>
+          <dd data-opp-capacity></dd>
+        </div>
+        <div data-opp-skills-row hidden>
+          <dt class="font-bold">What helps</dt>
+          <dd data-opp-skills></dd>
+        </div>
+        <div>
+          <dt class="font-bold">Contact</dt>
+          <dd data-opp-contact></dd>
+        </div>
+        <div data-opp-source-row hidden>
+          <dt class="font-bold">Source</dt>
+          <dd><a data-opp-source-link href="#" rel="noopener noreferrer">Source</a></dd>
+        </div>
+        <div data-opp-related-row hidden>
+          <dt class="font-bold">Related calendar event</dt>
+          <dd><a data-opp-related-link href="#">View on the calendar</a></dd>
+        </div>
+      </dl>
+      <p class="mt-4 text-sm text-muted dark:text-mist" data-opp-verification></p>
+
+      <section class="mt-8 rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2" aria-labelledby="opp-register-title" data-opp-register>
+        <h2 id="opp-register-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Volunteer</h2>
+        <p class="mt-2 font-bold" role="status" data-opp-reg-message>Checking your account…</p>
+        <p class="mt-2 text-sm text-muted dark:text-mist">
+          Organizers and administrators can see your display name on the private roster. Other volunteers cannot.
+        </p>
+        <div class="form-actions mt-4">
+          <button type="button" class="btn btn-primary" data-opp-sign-in hidden>Sign in with Google to volunteer</button>
+          <button type="button" class="btn btn-primary" data-opp-volunteer hidden>Volunteer</button>
+          <button type="button" class="btn btn-secondary" data-opp-cancel-registration hidden>Cancel my registration</button>
+        </div>
+      </section>
+
+      <div class="mt-8 flex flex-wrap gap-3">
+        <a class="btn btn-secondary" href="/volunteer/mine/">My commitments</a>
+        <a class="btn btn-secondary" href="/calendar/?view=agenda&show=volunteer">Back to calendar</a>
+        <a class="btn btn-secondary" href="/volunteer/">All opportunities</a>
+      </div>
+      <SharePage note="A volunteer opportunity from the 1907.fyi independent site. Sign in to volunteer." />
+    </article>
+  </div>
+</BaseLayout>
+
+<script>
+  import '../../../scripts/volunteer-opportunity';
+</script>

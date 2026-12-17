@@ -23,6 +23,15 @@ import {
   type UserProfile,
 } from './profiles';
 import type { SiteRole } from '../access';
+import {
+  cancelOpportunityRegistration,
+  createVolunteerOpportunity,
+  getVolunteerOpportunity,
+  listOpportunityRegistrations,
+  listPublicVolunteerOpportunities,
+  registerForOpportunity,
+  updateVolunteerOpportunity,
+} from './volunteer-opportunities';
 
 export type AuthStatus = 'idle' | 'initializing' | 'ready' | 'error';
 
@@ -386,6 +395,13 @@ declare global {
       retryAuthInitialization: typeof retryAuthInitialization;
       armAuthPersistenceFailureForTests: typeof armAuthPersistenceFailureForTests;
       getAuthSession: typeof getAuthSession;
+      createVolunteerOpportunity: typeof createVolunteerOpportunity;
+      updateVolunteerOpportunity: typeof updateVolunteerOpportunity;
+      getVolunteerOpportunity: typeof getVolunteerOpportunity;
+      listPublicVolunteerOpportunities: typeof listPublicVolunteerOpportunities;
+      listOpportunityRegistrations: typeof listOpportunityRegistrations;
+      registerForOpportunity: typeof registerForOpportunity;
+      cancelOpportunityRegistration: typeof cancelOpportunityRegistration;
     };
   }
 }
@@ -398,5 +414,12 @@ if (typeof window !== 'undefined' && FIREBASE_USE_EMULATORS) {
     retryAuthInitialization,
     armAuthPersistenceFailureForTests,
     getAuthSession,
+    createVolunteerOpportunity,
+    updateVolunteerOpportunity,
+    getVolunteerOpportunity,
+    listPublicVolunteerOpportunities,
+    listOpportunityRegistrations,
+    registerForOpportunity,
+    cancelOpportunityRegistration,
   };
 }

@@ -1,0 +1,330 @@
+import { capacitySummary, publicContact, remainingLabel, statusNote } from '../lib/coordination';
+import { isFirebaseConfigured } from '../lib/firebase/config';
+import { eventDetailHref } from '../lib/firebase/calendar-events';
+import { subscribeToAuthSession, signInWithGoogle, type AuthSession } from '../lib/firebase/session';
+import {
+  cancelOpportunityRegistration,
+  getMyRegistration,
+  getVolunteerOpportunity,
+  registerForOpportunity,
+} from '../lib/firebase/volunteer-opportunities';
+import { operationalMutationsAllowed } from '../lib/firebase/write-env';
+import { createAsyncAction } from '../lib/ui/async-action';
+import { humanizeError } from '../lib/ui/errors';
+import { notify } from '../lib/ui/notify';
+import { OperationLock } from '../lib/ui/operation-lock';
+import { safeSourceHref } from '../lib/volunteers/validate';
+import type { VolunteerOpportunityDoc, VolunteerRegistrationDoc } from '../lib/volunteers/types';
+import {
+  consumeReturnPath,
+  isOpportunityOver,
+  kindLabel,
+  opportunityWhen,
+  rememberReturnPath,
+  setHidden,
+  statusLabel,
+} from './volunteer-ui';
+
+function query<T extends Element = HTMLElement>(root: ParentNode, selector: string): T | null {
+  return root.querySelector<T>(selector);
+}
+
+function setText(root: ParentNode, selector: string, text: string) {
+  const node = query(root, selector);
+  if (node) node.textContent = text;
+}
+
+function originNote(origin: string): string {
+  if (origin === 'lodge-official') return ' · official lodge information';
+  if (origin === 'member-reported') return ' · member-reported (not official)';
+  return ' · independent';
+}
+
+export async function initVolunteerOpportunityPage(root: HTMLElement) {
+  const loading = query(root, '[data-opp-loading]');
+  const missing = query(root, '[data-opp-missing]');
+  const ready = query(root, '[data-opp-ready]');
+  const id = new URLSearchParams(location.search).get('id');
+
+  const showMissing = (reason?: string) => {
+    setHidden(loading, true);
+    setHidden(ready, true);
+    setHidden(missing, false);
+    if (reason) setText(root, '[data-opp-missing-reason]', reason);
+  };
+
+  if (!id) {
+    showMissing('No opportunity was specified. Choose one from the volunteer board.');
+    return;
+  }
+  if (!isFirebaseConfigured()) {
+    showMissing('Live volunteer opportunities load when Firebase is configured for this build.');
+    return;
+  }
+
+  let opportunity: VolunteerOpportunityDoc | null;
+  try {
+    opportunity = await getVolunteerOpportunity(id);
+  } catch {
+    showMissing('This opportunity could not be loaded. Try again in a moment.');
+    return;
+  }
+  if (!opportunity || opportunity.status === 'draft' || opportunity.status === 'archived') {
+    showMissing();
+    return;
+  }
+
+  let current: VolunteerOpportunityDoc = opportunity;
+  let myRegistration: VolunteerRegistrationDoc | null = null;
+  let latestSession: AuthSession | null = null;
+
+  const renderDetails = () => {
+    const item = current;
+    document.title = `${item.title} · Volunteer opportunity`;
+    setText(
+      root,
+      '[data-opp-meta]',
+      `${kindLabel(item.kind)}${originNote(item.origin)}${item.status === 'cancelled' ? ' · cancelled' : ''}`,
+    );
+    setText(root, '[data-opp-title]', item.title);
+    setText(root, '[data-opp-when]', opportunityWhen(item));
+    setText(root, '[data-opp-location]', item.location ?? '');
+    setText(root, '[data-opp-description]', item.description);
+    setText(root, '[data-opp-status]', `${statusLabel(item.status)}. ${statusNote(item.status, false)}`);
+    setText(
+      root,
+      '[data-opp-capacity]',
+      `${capacitySummary(item.volunteersRequested, item.confirmedCount, false)} ${remainingLabel(
+        item.volunteersRequested,
+        item.confirmedCount,
+      )}.`,
+    );
+
+    const cancelled = query(root, '[data-opp-cancelled]');
+    if (cancelled) {
+      cancelled.hidden = item.status !== 'cancelled';
+      cancelled.textContent = item.cancellationNotice || 'This opportunity has been cancelled.';
+    }
+
+    const skillsRow = query(root, '[data-opp-skills-row]');
+    setHidden(skillsRow, !item.skills);
+    setText(root, '[data-opp-skills]', item.skills ?? '');
+
+    const contact = publicContact(item.contactVisibility, item.contactLabel ?? undefined);
+    setText(
+      root,
+      '[data-opp-contact]',
+      contact ??
+        (item.contactVisibility === 'organizers-only'
+          ? 'A contact note exists for organizers and is not shown on this page.'
+          : 'No contact details are published.'),
+    );
+
+    const sourceHref = safeSourceHref(item.sourceUrl);
+    const sourceRow = query(root, '[data-opp-source-row]');
+    const sourceLink = query<HTMLAnchorElement>(root, '[data-opp-source-link]');
+    if (sourceRow && sourceLink) {
+      sourceRow.hidden = !sourceHref;
+      if (sourceHref) {
+        sourceLink.href = sourceHref;
+        sourceLink.rel = 'noopener noreferrer';
+      }
+    }
+
+    const relatedRow = query(root, '[data-opp-related-row]');
+    const relatedLink = query<HTMLAnchorElement>(root, '[data-opp-related-link]');
+    if (relatedRow && relatedLink) {
+      relatedRow.hidden = !item.relatedCalendarEventId;
+      if (item.relatedCalendarEventId) relatedLink.href = eventDetailHref(item.relatedCalendarEventId);
+    }
+
+    const verified = item.verificationStatus === 'verified' && item.origin === 'lodge-official';
+    setText(
+      root,
+      '[data-opp-verification]',
+      verified
+        ? `Verified official information · ${item.verifiedDate ?? ''} · Zone ${item.timezone}`
+        : `Verification: ${item.verificationStatus}${item.verifiedDate ? ` · ${item.verifiedDate}` : ''} · Zone ${item.timezone}`,
+    );
+  };
+
+  // --- Registration UI -----------------------------------------------------------------------
+  const message = query(root, '[data-opp-reg-message]');
+  const signInButton = query<HTMLButtonElement>(root, '[data-opp-sign-in]');
+  const volunteerButton = query<HTMLButtonElement>(root, '[data-opp-volunteer]');
+  const cancelButton = query<HTMLButtonElement>(root, '[data-opp-cancel-registration]');
+  const lock = new OperationLock();
+  const signInAction = signInButton ? createAsyncAction(signInButton, { busy: 'Signing in…' }, lock) : null;
+  const volunteerAction = volunteerButton ? createAsyncAction(volunteerButton, { busy: 'Signing you up…' }, lock) : null;
+  const cancelAction = cancelButton ? createAsyncAction(cancelButton, { busy: 'Cancelling…' }, lock) : null;
+
+  const setMessage = (text: string, isError = false) => {
+    if (!message) return;
+    message.textContent = text;
+    message.classList.toggle('text-red-800', isError);
+    message.classList.toggle('dark:text-red-200', isError);
+  };
+
+  const hideButtons = () => {
+    setHidden(signInButton, true);
+    setHidden(volunteerButton, true);
+    setHidden(cancelButton, true);
+  };
+
+  const renderRegistration = () => {
+    hideButtons();
+    const session = latestSession;
+    if (!session || session.status === 'initializing' || session.status === 'idle') {
+      setMessage('Checking your account…');
+      return;
+    }
+    if (!session.configured) {
+      setMessage('Sign-up is unavailable because Firebase is not configured for this build.');
+      return;
+    }
+    if (!session.user) {
+      if (current.status === 'cancelled' || current.status === 'completed') {
+        setMessage(`This opportunity is ${statusLabel(current.status).toLowerCase()}. Sign-up is closed.`);
+        return;
+      }
+      setMessage('Sign in with Google to volunteer. You can browse without signing in.');
+      setHidden(signInButton, false);
+      return;
+    }
+    if (session.status === 'error' || !session.profile) {
+      setMessage(session.error || 'Your profile could not be loaded. Sign out and sign in again.', true);
+      return;
+    }
+    if (!operationalMutationsAllowed()) {
+      setMessage('Sign-up is disabled on Hosting preview domains. It works on the live site and the emulators.');
+      return;
+    }
+
+    const confirmed = myRegistration?.status === 'confirmed';
+    const closed = current.status === 'cancelled' || current.status === 'completed';
+    if (confirmed) {
+      setMessage("You're signed up for this opportunity.");
+      if (!closed) setHidden(cancelButton, false);
+      return;
+    }
+    if (myRegistration?.status === 'cancelled') {
+      // A cancelled registration may be reactivated while places remain.
+      if (current.status === 'open' && !isOpportunityOver(current)) {
+        setMessage('You cancelled your earlier registration. You can sign up again.');
+        setHidden(volunteerButton, false);
+      } else {
+        setMessage('You cancelled your registration.');
+      }
+      return;
+    }
+    if (closed) {
+      setMessage(`This opportunity is ${statusLabel(current.status).toLowerCase()}. Sign-up is closed.`);
+      return;
+    }
+    if (current.status === 'filled') {
+      setMessage('This opportunity is filled. All requested places are confirmed.');
+      return;
+    }
+    if (isOpportunityOver(current)) {
+      setMessage('This opportunity has already ended.');
+      return;
+    }
+    setMessage('You are not signed up yet.');
+    setHidden(volunteerButton, false);
+  };
+
+  const reload = async (uid: string | null) => {
+    const [fresh, mine] = await Promise.all([
+      getVolunteerOpportunity(id),
+      uid ? getMyRegistration(id, uid).catch(() => null) : Promise.resolve(null),
+    ]);
+    if (fresh) current = fresh;
+    myRegistration = mine;
+    renderDetails();
+    renderRegistration();
+  };
+
+  signInButton?.addEventListener('click', () => {
+    void signInAction?.run(async () => {
+      rememberReturnPath();
+      try {
+        await signInWithGoogle();
+        const back = consumeReturnPath();
+        if (back && back !== `${location.pathname}${location.search}`) location.assign(back);
+      } catch (error) {
+        setMessage(humanizeError(error), true);
+        notify(humanizeError(error), 'error');
+      }
+    });
+  });
+
+  volunteerButton?.addEventListener('click', () => {
+    const session = latestSession;
+    const user = session?.user;
+    if (!user) return;
+    void volunteerAction?.run(async () => {
+      try {
+        const name = session?.profile?.displayName || user.displayName || 'Member';
+        await registerForOpportunity(id, user.uid, name);
+        await reload(user.uid).catch(() => undefined);
+        notify("You're signed up.", 'success');
+        setMessage("You're signed up for this opportunity.");
+      } catch (error) {
+        const text = humanizeError(error);
+        setMessage(text, true);
+        notify(text, 'error');
+        await reload(user.uid).catch(() => undefined);
+        setMessage(text, true);
+      }
+    });
+  });
+
+  cancelButton?.addEventListener('click', () => {
+    const user = latestSession?.user;
+    if (!user) return;
+    if (!window.confirm('Cancel your registration for this opportunity? Your place will be released.')) return;
+    void cancelAction?.run(async () => {
+      try {
+        await cancelOpportunityRegistration(id, user.uid);
+        await reload(user.uid).catch(() => undefined);
+        notify('Your registration was cancelled.', 'success');
+        setMessage('Your registration was cancelled.');
+      } catch (error) {
+        const text = humanizeError(error);
+        setMessage(text, true);
+        notify(text, 'error');
+      }
+    });
+  });
+
+  renderDetails();
+  setHidden(loading, true);
+  setHidden(missing, true);
+  setHidden(ready, false);
+
+  let lastUid: string | null | undefined;
+  subscribeToAuthSession((session) => {
+    latestSession = session;
+    const uid = session.user?.uid ?? null;
+    if (session.status === 'ready' && uid && session.profile) {
+      if (uid !== lastUid) {
+        lastUid = uid;
+        void getMyRegistration(id, uid)
+          .catch(() => null)
+          .then((registration) => {
+            myRegistration = registration;
+            renderRegistration();
+          });
+      }
+    } else if (!uid) {
+      lastUid = null;
+      myRegistration = null;
+    }
+    if (!lock.isBusy) renderRegistration();
+  });
+}
+
+const page = document.querySelector('[data-volunteer-opportunity]');
+if (page instanceof HTMLElement) {
+  void initVolunteerOpportunityPage(page);
+}

@@ -1,13 +1,201 @@
 ---
 import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { contactVisibilities, volunteerKinds } from '../../../lib/schemas';
+import { eventOrigins, eventSourceTypes, eventVerificationStatuses } from '../../../lib/events/types';
+import { opportunityStatuses, VOLUNTEER_TIMEZONE } from '../../../lib/volunteers/types';
+import { volunteerKindLabels, volunteerStatusLabels } from '../../../lib/site';
+
+const originLabels: Record<(typeof eventOrigins)[number], string> = {
+  'lodge-official': 'Official lodge',
+  independent: 'Independent',
+  'member-reported': 'Member-reported',
+};
+const sourceTypeLabels: Record<(typeof eventSourceTypes)[number], string> = {
+  'lodge-notice': 'Lodge notice',
+  'moose-international': 'Moose International',
+  'member-report': 'Member report',
+  'independent-editor': 'Independent editor',
+  other: 'Other',
+};
+const verificationLabels: Record<(typeof eventVerificationStatuses)[number], string> = {
+  unverified: 'Unverified',
+  verified: 'Verified',
+  'needs-review': 'Needs review',
+};
+const contactLabels: Record<(typeof contactVisibilities)[number], string> = {
+  none: 'No contact published',
+  public: 'Public label on the opportunity page',
+  'organizers-only': 'Organizers only (not shown publicly)',
+};
 ---
 
 <AdminLayout
   title="Volunteer administration"
-  description="Placeholder for moderating volunteer listings, capacity, and organizer tools. Demonstration listings remain labeled until real records replace them."
+  description="Create, publish, cancel, complete, and archive volunteer opportunities. Organizers can see the private roster of display names; the public never can."
 >
-  <p class="max-w-3xl text-muted dark:text-mist">
-    This surface will reuse the coordination interfaces in <code>src/lib/coordination.ts</code>. No roster or
-    confirmed count is stored from this page yet.
-  </p>
+  <div class="max-w-5xl" data-admin-volunteers>
+    <p class="max-w-3xl text-muted dark:text-mist">
+      Times use <strong>{VOLUNTEER_TIMEZONE}</strong>. Leave “Time known” unchecked when a notice does not state a clock time —
+      do not invent one. Demonstration listings stay in Markdown with a confirmed count of zero. Do not add election
+      schedules, nominations, open positions, candidate information, or election results. Hours and waitlists are not part of
+      this tool.
+    </p>
+    <p id="volunteer-admin-status" class="mt-4 font-bold" role="status" data-volunteer-status>Loading volunteer tools…</p>
+
+    <div class="mt-8 grid gap-8 lg:grid-cols-[18rem_1fr]">
+      <aside>
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="font-sans text-xl text-navy-900 dark:text-fog">Opportunities</h2>
+          <div class="flex gap-2">
+            <button type="button" id="vo-refresh" class="btn btn-secondary text-sm">Refresh</button>
+            <button type="button" id="vo-new" class="btn btn-secondary text-sm">New</button>
+          </div>
+        </div>
+        <div id="volunteer-opportunity-list" class="mt-3 grid gap-2"></div>
+      </aside>
+
+      <div class="grid gap-6">
+        <section
+          class="rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2 sm:p-5"
+          aria-labelledby="vo-edit-title"
+        >
+          <h2 id="vo-edit-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Edit opportunity</h2>
+          <form id="volunteer-opportunity-form" class="mt-4 grid gap-4 sm:grid-cols-2" novalidate data-volunteer-form>
+            <input type="hidden" id="vo-id" name="id" value="" />
+            <label class="field sm:col-span-2">
+              <span class="field-label field-required">Title</span>
+              <input id="vo-title" name="title" required class="field-control" autocomplete="off" />
+            </label>
+            <label class="field sm:col-span-2">
+              <span class="field-label field-required">Description</span>
+              <textarea id="vo-description" name="description" required rows="4" class="field-control"></textarea>
+            </label>
+            <label class="field">
+              <span class="field-label field-required">Kind of help</span>
+              <select id="vo-kind" name="kind" required class="field-control">
+                {volunteerKinds.map((kind) => <option value={kind}>{volunteerKindLabels[kind]}</option>)}
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label field-required">Origin</span>
+              <select id="vo-origin" name="origin" required class="field-control">
+                {eventOrigins.map((origin) => <option value={origin}>{originLabels[origin]}</option>)}
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label field-required">Start date</span>
+              <input id="vo-startDate" name="startDate" type="date" required class="field-control" />
+            </label>
+            <label class="field">
+              <span class="field-label field-optional">End date</span>
+              <input id="vo-endDate" name="endDate" type="date" class="field-control" />
+            </label>
+            <label class="flex min-h-12 items-center gap-3 sm:col-span-2">
+              <input id="vo-timeKnown" name="timeKnown" type="checkbox" class="h-5 w-5" />
+              <span class="font-bold">Time known <span class="font-normal text-muted dark:text-mist">(uncheck if the notice has no clock time)</span></span>
+            </label>
+            <label class="field">
+              <span class="field-label" id="vo-startTime-label">Start time</span>
+              <input id="vo-startTime" name="startTime" type="time" class="field-control" aria-describedby="vo-time-hint" />
+            </label>
+            <label class="field">
+              <span class="field-label field-optional">End time</span>
+              <input id="vo-endTime" name="endTime" type="time" class="field-control" aria-describedby="vo-time-hint" />
+            </label>
+            <p id="vo-time-hint" class="field-hint sm:col-span-2">Required only when “Time known” is checked.</p>
+            <label class="field sm:col-span-2">
+              <span class="field-label field-optional">Location</span>
+              <input id="vo-location" name="location" class="field-control" />
+            </label>
+            <label class="field sm:col-span-2">
+              <span class="field-label field-optional">What helps</span>
+              <input id="vo-skills" name="skills" class="field-control" />
+            </label>
+            <label class="field">
+              <span class="field-label field-required">Volunteers requested</span>
+              <input id="vo-volunteersRequested" name="volunteersRequested" type="number" min="1" max="500" step="1" required class="field-control" aria-describedby="vo-capacity-hint" />
+            </label>
+            <label class="field">
+              <span class="field-label field-required">Status</span>
+              <select id="vo-status" name="status" required class="field-control" aria-describedby="vo-capacity-hint">
+                {opportunityStatuses.map((status) => <option value={status}>{volunteerStatusLabels[status]}</option>)}
+              </select>
+            </label>
+            <p id="vo-capacity-hint" class="field-hint sm:col-span-2">
+              Confirmed count: <strong id="vo-confirmed">0</strong>. It changes only when members sign up or cancel; it cannot be edited here.
+              “Save draft” keeps the status shown above. Use “Publish” to open sign-ups.
+            </p>
+            <label class="field sm:col-span-2">
+              <span class="field-label" id="vo-cancelNotice-label">Cancellation notice</span>
+              <textarea id="vo-cancelNotice" name="cancellationNotice" rows="2" class="field-control"></textarea>
+            </label>
+            <label class="field">
+              <span class="field-label field-required">Contact visibility</span>
+              <select id="vo-contactVisibility" name="contactVisibility" required class="field-control">
+                {contactVisibilities.map((value) => <option value={value}>{contactLabels[value]}</option>)}
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label" id="vo-contactLabel-label">Public contact label</span>
+              <input id="vo-contactLabel" name="contactLabel" class="field-control" aria-describedby="vo-contact-hint" />
+            </label>
+            <p id="vo-contact-hint" class="field-hint sm:col-span-2">A role or place (for example “Ask at the bar”). Never an email address or phone number.</p>
+            <label class="field">
+              <span class="field-label field-required">Verification</span>
+              <select id="vo-verification" name="verificationStatus" required class="field-control">
+                {eventVerificationStatuses.map((value) => <option value={value}>{verificationLabels[value]}</option>)}
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label" id="vo-verifiedDate-label">Verified date</span>
+              <input id="vo-verifiedDate" name="verifiedDate" type="date" class="field-control" />
+            </label>
+            <label class="field">
+              <span class="field-label field-optional">Source type</span>
+              <select id="vo-sourceType" name="sourceType" class="field-control">
+                <option value="">None</option>
+                {eventSourceTypes.map((value) => <option value={value}>{sourceTypeLabels[value]}</option>)}
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label field-optional">Related calendar event id</span>
+              <input id="vo-relatedCalendarEventId" name="relatedCalendarEventId" class="field-control" autocomplete="off" />
+            </label>
+            <label class="field sm:col-span-2">
+              <span class="field-label" id="vo-sourceUrl-label">Source URL</span>
+              <input id="vo-sourceUrl" name="sourceUrl" type="url" class="field-control" inputmode="url" />
+            </label>
+
+            <div id="volunteer-form-summary" class="form-summary sm:col-span-2" hidden data-form-summary></div>
+
+            <div class="form-actions sm:col-span-2">
+              <button type="submit" id="vo-save" class="btn btn-primary" data-action="save">Save draft</button>
+              <button type="button" id="vo-publish" class="btn btn-secondary" data-action="publish">Publish</button>
+              <button type="button" id="vo-cancel" class="btn btn-secondary" data-action="cancel">Cancel opportunity</button>
+              <button type="button" id="vo-complete" class="btn btn-secondary" data-action="complete">Complete</button>
+              <button type="button" id="vo-archive" class="btn btn-secondary" data-action="archive">Archive</button>
+            </div>
+          </form>
+        </section>
+
+        <section aria-labelledby="vo-roster-title">
+          <h2 id="vo-roster-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Private roster</h2>
+          <p class="mt-2 text-sm text-muted dark:text-mist">
+            Display names only, visible to organizers and administrators. No email addresses are shown or stored here.
+          </p>
+          <div id="volunteer-roster-list" class="mt-3"></div>
+        </section>
+
+        <section aria-labelledby="vo-audit-title">
+          <h2 id="vo-audit-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Audit history</h2>
+          <p class="mt-2 text-sm text-muted dark:text-mist">Append-only. Entries store uid only — no email or display name.</p>
+          <div id="volunteer-audit-list" class="mt-3"></div>
+        </section>
+      </div>
+    </div>
+  </div>
 </AdminLayout>
+
+<script>
+  import '../../../scripts/admin-volunteers';
+</script>

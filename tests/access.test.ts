@@ -13,10 +13,12 @@ import {
   canEditOfficialListing,
   canManageCalendarEvents,
   canManageUserRoles,
+  canManageVolunteers,
   firebaseConfigured,
   matchAdminRoute,
   permissionsFor,
   persistenceAvailable,
+  volunteerPersistenceAvailable,
 } from '../src/lib/access';
 
 describe('access helpers', () => {
@@ -24,14 +26,18 @@ describe('access helpers', () => {
     vi.mocked(isFirebaseConfigured).mockReturnValue(false);
   });
 
-  it('enables calendar persistence independently of volunteer persistence', () => {
+  it('enables calendar and volunteer persistence independently of announcements', () => {
     vi.mocked(isFirebaseConfigured).mockReturnValue(true);
     expect(firebaseConfigured()).toBe(true);
     expect(persistenceAvailable()).toBe(false);
     expect(calendarPersistenceAvailable()).toBe(true);
+    expect(volunteerPersistenceAvailable()).toBe(true);
     expect(canEditOfficialListing('event-publisher')).toBe(true);
     expect(canManageCalendarEvents('event-publisher')).toBe(true);
     expect(canManageCalendarEvents('member')).toBe(false);
+    expect(canManageVolunteers('volunteer-organizer')).toBe(true);
+    expect(canManageVolunteers('event-publisher')).toBe(false);
+    expect(canManageVolunteers('member')).toBe(false);
   });
 
   it('reports firebaseConfigured from public web config', () => {
@@ -65,6 +71,8 @@ describe('access helpers', () => {
       expect(canAccessAdminPath(href, 'volunteer-organizer')).toBe(true);
     }
 
+    expect(canAccessAdminPath('/admin/volunteers/', 'event-publisher')).toBe(false);
+    expect(matchAdminRoute('/admin/volunteers/')?.roles).toEqual(['administrator', 'volunteer-organizer']);
     expect(matchAdminRoute('/admin/users/')?.roles).toEqual(['administrator']);
     expect(permissionsFor('administrator').manageUserRoles).toBe(true);
   });

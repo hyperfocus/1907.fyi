@@ -1,19 +1,28 @@
 ---
-import { firebaseConfigured, permissionsFor, persistenceAvailable, siteRoles, type RolePermissions } from '../lib/access';
+import {
+  calendarPersistenceAvailable,
+  firebaseConfigured,
+  permissionsFor,
+  siteRoles,
+  volunteerPersistenceAvailable,
+  type RolePermissions,
+} from '../lib/access';
 
 const roles = siteRoles.map((role) => permissionsFor(role));
 const authReady = firebaseConfigured();
-const opsReady = persistenceAvailable();
-const rows: { label: string; key: keyof RolePermissions }[] = [
-  { label: 'Publish or change official lodge business', key: 'editOfficialListings' },
-  { label: 'Cancel a published official listing', key: 'cancelOfficialListings' },
-  { label: 'Submit a volunteer request', key: 'submitVolunteerRequest' },
-  { label: 'Approve a volunteer request', key: 'moderateVolunteerRequests' },
-  { label: 'Open an organizer dashboard', key: 'viewOrganizerDashboard' },
-  { label: 'Record volunteer hours', key: 'recordVolunteerHours' },
-  { label: 'Sign up for an opportunity', key: 'signUpForOpportunities' },
-  { label: 'Open the administrative portal', key: 'accessAdminPortal' },
-  { label: 'Manage account roles', key: 'manageUserRoles' },
+const calendarReady = calendarPersistenceAvailable();
+const volunteerReady = volunteerPersistenceAvailable();
+const rows: { label: string; key: keyof RolePermissions; available: boolean }[] = [
+  { label: 'Publish or change official lodge business', key: 'editOfficialListings', available: calendarReady },
+  { label: 'Cancel a published official listing', key: 'cancelOfficialListings', available: calendarReady },
+  { label: 'Submit a volunteer request', key: 'submitVolunteerRequest', available: false },
+  { label: 'Approve a volunteer request', key: 'moderateVolunteerRequests', available: false },
+  { label: 'Organize volunteer opportunities', key: 'organizeOpportunities', available: volunteerReady },
+  { label: 'Open an organizer dashboard', key: 'viewOrganizerDashboard', available: volunteerReady },
+  { label: 'Record volunteer hours', key: 'recordVolunteerHours', available: false },
+  { label: 'Sign up for an opportunity', key: 'signUpForOpportunities', available: volunteerReady },
+  { label: 'Open the administrative portal', key: 'accessAdminPortal', available: authReady },
+  { label: 'Manage account roles', key: 'manageUserRoles', available: authReady },
 ];
 ---
 
@@ -28,10 +37,16 @@ const rows: { label: string; key: keyof RolePermissions }[] = [
         : ' Sign-in is not configured in this build.'
     }
     {
-      opsReady
-        ? ' Operational calendar and volunteer writes are enabled.'
-        : ' Operational calendar and volunteer writes stay off until those features ship.'
+      calendarReady
+        ? ' Calendar event writes are enabled when your role allows them.'
+        : ' Calendar event writes stay off until Firebase is configured.'
     }
+    {
+      volunteerReady
+        ? ' Volunteer opportunity writes and registration are enabled when your role allows them.'
+        : ' Volunteer opportunity writes stay off until Firebase is configured.'
+    }
+    Announcement writes are not available yet.
   </p>
   <div class="mt-4 overflow-x-auto">
     <table class="w-full min-w-[44rem] border-collapse text-left">
@@ -51,21 +66,17 @@ const rows: { label: string; key: keyof RolePermissions }[] = [
       </thead>
       <tbody>
         {
-          rows.map((row) => {
-            const isAdminSurface = row.key === 'accessAdminPortal' || row.key === 'manageUserRoles';
-            const available = isAdminSurface ? authReady : opsReady;
-            return (
-              <tr class="border-b border-line align-top dark:border-line-dark">
-                <th class="py-3 pr-3 font-bold" scope="row">
-                  {row.label}
-                </th>
-                {roles.map((role) => (
-                  <td class="px-3 py-3">{role[row.key] ? 'Allowed for role' : 'Not this role'}</td>
-                ))}
-                <td class="py-3 pl-3 font-bold">{available ? 'When permitted' : 'Not yet'}</td>
-              </tr>
-            );
-          })
+          rows.map((row) => (
+            <tr class="border-b border-line align-top dark:border-line-dark">
+              <th class="py-3 pr-3 font-bold" scope="row">
+                {row.label}
+              </th>
+              {roles.map((role) => (
+                <td class="px-3 py-3">{role[row.key] ? 'Allowed for role' : 'Not this role'}</td>
+              ))}
+              <td class="py-3 pl-3 font-bold">{row.available ? 'When permitted' : 'Not yet'}</td>
+            </tr>
+          ))
         }
       </tbody>
     </table>

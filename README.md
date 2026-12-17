@@ -6,7 +6,7 @@ An independent educational and community resource for members of Lacey Moose Lod
 
 1907.fyi is an independent educational and community resource created for members of Lacey Moose Lodge #1907. It is not an official website of Lacey Moose Lodge or Moose International and is not affiliated with or endorsed by either organization.
 
-The site is a static Progressive Web App. It has no accounts, no database, and no lodge records. Pages that state a rule stay in draft until an editor has checked them against an official source.
+The site is a static Progressive Web App served by classic Firebase Hosting. Optional Google sign-in and Firestore power `/account/`, `/admin/`, live calendar events, and volunteer opportunities. Public educational pages stay readable without authentication. Pages that state a rule stay in draft until an editor has checked them against an official source.
 
 ## Requirements
 
@@ -40,7 +40,7 @@ Editorial content lives in `src/content/`, separate from components:
 | `src/content/articles/` | Learning Center, meetings, participation, and policy pages |
 | `src/content/announcements/` | Member updates |
 | `src/content/events/` | Calendar entries: official lodge business, social events, volunteer events, and committee activities |
-| `src/content/volunteers/` | Volunteer requests. Published ones are added to the calendar |
+| `src/content/volunteers/` | Demonstration volunteer listings only. Live opportunities live in Firestore via `/admin/volunteers/` |
 | `src/content/resources/` | Links to official documents and public references |
 
 Start from `content-templates/article.md`. Every file needs front matter validated by `src/lib/schemas.ts`.
@@ -62,6 +62,13 @@ npm test
 ```
 
 Vitest checks publication rules, date formatting, authority labels, the service worker’s network-first strategy, and every content file against its schema. Published pages are rejected if they contain draft language or pinpoint citations that this project does not allow editors to invent.
+
+Firestore security rules and Playwright browser tests need the Firebase Emulator Suite (and Java for Firestore):
+
+```bash
+npm run test:rules
+npm run test:browser
+```
 
 ```bash
 npm run check

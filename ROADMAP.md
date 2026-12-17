@@ -1,6 +1,6 @@
 # Roadmap
 
-The public site is a foundation: navigation, publishing rules, search, and an installable app shell. Member authentication, Firestore profiles, protected `/admin`, and Firestore-backed calendar event management are in place. Volunteer and announcement operational records still wait on later increments.
+The public site is a foundation: navigation, publishing rules, search, and an installable app shell. Member authentication, Firestore profiles, protected `/admin`, Firestore-backed calendar event management, and Firestore-backed volunteer opportunities with member registration are in place. Announcement operational records still wait on a later increment.
 
 **Public browsing stays available without authentication.** Sign-in is required only for write actions and for `/admin`.
 
@@ -11,7 +11,7 @@ The public site is a foundation: navigation, publishing rules, search, and an in
 3. Publish officer duties and training from official handbooks and required courses, by linking those materials.
 4. Keep the permanent election editorial policy: no candidate information, campaign materials, nominations, election schedules, open positions, or election results on this site. Direct members to the lodge for official election information. Learning Center pages may explain governing communication rules only.
 5. Replace demonstration calendar entries with verified dates published through `/admin/calendar/`. Keep the source requirement. Leave the demonstration flag off. Do not seed production from this repository. Do not add election milestones to the calendar.
-6. Publish real volunteer requests from a lodge notice. Leave `confirmedCount` at the number of people who have actually agreed. Do not invent a roster.
+6. Publish real volunteer opportunities through `/admin/volunteers/`. Leave `confirmedCount` at the number of people who have actually agreed. Do not invent a roster. Do not seed production from this repository.
 
 ## Product
 
@@ -28,9 +28,10 @@ The public site is a foundation: navigation, publishing rules, search, and an in
 1. **Public site stays open** — educational pages, search, resources, and published listings remain readable while signed out.
 2. **Firebase Authentication and Firestore foundation** — Google sign-in, persistent sessions, version-controlled rules and indexes, minimal `users/{uid}` profiles. Classic Firebase Hosting still serves the static shell.
 3. **Role-based authorization** — roles map through `src/lib/access.ts` (`member`, `volunteer-organizer`, `event-publisher`, `administrator`). New accounts are members only. Elevation is bootstrap/admin only, never self-service.
-4. **Protected `/admin`** — role-aware navigation. Calendar management is live; volunteers, announcements, and in-portal role assignment UI remain placeholders where noted. Unauthenticated visitors are refused in the UI; data access is refused by security rules.
+4. **Protected `/admin`** — role-aware navigation. Calendar and volunteer management are live; announcements and in-portal role assignment UI remain placeholders where noted. Unauthenticated visitors are refused in the UI; data access is refused by security rules.
 5. **PWA install banner** — branded, dismissible; native Android prompt and iOS instructions; suppressed when already installed.
 6. **Calendar and event management** — Firestore `calendarEvents` and append-only `calendarEventAudits`; public calendar merges live published/cancelled events with labeled demonstration Markdown; `/admin/calendar/` create/edit/preview/publish/cancel/archive with America/New_York recurrence; separate production Firestore deploy job; emulator rule and browser coverage.
+7. **Volunteer management and member registration** — Firestore `volunteerOpportunities`, per-user `registrations/{uid}`, private metadata, and append-only `volunteerAudits`; public board and shareable detail URLs; authenticated sign-up/cancel with atomic capacity; organizer dashboard and private rosters; calendar merge of published opportunities; demonstration Markdown stays labeled and never writes commitments. Hours, waitlists, recurring per-occurrence registration, and notifications remain deferred.
 
 ### Still ahead
 
@@ -38,19 +39,17 @@ The public site is a foundation: navigation, publishing rules, search, and an in
 
 Move these into Firestore (not git):
 
-- Volunteer opportunities
-- Registrations (sign-ups and cancellations)
 - Time-sensitive announcements
 
 Confirmed counts and rosters stay out of the repository. Demonstration listings remain labeled until real records replace them.
 
-Surfaces that wait on that store:
+Surfaces that wait on later increments:
 
 - Member-submitted volunteer requests and moderator approval
-- Sign-up and cancellation that create a real commitment
-- Organizer dashboards backed by live capacity
-- Reminders
+- Reminders and attendance tracking
 - Volunteer hour tracking
+- Waitlists and recurring volunteer shifts with independent capacity
+- Full personal member dashboard
 
 Sharing a page and downloading ICS files already work because they do not store a commitment. The lodge ICS feed should stay limited to verified dates. Facebook integration stays out until a dedicated increment.
 
@@ -61,12 +60,12 @@ Verified educational articles, meeting explainers, resource descriptions, and si
 ## Design constraints
 
 - Keep the two content planes separate: Markdown for verified educational and governance text; Firestore for operational coordination.
-- Feed reusable UI through plain TypeScript shapes in `src/lib/calendar.ts`, `src/lib/events/`, `src/lib/coordination.ts`, and `src/lib/access.ts`.
+- Feed reusable UI through plain TypeScript shapes in `src/lib/calendar.ts`, `src/lib/events/`, `src/lib/volunteers/`, `src/lib/coordination.ts`, and `src/lib/access.ts`.
 - Enforce authorization in Firestore security rules, not merely by hiding controls.
 - Do not cache `/account/`, `/admin/`, credentials, or private records through the service worker.
 - No permanent service-account key files. Prefer Application Default Credentials or Workload Identity Federation.
 - Remain on Spark unless a documented quota or product requirement mandates Blaze.
-- Enable calendar persistence independently of volunteer and announcement capabilities.
+- Enable calendar, volunteer, and announcement persistence independently of each other.
 
 ## Out of scope until a dedicated increment says otherwise
 
@@ -77,4 +76,4 @@ Verified educational articles, meeting explainers, resource descriptions, and si
 - Push notifications
 - Self-service privilege elevation
 - Facebook event integration
-- Seeding production calendar events from the repository
+- Seeding production calendar events or volunteer opportunities from the repository

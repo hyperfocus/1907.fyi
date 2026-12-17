@@ -1,4 +1,5 @@
 import type { ContactVisibility, VolunteerKind, VolunteerStatus } from './schemas';
+import type { OpportunityStatus } from './volunteers/types';
 
 /**
  * Contracts for later interactive features. Nothing here is stored.
@@ -74,7 +75,21 @@ export function capacitySummary(requested: number, confirmed: number, demonstrat
   return `${count} In a demonstration, that confirmed number is not a commitment, and there is no roster.`;
 }
 
-export function statusNote(status: VolunteerStatus, demonstration: boolean): string {
+/** Short “places left” label for live opportunities. Never negative. */
+export function remainingLabel(requested: number, confirmed: number): string {
+  const left = Math.max(0, requested - confirmed);
+  if (left === 0) return 'No places left';
+  return left === 1 ? '1 place left' : `${left} places left`;
+}
+
+/** “confirmed of requested” line used on cards and the calendar. */
+export function confirmedOfRequested(requested: number, confirmed: number): string {
+  return `${confirmed} of ${requested} confirmed`;
+}
+
+export function statusNote(status: VolunteerStatus | OpportunityStatus, demonstration: boolean): string {
+  if (status === 'draft') return 'Draft. This opportunity is not visible to the public.';
+  if (status === 'archived') return 'Archived. This opportunity is no longer listed.';
   if (status === 'cancelled') {
     return demonstration
       ? 'This demonstration is cancelled. No commitment was recorded.'
