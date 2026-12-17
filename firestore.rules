@@ -763,6 +763,278 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Announcement management is administrators only (never inherited by publishers/organizers).
+    // Spark has no scheduler: visibility is decided at read time from publishAt/expiresAt
+    // against request.time. Status is never rewritten when a schedule window opens or closes.
+    function isAnnouncementManager() {
+      return isAdministrator();
+    }
+
+    function announcementPath(announcementId) {
+      return /databases/$(database)/documents/announcements/$(announcementId);
+    }
+
+    function announcementPrivatePath(announcementId) {
+      return /databases/$(database)/documents/announcementPrivate/$(announcementId);
+    }
+
+    function announcementAuditPath(auditId) {
+      return /databases/$(database)/documents/announcementAudits/$(auditId);
+    }
+
+    // No `is timestamp` checks here: list queries cannot prove them from range
+    // filters. validAnnouncementShape already guarantees both are timestamps.
+    function announcementPubliclyVisible(data) {
+      return data.status == 'published'
+        && data.publishAt <= request.time
+        && data.expiresAt > request.time;
+    }
+
+    function isHttpsUrl(value) {
+      return value is string && value.matches('^https://.+');
+    }
+
+    function announcementOfficialPublishRequirements(data) {
+      return data.origin != 'lodge-official'
+        || data.status != 'published'
+        || (data.sourceUrl is string && isHttpsUrl(data.sourceUrl));
+    }
+
+    function announcementPublishRequirements(data) {
+      return data.status != 'published'
+        || (
+          data.verificationStatus == 'verified'
+          && data.verifiedDate is string
+          && isIsoDate(data.verifiedDate)
+        );
+    }
+
+    function validAnnouncementShape(data) {
+      return data.keys().hasOnly([
+          'title', 'summary', 'body', 'category', 'origin', 'status', 'pinned',
+          'publishAt', 'expiresAt', 'sourceUrl', 'sourceType',
+          'verificationStatus', 'verifiedDate', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'title', 'summary', 'body', 'category', 'origin', 'status', 'pinned',
+          'publishAt', 'expiresAt', 'verificationStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string
+        && data.title.size() >= 3
+        && data.title.size() <= 160
+        && data.summary is string
+        && data.summary.size() >= 20
+        && data.summary.size() <= 300
+        && data.body is string
+        && data.body.size() >= 8
+        && data.body.size() <= 20000
+        && data.category in ['announcement', 'education', 'community']
+        && data.origin in ['independent', 'lodge-official']
+        && data.status in ['draft', 'published', 'archived']
+        && data.pinned is bool
+        && data.publishAt is timestamp
+        && data.expiresAt is timestamp
+        && data.expiresAt > data.publishAt
+        && (data.sourceUrl == null || (data.sourceUrl is string && isHttpUrl(data.sourceUrl)))
+        && (data.sourceType == null || data.sourceType in [
+          'lodge-notice', 'moose-international', 'member-report', 'independent-editor', 'other'
+        ])
+        && data.verificationStatus in ['unverified', 'verified', 'needs-review']
+        && (data.verifiedDate == null || (data.verifiedDate is string && isIsoDate(data.verifiedDate)))
+        && (data.verificationStatus != 'verified' || data.verifiedDate is string)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && !data.keys().hasAny(['email', 'displayName', 'createdByUid', 'updatedByUid', 'lastAuditId'])
+        && announcementPublishRequirements(data)
+        && announcementOfficialPublishRequirements(data);
+    }
+
+    function newlyCreatedAnnouncementAudit(auditId) {
+      return !exists(announcementAuditPath(auditId)) && existsAfter(announcementAuditPath(auditId));
+    }
+
+    function matchingAnnouncementCreateAudit(announcementId) {
+      return newlyCreatedAnnouncementAudit(announcementId)
+        && getAfter(announcementAuditPath(announcementId)).data.announcementId == announcementId
+        && getAfter(announcementAuditPath(announcementId)).data.byUid == request.auth.uid
+        && getAfter(announcementAuditPath(announcementId)).data.action == 'create';
+    }
+
+    function matchingAnnouncementPrivateCreate(announcementId) {
+      return existsAfter(announcementPrivatePath(announcementId))
+        && getAfter(announcementPrivatePath(announcementId)).data.announcementId == announcementId
+        && getAfter(announcementPrivatePath(announcementId)).data.lastAuditId == announcementId
+        && getAfter(announcementPrivatePath(announcementId)).data.createdByUid == request.auth.uid
+        && getAfter(announcementPrivatePath(announcementId)).data.updatedByUid == request.auth.uid;
+    }
+
+    function announcementCreated(announcementId) {
+      return !exists(announcementPath(announcementId))
+        && existsAfter(announcementPath(announcementId));
+    }
+
+    function announcementMutated(announcementId) {
+      return exists(announcementPath(announcementId))
+        && existsAfter(announcementPath(announcementId))
+        && getAfter(announcementPath(announcementId)).data.updatedAt
+          != get(announcementPath(announcementId)).data.updatedAt;
+    }
+
+    function announcementTransitionAllowed(before, after) {
+      return before == after
+        || (before == 'draft' && after in ['published', 'archived'])
+        || (before == 'published' && after in ['draft', 'archived']);
+    }
+
+    function announcementAuditMatchesTransition(action, before, after) {
+      return (action == 'create'
+          && before == null
+          && after in ['draft', 'published'])
+        || (action == 'update' && before != null && before == after)
+        || (action == 'publish' && before == 'draft' && after == 'published')
+        || (action == 'unpublish' && before == 'published' && after == 'draft')
+        || (action == 'archive' && before in ['draft', 'published'] && after == 'archived');
+    }
+
+    function matchingAnnouncementUpdateAudit(announcementId, auditId, beforeStatus, afterStatus) {
+      return newlyCreatedAnnouncementAudit(auditId)
+        && getAfter(announcementAuditPath(auditId)).data.announcementId == announcementId
+        && getAfter(announcementAuditPath(auditId)).data.byUid == request.auth.uid
+        && getAfter(announcementAuditPath(auditId)).data.beforeStatus == beforeStatus
+        && getAfter(announcementAuditPath(auditId)).data.afterStatus == afterStatus
+        && announcementAuditMatchesTransition(
+          getAfter(announcementAuditPath(auditId)).data.action,
+          beforeStatus,
+          afterStatus
+        );
+    }
+
+    function announcementPrivateAuditPointerMoved(announcementId) {
+      return exists(announcementPrivatePath(announcementId))
+        && existsAfter(announcementPrivatePath(announcementId))
+        && getAfter(announcementPrivatePath(announcementId)).data.lastAuditId is string
+        && getAfter(announcementPrivatePath(announcementId)).data.lastAuditId
+          != get(announcementPrivatePath(announcementId)).data.lastAuditId
+        && getAfter(announcementPrivatePath(announcementId)).data.updatedByUid == request.auth.uid;
+    }
+
+    function validAnnouncementUpdate(announcementId, data) {
+      return validAnnouncementShape(data)
+        && data.createdAt == resource.data.createdAt
+        && announcementTransitionAllowed(resource.data.status, data.status)
+        && announcementMutated(announcementId)
+        && announcementPrivateAuditPointerMoved(announcementId)
+        && matchingAnnouncementUpdateAudit(
+          announcementId,
+          getAfter(announcementPrivatePath(announcementId)).data.lastAuditId,
+          resource.data.status,
+          data.status
+        );
+    }
+
+    function announcementAuditPairedWithMutation(auditId, data) {
+      return data.announcementId is string
+        && existsAfter(announcementPrivatePath(data.announcementId))
+        && getAfter(announcementPrivatePath(data.announcementId)).data.lastAuditId == auditId
+        && (
+          (data.action == 'create'
+            && auditId == data.announcementId
+            && data.beforeStatus == null
+            && data.afterStatus in ['draft', 'published']
+            && announcementCreated(data.announcementId)
+            && getAfter(announcementPrivatePath(data.announcementId)).data.createdByUid == request.auth.uid
+            && getAfter(announcementPath(data.announcementId)).data.status == data.afterStatus
+            && announcementAuditMatchesTransition('create', null, data.afterStatus))
+          || (data.action in ['update', 'publish', 'unpublish', 'archive']
+            && announcementMutated(data.announcementId)
+            && get(announcementPath(data.announcementId)).data.status == data.beforeStatus
+            && getAfter(announcementPath(data.announcementId)).data.status == data.afterStatus
+            && announcementAuditMatchesTransition(data.action, data.beforeStatus, data.afterStatus))
+        );
+    }
+
+    function validAnnouncementAuditShape(data) {
+      return data.keys().hasOnly([
+          'announcementId', 'action', 'at', 'byUid', 'summary', 'beforeStatus', 'afterStatus'
+        ])
+        && data.announcementId is string
+        && data.action in ['create', 'update', 'publish', 'unpublish', 'archive']
+        && data.at is timestamp
+        && data.byUid == request.auth.uid
+        && data.summary is string
+        && (data.beforeStatus == null || data.beforeStatus in ['draft', 'published', 'archived'])
+        && (data.afterStatus == null || data.afterStatus in ['draft', 'published', 'archived'])
+        && !data.keys().hasAny(['email', 'displayName']);
+    }
+
+    match /announcements/{announcementId} {
+      allow get: if isAnnouncementManager()
+        || (resource.data.keys().hasAll(['status', 'publishAt', 'expiresAt'])
+          && announcementPubliclyVisible(resource.data));
+      allow list: if isAnnouncementManager()
+        || (resource.data.keys().hasAll(['status', 'publishAt', 'expiresAt'])
+          && announcementPubliclyVisible(resource.data));
+
+      allow create: if isAnnouncementManager()
+        && validAnnouncementShape(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && matchingAnnouncementCreateAudit(announcementId)
+        && matchingAnnouncementPrivateCreate(announcementId);
+      allow update: if isAnnouncementManager()
+        && validAnnouncementUpdate(announcementId, request.resource.data)
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /announcementPrivate/{announcementId} {
+      allow get, list: if isAnnouncementManager();
+
+      allow create: if isAnnouncementManager()
+        && request.resource.data.keys().hasOnly([
+          'announcementId', 'createdByUid', 'updatedByUid', 'lastAuditId', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.announcementId == announcementId
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.updatedByUid == request.auth.uid
+        && request.resource.data.lastAuditId == announcementId
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && announcementCreated(announcementId)
+        && matchingAnnouncementCreateAudit(announcementId);
+
+      allow update: if isAnnouncementManager()
+        && request.resource.data.keys().hasOnly([
+          'announcementId', 'createdByUid', 'updatedByUid', 'lastAuditId', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.announcementId == announcementId
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && request.resource.data.updatedByUid == request.auth.uid
+        && request.resource.data.lastAuditId is string
+        && request.resource.data.lastAuditId != resource.data.lastAuditId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && announcementMutated(announcementId)
+        && matchingAnnouncementUpdateAudit(
+          announcementId,
+          request.resource.data.lastAuditId,
+          get(announcementPath(announcementId)).data.status,
+          getAfter(announcementPath(announcementId)).data.status
+        );
+
+      allow delete: if false;
+    }
+
+    match /announcementAudits/{auditId} {
+      allow get, list: if isAnnouncementManager();
+      allow create: if isAnnouncementManager()
+        && validAnnouncementAuditShape(request.resource.data)
+        && request.resource.data.at == request.time
+        && newlyCreatedAnnouncementAudit(auditId)
+        && announcementAuditPairedWithMutation(auditId, request.resource.data);
+      allow update, delete: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

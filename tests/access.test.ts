@@ -7,10 +7,12 @@ vi.mock('../src/lib/firebase/config', () => ({
 import { isFirebaseConfigured } from '../src/lib/firebase/config';
 import {
   adminNavFor,
+  announcementPersistenceAvailable,
   canAccessAdminPath,
   canAccessAdminPortal,
   calendarPersistenceAvailable,
   canEditOfficialListing,
+  canManageAnnouncements,
   canManageCalendarEvents,
   canManageUserRoles,
   canManageVolunteers,
@@ -26,10 +28,15 @@ describe('access helpers', () => {
     vi.mocked(isFirebaseConfigured).mockReturnValue(false);
   });
 
-  it('enables calendar and volunteer persistence independently of announcements', () => {
+  it('enables calendar, volunteer, and announcement persistence from Firebase config', () => {
+    expect(persistenceAvailable()).toBe(false);
+    expect(announcementPersistenceAvailable()).toBe(false);
+    expect(canManageAnnouncements('administrator')).toBe(false);
+
     vi.mocked(isFirebaseConfigured).mockReturnValue(true);
     expect(firebaseConfigured()).toBe(true);
-    expect(persistenceAvailable()).toBe(false);
+    expect(persistenceAvailable()).toBe(true);
+    expect(announcementPersistenceAvailable()).toBe(true);
     expect(calendarPersistenceAvailable()).toBe(true);
     expect(volunteerPersistenceAvailable()).toBe(true);
     expect(canEditOfficialListing('event-publisher')).toBe(true);
@@ -38,6 +45,25 @@ describe('access helpers', () => {
     expect(canManageVolunteers('volunteer-organizer')).toBe(true);
     expect(canManageVolunteers('event-publisher')).toBe(false);
     expect(canManageVolunteers('member')).toBe(false);
+  });
+
+  it('limits announcement management to administrators', () => {
+    vi.mocked(isFirebaseConfigured).mockReturnValue(true);
+    expect(canManageAnnouncements('administrator')).toBe(true);
+    expect(canManageAnnouncements('event-publisher')).toBe(false);
+    expect(canManageAnnouncements('volunteer-organizer')).toBe(false);
+    expect(canManageAnnouncements('member')).toBe(false);
+    expect(canManageAnnouncements(null)).toBe(false);
+    expect(permissionsFor('administrator').manageAnnouncements).toBe(true);
+    expect(permissionsFor('event-publisher').manageAnnouncements).toBe(false);
+    expect(permissionsFor('volunteer-organizer').manageAnnouncements).toBe(false);
+
+    expect(matchAdminRoute('/admin/announcements/')?.roles).toEqual(['administrator']);
+    expect(canAccessAdminPath('/admin/announcements/', 'administrator')).toBe(true);
+    expect(canAccessAdminPath('/admin/announcements/', 'event-publisher')).toBe(false);
+    expect(canAccessAdminPath('/admin/announcements', 'volunteer-organizer')).toBe(false);
+    expect(adminNavFor('event-publisher').map((item) => item.href)).not.toContain('/admin/announcements/');
+    expect(adminNavFor('administrator').map((item) => item.href)).toContain('/admin/announcements/');
   });
 
   it('reports firebaseConfigured from public web config', () => {

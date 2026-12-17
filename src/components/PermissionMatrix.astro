@@ -1,5 +1,6 @@
 ---
 import {
+  announcementPersistenceAvailable,
   calendarPersistenceAvailable,
   firebaseConfigured,
   permissionsFor,
@@ -12,9 +13,11 @@ const roles = siteRoles.map((role) => permissionsFor(role));
 const authReady = firebaseConfigured();
 const calendarReady = calendarPersistenceAvailable();
 const volunteerReady = volunteerPersistenceAvailable();
+const announcementReady = announcementPersistenceAvailable();
 const rows: { label: string; key: keyof RolePermissions; available: boolean }[] = [
   { label: 'Publish or change official lodge business', key: 'editOfficialListings', available: calendarReady },
   { label: 'Cancel a published official listing', key: 'cancelOfficialListings', available: calendarReady },
+  { label: 'Create, schedule, publish, or archive announcements', key: 'manageAnnouncements', available: announcementReady },
   { label: 'Submit a volunteer request', key: 'submitVolunteerRequest', available: false },
   { label: 'Approve a volunteer request', key: 'moderateVolunteerRequests', available: false },
   { label: 'Organize volunteer opportunities', key: 'organizeOpportunities', available: volunteerReady },
@@ -46,7 +49,11 @@ const rows: { label: string; key: keyof RolePermissions; available: boolean }[] 
         ? ' Volunteer opportunity writes and registration are enabled when your role allows them.'
         : ' Volunteer opportunity writes stay off until Firebase is configured.'
     }
-    Announcement writes are not available yet.
+    {
+      announcementReady
+        ? ' Announcement writes are enabled for administrators only.'
+        : ' Announcement writes stay off until Firebase is configured.'
+    }
   </p>
   <div class="mt-4 overflow-x-auto">
     <table class="w-full min-w-[44rem] border-collapse text-left">

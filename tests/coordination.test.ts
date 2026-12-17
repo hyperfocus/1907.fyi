@@ -5,7 +5,7 @@ vi.mock('../src/lib/firebase/config', () => ({
 }));
 
 import { isFirebaseConfigured } from '../src/lib/firebase/config';
-import { canEditOfficialListing, permissionsFor, persistenceAvailable } from '../src/lib/access';
+import { canEditOfficialListing, canManageAnnouncements, permissionsFor, persistenceAvailable } from '../src/lib/access';
 import { expandDates, filterByCategories, listingsForFeed, monthCells, occurrencesFor, type CalendarOccurrence } from '../src/lib/calendar';
 import { capacitySummary, describeSignupAttempt, publicContact } from '../src/lib/coordination';
 import { buildIcs } from '../src/lib/ics';
@@ -79,7 +79,7 @@ describe('roles and sign-up', () => {
     vi.mocked(isFirebaseConfigured).mockReturnValue(false);
   });
 
-  it('keeps announcement persistence off while calendar and volunteer writes follow Firebase config', () => {
+  it('turns announcement, calendar, and volunteer persistence on only with Firebase config', () => {
     expect(persistenceAvailable()).toBe(false);
     expect(permissionsFor('member').editOfficialListings).toBe(false);
     expect(permissionsFor('event-publisher').editOfficialListings).toBe(true);
@@ -87,14 +87,21 @@ describe('roles and sign-up', () => {
     expect(permissionsFor('volunteer-organizer').recordVolunteerHours).toBe(true);
     expect(permissionsFor('volunteer-organizer').organizeOpportunities).toBe(true);
     expect(permissionsFor('event-publisher').organizeOpportunities).toBe(false);
+    expect(permissionsFor('administrator').manageAnnouncements).toBe(true);
+    expect(permissionsFor('event-publisher').manageAnnouncements).toBe(false);
+    expect(permissionsFor('volunteer-organizer').manageAnnouncements).toBe(false);
+    expect(permissionsFor('member').manageAnnouncements).toBe(false);
 
     vi.mocked(isFirebaseConfigured).mockReturnValue(false);
     expect(persistenceAvailable()).toBe(false);
+    expect(canManageAnnouncements('administrator')).toBe(false);
     expect(canEditOfficialListing('event-publisher')).toBe(false);
     expect(canEditOfficialListing('administrator')).toBe(false);
 
     vi.mocked(isFirebaseConfigured).mockReturnValue(true);
-    expect(persistenceAvailable()).toBe(false);
+    expect(persistenceAvailable()).toBe(true);
+    expect(canManageAnnouncements('administrator')).toBe(true);
+    expect(canManageAnnouncements('event-publisher')).toBe(false);
     expect(canEditOfficialListing('event-publisher')).toBe(true);
     expect(canEditOfficialListing('administrator')).toBe(true);
     expect(canEditOfficialListing('member')).toBe(false);
