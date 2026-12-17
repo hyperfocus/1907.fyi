@@ -902,6 +902,15 @@ describe('firestore security rules', () => {
           profile({ uid: 'user-admin', email: 'admin@example.com', displayName: 'Admin', role: 'administrator' }),
         );
         await setDoc(
+          doc(db, 'users/user-admin-2'),
+          profile({
+            uid: 'user-admin-2',
+            email: 'admin2@example.com',
+            displayName: 'Admin Two',
+            role: 'administrator',
+          }),
+        );
+        await setDoc(
           doc(db, 'users/user-publisher'),
           profile({ uid: 'user-publisher', email: 'publisher@example.com', displayName: 'Publisher', role: 'event-publisher' }),
         );
@@ -915,11 +924,28 @@ describe('firestore security rules', () => {
 
     const contexts = () => ({
       admin: testEnv.authenticatedContext('user-admin', { email: 'admin@example.com' }).firestore(),
+      admin2: testEnv.authenticatedContext('user-admin-2', { email: 'admin2@example.com' }).firestore(),
       publisher: testEnv.authenticatedContext('user-publisher', { email: 'publisher@example.com' }).firestore(),
       organizer: testEnv.authenticatedContext('user-organizer', { email: 'organizer@example.com' }).firestore(),
       member: testEnv.authenticatedContext('user-member', { email: 'member@example.com' }).firestore(),
       anon: testEnv.unauthenticatedContext().firestore(),
     });
+
+    function announcementUpdateAction(
+      beforeStatus: unknown,
+      afterStatus: unknown,
+    ): 'update' | 'publish' | 'unpublish' | 'archive' {
+      if (beforeStatus === afterStatus) return 'update';
+      if (beforeStatus === 'draft' && afterStatus === 'published') return 'publish';
+      if (beforeStatus === 'published' && afterStatus === 'draft') return 'unpublish';
+      if (
+        (beforeStatus === 'draft' || beforeStatus === 'published') &&
+        afterStatus === 'archived'
+      ) {
+        return 'archive';
+      }
+      return 'update';
+    }
 
     function createAnnouncementBatch(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -964,31 +990,48 @@ describe('firestore security rules', () => {
       after: Record<string, unknown>,
       uid: string,
       auditId: string,
-      options: { movePointer?: boolean } = {},
+      options: {
+        movePointer?: boolean;
+        skipAnnouncement?: boolean;
+        skipPrivate?: boolean;
+        skipAudit?: boolean;
+        keepUpdatedAt?: boolean;
+        action?: string;
+        beforeStatus?: unknown;
+        afterStatus?: unknown;
+      } = {},
     ) {
+      const afterStatus = options.afterStatus ?? after.status ?? before.status;
+      const beforeStatus = options.beforeStatus ?? before.status;
+      const action = options.action ?? announcementUpdateAction(beforeStatus, afterStatus);
       const batch = writeBatch(db);
-      batch.set(doc(db, `announcementAudits/${auditId}`), {
-        announcementId: id,
-        action: 'update',
-        at: serverTimestamp(),
-        byUid: uid,
-        summary: 'Updated announcement.',
-        beforeStatus: before.status,
-        afterStatus: after.status,
-      });
-      if (options.movePointer !== false) {
+      if (!options.skipAudit) {
+        batch.set(doc(db, `announcementAudits/${auditId}`), {
+          announcementId: id,
+          action,
+          at: serverTimestamp(),
+          byUid: uid,
+          summary: 'Updated announcement.',
+          beforeStatus,
+          afterStatus,
+        });
+      }
+      if (options.movePointer !== false && !options.skipPrivate) {
         batch.update(doc(db, `announcementPrivate/${id}`), {
           updatedByUid: uid,
           lastAuditId: auditId,
           updatedAt: serverTimestamp(),
         });
       }
-      batch.set(doc(db, `announcements/${id}`), {
-        ...before,
-        ...after,
-        createdAt: 'createdAt' in after ? after.createdAt : before.createdAt,
-        updatedAt: serverTimestamp(),
-      });
+      if (!options.skipAnnouncement) {
+        batch.set(doc(db, `announcements/${id}`), {
+          ...before,
+          ...after,
+          status: afterStatus,
+          createdAt: 'createdAt' in after ? after.createdAt : before.createdAt,
+          updatedAt: options.keepUpdatedAt ? before.updatedAt : serverTimestamp(),
+        });
+      }
       return batch.commit();
     }
 
@@ -1228,6 +1271,244 @@ describe('firestore security rules', () => {
       expect(audits.docs.map((row) => row.id).sort()).toEqual(
         ['ann-life', 'audit-archive', 'audit-publish', 'audit-unpublish'].sort(),
       );
+      expect(
+        audits.docs
+          .map((row) => row.data().action)
+          .sort(),
+      ).toEqual(['archive', 'create', 'publish', 'unpublish'].sort());
+    });
+
+    it('lets two administrators edit the same version with distinct audit ids', async () => {
+      await seedAnnouncementRoles();
+      const { admin, admin2 } = contexts();
+      await assertSucceeds(createAnnouncementBatch(admin, 'ann-race', announcement(), 'user-admin'));
+      const shared = (await getDoc(doc(admin, 'announcements/ann-race'))).data() as Record<string, unknown>;
+
+      await assertSucceeds(
+        updateAnnouncementBatch(admin, 'ann-race', shared, { title: 'Admin one edit' }, 'user-admin', 'audit-admin-1'),
+      );
+      await assertSucceeds(
+        updateAnnouncementBatch(
+          admin2,
+          'ann-race',
+          shared,
+          { title: 'Admin two edit' },
+          'user-admin-2',
+          'audit-admin-2',
+        ),
+      );
+
+      const stored = await getDoc(doc(admin, 'announcements/ann-race'));
+      expect(stored.data()?.title).toBe('Admin two edit');
+      const privateMeta = await getDoc(doc(admin, 'announcementPrivate/ann-race'));
+      expect(privateMeta.data()?.lastAuditId).toBe('audit-admin-2');
+      const audits = await getDocs(
+        query(collection(admin, 'announcementAudits'), where('announcementId', '==', 'ann-race')),
+      );
+      expect(audits.docs.map((row) => row.id).sort()).toEqual(
+        ['ann-race', 'audit-admin-1', 'audit-admin-2'].sort(),
+      );
+    });
+
+    it('rejects stale updates that reuse audits or claim an outdated beforeStatus', async () => {
+      await seedAnnouncementRoles();
+      const { admin } = contexts();
+      await assertSucceeds(createAnnouncementBatch(admin, 'ann-stale', announcement(), 'user-admin'));
+      const draft = (await getDoc(doc(admin, 'announcements/ann-stale'))).data() as Record<string, unknown>;
+      const publish = {
+        status: 'published',
+        verificationStatus: 'verified',
+        verifiedDate: '2027-01-01',
+        publishAt: serverTimestamp(),
+      };
+      await assertSucceeds(updateAnnouncementBatch(admin, 'ann-stale', draft, publish, 'user-admin', 'audit-stale-publish'));
+
+      const published = (await getDoc(doc(admin, 'announcements/ann-stale'))).data() as Record<string, unknown>;
+      await assertFails(
+        updateAnnouncementBatch(admin, 'ann-stale', published, { title: 'Replay' }, 'user-admin', 'audit-stale-publish'),
+      );
+      await assertFails(
+        updateAnnouncementBatch(
+          admin,
+          'ann-stale',
+          draft,
+          { title: 'Stale draft view' },
+          'user-admin',
+          'audit-stale-before',
+          { beforeStatus: 'draft', afterStatus: 'draft' },
+        ),
+      );
+      await assertFails(
+        updateAnnouncementBatch(
+          admin,
+          'ann-stale',
+          published,
+          { title: 'No timestamp bump' },
+          'user-admin',
+          'audit-stale-ts',
+          { keepUpdatedAt: true },
+        ),
+      );
+    });
+
+    it('rejects audit and private metadata writes without an announcement mutation', async () => {
+      await seedAnnouncementRoles();
+      const { admin } = contexts();
+      await assertSucceeds(createAnnouncementBatch(admin, 'ann-pair', announcement(), 'user-admin'));
+      const draft = (await getDoc(doc(admin, 'announcements/ann-pair'))).data() as Record<string, unknown>;
+
+      await assertFails(
+        updateAnnouncementBatch(admin, 'ann-pair', draft, { title: 'Ghost' }, 'user-admin', 'audit-no-ann', {
+          skipAnnouncement: true,
+        }),
+      );
+      await assertFails(
+        setDoc(doc(admin, 'announcementAudits/orphan-update'), {
+          announcementId: 'ann-pair',
+          action: 'update',
+          at: serverTimestamp(),
+          byUid: 'user-admin',
+          summary: 'Audit without announcement write.',
+          beforeStatus: 'draft',
+          afterStatus: 'draft',
+        }),
+      );
+      await assertFails(
+        updateDoc(doc(admin, 'announcementPrivate/ann-pair'), {
+          updatedByUid: 'user-admin',
+          lastAuditId: 'ghost-private',
+          updatedAt: serverTimestamp(),
+        }),
+      );
+    });
+
+    it('rejects incorrect audit action and before/after status pairs', async () => {
+      await seedAnnouncementRoles();
+      const { admin } = contexts();
+      await assertSucceeds(createAnnouncementBatch(admin, 'ann-audit-bad', announcement(), 'user-admin'));
+      const draft = (await getDoc(doc(admin, 'announcements/ann-audit-bad'))).data() as Record<string, unknown>;
+      const publish = {
+        status: 'published',
+        verificationStatus: 'verified',
+        verifiedDate: '2027-01-01',
+        publishAt: serverTimestamp(),
+      };
+
+      await assertFails(
+        updateAnnouncementBatch(admin, 'ann-audit-bad', draft, publish, 'user-admin', 'audit-wrong-action', {
+          action: 'update',
+        }),
+      );
+      await assertFails(
+        updateAnnouncementBatch(admin, 'ann-audit-bad', draft, publish, 'user-admin', 'audit-wrong-after', {
+          action: 'publish',
+          afterStatus: 'draft',
+        }),
+      );
+      await assertFails(
+        updateAnnouncementBatch(admin, 'ann-audit-bad', draft, { title: 'Same status' }, 'user-admin', 'audit-wrong-publish', {
+          action: 'publish',
+        }),
+      );
+      await assertFails(
+        updateAnnouncementBatch(admin, 'ann-audit-bad', draft, { status: 'archived' }, 'user-admin', 'audit-wrong-unpublish', {
+          action: 'unpublish',
+        }),
+      );
+    });
+
+    it('enforces supported lifecycle transitions only', async () => {
+      await seedAnnouncementRoles();
+      const { admin } = contexts();
+      await assertSucceeds(createAnnouncementBatch(admin, 'ann-transitions', announcement(), 'user-admin'));
+      let current = (await getDoc(doc(admin, 'announcements/ann-transitions'))).data() as Record<string, unknown>;
+
+      await assertSucceeds(
+        updateAnnouncementBatch(
+          admin,
+          'ann-transitions',
+          current,
+          { title: 'Content-only save' },
+          'user-admin',
+          'audit-content',
+        ),
+      );
+      current = (await getDoc(doc(admin, 'announcements/ann-transitions'))).data() as Record<string, unknown>;
+
+      const publish = {
+        status: 'published',
+        verificationStatus: 'verified',
+        verifiedDate: '2027-01-01',
+        publishAt: serverTimestamp(),
+      };
+      await assertSucceeds(
+        updateAnnouncementBatch(admin, 'ann-transitions', current, publish, 'user-admin', 'audit-to-published'),
+      );
+      current = (await getDoc(doc(admin, 'announcements/ann-transitions'))).data() as Record<string, unknown>;
+
+      await assertSucceeds(
+        updateAnnouncementBatch(admin, 'ann-transitions', current, { status: 'draft' }, 'user-admin', 'audit-to-draft'),
+      );
+      current = (await getDoc(doc(admin, 'announcements/ann-transitions'))).data() as Record<string, unknown>;
+
+      await assertSucceeds(
+        updateAnnouncementBatch(admin, 'ann-transitions', current, publish, 'user-admin', 'audit-republish'),
+      );
+      current = (await getDoc(doc(admin, 'announcements/ann-transitions'))).data() as Record<string, unknown>;
+
+      await assertSucceeds(
+        updateAnnouncementBatch(
+          admin,
+          'ann-transitions',
+          current,
+          { status: 'archived' },
+          'user-admin',
+          'audit-to-archived',
+        ),
+      );
+      current = (await getDoc(doc(admin, 'announcements/ann-transitions'))).data() as Record<string, unknown>;
+
+      await assertFails(
+        updateAnnouncementBatch(
+          admin,
+          'ann-transitions',
+          current,
+          { status: 'draft' },
+          'user-admin',
+          'audit-from-archived',
+        ),
+      );
+      await assertFails(
+        updateAnnouncementBatch(
+          admin,
+          'ann-transitions',
+          current,
+          { status: 'published', verificationStatus: 'verified', verifiedDate: '2027-01-01' },
+          'user-admin',
+          'audit-archived-publish',
+        ),
+      );
+
+      const createArchived = writeBatch(admin);
+      createArchived.set(doc(admin, 'announcementAudits/ann-start-archived'), {
+        announcementId: 'ann-start-archived',
+        action: 'create',
+        at: serverTimestamp(),
+        byUid: 'user-admin',
+        summary: 'Illegal archived create.',
+        beforeStatus: null,
+        afterStatus: 'archived',
+      });
+      createArchived.set(doc(admin, 'announcementPrivate/ann-start-archived'), {
+        announcementId: 'ann-start-archived',
+        createdByUid: 'user-admin',
+        updatedByUid: 'user-admin',
+        lastAuditId: 'ann-start-archived',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      createArchived.set(doc(admin, 'announcements/ann-start-archived'), announcement({ status: 'archived' }));
+      await assertFails(createArchived.commit());
     });
 
     it('keeps audits append-only and denies deletes', async () => {

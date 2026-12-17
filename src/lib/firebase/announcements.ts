@@ -7,6 +7,7 @@ import {
   limit,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   startAfter,
   where,
@@ -17,6 +18,10 @@ import {
   type QueryConstraint,
   type QueryDocumentSnapshot,
 } from 'firebase/firestore';
+import {
+  StaleAnnouncementError,
+  announcementActionForTransition,
+} from '../announcements/lifecycle';
 import { ANNOUNCEMENT_PAGE_SIZE } from '../announcements/paging';
 import type {
   AnnouncementAuditRecord,
@@ -38,6 +43,8 @@ import { timestampMillis } from '../announcements/visibility';
 import { resolveAfterCommit } from './after-commit';
 import { getFirestoreDb } from './client';
 import { assertOperationalMutationsAllowed } from './write-env';
+
+export { StaleAnnouncementError, isStaleAnnouncementError } from '../announcements/lifecycle';
 
 const ANNOUNCEMENTS = 'announcements';
 const PRIVATE = 'announcementPrivate';
@@ -94,27 +101,32 @@ export function announcementDetailHref(announcementId: string): string {
   return `/updates/announcement/?id=${encodeURIComponent(announcementId)}`;
 }
 
-async function commitAnnouncementMutation(input: {
-  announcementId: string;
-  payload: Record<string, unknown>;
-  uid: string;
-  action: string;
-  summary: string;
-  beforeStatus?: AnnouncementPublicationStatus | null;
-  afterStatus: AnnouncementPublicationStatus;
-  existingPrivate?: AnnouncementPrivateRecord | null;
-}): Promise<void> {
-  assertOperationalMutationsAllowed('Announcement');
+/** Shared write surface for batched creates and transactional updates. */
+type AnnouncementTripleWriter = {
+  set: (ref: ReturnType<typeof doc>, data: DocumentData, options?: { merge: boolean }) => unknown;
+};
+
+function writeAnnouncementTriple(
+  writer: AnnouncementTripleWriter,
+  input: {
+    announcementId: string;
+    payload: Record<string, unknown>;
+    uid: string;
+    action: string;
+    summary: string;
+    beforeStatus?: AnnouncementPublicationStatus | null;
+    afterStatus: AnnouncementPublicationStatus;
+    existingPrivate?: AnnouncementPrivateRecord | null;
+  },
+): void {
   // Creates use deterministic audit id == announcementId. Updates append a new audit id.
-  // One batch: rules use getAfter/existsAfter to require the audit (+ private) atomically.
   const auditId = input.existingPrivate ? newAuditId() : input.announcementId;
   const announcementRef = doc(db(), ANNOUNCEMENTS, input.announcementId);
   const privateRef = doc(db(), PRIVATE, input.announcementId);
   const auditRef = doc(db(), AUDITS, auditId);
   const now = serverTimestamp();
 
-  const batch = writeBatch(db());
-  batch.set(auditRef, {
+  writer.set(auditRef, {
     announcementId: input.announcementId,
     action: input.action,
     at: now,
@@ -123,7 +135,7 @@ async function commitAnnouncementMutation(input: {
     beforeStatus: input.beforeStatus ?? null,
     afterStatus: input.afterStatus,
   } satisfies Omit<AnnouncementAuditRecord, 'at'> & { at: unknown });
-  batch.set(privateRef, {
+  writer.set(privateRef, {
     announcementId: input.announcementId,
     createdByUid: input.existingPrivate?.createdByUid ?? input.uid,
     updatedByUid: input.uid,
@@ -134,8 +146,69 @@ async function commitAnnouncementMutation(input: {
     createdAt: unknown;
     updatedAt: unknown;
   });
-  batch.set(announcementRef, input.payload, { merge: false });
+  writer.set(announcementRef, input.payload, { merge: false });
+}
+
+/** Creates only — no prior version to compare. */
+async function commitAnnouncementCreate(input: {
+  announcementId: string;
+  payload: Record<string, unknown>;
+  uid: string;
+  action: string;
+  summary: string;
+  afterStatus: AnnouncementPublicationStatus;
+}): Promise<void> {
+  assertOperationalMutationsAllowed('Announcement');
+  const batch = writeBatch(db());
+  writeAnnouncementTriple(batch, { ...input, beforeStatus: null, existingPrivate: null });
   await batch.commit();
+}
+
+/**
+ * Updates run in a transaction: re-read the live document, reject if `updatedAt` no longer
+ * matches the version the editor loaded, then write announcement + private + audit together.
+ */
+async function commitAnnouncementUpdate(input: {
+  announcementId: string;
+  payload: Record<string, unknown>;
+  uid: string;
+  action: string;
+  summary: string;
+  beforeStatus: AnnouncementPublicationStatus;
+  afterStatus: AnnouncementPublicationStatus;
+  expectedUpdatedAtMs: number;
+}): Promise<void> {
+  assertOperationalMutationsAllowed('Announcement');
+  const announcementRef = doc(db(), ANNOUNCEMENTS, input.announcementId);
+  const privateRef = doc(db(), PRIVATE, input.announcementId);
+
+  await runTransaction(db(), async (tx) => {
+    const announcementSnap = await tx.get(announcementRef);
+    if (!announcementSnap.exists()) throw new Error('Announcement not found');
+    const current = announcementSnap.data() as AnnouncementRecord;
+    if (timestampMillis(current.updatedAt) !== input.expectedUpdatedAtMs) {
+      throw new StaleAnnouncementError();
+    }
+    if (current.status !== input.beforeStatus) {
+      throw new StaleAnnouncementError();
+    }
+
+    const privateSnap = await tx.get(privateRef);
+    const existingPrivate = privateSnap.exists()
+      ? (privateSnap.data() as AnnouncementPrivateRecord)
+      : null;
+
+    writeAnnouncementTriple(tx, {
+      announcementId: input.announcementId,
+      payload: input.payload,
+      uid: input.uid,
+      action: input.action,
+      summary: input.summary,
+      beforeStatus: input.beforeStatus,
+      afterStatus: input.afterStatus,
+      existingPrivate,
+    });
+  });
 }
 
 /** Blank publishAt → server commit time. Blank expiresAt → far-future sentinel. */
@@ -272,12 +345,6 @@ export async function getAnnouncement(id: string): Promise<AnnouncementDoc | nul
   return asDoc(snap.id, snap.data() as AnnouncementRecord);
 }
 
-async function getPrivate(id: string): Promise<AnnouncementPrivateRecord | null> {
-  const snap = await getDoc(doc(db(), PRIVATE, id));
-  if (!snap.exists()) return null;
-  return snap.data() as AnnouncementPrivateRecord;
-}
-
 export async function createAnnouncement(raw: unknown, uid: string): Promise<AnnouncementCommitResult<AnnouncementDoc>> {
   const input = parseAnnouncementInput(raw);
   if (input.status === 'archived') {
@@ -290,11 +357,12 @@ export async function createAnnouncement(raw: unknown, uid: string): Promise<Ann
     { createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
     schedule,
   );
-  await commitAnnouncementMutation({
+  const action = announcementActionForTransition(null, payload.status);
+  await commitAnnouncementCreate({
     announcementId: ref.id,
     payload: { ...payload },
     uid,
-    action: 'create',
+    action,
     summary: `Created “${payload.title}” as ${payload.status}.`,
     afterStatus: payload.status,
   });
@@ -302,14 +370,21 @@ export async function createAnnouncement(raw: unknown, uid: string): Promise<Ann
   return resolveAfterCommit(committed, () => getAnnouncement(ref.id));
 }
 
+/**
+ * @param expectedUpdatedAtMs — `updatedAt` millis from the version the editor loaded.
+ * Stale concurrent edits throw `StaleAnnouncementError` without writing.
+ */
 export async function updateAnnouncement(
   id: string,
   raw: unknown,
   uid: string,
+  expectedUpdatedAtMs: number,
 ): Promise<AnnouncementCommitResult<AnnouncementDoc>> {
   const existing = await getAnnouncement(id);
   if (!existing) throw new Error('Announcement not found');
-  const privateMeta = await getPrivate(id);
+  if (timestampMillis(existing.updatedAt) !== expectedUpdatedAtMs) {
+    throw new StaleAnnouncementError();
+  }
   const input = parseAnnouncementInput(raw);
   const schedule = scheduleFromInput(input);
   const payload = toAnnouncementFirestorePayload(
@@ -317,15 +392,16 @@ export async function updateAnnouncement(
     { createdAt: existing.createdAt, updatedAt: serverTimestamp() },
     schedule,
   );
-  await commitAnnouncementMutation({
+  const action = announcementActionForTransition(existing.status, payload.status);
+  await commitAnnouncementUpdate({
     announcementId: id,
     payload: { ...payload },
     uid,
-    action: 'update',
+    action,
     summary: `Updated “${payload.title}” (${existing.status} → ${payload.status}).`,
     beforeStatus: existing.status,
     afterStatus: payload.status,
-    existingPrivate: privateMeta,
+    expectedUpdatedAtMs,
   });
   const committed = asDoc(id, payload as AnnouncementRecord);
   return resolveAfterCommit(committed, () => getAnnouncement(id));
@@ -335,15 +411,20 @@ export async function updateAnnouncement(
  * Publish, unpublish (→ draft), or archive without editing content.
  * Publishing keeps a future publishAt (scheduled) but moves a past one to the commit time,
  * so a draft saved last week goes live — and sorts — as of now.
+ *
+ * @param expectedUpdatedAtMs — version the editor loaded; stale writes are rejected.
  */
 export async function setAnnouncementStatus(
   id: string,
   status: AnnouncementPublicationStatus,
   uid: string,
+  expectedUpdatedAtMs: number,
 ): Promise<AnnouncementCommitResult<AnnouncementDoc>> {
   const existing = await getAnnouncement(id);
   if (!existing) throw new Error('Announcement not found');
-  const privateMeta = await getPrivate(id);
+  if (timestampMillis(existing.updatedAt) !== expectedUpdatedAtMs) {
+    throw new StaleAnnouncementError();
+  }
   const input = parseAnnouncementInput({
     title: existing.title,
     summary: existing.summary,
@@ -375,8 +456,8 @@ export async function setAnnouncementStatus(
     { createdAt: existing.createdAt, updatedAt: serverTimestamp() },
     { publishAt, expiresAt: existing.expiresAt },
   );
-  const action = status === 'published' ? 'publish' : status === 'archived' ? 'archive' : 'unpublish';
-  await commitAnnouncementMutation({
+  const action = announcementActionForTransition(existing.status, status);
+  await commitAnnouncementUpdate({
     announcementId: id,
     payload: { ...payload },
     uid,
@@ -384,7 +465,7 @@ export async function setAnnouncementStatus(
     summary: `Set “${payload.title}” to ${status}.`,
     beforeStatus: existing.status,
     afterStatus: status,
-    existingPrivate: privateMeta,
+    expectedUpdatedAtMs,
   });
   const committed = asDoc(id, payload as AnnouncementRecord);
   return resolveAfterCommit(committed, () => getAnnouncement(id));

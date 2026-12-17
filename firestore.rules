@@ -868,11 +868,45 @@ service cloud.firestore {
         && getAfter(announcementPrivatePath(announcementId)).data.updatedByUid == request.auth.uid;
     }
 
-    function matchingAnnouncementUpdateAudit(announcementId, auditId, afterStatus) {
+    function announcementCreated(announcementId) {
+      return !exists(announcementPath(announcementId))
+        && existsAfter(announcementPath(announcementId));
+    }
+
+    function announcementMutated(announcementId) {
+      return exists(announcementPath(announcementId))
+        && existsAfter(announcementPath(announcementId))
+        && getAfter(announcementPath(announcementId)).data.updatedAt
+          != get(announcementPath(announcementId)).data.updatedAt;
+    }
+
+    function announcementTransitionAllowed(before, after) {
+      return before == after
+        || (before == 'draft' && after in ['published', 'archived'])
+        || (before == 'published' && after in ['draft', 'archived']);
+    }
+
+    function announcementAuditMatchesTransition(action, before, after) {
+      return (action == 'create'
+          && before == null
+          && after in ['draft', 'published'])
+        || (action == 'update' && before != null && before == after)
+        || (action == 'publish' && before == 'draft' && after == 'published')
+        || (action == 'unpublish' && before == 'published' && after == 'draft')
+        || (action == 'archive' && before in ['draft', 'published'] && after == 'archived');
+    }
+
+    function matchingAnnouncementUpdateAudit(announcementId, auditId, beforeStatus, afterStatus) {
       return newlyCreatedAnnouncementAudit(auditId)
         && getAfter(announcementAuditPath(auditId)).data.announcementId == announcementId
         && getAfter(announcementAuditPath(auditId)).data.byUid == request.auth.uid
-        && getAfter(announcementAuditPath(auditId)).data.afterStatus == afterStatus;
+        && getAfter(announcementAuditPath(auditId)).data.beforeStatus == beforeStatus
+        && getAfter(announcementAuditPath(auditId)).data.afterStatus == afterStatus
+        && announcementAuditMatchesTransition(
+          getAfter(announcementAuditPath(auditId)).data.action,
+          beforeStatus,
+          afterStatus
+        );
     }
 
     function announcementPrivateAuditPointerMoved(announcementId) {
@@ -887,10 +921,13 @@ service cloud.firestore {
     function validAnnouncementUpdate(announcementId, data) {
       return validAnnouncementShape(data)
         && data.createdAt == resource.data.createdAt
+        && announcementTransitionAllowed(resource.data.status, data.status)
+        && announcementMutated(announcementId)
         && announcementPrivateAuditPointerMoved(announcementId)
         && matchingAnnouncementUpdateAudit(
           announcementId,
           getAfter(announcementPrivatePath(announcementId)).data.lastAuditId,
+          resource.data.status,
           data.status
         );
     }
@@ -899,13 +936,20 @@ service cloud.firestore {
       return data.announcementId is string
         && existsAfter(announcementPrivatePath(data.announcementId))
         && getAfter(announcementPrivatePath(data.announcementId)).data.lastAuditId == auditId
-        && existsAfter(announcementPath(data.announcementId))
         && (
           (data.action == 'create'
             && auditId == data.announcementId
-            && getAfter(announcementPrivatePath(data.announcementId)).data.createdByUid == request.auth.uid)
-          || (data.action != 'create'
-            && getAfter(announcementPath(data.announcementId)).data.status == data.afterStatus)
+            && data.beforeStatus == null
+            && data.afterStatus in ['draft', 'published']
+            && announcementCreated(data.announcementId)
+            && getAfter(announcementPrivatePath(data.announcementId)).data.createdByUid == request.auth.uid
+            && getAfter(announcementPath(data.announcementId)).data.status == data.afterStatus
+            && announcementAuditMatchesTransition('create', null, data.afterStatus))
+          || (data.action in ['update', 'publish', 'unpublish', 'archive']
+            && announcementMutated(data.announcementId)
+            && get(announcementPath(data.announcementId)).data.status == data.beforeStatus
+            && getAfter(announcementPath(data.announcementId)).data.status == data.afterStatus
+            && announcementAuditMatchesTransition(data.action, data.beforeStatus, data.afterStatus))
         );
     }
 
@@ -914,7 +958,7 @@ service cloud.firestore {
           'announcementId', 'action', 'at', 'byUid', 'summary', 'beforeStatus', 'afterStatus'
         ])
         && data.announcementId is string
-        && data.action is string
+        && data.action in ['create', 'update', 'publish', 'unpublish', 'archive']
         && data.at is timestamp
         && data.byUid == request.auth.uid
         && data.summary is string
@@ -956,6 +1000,7 @@ service cloud.firestore {
         && request.resource.data.lastAuditId == announcementId
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
+        && announcementCreated(announcementId)
         && matchingAnnouncementCreateAudit(announcementId);
 
       allow update: if isAnnouncementManager()
@@ -969,10 +1014,11 @@ service cloud.firestore {
         && request.resource.data.lastAuditId != resource.data.lastAuditId
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time
-        && existsAfter(announcementPath(announcementId))
+        && announcementMutated(announcementId)
         && matchingAnnouncementUpdateAudit(
           announcementId,
           request.resource.data.lastAuditId,
+          get(announcementPath(announcementId)).data.status,
           getAfter(announcementPath(announcementId)).data.status
         );
 

@@ -27,6 +27,7 @@ import {
 import {
   createAnnouncement,
   getAnnouncement,
+  isStaleAnnouncementError,
   listAnnouncementAuditsPage,
   listManagedAnnouncementsPage,
   setAnnouncementStatus,
@@ -442,34 +443,24 @@ export function initAdminAnnouncementsPage() {
     };
 
     const reportFailure = (error: unknown) => {
+      if (isStaleAnnouncementError(error)) {
+        staleEditor.markStale();
+        setStatus(STALE_MESSAGE, true);
+        notify(STALE_MESSAGE, 'error');
+        return;
+      }
       if (error instanceof ZodError) formUi.showFieldErrors(fieldErrorsFromZod(error));
       else formUi.showFailure(error);
       setStatus(humanizeError(error), true);
       notify(humanizeError(error), 'error');
     };
 
-    /** Re-read the record and compare updatedAt before any write against an existing announcement. */
-    const ensureFresh = async (): Promise<boolean> => {
-      if (!state.selectedId) return true;
-      if (staleEditor.needsReconcile) {
-        setStatus(STALE_MESSAGE, true);
-        notify(STALE_MESSAGE, 'error');
-        return false;
-      }
-      const latest = await readAnnouncement(state.selectedId);
-      if (!latest) {
-        staleEditor.markStale();
-        setStatus('This announcement no longer exists. Refresh the list.', true);
-        notify('This announcement no longer exists.', 'error');
-        return false;
-      }
-      if (timestampMillis(latest.updatedAt) !== state.loadedUpdatedAt) {
-        staleEditor.markStale();
-        setStatus(STALE_MESSAGE, true);
-        notify(STALE_MESSAGE, 'error');
-        return false;
-      }
-      return true;
+    /** Block writes only when the UI already knows the loaded version is stale. */
+    const ensureNotMarkedStale = (): boolean => {
+      if (!staleEditor.needsReconcile) return true;
+      setStatus(STALE_MESSAGE, true);
+      notify(STALE_MESSAGE, 'error');
+      return false;
     };
 
     const select = async (requestedId: string) => {
@@ -580,9 +571,9 @@ export function initAdminAnnouncementsPage() {
           }
         }
         try {
-          if (!(await ensureFresh())) return;
+          if (!ensureNotMarkedStale()) return;
           const result = state.selectedId
-            ? await updateAnnouncement(state.selectedId, checked.data, uid)
+            ? await updateAnnouncement(state.selectedId, checked.data, uid, state.loadedUpdatedAt)
             : await createAnnouncement(checked.data, uid);
           await applyCommit(
             result,
@@ -648,9 +639,9 @@ export function initAdminAnnouncementsPage() {
       if (!window.confirm(`Publish “${checked.data.title}”? ${when}`)) return;
       await publishAction.run(async () => {
         try {
-          if (!(await ensureFresh())) return;
+          if (!ensureNotMarkedStale()) return;
           const result = state.selectedId
-            ? await updateAnnouncement(state.selectedId, checked.data, uid)
+            ? await updateAnnouncement(state.selectedId, checked.data, uid, state.loadedUpdatedAt)
             : await createAnnouncement(checked.data, uid);
           const visibility = announcementVisibilityLabels[announcementVisibility(result.value)];
           await applyCommit(result, `Published “${result.value.title}” (${visibility}).`);
@@ -680,8 +671,13 @@ export function initAdminAnnouncementsPage() {
         if (!window.confirm(`${verb[0]!.toUpperCase()}${verb.slice(1)} “${title}”? ${consequence}${dirtyNote}`)) return;
         await action.run(async () => {
           try {
-            if (!(await ensureFresh())) return;
-            const result = await setAnnouncementStatus(state.selectedId!, next, uid);
+            if (!ensureNotMarkedStale()) return;
+            const result = await setAnnouncementStatus(
+              state.selectedId!,
+              next,
+              uid,
+              state.loadedUpdatedAt,
+            );
             await applyCommit(result, `${past} “${result.value.title}”.`);
           } catch (error) {
             reportFailure(error);

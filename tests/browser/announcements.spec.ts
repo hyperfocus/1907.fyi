@@ -317,6 +317,73 @@ test.describe('operational announcements', () => {
     await visitor.context().close();
   });
 
+  test('rejects a stale concurrent edit without clearing unsaved form values', async ({ page }) => {
+    const stamp = Date.now();
+    const title = `Stale race notice ${stamp}`;
+    const localEdit = `Stale race notice ${stamp} (local unsaved)`;
+    await signInWithRole(page, `admin-stale-${stamp}@example.com`, 'Admin Stale', 'administrator');
+    await openAdminAnnouncements(page);
+
+    await page.fill('#an-title', title);
+    await page.fill('#an-summary', 'Concurrent update protection.');
+    await page.fill('#an-body', 'Body text.');
+    await page.locator('#an-save').click();
+    await expect(page.locator('#announcement-admin-status')).toContainText('Saved draft', { timeout: 15_000 });
+
+    const id = await page.inputValue('#an-id');
+    expect(id).toBeTruthy();
+    await page.fill('#an-title', localEdit);
+
+    await page.evaluate(async (announcementId) => {
+      const api = window.__1907TestAuth;
+      const uid = api?.getAuthSession().user?.uid;
+      if (!api?.getAnnouncement || !api.updateAnnouncement || !uid) {
+        throw new Error('announcement update hooks missing');
+      }
+      const current = await api.getAnnouncement(announcementId);
+      if (!current) throw new Error('announcement missing before concurrent write');
+      const updatedAt = current.updatedAt as { toMillis?: () => number } | number | null;
+      const updatedAtMs =
+        updatedAt && typeof updatedAt === 'object' && typeof updatedAt.toMillis === 'function'
+          ? updatedAt.toMillis()
+          : Number(updatedAt);
+      await api.updateAnnouncement(
+        announcementId,
+        {
+          title: `${current.title} (other admin)`,
+          summary: current.summary,
+          body: current.body,
+          category: current.category,
+          origin: current.origin,
+          status: current.status,
+          pinned: current.pinned,
+          publishAt: null,
+          expiresAt: null,
+          sourceUrl: current.sourceUrl ?? null,
+          sourceType: current.sourceType ?? null,
+          verificationStatus: current.verificationStatus,
+          verifiedDate: current.verifiedDate ?? null,
+        },
+        uid,
+        updatedAtMs,
+      );
+    }, id);
+
+    await page.locator('#an-save').click();
+    await expect(page.locator('#announcement-admin-status')).toContainText(
+      'changed since you opened it',
+      { timeout: 15_000 },
+    );
+    await expect(page.locator('#an-title')).toHaveValue(localEdit);
+
+    const stored = await page.evaluate(async (announcementId) => {
+      const api = window.__1907TestAuth;
+      if (!api?.getAnnouncement) throw new Error('getAnnouncement hook missing');
+      return api.getAnnouncement(announcementId);
+    }, id);
+    expect(stored?.title).toBe(`${title} (other admin)`);
+  });
+
   test('keeps the committed draft when the post-commit list refresh fails', async ({ page }) => {
     const stamp = Date.now();
     const title = `Refresh failure notice ${stamp}`;
