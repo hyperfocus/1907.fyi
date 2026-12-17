@@ -69,7 +69,7 @@ export const sectionMeta: Record<
   learning: {
     href: '/learn/',
     label: 'Learning Center',
-    lede: 'Orientation and reference material for members. Pages that depend on official rules stay unpublished until those rules are checked.',
+    lede: 'Orientation and reference material for members, including a New Member Orientation guide. Pages that still depend on unchecked official rules stay unpublished.',
   },
   meetings: {
     href: '/meetings/',
@@ -101,8 +101,8 @@ export const learningTopics: Topic[] = [
   },
   {
     slug: 'new-member-orientation',
-    title: 'New member orientation',
-    summary: 'A guided introduction for members who are just getting started.',
+    title: 'New Member Orientation',
+    summary: 'A welcoming guide to the Moose mission, lodge life, and practical first steps for new and longtime members.',
   },
   {
     slug: 'membership-rights-and-responsibilities',

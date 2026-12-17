@@ -35,7 +35,7 @@ Verified educational and governance Markdown stays source-controlled forever. Op
 ## Authentication, roles, and `/admin`
 
 - **Public access.** Educational pages and published calendar events remain readable while signed out.
-- **Firebase Authentication.** Google sign-in with `browserLocalPersistence`. Sign-in unlocks `/admin` and write actions. It is not lodge membership verification and must not copy membership rolls.
+- **Firebase Authentication.** Google sign-in with `browserLocalPersistence`. Sign-in unlocks `/admin` and write actions. It is not lodge membership verification and must not copy membership rolls. Client session startup in `src/lib/firebase/session.ts` uses a bootstrap epoch so `retryAuthInitialization()` invalidates in-flight startup work; a superseded attempt must not emit session state or register another `onAuthStateChanged` listener after a retry.
 - **Profiles.** `users/{uid}` documents hold `uid`, `email`, `displayName`, `photoURL`, `role`, `createdAt`, and `updatedAt`. First sign-in creates `role: "member"` only.
 - **Roles.** Map through `src/lib/access.ts`: registered user → `member`, organizer → `volunteer-organizer`, editor → `event-publisher`, administrator → `administrator`. UI asks permission helpers; Firestore rules enforce the same boundaries.
 - **Bootstrap.** `scripts/bootstrap-admin.mjs` promotes an existing profile to administrator using Application Default Credentials or the Auth/Firestore emulators. There is no self-service elevation in the browser.
