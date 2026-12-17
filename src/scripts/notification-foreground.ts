@@ -3,7 +3,11 @@ import {
   resetMessagingClient,
   subscribeForegroundMessages,
 } from '../lib/firebase/messaging';
-import { payloadMatchesPushDeliveryAuth } from '../lib/firebase/push-delivery-auth';
+import {
+  discardPushDeliveryAuthMemory,
+  payloadMatchesPushDeliveryAuth,
+  refreshPushDeliveryAuthFromDurable,
+} from '../lib/firebase/push-delivery-auth';
 import { subscribeToAuthSession, type AuthSession } from '../lib/firebase/session';
 import { notify } from '../lib/ui/notify';
 
@@ -31,6 +35,11 @@ export function initNotificationForeground(): void {
     const uid = session.user?.uid ?? null;
 
     clearPrivateUi();
+    // Auth transition: drop stale memory so a delayed message cannot use another
+    // tab's prior enrollment. Re-read durable store; do not clear IndexedDB here.
+    discardPushDeliveryAuthMemory();
+    void refreshPushDeliveryAuthFromDurable();
+
     if (!uid) return;
 
     actorUid = uid;
@@ -43,7 +52,7 @@ export function initNotificationForeground(): void {
         // Drop messages that arrive after logout or account replacement.
         if (expected !== authGeneration || actorUid !== uid) return;
         if (!actorUid) return;
-        // Recipient-bound: suppress missing/mismatched opaque delivery authorization.
+        // Always re-validates against durable IndexedDB (cross-tab safe).
         if (!(await payloadMatchesPushDeliveryAuth(deliveryAuth))) return;
         if (expected !== authGeneration || actorUid !== uid) return;
         notify(body ? `${title}: ${body}` : title);

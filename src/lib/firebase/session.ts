@@ -239,6 +239,16 @@ async function bootstrapAuthListener(epoch: number): Promise<void> {
     const previousPushUid = pushDeviceUid;
     if (!user) {
       pushDeviceUid = null;
+      // Cross-tab / external sign-out: drop the stale memory mirror and re-read
+      // durable auth. Do not clear IndexedDB here — another tab may already hold
+      // a newer enrollment.
+      void import('./push-delivery-auth')
+        .then(({ discardPushDeliveryAuthMemory, refreshPushDeliveryAuthFromDurable }) => {
+          if (generation !== authGeneration) return;
+          discardPushDeliveryAuthMemory();
+          return refreshPushDeliveryAuthFromDurable();
+        })
+        .catch(() => undefined);
       emit({
         user: null,
         profile: null,
@@ -258,6 +268,13 @@ async function bootstrapAuthListener(epoch: number): Promise<void> {
           // Do not await network cleanup on account switch; UI must clear immediately.
           beginDetachCurrentDeviceFromAccount(previousPushUid);
         }
+      })
+      .catch(() => undefined);
+    // Account present: resync delivery auth from durable store (may be empty until enroll).
+    void import('./push-delivery-auth')
+      .then(({ refreshPushDeliveryAuthFromDurable }) => {
+        if (generation !== authGeneration) return;
+        return refreshPushDeliveryAuthFromDurable();
       })
       .catch(() => undefined);
     pushDeviceUid = user.uid;

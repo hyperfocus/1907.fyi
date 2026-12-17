@@ -2,6 +2,8 @@
 
 const PENDING_DETACH_KEY = '1907.fyi:pending-push-detach';
 const TOKEN_OWNER_KEY = '1907.fyi:push-token-owner';
+/** Prior-token exclusion retained after cleanup until a distinct replacement enrolls. */
+const EXCLUDED_TOKEN_KEY = '1907.fyi:excluded-push-token';
 
 /** In-memory fallback when localStorage is unavailable (SSR / unit tests). */
 const memoryStore = new Map<string, string>();
@@ -40,6 +42,14 @@ export type PendingPushDetach = {
 export type PushTokenOwner = {
   uid: string;
   tokenFingerprint: string;
+};
+
+/** Fingerprint (and optional token) that must not be re-associated until rotated. */
+export type ExcludedPushToken = {
+  uid: string;
+  tokenFingerprint: string;
+  token: string | null;
+  at: number;
 };
 
 function storageGet(key: string): string | null {
@@ -106,6 +116,36 @@ export function readPendingPushDetach(): PendingPushDetach | null {
 
 export function clearPendingPushDetach(): void {
   clearKey(PENDING_DETACH_KEY);
+}
+
+/**
+ * Persist a prior-token exclusion independent of pending cleanup completion.
+ * Survives revoke/flush clearing the pending detach record.
+ */
+export function rememberExcludedPushToken(entry: ExcludedPushToken): void {
+  if (!entry.tokenFingerprint) return;
+  writeJson(EXCLUDED_TOKEN_KEY, entry satisfies ExcludedPushToken);
+}
+
+export function readExcludedPushToken(): ExcludedPushToken | null {
+  const raw = readJson<ExcludedPushToken>(EXCLUDED_TOKEN_KEY);
+  if (!raw || typeof raw.uid !== 'string' || typeof raw.tokenFingerprint !== 'string') return null;
+  return raw;
+}
+
+export function clearExcludedPushToken(): void {
+  clearKey(EXCLUDED_TOKEN_KEY);
+}
+
+/** Copy fingerprint exclusion out of a pending detach before clearing cleanup state. */
+export function preserveExclusionFromPending(pending: PendingPushDetach | null | undefined): void {
+  if (!pending?.uid || !pending.tokenFingerprint) return;
+  rememberExcludedPushToken({
+    uid: pending.uid,
+    tokenFingerprint: pending.tokenFingerprint,
+    token: pending.token,
+    at: Date.now(),
+  });
 }
 
 export function rememberPushTokenOwner(uid: string, tokenFingerprint: string): void {

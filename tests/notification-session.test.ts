@@ -29,10 +29,12 @@ import {
   rememberPushTokenOwnerIfCurrent,
 } from '../src/lib/firebase/notification-session';
 import {
+  clearExcludedPushToken,
   clearPendingPushDetach,
   clearPushTokenOwner,
   currentOwnerMutationGeneration,
   nextOwnerMutationGeneration,
+  readExcludedPushToken,
   readPendingPushDetach,
   readPushTokenOwner,
   rememberPendingPushDetach,
@@ -44,6 +46,7 @@ import { removeNotificationDeviceByToken } from '../src/lib/firebase/notificatio
 
 afterEach(() => {
   clearPendingPushDetach();
+  clearExcludedPushToken();
   clearPushTokenOwner();
   resetOwnerMutationGenerationForTests();
   vi.clearAllMocks();
@@ -178,12 +181,18 @@ describe('notification session isolation', () => {
   it('nested detach during prepare does not invalidate a legitimate enrollment', async () => {
     rememberPushTokenOwner('uid-a', 'fp-token-a'.padEnd(64, '0'));
     vi.mocked(revokeFcmRegistrationToken).mockResolvedValue(true);
-    vi.mocked(getFcmRegistrationToken).mockResolvedValue('token-b');
+    // Detach cleanup may still observe A's token; enrollment must receive a distinct one.
+    let calls = 0;
+    vi.mocked(getFcmRegistrationToken).mockImplementation(async () => {
+      calls += 1;
+      return calls === 1 ? 'token-a' : 'token-b';
+    });
 
     const token = await prepareSharedDeviceTokenForAccount('uid-b');
 
     expect(token).toBe('token-b');
     expect(readPushTokenOwner()?.uid).toBe('uid-b');
+    expect(readExcludedPushToken()).toBeNull();
   });
 
   it('rememberPushTokenOwnerIfCurrent rejects stale generations', () => {
@@ -195,5 +204,47 @@ describe('notification session isolation', () => {
     const current = currentOwnerMutationGeneration();
     expect(rememberPushTokenOwnerIfCurrent('uid-y', 'fp'.repeat(32), current)).toBe(true);
     expect(readPushTokenOwner()?.uid).toBe('uid-y');
+  });
+
+  it('fingerprint-only pending: flush after revoke keeps exclusion so B cannot re-enroll the same token', async () => {
+    // Pending A captured fingerprint only (token still null — logout before getToken).
+    rememberPendingPushDetach({
+      uid: 'uid-a',
+      token: null,
+      tokenFingerprint: 'fp-token-a'.padEnd(64, '0'),
+      at: Date.now(),
+    });
+    vi.mocked(revokeFcmRegistrationToken).mockResolvedValue(true);
+    vi.mocked(getFcmRegistrationToken).mockResolvedValue('token-a');
+
+    await flushPendingPushDetach();
+
+    // Cleanup may clear the pending record after successful revoke…
+    expect(readPendingPushDetach()).toBeNull();
+    // …but fingerprint exclusion must remain for enrollment retries / reloads.
+    expect(readExcludedPushToken()?.tokenFingerprint).toBe('fp-token-a'.padEnd(64, '0'));
+
+    expect(await prepareSharedDeviceTokenForAccount('uid-b')).toBeNull();
+    expect(await prepareSharedDeviceTokenForAccount('uid-b')).toBeNull();
+    expect(readPushTokenOwner()?.uid).not.toBe('uid-b');
+    expect(readExcludedPushToken()?.tokenFingerprint).toBe('fp-token-a'.padEnd(64, '0'));
+  });
+
+  it('fingerprint-only exclusion clears only after a distinct replacement enrolls', async () => {
+    rememberPendingPushDetach({
+      uid: 'uid-a',
+      token: null,
+      tokenFingerprint: 'fp-token-a'.padEnd(64, '0'),
+      at: Date.now(),
+    });
+    vi.mocked(revokeFcmRegistrationToken).mockResolvedValue(true);
+    await flushPendingPushDetach();
+    expect(readExcludedPushToken()?.tokenFingerprint).toBe('fp-token-a'.padEnd(64, '0'));
+
+    vi.mocked(getFcmRegistrationToken).mockResolvedValue('token-b');
+    const token = await prepareSharedDeviceTokenForAccount('uid-b');
+    expect(token).toBe('token-b');
+    expect(readExcludedPushToken()).toBeNull();
+    expect(readPendingPushDetach()).toBeNull();
   });
 });

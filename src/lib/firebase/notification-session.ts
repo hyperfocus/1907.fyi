@@ -7,10 +7,13 @@ import {
 import { removeNotificationDeviceByToken } from './notification-devices';
 import { invalidatePushDeliveryAuth } from './push-delivery-auth';
 import {
+  clearExcludedPushToken,
   clearPendingPushDetach,
   clearPushTokenOwner,
   nextOwnerMutationGeneration,
   ownerMutationStillCurrent,
+  preserveExclusionFromPending,
+  readExcludedPushToken,
   readPendingPushDetach,
   readPushTokenOwner,
   rememberPendingPushDetach,
@@ -42,14 +45,17 @@ function capturePendingDetachSync(uid: string | null): PendingPushDetach | null 
     at: Date.now(),
   };
   rememberPendingPushDetach(entry);
+  // Fingerprint exclusion must survive cleanup that clears the pending record.
+  preserveExclusionFromPending(entry);
   return entry;
 }
 
 /**
  * Completes a detach that failed while offline or mid-sign-out.
  * Never revokes the current browser token when a different account now owns it.
- * Only clears pending cleanup after successful revoke (when a token was known)
- * or after successful Firestore delete when revoke is not required.
+ * Cleanup completion is separate from prior-token exclusion: successful revoke
+ * may clear the pending record, but fingerprint exclusions remain until a
+ * distinct replacement token is enrolled.
  */
 export async function flushPendingPushDetach(): Promise<void> {
   const pending = readPendingPushDetach();
@@ -63,6 +69,7 @@ export async function flushPendingPushDetach(): Promise<void> {
     if (pending.token && operationalMutationsAllowed()) {
       try {
         await removeNotificationDeviceByToken(pending.uid, pending.token);
+        preserveExclusionFromPending(pending);
         clearPendingPushDetach();
       } catch {
         // Keep pending.
@@ -77,6 +84,8 @@ export async function flushPendingPushDetach(): Promise<void> {
       // Keep pending; do not clear owner markers or associate with another user.
       return;
     }
+    // Revoke reported success — keep fingerprint exclusion even if pending is cleared.
+    preserveExclusionFromPending(pending);
   }
 
   if (!operationalMutationsAllowed()) return;
@@ -85,6 +94,7 @@ export async function flushPendingPushDetach(): Promise<void> {
     if (pending.token) {
       await removeNotificationDeviceByToken(pending.uid, pending.token);
     }
+    preserveExclusionFromPending(pending);
     clearPendingPushDetach();
     const owner = readPushTokenOwner();
     if (owner?.uid === pending.uid) clearPushTokenOwner();
@@ -116,12 +126,14 @@ export function beginDetachCurrentDeviceFromAccount(uid: string | null | undefin
       if (token && pending) {
         const tokenFingerprint = await fingerprintToken(token);
         if (!ownerMutationStillCurrent(mutationGen)) return;
-        rememberPendingPushDetach({
+        const nextPending = {
           ...pending,
           token,
           tokenFingerprint,
           at: Date.now(),
-        });
+        };
+        rememberPendingPushDetach(nextPending);
+        preserveExclusionFromPending(nextPending);
       }
     } catch {
       // Use sync-captured pending state.
@@ -143,8 +155,10 @@ export function beginDetachCurrentDeviceFromAccount(uid: string | null | undefin
     if (!ownerMutationStillCurrent(mutationGen)) return;
 
     resetMessagingClient();
-    // Only clear pending when revoke succeeded (token can no longer receive).
+    // Cleanup may finish after revoke, but fingerprint exclusion stays until
+    // prepare confirms a distinct replacement token.
     if (revoked) {
+      preserveExclusionFromPending(readPendingPushDetach());
       clearPendingPushDetach();
     }
   })();
@@ -185,10 +199,14 @@ export function rememberPushTokenOwnerIfCurrent(
 export async function prepareSharedDeviceTokenForAccount(nextUid: string): Promise<string | null> {
   const previous = readPushTokenOwner();
   const pending = readPendingPushDetach();
+  const excluded = readExcludedPushToken();
   const priorFingerprint =
     (previous && previous.uid !== nextUid ? previous.tokenFingerprint : null) ||
-    (pending && pending.uid !== nextUid ? pending.tokenFingerprint : null);
-  const priorToken = pending && pending.uid !== nextUid ? pending.token : null;
+    (pending && pending.uid !== nextUid ? pending.tokenFingerprint : null) ||
+    excluded?.tokenFingerprint ||
+    null;
+  const priorToken =
+    (pending && pending.uid !== nextUid ? pending.token : null) || excluded?.token || null;
 
   if (previous && previous.uid !== nextUid) {
     await detachCurrentDeviceFromAccount(previous.uid);
@@ -205,9 +223,11 @@ export async function prepareSharedDeviceTokenForAccount(nextUid: string): Promi
 
   const pendingAfter = readPendingPushDetach();
   const previousAfter = readPushTokenOwner();
+  const excludedAfter = readExcludedPushToken();
   const unresolvedOther =
     Boolean(pendingAfter && pendingAfter.uid !== nextUid) ||
-    Boolean(previousAfter && previousAfter.uid !== nextUid);
+    Boolean(previousAfter && previousAfter.uid !== nextUid) ||
+    Boolean(excludedAfter && excludedAfter.uid !== nextUid);
 
   if (unresolvedOther) {
     // Fail closed: require a successful revoke so the prior token cannot keep receiving.
@@ -216,8 +236,8 @@ export async function prepareSharedDeviceTokenForAccount(nextUid: string): Promi
     if (!revoked) {
       return null;
     }
-    // Keep pending detach (prior-token exclusion) until a distinct replacement is confirmed.
-    // Orphaned device docs for the old uid are cleaned when that account signs in again.
+    // Keep pending/exclusion until a distinct replacement is confirmed.
+    if (pendingAfter) preserveExclusionFromPending(pendingAfter);
     if (previousAfter && previousAfter.uid !== nextUid) {
       clearPushTokenOwner();
     }
@@ -239,18 +259,28 @@ export async function prepareSharedDeviceTokenForAccount(nextUid: string): Promi
   if (!ownerMutationStillCurrent(mutationGen)) return null;
 
   // Verified distinct token: refuse if FCM handed back the unresolved prior token.
-  // Pending exclusion remains so a later enrollment attempt still fails closed.
+  // Exclusion remains so a later enrollment attempt still fails closed.
   if (priorToken && token === priorToken) return null;
 
   const tokenFingerprint = await fingerprintToken(token);
   if (!ownerMutationStillCurrent(mutationGen)) return null;
   if (priorFingerprint && tokenFingerprint === priorFingerprint) return null;
 
+  // Also refuse against any still-stored exclusion (covers fingerprint-only pending).
+  const stillExcluded = readExcludedPushToken();
+  if (stillExcluded?.tokenFingerprint && stillExcluded.tokenFingerprint === tokenFingerprint) {
+    return null;
+  }
+  if (stillExcluded?.token && stillExcluded.token === token) {
+    return null;
+  }
+
   if (!rememberPushTokenOwnerIfCurrent(nextUid, tokenFingerprint, mutationGen)) {
     return null;
   }
 
-  // Distinct replacement confirmed — now clear owed pending cleanup for enrollment.
+  // Distinct replacement confirmed — clear cleanup and exclusion.
   clearPendingPushDetach();
+  clearExcludedPushToken();
   return token;
 }

@@ -11,6 +11,11 @@ export const PUSH_DELIVERY_AUTH_LENGTH = 64;
 
 /** In-memory mirror for the page process (SW has its own). */
 let memoryAuth: string | null | undefined;
+/**
+ * Fallback when IndexedDB is unavailable (SSR / unit tests). Also updated
+ * alongside IndexedDB writes so durable reads stay coherent in one process.
+ */
+let durableFallback: string | null = null;
 
 export function createPushDeliveryAuth(): string {
   const bytes = new Uint8Array(PUSH_DELIVERY_AUTH_LENGTH / 2);
@@ -41,36 +46,56 @@ function openDb(): Promise<IDBDatabase | null> {
   });
 }
 
-export async function readPushDeliveryAuth(): Promise<string | null> {
-  if (memoryAuth !== undefined) return memoryAuth;
+async function readDurablePushDeliveryAuth(): Promise<string | null> {
   const db = await openDb();
-  if (!db) {
-    memoryAuth = null;
-    return null;
-  }
+  if (!db) return durableFallback;
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(PUSH_DELIVERY_AUTH_STORE, 'readonly');
       const request = tx.objectStore(PUSH_DELIVERY_AUTH_STORE).get(PUSH_DELIVERY_AUTH_KEY);
       request.onsuccess = () => {
         const value = isValidPushDeliveryAuth(request.result) ? request.result : null;
-        memoryAuth = value;
+        durableFallback = value;
         resolve(value);
       };
-      request.onerror = () => {
-        memoryAuth = null;
-        resolve(null);
-      };
+      request.onerror = () => resolve(durableFallback);
     } catch {
-      memoryAuth = null;
-      resolve(null);
+      resolve(durableFallback);
     }
   });
+}
+
+/**
+ * Drop the in-memory mirror so the next read consults IndexedDB.
+ * Does not write or clear durable storage — safe on cross-tab auth transitions
+ * where another tab may already hold a newer enrollment.
+ */
+export function discardPushDeliveryAuthMemory(): void {
+  memoryAuth = undefined;
+}
+
+/**
+ * Re-read durable authorization into the memory mirror.
+ * Use after observing an external sign-out or account change.
+ */
+export async function refreshPushDeliveryAuthFromDurable(): Promise<string | null> {
+  memoryAuth = undefined;
+  const value = await readDurablePushDeliveryAuth();
+  memoryAuth = value;
+  return value;
+}
+
+export async function readPushDeliveryAuth(): Promise<string | null> {
+  if (memoryAuth !== undefined) return memoryAuth;
+  const value = await readDurablePushDeliveryAuth();
+  memoryAuth = value;
+  return value;
 }
 
 export async function writePushDeliveryAuth(value: string): Promise<void> {
   if (!isValidPushDeliveryAuth(value)) return;
   memoryAuth = value;
+  durableFallback = value;
   notifyServiceWorkerDeliveryAuth(value);
   const db = await openDb();
   if (!db) return;
@@ -89,9 +114,11 @@ export async function writePushDeliveryAuth(value: string): Promise<void> {
 /**
  * Invalidate local delivery authorization immediately — does not wait on network.
  * Clears memory first so concurrent foreground handlers suppress, then IndexedDB + SW.
+ * Only call from the tab that owns logout/detach — not from observers of external sign-out.
  */
 export function invalidatePushDeliveryAuth(): Promise<void> {
   memoryAuth = null;
+  durableFallback = null;
   notifyServiceWorkerDeliveryAuth(null);
   return clearPushDeliveryAuthIdb();
 }
@@ -127,12 +154,27 @@ function notifyServiceWorkerDeliveryAuth(value: string | null): void {
 /** Test helper: reset in-memory mirror between cases. */
 export function resetPushDeliveryAuthMemoryForTests(): void {
   memoryAuth = undefined;
+  durableFallback = null;
 }
 
-export async function payloadMatchesPushDeliveryAuth(
-  payloadAuth: unknown,
-): Promise<boolean> {
+/** Test helper: seed only the in-memory mirror (simulates a stale cross-tab cache). */
+export function setPushDeliveryAuthMemoryForTests(value: string | null | undefined): void {
+  memoryAuth = value;
+}
+
+/** Test helper: clear durable store without touching memory (other-tab logout). */
+export async function clearDurablePushDeliveryAuthForTests(): Promise<void> {
+  durableFallback = null;
+  await clearPushDeliveryAuthIdb();
+}
+
+/**
+ * Validate payload auth against current durable authorization.
+ * Always re-reads IndexedDB so a stale in-memory value from before another tab
+ * signed out cannot authorize display.
+ */
+export async function payloadMatchesPushDeliveryAuth(payloadAuth: unknown): Promise<boolean> {
   if (!isValidPushDeliveryAuth(payloadAuth)) return false;
-  const local = await readPushDeliveryAuth();
+  const local = await refreshPushDeliveryAuthFromDurable();
   return Boolean(local && local === payloadAuth);
 }

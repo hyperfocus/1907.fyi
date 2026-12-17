@@ -16,6 +16,7 @@ type SwTestApi = {
   firebaseScriptsLoaded: boolean;
   deliveryAuthMemory: string | null | undefined;
   setDeliveryAuthMemory: (value: string | null | undefined) => void;
+  seedStaleDeliveryAuthMemory: (value: string | null) => void;
   resetDedupe: () => void;
   resetMessagingState: () => void;
 };
@@ -204,10 +205,13 @@ describe('service worker messaging behavior', () => {
     });
     enrollDeliveryAuth();
     const first = dispatchPush(fcmPayload());
-    await Promise.resolve();
-    await Promise.resolve();
+    // Display must win the race against deferred Messaging init (auth check is async).
+    for (let spin = 0; spin < 30 && notifications.length === 0; spin += 1) {
+      await Promise.resolve();
+    }
     expect(notifications).toHaveLength(1);
     expect(notifications[0]?.title).toBe('Reminder');
+    expect(api.messagingInitialized).toBe(false);
 
     resolveDeferredConfig(VALID_CONFIG);
     await first;
@@ -231,6 +235,16 @@ describe('service worker messaging behavior', () => {
     dispatchMessage({ type: '1907:CLEAR_DELIVERY_AUTH' });
     await dispatchPush(fcmPayload({ deliveryKey: 'after-logout', title: 'For account A' }));
     expect(notifications).toHaveLength(1);
+  });
+
+  it('suppresses push when durable auth was cleared even if memory still holds the old value', async () => {
+    const { api, notifications, dispatchPush } = loadWorkerHarness({
+      fetchConfig: VALID_CONFIG,
+    });
+    // Another tab cleared IndexedDB; this worker still has a stale memory mirror.
+    api.seedStaleDeliveryAuthMemory(DELIVERY_AUTH);
+    await dispatchPush(fcmPayload({ deliveryKey: 'stale-memory', title: 'Should not show' }));
+    expect(notifications).toHaveLength(0);
   });
 
   it('suppresses push with missing or mismatched deliveryAuth', async () => {

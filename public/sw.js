@@ -50,6 +50,8 @@ const DELIVERY_AUTH_STORE = 'delivery';
 const DELIVERY_AUTH_KEY = 'auth';
 /** undefined = not loaded; null = cleared/unauthorized; string = enrolled opaque auth. */
 let deliveryAuthMemory = undefined;
+/** Durable fallback when IndexedDB is unavailable (unit harness). */
+let deliveryAuthDurableFallback = null;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -77,10 +79,12 @@ self.addEventListener('message', (event) => {
   }
   if (event.data?.type === '1907:CLEAR_DELIVERY_AUTH') {
     deliveryAuthMemory = null;
+    deliveryAuthDurableFallback = null;
     event.waitUntil?.(clearDeliveryAuthIdb());
   }
   if (event.data?.type === '1907:SET_DELIVERY_AUTH' && typeof event.data.deliveryAuth === 'string') {
     deliveryAuthMemory = event.data.deliveryAuth;
+    deliveryAuthDurableFallback = event.data.deliveryAuth;
     event.waitUntil?.(writeDeliveryAuthIdb(event.data.deliveryAuth));
   }
 });
@@ -256,35 +260,35 @@ function openDeliveryAuthDb() {
   });
 }
 
-async function readLocalDeliveryAuth() {
-  if (deliveryAuthMemory !== undefined) return deliveryAuthMemory;
+async function readDurableDeliveryAuth() {
   const db = await openDeliveryAuthDb();
-  if (!db) {
-    deliveryAuthMemory = null;
-    return null;
-  }
+  if (!db) return deliveryAuthDurableFallback;
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(DELIVERY_AUTH_STORE, 'readonly');
       const request = tx.objectStore(DELIVERY_AUTH_STORE).get(DELIVERY_AUTH_KEY);
       request.onsuccess = () => {
         const value = isValidDeliveryAuth(request.result) ? request.result : null;
-        deliveryAuthMemory = value;
+        deliveryAuthDurableFallback = value;
         resolve(value);
       };
-      request.onerror = () => {
-        deliveryAuthMemory = null;
-        resolve(null);
-      };
+      request.onerror = () => resolve(deliveryAuthDurableFallback);
     } catch {
-      deliveryAuthMemory = null;
-      resolve(null);
+      resolve(deliveryAuthDurableFallback);
     }
   });
 }
 
+async function readLocalDeliveryAuth() {
+  if (deliveryAuthMemory !== undefined) return deliveryAuthMemory;
+  const value = await readDurableDeliveryAuth();
+  deliveryAuthMemory = value;
+  return value;
+}
+
 async function writeDeliveryAuthIdb(value) {
   if (!isValidDeliveryAuth(value)) return;
+  deliveryAuthDurableFallback = value;
   const db = await openDeliveryAuthDb();
   if (!db) return;
   await new Promise((resolve) => {
@@ -300,6 +304,7 @@ async function writeDeliveryAuthIdb(value) {
 }
 
 async function clearDeliveryAuthIdb() {
+  deliveryAuthDurableFallback = null;
   const db = await openDeliveryAuthDb();
   if (!db) return;
   await new Promise((resolve) => {
@@ -318,6 +323,9 @@ async function payloadAuthorizedForDisplay(payload) {
   const data = payload?.data || {};
   const payloadAuth = data.deliveryAuth;
   if (!isValidDeliveryAuth(payloadAuth)) return false;
+  // Always re-read IndexedDB so a tab logout that cleared durable auth cannot
+  // be defeated by a stale in-memory value in this worker.
+  deliveryAuthMemory = undefined;
   const localAuth = await readLocalDeliveryAuth();
   return Boolean(localAuth && localAuth === payloadAuth);
 }
@@ -471,6 +479,16 @@ self.__1907SwTest = {
   },
   setDeliveryAuthMemory(value) {
     deliveryAuthMemory = value;
+    if (typeof value === 'string') {
+      deliveryAuthDurableFallback = value;
+    } else if (value === null) {
+      deliveryAuthDurableFallback = null;
+    }
+  },
+  /** Test-only: leave durable cleared while seeding a stale memory mirror. */
+  seedStaleDeliveryAuthMemory(value) {
+    deliveryAuthDurableFallback = null;
+    deliveryAuthMemory = value;
   },
   resetDedupe() {
     handledPushIds.clear();
@@ -480,5 +498,6 @@ self.__1907SwTest = {
     messagingConfigPromise = null;
     handledPushIds.clear();
     deliveryAuthMemory = undefined;
+    deliveryAuthDurableFallback = null;
   },
 };
