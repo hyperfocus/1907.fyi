@@ -33,6 +33,12 @@ When you register, we save your user ID, a copy of your display name, the opport
 
 Cancelling releases your place and records the cancellation. It does not erase the registration history.
 
+## Saved items on My 1907
+
+When you are signed in, you can save educational articles, calendar events, volunteer opportunities and announcements to a private list on My 1907. Each bookmark stores only a type, a stable source identifier, an optional calendar occurrence date and a saved timestamp—not a full copy of the source. Bookmarks belong to your user ID, sync across devices where you are signed in and are not visible to other members. Website administrators do not receive access to another person’s saved items through this site.
+
+You can remove a bookmark from My 1907 at any time. If a source is deleted, unpublished, expired or archived, My 1907 shows that it is unavailable without revealing restricted content. Signing out clears the dashboard from the browser session; it does not by itself erase bookmarks stored in Firestore.
+
 ## Service providers and activity records
 
 We use Google Firebase for hosting, authentication and database storage. These services process information to operate and protect the site. Hosting logs may include your IP address, browser and requested page. See [Google’s Privacy Policy](https://policies.google.com/privacy).
@@ -47,7 +53,7 @@ Your browser can keep you signed in between visits. Sign out on shared devices. 
 
 ## Retention and your choices
 
-The site does not automatically expire profiles, volunteer registrations or change histories. Records can remain until separately removed. Signing out or clearing browser data only affects your device. You can also [remove the Google connection](https://myaccount.google.com/connections). Removing access does not erase information already stored by 1907.fyi.
+The site does not automatically expire profiles, volunteer registrations, saved items or change histories. Records can remain until separately removed. You can remove individual bookmarks yourself on My 1907. Signing out or clearing browser data only affects your device. You can also [remove the Google connection](https://myaccount.google.com/connections). Removing access does not erase information already stored by 1907.fyi.
 
 To ask about your data, request a correction or request deletion, email [support@1907.fyi](mailto:support@1907.fyi) from the address you use to sign in. We may need to confirm account ownership. Never send a password, sign-in code or private lodge records. Keep personal information out of public issue trackers.
 

@@ -3,10 +3,12 @@ import AuthorityBadge from '../components/AuthorityBadge.astro';
 import Breadcrumbs from '../components/Breadcrumbs.astro';
 import Disclaimer from '../components/Disclaimer.astro';
 import Icon from '../components/Icon.astro';
+import SaveControl from '../components/SaveControl.astro';
 import BaseLayout from './BaseLayout.astro';
 import { authorityInfo } from '../lib/authority';
 import { formatDate } from '../lib/dates';
 import type { AuthorityLevel } from '../lib/schemas';
+import type { SavedItemType } from '../lib/saved/types';
 
 interface Crumb {
   label: string;
@@ -38,6 +40,9 @@ interface Props {
   kicker?: string;
   /** When true, show the Sources toolbar control linking to #sources. */
   hasSources?: boolean;
+  saveType?: SavedItemType;
+  saveSourceId?: string;
+  saveOccurrenceId?: string;
 }
 
 const {
@@ -56,6 +61,9 @@ const {
   headings = [],
   kicker,
   hasSources = false,
+  saveType,
+  saveSourceId,
+  saveOccurrenceId,
 } = Astro.props;
 
 const toc = headings.filter((heading) => heading.depth === 2 || heading.depth === 3);
@@ -157,6 +165,12 @@ const detailsFreshness =
           <Icon name="print" class="h-5 w-5 shrink-0" />
           <span>Print</span>
         </button>
+
+        {
+          saveType && saveSourceId && !draft && (
+            <SaveControl type={saveType} sourceId={saveSourceId} occurrenceId={saveOccurrenceId} />
+          )
+        }
       </div>
 
       {

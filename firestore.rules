@@ -314,6 +314,43 @@ service cloud.firestore {
         && !data.keys().hasAny(['email', 'displayName']);
     }
 
+    function savedItemTypes() {
+      return ['article', 'calendar', 'volunteer', 'announcement'];
+    }
+
+    function validSavedSourceId(value) {
+      return value is string
+        && value.size() >= 1
+        && value.size() <= 120
+        && value.matches('^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$');
+    }
+
+    function validOccurrenceId(value) {
+      return value is string
+        && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function expectedSavedItemId(data) {
+      return data.keys().hasAny(['occurrenceId'])
+        && data.occurrenceId != null
+        ? data.type + '_' + data.sourceId + '_' + data.occurrenceId
+        : data.type + '_' + data.sourceId;
+    }
+
+    function validSavedItemShape(data) {
+      return data.keys().hasOnly(['type', 'sourceId', 'savedAt', 'occurrenceId'])
+        && data.type in savedItemTypes()
+        && validSavedSourceId(data.sourceId)
+        && data.savedAt is timestamp
+        && (
+          (!data.keys().hasAny(['occurrenceId']) || data.occurrenceId == null)
+          || (
+            data.type == 'calendar'
+            && validOccurrenceId(data.occurrenceId)
+          )
+        );
+    }
+
     match /users/{userId} {
       allow get: if isSelf(userId) || isAdministrator();
       allow list: if isAdministrator();
@@ -334,6 +371,18 @@ service cloud.firestore {
         );
 
       allow delete: if false;
+
+      // Personal bookmarks — owner only. Administrators do not inherit access.
+      match /savedItems/{itemId} {
+        allow get, list: if isSelf(userId);
+        allow create: if isSelf(userId)
+          && validSavedItemShape(request.resource.data)
+          && request.resource.data.savedAt == request.time
+          && itemId == expectedSavedItemId(request.resource.data)
+          && !exists(/databases/$(database)/documents/users/$(userId)/savedItems/$(itemId));
+        allow update: if false;
+        allow delete: if isSelf(userId);
+      }
     }
 
     // Administrator-only append-only website role history. No emails or display names.

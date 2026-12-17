@@ -68,6 +68,14 @@ export async function initAnnouncementDetail(root: HTMLElement) {
   setText(root, '[data-ann-meta]', `${originLabel(item.origin)} · ${categoryLabel(item.category)}${item.pinned ? ' · Pinned' : ''}`);
   setText(root, '[data-ann-title]', item.title);
   setText(root, '[data-ann-summary]', item.summary);
+
+  const saveHost = root.querySelector('[data-ann-save]');
+  const saveButton = saveHost?.querySelector<HTMLButtonElement>('[data-save-control]');
+  if (saveHost instanceof HTMLElement && saveButton) {
+    saveButton.dataset.saveSource = item.id;
+    saveHost.hidden = false;
+    document.dispatchEvent(new CustomEvent('1907:saved-controls-refresh'));
+  }
   setText(root, '[data-ann-posted]', formatAnnouncementInstant(item.publishAt));
   setText(
     root,

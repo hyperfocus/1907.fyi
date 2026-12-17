@@ -25,6 +25,7 @@ describe('operational write environment', () => {
     expect(operationalMutationsAllowed()).toBe(false);
     expect(() => assertOperationalMutationsAllowed('Volunteer')).toThrow(/preview/i);
     expect(() => assertOperationalMutationsAllowed('User role')).toThrow(/preview/i);
+    expect(() => assertOperationalMutationsAllowed('Saved item')).toThrow(/preview/i);
 
     // @ts-expect-error test stub
     globalThis.location = { hostname: '1907.fyi' };

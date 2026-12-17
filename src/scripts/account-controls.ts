@@ -1,4 +1,4 @@
-import { canAccessAdminPortal } from '../lib/access';
+import { canAccessAdminPortal, roleLabel } from '../lib/access';
 import {
   authConfigured,
   retryAuthInitialization,
@@ -28,7 +28,7 @@ function applySession(session: AuthSession): void {
   document.querySelectorAll('[data-account-unconfigured]').forEach((el) => setHidden(el, session.configured));
   document.querySelectorAll('[data-account-name]').forEach((el) => setText(el, label));
   document.querySelectorAll('[data-account-role]').forEach((el) => {
-    setText(el, session.profile?.role ? session.profile.role.replace(/-/g, ' ') : '');
+    setText(el, session.profile?.role ? roleLabel(session.profile.role) : '');
   });
 
   const status = document.querySelector('[data-account-status]');
