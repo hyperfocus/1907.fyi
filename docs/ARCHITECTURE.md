@@ -38,8 +38,9 @@ Verified educational and governance Markdown stays source-controlled forever. Op
 - **Firebase Authentication.** Google sign-in with `browserLocalPersistence`. Sign-in unlocks `/admin` and write actions. It is not lodge membership verification and must not copy membership rolls. Client session startup in `src/lib/firebase/session.ts` uses a bootstrap epoch so `retryAuthInitialization()` invalidates in-flight startup work; a superseded attempt must not emit session state or register another `onAuthStateChanged` listener after a retry.
 - **Profiles.** `users/{uid}` documents hold `uid`, `email`, `displayName`, `photoURL`, `role`, `createdAt`, and `updatedAt`. First sign-in creates `role: "member"` only.
 - **Roles.** Map through `src/lib/access.ts`: registered user → `member`, organizer → `volunteer-organizer`, editor → `event-publisher`, administrator → `administrator`. UI asks permission helpers; Firestore rules enforce the same boundaries.
-- **Bootstrap.** `scripts/bootstrap-admin.mjs` promotes an existing profile to administrator using Application Default Credentials or the Auth/Firestore emulators. There is no self-service elevation in the browser.
-- **`/admin`.** Role-aware shell. Calendar event management is live for `event-publisher` and `administrator`. Volunteer opportunity management is live for `volunteer-organizer` and `administrator` (an event publisher does not inherit volunteer management). Announcement management is live for `administrator` only. In-portal user-role UI remains a placeholder except bootstrap/admin role tools. Unauthenticated or under-privileged visitors see a denial state. Sitemap omits `/admin` and `/account`.
+- **Bootstrap.** `scripts/bootstrap-admin.mjs` promotes an existing profile to administrator using Application Default Credentials or the Auth/Firestore emulators. There is no self-service elevation in the browser. Browser clients cannot grant or remove `administrator`.
+- **`/admin`.** Role-aware shell. Calendar event management is live for `event-publisher` and `administrator`. Volunteer opportunity management is live for `volunteer-organizer` and `administrator` (an event publisher does not inherit volunteer management). Announcement management is live for `administrator` only. Website account review and non-administrator role assignment are live for `administrator` at `/admin/users/`. Unauthenticated or under-privileged visitors see a denial state. Sitemap omits `/admin` and `/account`.
+- **Website role assignment.** Administrators may change another non-administrator account among `member`, `volunteer-organizer`, and `event-publisher` with a required reason. Self-changes and administrator targets are refused. Each change runs in a Firestore transaction that re-reads `updatedAt`, updates only `role` / `updatedAt` / `lastRoleAuditId`, and writes `userRoleAudits/{auditId}` atomically. Profile listeners refresh navigation and revoke unauthorized admin surfaces without another sign-in.
 - **Client config.** Public web config uses `PUBLIC_FIREBASE_*` environment variables (see `.env.example`). Builds without those variables keep public pages working and show “sign-in not configured” states.
 
 `firebaseConfigured()` returns true when the public Firebase web config is present. `calendarPersistenceAvailable()`, `volunteerPersistenceAvailable()`, and `announcementPersistenceAvailable()` each follow that config so calendar, volunteer, and announcement CRUD can ship independently. `persistenceAvailable()` is an alias for `announcementPersistenceAvailable()`. Role checks still gate every write; Firebase Auth alone does not unlock management controls. Demonstration Markdown volunteer listings never write commitments.
@@ -55,8 +56,8 @@ Pages and components should depend on plain TypeScript contracts, not on a stora
 | `src/lib/coordination.ts` | Shared volunteer UI helpers (capacity labels, remaining seats) plus reserved shapes for hours, reminders, and member-submitted requests not yet implemented |
 | `src/lib/volunteers/*` | Firestore opportunity/registration types, lifecycle transitions, and validation |
 | `src/lib/announcements/*` | Firestore announcement types, validation, time-window visibility, paging, and the safe Markdown subset renderer |
-| `src/lib/access.ts` | Role permission matrix and helpers such as `canManageCalendarEvents()`, `canManageVolunteers()`, `canManageAnnouncements()`, `canAccessAdminPortal()`, `calendarPersistenceAvailable()`, `volunteerPersistenceAvailable()`, `announcementPersistenceAvailable()`, `persistenceAvailable()` |
-| `src/lib/firebase/*` | Public config, client init, session helpers, profile helpers, `calendar-events`, `volunteer-opportunities`, and `announcements` adapters, the shared `resolveAfterCommit` helper, and preview write-env guards |
+| `src/lib/access.ts` | Role permission matrix and helpers such as `canManageCalendarEvents()`, `canManageVolunteers()`, `canManageAnnouncements()`, `canManageUserRoles()`, `canAccessAdminPortal()`, `permissionChangeSummary()`, `calendarPersistenceAvailable()`, `volunteerPersistenceAvailable()`, `announcementPersistenceAvailable()`, `persistenceAvailable()` |
+| `src/lib/firebase/*` | Public config, client init, session helpers, profile helpers, `calendar-events`, `volunteer-opportunities`, `announcements`, and `users` adapters, the shared `resolveAfterCommit` helper, and preview write-env guards |
 | `src/lib/ui/*` | Reusable form validation feedback, async-action loading/dedupe, and accessible notifications |
 | `src/lib/schemas.ts` / content collections | Front-matter validation for Markdown educational and demonstration operational files |
 
@@ -159,15 +160,16 @@ Authorization is enforced in `firestore.rules`:
 
 - Unauthenticated clients cannot read or write profiles.
 - A user may create only their own document with `role == "member"`.
-- A user may update their own display fields but cannot change `role` or `email`.
-- Only `administrator` may list users or change roles.
+- A user may update their own display fields but cannot change `role`, `email`, or `lastRoleAuditId`.
+- Only `administrator` may list users. Browser clients may change another account only among assignable website roles, without touching identity fields, and only with a matching append-only `userRoleAudits` document in the same operation. Administrator elevation/demotion and self-role changes are refused in rules.
+- `userRoleAudits` are administrator-read and append-only create; they store UIDs, roles, reason, and timestamp only (no emails or display names).
 - `calendarEvents` are public fields only (no administrative UIDs). Anonymous clients may read published/cancelled records; create/update require `event-publisher` or `administrator`, schema validation, and a matching audit + private metadata in the same batch (`getAfter` / `existsAfter`).
 - `calendarEventPrivate` holds UIDs and the latest audit pointer; manager-only.
 - `calendarEventAudits` are manager-read and append-only create; never public.
 - `volunteerOpportunities` follow the same public/private split. Anonymous clients may read public statuses; create/update require `volunteer-organizer` or `administrator` (not event publishers alone), schema validation, and paired private + audit writes.
 - Registrations are self-writable only for the signed-in UID, with atomic capacity validation. Rosters are manager-only. Audits never store personal contact details.
 - `announcements` are readable by anyone only while published and inside their time window. Create/update require `administrator`, schema validation, and paired private + audit writes that mutate the announcement in the same operation. Audit actions must match the real status transition. Audits are append-only; delete is refused.
-- Hosting preview domains cannot mutate calendar, volunteer, or announcement records in the client; emulator writes remain available for tests.
+- Hosting preview domains cannot mutate calendar, volunteer, announcement, or website-role records in the client; emulator writes remain available for tests.
 - Unknown collections deny all access until a later increment adds them deliberately.
 
 Emulator tests in `tests/firestore.rules.test.ts` cover allowed and denied operations. Run `npm run test:rules` (requires Java for the Firestore emulator).

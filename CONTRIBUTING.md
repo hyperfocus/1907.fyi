@@ -62,6 +62,10 @@ The same pattern applies to:
 
 Dates in front matter are calendar dates, not timestamps. Quote them: `"2026-12-16"`.
 
+### Website accounts and roles (administrators)
+
+`/admin/users/` reviews website accounts and assigns `member`, `volunteer-organizer`, or `event-publisher`. It does not verify Moose membership. Administrator elevation stays on `scripts/bootstrap-admin.mjs`. Do not invent a public member directory, bulk export, or self-serve promotion.
+
 ### Live announcements (administrators)
 
 Short-lived operational notices are managed in Firestore at `/admin/announcements/` by administrators only. They are not Markdown files and are not reviewed through pull requests, so the same rules apply at the form:

@@ -4,6 +4,11 @@ export const siteRoles = ['administrator', 'event-publisher', 'volunteer-organiz
 
 export type SiteRole = (typeof siteRoles)[number];
 
+/** Roles an administrator may assign through /admin/users/ (never administrator). */
+export const assignableWebsiteRoles = ['member', 'volunteer-organizer', 'event-publisher'] as const;
+
+export type AssignableWebsiteRole = (typeof assignableWebsiteRoles)[number];
+
 export interface RolePermissions {
   role: SiteRole;
   label: string;
@@ -35,6 +40,56 @@ const roleLabels: Record<SiteRole, string> = {
   'volunteer-organizer': 'Volunteer organizer',
   member: 'Participating member',
 };
+
+/** Human-readable labels for boolean permission keys (reuse in role-change confirmations). */
+export const permissionCapabilityLabels: Partial<Record<keyof RolePermissions, string>> = {
+  manageSite: 'Manage the whole website',
+  publishOfficialEvents: 'Publish official calendar events',
+  editOfficialListings: 'Create or edit official calendar listings',
+  cancelOfficialListings: 'Cancel published official listings',
+  manageAnnouncements: 'Manage operational announcements',
+  submitVolunteerRequest: 'Submit a volunteer request',
+  moderateVolunteerRequests: 'Approve volunteer requests',
+  organizeOpportunities: 'Organize volunteer opportunities',
+  signUpForOpportunities: 'Sign up for volunteer opportunities',
+  viewOrganizerDashboard: 'Open the organizer dashboard',
+  recordVolunteerHours: 'Record volunteer hours',
+  accessAdminPortal: 'Open the administrative portal',
+  manageUserRoles: 'Manage website account roles',
+};
+
+export function roleLabel(role: SiteRole): string {
+  return roleLabels[role];
+}
+
+export function isAssignableWebsiteRole(value: unknown): value is AssignableWebsiteRole {
+  return typeof value === 'string' && (assignableWebsiteRoles as readonly string[]).includes(value);
+}
+
+/**
+ * Compare two roles using the shared permission matrix. Used for confirmation copy only;
+ * Firestore rules remain the authority for what may be written.
+ */
+export function permissionChangeSummary(
+  before: SiteRole,
+  after: SiteRole,
+): { gained: string[]; removed: string[] } {
+  const beforePerms = permissionsFor(before);
+  const afterPerms = permissionsFor(after);
+  const gained: string[] = [];
+  const removed: string[] = [];
+  for (const [key, label] of Object.entries(permissionCapabilityLabels) as [
+    keyof RolePermissions,
+    string,
+  ][]) {
+    if (key === 'role' || key === 'label') continue;
+    const was = Boolean(beforePerms[key]);
+    const next = Boolean(afterPerms[key]);
+    if (!was && next) gained.push(label);
+    if (was && !next) removed.push(label);
+  }
+  return { gained, removed };
+}
 
 /**
  * Public browsing stays open without sign-in. `activeRole` is the anonymous default
@@ -163,7 +218,7 @@ export const adminRoutes: readonly AdminRoute[] = [
   {
     href: '/admin/users/',
     label: 'Users',
-    description: 'Placeholder for reviewing accounts and assigning roles.',
+    description: 'Review website accounts and assign non-administrator roles.',
     roles: ['administrator'],
   },
 ] as const;

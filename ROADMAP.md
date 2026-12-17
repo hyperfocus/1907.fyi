@@ -1,6 +1,6 @@
 # Roadmap
 
-The public site is a foundation: navigation, publishing rules, search, and an installable app shell. Member authentication, Firestore profiles, protected `/admin`, Firestore-backed calendar event management, Firestore-backed volunteer opportunities with member registration, and administrator-managed Firestore announcements are in place.
+The public site is a foundation: navigation, publishing rules, search, and an installable app shell. Member authentication, Firestore profiles, protected `/admin`, Firestore-backed calendar event management, Firestore-backed volunteer opportunities with member registration, administrator-managed Firestore announcements, and administrator website-account role management are in place.
 
 **Public browsing stays available without authentication.** Sign-in is required only for write actions and for `/admin`.
 
@@ -28,7 +28,7 @@ The public site is a foundation: navigation, publishing rules, search, and an in
 1. **Public site stays open** — educational pages, search, resources, and published listings remain readable while signed out.
 2. **Firebase Authentication and Firestore foundation** — Google sign-in, persistent sessions, version-controlled rules and indexes, minimal `users/{uid}` profiles. Classic Firebase Hosting still serves the static shell.
 3. **Role-based authorization** — roles map through `src/lib/access.ts` (`member`, `volunteer-organizer`, `event-publisher`, `administrator`). New accounts are members only. Elevation is bootstrap/admin only, never self-service.
-4. **Protected `/admin`** — role-aware navigation. Calendar, volunteer, and announcement management are live; in-portal role assignment UI remains a placeholder. Unauthenticated visitors are refused in the UI; data access is refused by security rules.
+4. **Protected `/admin`** — role-aware navigation. Calendar, volunteer, announcement, and website-account role management are live. Administrator elevation remains bootstrap-only. Unauthenticated visitors are refused in the UI; data access is refused by security rules.
 5. **PWA install banner** — branded, dismissible; native Android prompt and iOS instructions; suppressed when already installed.
 6. **Calendar and event management** — Firestore `calendarEvents` and append-only `calendarEventAudits`; public calendar merges live published/cancelled events with labeled demonstration Markdown; `/admin/calendar/` create/edit/preview/publish/cancel/archive with America/New_York recurrence; separate production Firestore deploy job; emulator rule and browser coverage.
 7. **Volunteer management and member registration** — Firestore `volunteerOpportunities`, per-user `registrations/{uid}`, private metadata, and append-only `volunteerAudits`; public board and shareable detail URLs; authenticated sign-up/cancel with atomic capacity; organizer dashboard and private rosters; calendar merge of published opportunities; demonstration Markdown stays labeled and never writes commitments. Hours, waitlists, recurring per-occurrence registration, and notifications remain deferred.

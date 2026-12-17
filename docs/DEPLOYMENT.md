@@ -190,11 +190,13 @@ firebase deploy --only hosting --project fyi-7fa4a
 
 The GitHub Hosting **production** job stays `--only hosting`. The Firestore job in `firebase-hosting.yml` is the automated path that changes rules or indexes; `firebase-firestore.yml` is manual (`workflow_dispatch`) only. Preview workflows must never modify production Firestore.
 
-### Administrator bootstrap (no self-service elevation)
+### Administrator bootstrap and recovery (no self-service elevation)
 
 New Google accounts always create `users/{uid}` with `role: "member"`. Deleting an Authentication user does **not** automatically delete the Firestore profile (and the reverse is also true).
 
-To appoint the first administrator:
+Browser clients and `/admin/users/` can move accounts among `member`, `volunteer-organizer`, and `event-publisher` only. They cannot grant or remove `administrator`. Use this bootstrap path to appoint or recover an administrator.
+
+To appoint the first administrator (or recover when no administrator can sign in):
 
 1. Sign in once on the live or preview site so the member profile exists.
 2. Authenticate with Application Default Credentials — do **not** download a permanent service-account JSON key:
@@ -210,7 +212,7 @@ gcloud config set project fyi-7fa4a
 node scripts/bootstrap-admin.mjs --email you@example.com --confirm --project fyi-7fa4a
 ```
 
-The script prints the resolved identity and project, refuses mixed emulator/production environments, and refuses `--project fyi-7fa4a` while emulator hosts are set.
+The script prints the resolved identity and project, refuses mixed emulator/production environments, and refuses `--project fyi-7fa4a` while emulator hosts are set. It bypasses client security rules via the Admin SDK; keep it off shared machines and do not commit credentials.
 
 Against emulators (both hosts required):
 
@@ -224,7 +226,15 @@ $env:FIREBASE_AUTH_EMULATOR_HOST='127.0.0.1:9099'
 node scripts/bootstrap-admin.mjs --email you@example.com --confirm --project demo-1907-fyi
 ```
 
-Only existing administrators (or this bootstrap path) may change roles. The `/admin/users/` page does not offer self-serve promotion.
+In-portal role changes write append-only `userRoleAudits` entries. Bootstrap promotions do not create those client audit documents; treat bootstrap as a break-glass path and record the operator action outside Firestore when needed.
+
+### Website role assignment workflow
+
+1. Sign in as an administrator and open `/admin/users/`.
+2. Search loaded accounts, filter by role, and sort as needed. Name/email search applies only to rows already loaded; role filters are applied in Firestore per page.
+3. Select a non-administrator account. Administrator accounts and your own account stay read-only.
+4. Choose a proposed role, enter a short reason, review permissions gained/removed, and confirm.
+5. The signed-in member’s profile listener updates navigation and admin access without another sign-in. Preview Hosting blocks role writes; use emulators for write testing.
 
 ### Emulator tests
 

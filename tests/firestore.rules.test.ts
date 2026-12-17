@@ -106,27 +106,187 @@ describe('firestore security rules', () => {
     expect(existing.role).toBe('member');
   });
 
-  it('allows an administrator to change another user role', async () => {
+  function changeWebsiteRoleBatch(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    db: any,
+    targetUid: string,
+    before: Record<string, unknown>,
+    afterRole: string,
+    actorUid: string,
+    auditId: string,
+    options: {
+      reason?: string;
+      skipAudit?: boolean;
+      keepUpdatedAt?: boolean;
+      beforeRole?: string;
+      afterRole?: string;
+      identityOverrides?: Record<string, unknown>;
+    } = {},
+  ) {
+    const batch = writeBatch(db);
+    const beforeRole = options.beforeRole ?? String(before.role);
+    const nextRole = options.afterRole ?? afterRole;
+    if (!options.skipAudit) {
+      batch.set(doc(db, `userRoleAudits/${auditId}`), {
+        targetUid,
+        byUid: actorUid,
+        beforeRole,
+        afterRole: nextRole,
+        reason: options.reason ?? 'Assign publisher duties.',
+        at: serverTimestamp(),
+      });
+    }
+    batch.set(doc(db, `users/${targetUid}`), {
+      ...before,
+      ...options.identityOverrides,
+      role: nextRole,
+      updatedAt: options.keepUpdatedAt ? before.updatedAt : serverTimestamp(),
+      lastRoleAuditId: auditId,
+    });
+    return batch.commit();
+  }
+
+  it('allows an administrator to change another assignable role with a matching audit', async () => {
     await testEnv.withSecurityRulesDisabled(async (context) => {
       const db = context.firestore();
-      await setDoc(doc(db, 'users/user-admin'), profile({
-        uid: 'user-admin',
-        email: 'admin@example.com',
-        displayName: 'Admin',
-        role: 'administrator',
-      }));
+      await setDoc(
+        doc(db, 'users/user-admin'),
+        profile({
+          uid: 'user-admin',
+          email: 'admin@example.com',
+          displayName: 'Admin',
+          role: 'administrator',
+        }),
+      );
       await setDoc(doc(db, 'users/user-member'), profile());
     });
 
-    const ctx = testEnv.authenticatedContext('user-admin', { email: 'admin@example.com' });
-    const db = ctx.firestore();
+    const admin = testEnv.authenticatedContext('user-admin', { email: 'admin@example.com' }).firestore();
+    const member = (await getDoc(doc(admin, 'users/user-member'))).data() as Record<string, unknown>;
     await assertSucceeds(
-      updateDoc(doc(db, 'users/user-member'), {
-        role: 'event-publisher',
-        updatedAt: Timestamp.now(),
+      changeWebsiteRoleBatch(admin, 'user-member', member, 'event-publisher', 'user-admin', 'role-audit-1'),
+    );
+    await assertSucceeds(getDocs(collection(admin, 'users')));
+    await assertSucceeds(getDoc(doc(admin, 'userRoleAudits/role-audit-1')));
+  });
+
+  it('rejects self role changes, administrator elevation/demotion, and identity edits', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(
+        doc(db, 'users/user-admin'),
+        profile({
+          uid: 'user-admin',
+          email: 'admin@example.com',
+          displayName: 'Admin',
+          role: 'administrator',
+        }),
+      );
+      await setDoc(
+        doc(db, 'users/user-admin-2'),
+        profile({
+          uid: 'user-admin-2',
+          email: 'admin2@example.com',
+          displayName: 'Admin Two',
+          role: 'administrator',
+        }),
+      );
+      await setDoc(doc(db, 'users/user-member'), profile());
+      await setDoc(
+        doc(db, 'users/user-publisher'),
+        profile({
+          uid: 'user-publisher',
+          email: 'publisher@example.com',
+          displayName: 'Publisher',
+          role: 'event-publisher',
+        }),
+      );
+    });
+
+    const admin = testEnv.authenticatedContext('user-admin', { email: 'admin@example.com' }).firestore();
+    const memberCtx = testEnv.authenticatedContext('user-member', { email: 'member@example.com' }).firestore();
+    const member = (await getDoc(doc(admin, 'users/user-member'))).data() as Record<string, unknown>;
+    const adminProfile = (await getDoc(doc(admin, 'users/user-admin'))).data() as Record<string, unknown>;
+    const admin2 = (await getDoc(doc(admin, 'users/user-admin-2'))).data() as Record<string, unknown>;
+    const publisher = (await getDoc(doc(admin, 'users/user-publisher'))).data() as Record<string, unknown>;
+
+    await assertFails(changeWebsiteRoleBatch(admin, 'user-admin', adminProfile, 'member', 'user-admin', 'self-role'));
+    await assertFails(
+      changeWebsiteRoleBatch(admin, 'user-member', member, 'administrator', 'user-admin', 'elevate-admin', {
+        afterRole: 'administrator',
       }),
     );
-    await assertSucceeds(getDocs(collection(db, 'users')));
+    await assertFails(changeWebsiteRoleBatch(admin, 'user-admin-2', admin2, 'member', 'user-admin', 'demote-admin'));
+    await assertFails(
+      changeWebsiteRoleBatch(admin, 'user-member', member, 'volunteer-organizer', 'user-admin', 'identity-edit', {
+        identityOverrides: { email: 'changed@example.com' },
+      }),
+    );
+    await assertFails(
+      changeWebsiteRoleBatch(memberCtx, 'user-member', member, 'event-publisher', 'user-member', 'member-self'),
+    );
+    await assertFails(
+      changeWebsiteRoleBatch(admin, 'user-publisher', publisher, 'member', 'user-admin', 'no-audit', {
+        skipAudit: true,
+      }),
+    );
+    await assertFails(
+      setDoc(doc(admin, 'userRoleAudits/orphan-role'), {
+        targetUid: 'user-member',
+        byUid: 'user-admin',
+        beforeRole: 'member',
+        afterRole: 'event-publisher',
+        reason: 'Orphan audit.',
+        at: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      changeWebsiteRoleBatch(admin, 'user-publisher', publisher, 'member', 'user-admin', 'stale-ts', {
+        keepUpdatedAt: true,
+      }),
+    );
+  });
+
+  it('rejects incorrect and replayed role audits and supports valid transitions', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(
+        doc(db, 'users/user-admin'),
+        profile({
+          uid: 'user-admin',
+          email: 'admin@example.com',
+          displayName: 'Admin',
+          role: 'administrator',
+        }),
+      );
+      await setDoc(doc(db, 'users/user-member'), profile());
+    });
+
+    const admin = testEnv.authenticatedContext('user-admin', { email: 'admin@example.com' }).firestore();
+    let current = (await getDoc(doc(admin, 'users/user-member'))).data() as Record<string, unknown>;
+
+    await assertFails(
+      changeWebsiteRoleBatch(admin, 'user-member', current, 'event-publisher', 'user-admin', 'wrong-before', {
+        beforeRole: 'volunteer-organizer',
+      }),
+    );
+    await assertSucceeds(
+      changeWebsiteRoleBatch(admin, 'user-member', current, 'event-publisher', 'user-admin', 'to-publisher'),
+    );
+    current = (await getDoc(doc(admin, 'users/user-member'))).data() as Record<string, unknown>;
+    await assertFails(changeWebsiteRoleBatch(admin, 'user-member', current, 'member', 'user-admin', 'to-publisher'));
+    await assertSucceeds(
+      changeWebsiteRoleBatch(admin, 'user-member', current, 'volunteer-organizer', 'user-admin', 'to-organizer'),
+    );
+    current = (await getDoc(doc(admin, 'users/user-member'))).data() as Record<string, unknown>;
+    await assertSucceeds(changeWebsiteRoleBatch(admin, 'user-member', current, 'member', 'user-admin', 'to-member'));
+
+    await assertFails(updateDoc(doc(admin, 'userRoleAudits/to-publisher'), { reason: 'Rewritten.' }));
+    await assertFails(deleteDoc(doc(admin, 'userRoleAudits/to-publisher')));
+
+    const member = testEnv.authenticatedContext('user-member', { email: 'member@example.com' }).firestore();
+    await assertFails(getDocs(collection(member, 'userRoleAudits')));
+    await assertFails(getDoc(doc(member, 'userRoleAudits/to-publisher')));
   });
 
   it('denies unauthenticated reads and unknown collections', async () => {

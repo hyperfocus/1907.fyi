@@ -17,6 +17,8 @@ export interface UserProfile {
   role: SiteRole;
   createdAt: unknown;
   updatedAt: unknown;
+  /** Present after an in-portal role change; optional for older profiles. */
+  lastRoleAuditId?: string | null;
 }
 
 export function isSiteRole(value: unknown): value is SiteRole {
@@ -34,6 +36,7 @@ export function profileFromData(uid: string, data: Record<string, unknown>): Use
     role: data.role,
     createdAt: data.createdAt ?? null,
     updatedAt: data.updatedAt ?? null,
+    lastRoleAuditId: typeof data.lastRoleAuditId === 'string' ? data.lastRoleAuditId : null,
   };
 }
 

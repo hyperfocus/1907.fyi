@@ -84,6 +84,8 @@ export function initAdminGate(): void {
         denied?.querySelector('[data-admin-denied-reason]') ?? null,
         'This account does not have permission for this administrative page.',
       );
+      // Hide the ready shell so a live demotion cannot leave restricted UI visible.
+      // Do not destroy the DOM; page scripts still need their mounts.
       return;
     }
 
