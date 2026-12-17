@@ -45,6 +45,12 @@ let messagingConfigPromise = null;
 /** Prevents duplicate system notifications when both push and onBackgroundMessage fire. */
 const handledPushIds = new Set();
 
+const DELIVERY_AUTH_DB = '1907-fyi-push';
+const DELIVERY_AUTH_STORE = 'delivery';
+const DELIVERY_AUTH_KEY = 'auth';
+/** undefined = not loaded; null = cleared/unauthorized; string = enrolled opaque auth. */
+let deliveryAuthMemory = undefined;
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
@@ -68,6 +74,14 @@ self.addEventListener('message', (event) => {
   if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
   if (event.data?.type === '1907:FCM_CONFIG' && event.data.config) {
     initFirebaseMessaging(event.data.config);
+  }
+  if (event.data?.type === '1907:CLEAR_DELIVERY_AUTH') {
+    deliveryAuthMemory = null;
+    event.waitUntil?.(clearDeliveryAuthIdb());
+  }
+  if (event.data?.type === '1907:SET_DELIVERY_AUTH' && typeof event.data.deliveryAuth === 'string') {
+    deliveryAuthMemory = event.data.deliveryAuth;
+    event.waitUntil?.(writeDeliveryAuthIdb(event.data.deliveryAuth));
   }
 });
 
@@ -216,9 +230,105 @@ function pushDedupeKey(payload) {
   );
 }
 
-function showPushNotification(payload) {
+function isValidDeliveryAuth(value) {
+  return typeof value === 'string' && value.length === 64 && /^[a-f0-9]+$/i.test(value);
+}
+
+function openDeliveryAuthDb() {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === 'undefined') {
+      resolve(null);
+      return;
+    }
+    try {
+      const request = indexedDB.open(DELIVERY_AUTH_DB, 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(DELIVERY_AUTH_STORE)) {
+          db.createObjectStore(DELIVERY_AUTH_STORE);
+        }
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function readLocalDeliveryAuth() {
+  if (deliveryAuthMemory !== undefined) return deliveryAuthMemory;
+  const db = await openDeliveryAuthDb();
+  if (!db) {
+    deliveryAuthMemory = null;
+    return null;
+  }
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(DELIVERY_AUTH_STORE, 'readonly');
+      const request = tx.objectStore(DELIVERY_AUTH_STORE).get(DELIVERY_AUTH_KEY);
+      request.onsuccess = () => {
+        const value = isValidDeliveryAuth(request.result) ? request.result : null;
+        deliveryAuthMemory = value;
+        resolve(value);
+      };
+      request.onerror = () => {
+        deliveryAuthMemory = null;
+        resolve(null);
+      };
+    } catch {
+      deliveryAuthMemory = null;
+      resolve(null);
+    }
+  });
+}
+
+async function writeDeliveryAuthIdb(value) {
+  if (!isValidDeliveryAuth(value)) return;
+  const db = await openDeliveryAuthDb();
+  if (!db) return;
+  await new Promise((resolve) => {
+    try {
+      const tx = db.transaction(DELIVERY_AUTH_STORE, 'readwrite');
+      tx.objectStore(DELIVERY_AUTH_STORE).put(value, DELIVERY_AUTH_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+async function clearDeliveryAuthIdb() {
+  const db = await openDeliveryAuthDb();
+  if (!db) return;
+  await new Promise((resolve) => {
+    try {
+      const tx = db.transaction(DELIVERY_AUTH_STORE, 'readwrite');
+      tx.objectStore(DELIVERY_AUTH_STORE).delete(DELIVERY_AUTH_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+async function payloadAuthorizedForDisplay(payload) {
+  const data = payload?.data || {};
+  const payloadAuth = data.deliveryAuth;
+  if (!isValidDeliveryAuth(payloadAuth)) return false;
+  const localAuth = await readLocalDeliveryAuth();
+  return Boolean(localAuth && localAuth === payloadAuth);
+}
+
+async function showPushNotification(payload) {
+  if (!(await payloadAuthorizedForDisplay(payload))) {
+    return;
+  }
+
   const key = pushDedupeKey(payload);
-  if (key && handledPushIds.has(key)) return Promise.resolve();
+  if (key && handledPushIds.has(key)) return;
   if (key) {
     handledPushIds.add(key);
     // Bound memory for long-lived workers.
@@ -232,7 +342,7 @@ function showPushNotification(payload) {
   const title = data.title || payload.notification?.title || '1907.fyi';
   const body = data.body || payload.notification?.body || '';
   const href = sanitizeNotificationHref(data.href);
-  return self.registration.showNotification(title, {
+  await self.registration.showNotification(title, {
     body,
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
@@ -349,11 +459,18 @@ self.__1907SwTest = {
   showPushNotification,
   initFirebaseMessaging,
   ensureFirebaseMessagingReady,
+  payloadAuthorizedForDisplay,
   get messagingInitialized() {
     return messagingInitialized;
   },
   get firebaseScriptsLoaded() {
     return firebaseScriptsLoaded;
+  },
+  get deliveryAuthMemory() {
+    return deliveryAuthMemory;
+  },
+  setDeliveryAuthMemory(value) {
+    deliveryAuthMemory = value;
   },
   resetDedupe() {
     handledPushIds.clear();
@@ -362,5 +479,6 @@ self.__1907SwTest = {
     messagingInitialized = false;
     messagingConfigPromise = null;
     handledPushIds.clear();
+    deliveryAuthMemory = undefined;
   },
 };

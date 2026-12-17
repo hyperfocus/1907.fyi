@@ -3,6 +3,7 @@ import {
   resetMessagingClient,
   subscribeForegroundMessages,
 } from '../lib/firebase/messaging';
+import { payloadMatchesPushDeliveryAuth } from '../lib/firebase/push-delivery-auth';
 import { subscribeToAuthSession, type AuthSession } from '../lib/firebase/session';
 import { notify } from '../lib/ui/notify';
 
@@ -38,10 +39,13 @@ export function initNotificationForeground(): void {
       if (expected !== authGeneration || actorUid !== uid) return;
       if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
 
-      const unsubscribe = await subscribeForegroundMessages(({ title, body, href }) => {
+      const unsubscribe = await subscribeForegroundMessages(async ({ title, body, href, deliveryAuth }) => {
         // Drop messages that arrive after logout or account replacement.
         if (expected !== authGeneration || actorUid !== uid) return;
         if (!actorUid) return;
+        // Recipient-bound: suppress missing/mismatched opaque delivery authorization.
+        if (!(await payloadMatchesPushDeliveryAuth(deliveryAuth))) return;
+        if (expected !== authGeneration || actorUid !== uid) return;
         notify(body ? `${title}: ${body}` : title);
         window.dispatchEvent(
           new CustomEvent('1907:notifications-changed', {

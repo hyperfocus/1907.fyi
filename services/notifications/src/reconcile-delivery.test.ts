@@ -90,7 +90,11 @@ function dueWorld(): Record<string, DocData> {
     'volunteerOpportunities/opp1': opportunity('2026-06-15', '11:30'),
     'volunteerOpportunities/opp1/registrations/u1': { uid: 'u1', opportunityId: 'opp1', status: 'confirmed', updatedAt: NOW },
     'users/u1/notificationPreferences/settings': prefs(['1h'], { pushOptIn: true }),
-    'users/u1/notificationDevices/dev1': { token: 'fcm-token-do-not-log', enabled: true },
+    'users/u1/notificationDevices/dev1': {
+      token: 'fcm-token-do-not-log',
+      deliveryAuth: 'ab'.repeat(32),
+      enabled: true,
+    },
   };
 }
 

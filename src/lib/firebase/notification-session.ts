@@ -5,6 +5,7 @@ import {
   revokeFcmRegistrationToken,
 } from './messaging';
 import { removeNotificationDeviceByToken } from './notification-devices';
+import { invalidatePushDeliveryAuth } from './push-delivery-auth';
 import {
   clearPendingPushDetach,
   clearPushTokenOwner,
@@ -103,6 +104,8 @@ export function beginDetachCurrentDeviceFromAccount(uid: string | null | undefin
   const capturedUid = uid || null;
   const mutationGen = nextOwnerMutationGeneration();
   const pending = capturePendingDetachSync(capturedUid);
+  // Invalidate recipient-bound display immediately — before any network work.
+  void invalidatePushDeliveryAuth();
   resetMessagingClient();
   clearPushTokenOwner();
 
@@ -213,11 +216,8 @@ export async function prepareSharedDeviceTokenForAccount(nextUid: string): Promi
     if (!revoked) {
       return null;
     }
-    // Token is dead; stop retrying revoke for the old uid. Orphaned device docs
-    // for that uid are cleaned when that account signs in again.
-    if (pendingAfter && pendingAfter.uid !== nextUid) {
-      clearPendingPushDetach();
-    }
+    // Keep pending detach (prior-token exclusion) until a distinct replacement is confirmed.
+    // Orphaned device docs for the old uid are cleaned when that account signs in again.
     if (previousAfter && previousAfter.uid !== nextUid) {
       clearPushTokenOwner();
     }
@@ -239,6 +239,7 @@ export async function prepareSharedDeviceTokenForAccount(nextUid: string): Promi
   if (!ownerMutationStillCurrent(mutationGen)) return null;
 
   // Verified distinct token: refuse if FCM handed back the unresolved prior token.
+  // Pending exclusion remains so a later enrollment attempt still fails closed.
   if (priorToken && token === priorToken) return null;
 
   const tokenFingerprint = await fingerprintToken(token);
@@ -249,11 +250,7 @@ export async function prepareSharedDeviceTokenForAccount(nextUid: string): Promi
     return null;
   }
 
-  // Do not clear a pending detach for a different uid — that cleanup is still owed
-  // only when revoke failed above (we already returned). Here pending should be ours or gone.
-  const stillPending = readPendingPushDetach();
-  if (!stillPending || stillPending.uid === nextUid) {
-    clearPendingPushDetach();
-  }
+  // Distinct replacement confirmed — now clear owed pending cleanup for enrollment.
+  clearPendingPushDetach();
   return token;
 }

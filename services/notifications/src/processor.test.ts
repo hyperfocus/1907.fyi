@@ -70,6 +70,7 @@ function volunteerWorld(now: Date, title = 'Kitchen help'): Record<string, Recor
     },
     'users/u1/notificationDevices/dev1': {
       token: 'fcm-token-do-not-log',
+      deliveryAuth: 'ab'.repeat(32),
       enabled: true,
     },
   };
@@ -806,7 +807,11 @@ function isolationWorld(): Record<string, DocData> {
       quietHours: QUIET_AT_NOW,
       categories: { volunteerCommitments: { enabled: true, offsets: ['1h'] } },
     },
-    'users/u3/notificationDevices/dev3': { token: 'fcm-token-u3-do-not-log', enabled: true },
+    'users/u3/notificationDevices/dev3': {
+      token: 'fcm-token-u3-do-not-log',
+      deliveryAuth: 'cd'.repeat(32),
+      enabled: true,
+    },
 
     [`reminderWork/${ids.heldLease}`]: workRow({
       uid: 'u4',

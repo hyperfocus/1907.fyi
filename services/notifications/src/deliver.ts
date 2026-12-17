@@ -273,7 +273,9 @@ async function sendPushes(
   let retry = false;
   for (const device of devices) {
     const token = str(device.data.token);
-    if (!token || device.data.enabled !== true) continue;
+    const deliveryAuth = str(device.data.deliveryAuth);
+    // Skip devices that cannot be recipient-bound on the client.
+    if (!token || !deliveryAuth || device.data.enabled !== true) continue;
     const deliveryId = deliveryDocumentId(notice.deliveryKey, 'push', device.id);
     const deliveryPath = `notificationDeliveries/${deliveryId}`;
     if (dryRun) {
@@ -294,7 +296,13 @@ async function sendPushes(
     }
     const held = { owner: lease.owner, attempts: claim.attempts };
     try {
-      await fcm.send({ token, title: notice.title, body: notice.body, href: notice.href });
+      await fcm.send({
+        token,
+        title: notice.title,
+        body: notice.body,
+        href: notice.href,
+        deliveryAuth,
+      });
       await completePush(db, deliveryPath, notice, device.id, now, held, 'sent', null);
     } catch (error) {
       const code = errorCode(error);

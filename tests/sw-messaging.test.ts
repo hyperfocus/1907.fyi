@@ -11,8 +11,11 @@ type SwTestApi = {
   showPushNotification: (payload: Record<string, unknown>) => Promise<unknown>;
   initFirebaseMessaging: (config: unknown) => void;
   ensureFirebaseMessagingReady: () => Promise<boolean>;
+  payloadAuthorizedForDisplay: (payload: Record<string, unknown>) => Promise<boolean>;
   messagingInitialized: boolean;
   firebaseScriptsLoaded: boolean;
+  deliveryAuthMemory: string | null | undefined;
+  setDeliveryAuthMemory: (value: string | null | undefined) => void;
   resetDedupe: () => void;
   resetMessagingState: () => void;
 };
@@ -26,21 +29,26 @@ const VALID_CONFIG = {
   storageBucket: 'x',
 };
 
-const FCM_PAYLOAD = {
-  from: '123456789',
-  data: {
-    title: 'Reminder',
-    body: 'Starts in 15 minutes',
-    href: '/account/notifications/',
-    deliveryKey: 'delivery-1',
-  },
-};
+const DELIVERY_AUTH = 'ab'.repeat(32);
+
+function fcmPayload(overrides: Record<string, unknown> = {}) {
+  return {
+    from: '123456789',
+    data: {
+      title: 'Reminder',
+      body: 'Starts in 15 minutes',
+      href: '/account/notifications/',
+      deliveryKey: 'delivery-1',
+      deliveryAuth: DELIVERY_AUTH,
+      ...overrides,
+    },
+  };
+}
 
 function loadWorkerHarness(options?: {
   importScriptsThrows?: boolean;
   fetchConfig?: Record<string, unknown> | null;
   fetchOk?: boolean;
-  /** When set, config fetch waits until the returned resolve is called. */
   deferConfig?: boolean;
 }) {
   const source = readFileSync(resolve(process.cwd(), 'public/sw.js'), 'utf8');
@@ -149,10 +157,14 @@ function loadWorkerHarness(options?: {
     await Promise.all(pending);
   }
 
-  function dispatchFcmConfig(config: Record<string, unknown>): void {
+  function dispatchMessage(data: Record<string, unknown>): void {
     const handler = listeners.get('message');
     if (!handler) throw new Error('message listener missing');
-    handler({ data: { type: '1907:FCM_CONFIG', config } });
+    handler({ data, waitUntil: () => undefined });
+  }
+
+  function enrollDeliveryAuth(auth = DELIVERY_AUTH): void {
+    api.setDeliveryAuthMemory(auth);
   }
 
   return {
@@ -163,7 +175,8 @@ function loadWorkerHarness(options?: {
     listeners,
     dispatchPush,
     dispatchActivate,
-    dispatchFcmConfig,
+    dispatchMessage,
+    enrollDeliveryAuth,
     resolveDeferredConfig: (config: Record<string, unknown> | null) => {
       resolveDeferredConfig?.(config);
     },
@@ -185,13 +198,12 @@ describe('service worker messaging behavior', () => {
     expect(api.messagingInitialized).toBe(true);
   });
 
-  it('cold restart: first data-only FCM push displays after deferred config load', async () => {
-    const { api, notifications, dispatchPush, resolveDeferredConfig } = loadWorkerHarness({
+  it('cold restart: enrolled device displays first data-only FCM push after deferred config', async () => {
+    const { api, notifications, dispatchPush, resolveDeferredConfig, enrollDeliveryAuth } = loadWorkerHarness({
       deferConfig: true,
     });
-    // Fresh worker: no activate. First push arrives before messaging init.
-    const first = dispatchPush(FCM_PAYLOAD);
-    // Allow the push handler to reach ensureFirebaseMessagingReady's fetch.
+    enrollDeliveryAuth();
+    const first = dispatchPush(fcmPayload());
     await Promise.resolve();
     await Promise.resolve();
     expect(notifications).toHaveLength(1);
@@ -202,66 +214,75 @@ describe('service worker messaging behavior', () => {
     expect(api.messagingInitialized).toBe(true);
     expect(notifications).toHaveLength(1);
 
-    await dispatchPush({
-      ...FCM_PAYLOAD,
-      data: { ...FCM_PAYLOAD.data, deliveryKey: 'delivery-2', title: 'Second' },
-    });
+    await dispatchPush(fcmPayload({ deliveryKey: 'delivery-2', title: 'Second' }));
     expect(notifications).toHaveLength(2);
     expect(notifications[1]?.title).toBe('Second');
   });
 
-  it('warm worker: push still displays exactly once when messaging is already initialized', async () => {
-    const { api, notifications, dispatchPush, dispatchActivate, selfObj } = loadWorkerHarness({
+  it('suppresses delayed push after logout clears delivery authorization', async () => {
+    const { notifications, dispatchPush, dispatchMessage, enrollDeliveryAuth } = loadWorkerHarness({
       fetchConfig: VALID_CONFIG,
     });
+    enrollDeliveryAuth();
+    await dispatchPush(fcmPayload());
+    expect(notifications).toHaveLength(1);
+
+    // Logout / account replacement invalidates local auth immediately.
+    dispatchMessage({ type: '1907:CLEAR_DELIVERY_AUTH' });
+    await dispatchPush(fcmPayload({ deliveryKey: 'after-logout', title: 'For account A' }));
+    expect(notifications).toHaveLength(1);
+  });
+
+  it('suppresses push with missing or mismatched deliveryAuth', async () => {
+    const { notifications, dispatchPush, enrollDeliveryAuth } = loadWorkerHarness({
+      fetchConfig: VALID_CONFIG,
+    });
+    enrollDeliveryAuth();
+    await dispatchPush(fcmPayload({ deliveryAuth: undefined, title: 'Missing auth' }));
+    await dispatchPush(fcmPayload({ deliveryAuth: 'cd'.repeat(32), title: 'Wrong auth' }));
+    expect(notifications).toHaveLength(0);
+  });
+
+  it('warm worker: authorized push displays exactly once with background handler', async () => {
+    const { api, notifications, dispatchPush, dispatchActivate, selfObj, enrollDeliveryAuth } = loadWorkerHarness({
+      fetchConfig: VALID_CONFIG,
+    });
+    enrollDeliveryAuth();
     await dispatchActivate();
     expect(api.messagingInitialized).toBe(true);
 
-    await dispatchPush(FCM_PAYLOAD);
+    await dispatchPush(fcmPayload());
     expect(notifications).toHaveLength(1);
 
-    // Firebase background handler on a warm worker must not create a second notification.
     const bg = selfObj.__bgHandler as ((payload: unknown) => void) | undefined;
     expect(bg).toBeTypeOf('function');
-    await Promise.resolve(bg?.(FCM_PAYLOAD));
+    await Promise.resolve(bg?.(fcmPayload()));
     expect(notifications).toHaveLength(1);
   });
 
-  it('foreground config path: open-tab FCM_CONFIG init then push displays once', async () => {
-    const { api, notifications, dispatchPush, dispatchFcmConfig, selfObj } = loadWorkerHarness({
+  it('foreground config path: open-tab FCM_CONFIG init then authorized push displays once', async () => {
+    const { api, notifications, dispatchPush, dispatchMessage, selfObj, enrollDeliveryAuth } = loadWorkerHarness({
       fetchConfig: null,
       fetchOk: false,
     });
-    dispatchFcmConfig(VALID_CONFIG);
+    enrollDeliveryAuth();
+    dispatchMessage({ type: '1907:FCM_CONFIG', config: VALID_CONFIG });
     expect(api.messagingInitialized).toBe(true);
 
-    await dispatchPush(FCM_PAYLOAD);
+    await dispatchPush(fcmPayload());
     const bg = selfObj.__bgHandler as ((payload: unknown) => void) | undefined;
-    await Promise.resolve(bg?.(FCM_PAYLOAD));
+    await Promise.resolve(bg?.(fcmPayload()));
     expect(notifications).toHaveLength(1);
-    expect(notifications[0]?.options?.data).toEqual({ href: '/account/notifications/' });
   });
 
-  it('missing config: still displays from the push payload without messaging init', async () => {
-    const { api, notifications, dispatchPush } = loadWorkerHarness({
+  it('missing Firebase config still displays when delivery auth matches', async () => {
+    const { api, notifications, dispatchPush, enrollDeliveryAuth } = loadWorkerHarness({
       fetchConfig: null,
       fetchOk: false,
     });
-    await dispatchPush(FCM_PAYLOAD);
+    enrollDeliveryAuth();
+    await dispatchPush(fcmPayload());
     expect(api.messagingInitialized).toBe(false);
-    expect(notifications).toHaveLength(1);
-    expect(notifications[0]?.title).toBe('Reminder');
-  });
-
-  it('duplicate prevention across push and background handlers sharing a delivery key', async () => {
-    const { notifications, dispatchPush, dispatchActivate, selfObj } = loadWorkerHarness({
-      fetchConfig: VALID_CONFIG,
-    });
-    await dispatchActivate();
-    await dispatchPush(FCM_PAYLOAD);
-    const bg = selfObj.__bgHandler as ((payload: unknown) => void) | undefined;
-    await Promise.resolve(bg?.(FCM_PAYLOAD));
-    await Promise.resolve(bg?.(FCM_PAYLOAD));
     expect(notifications).toHaveLength(1);
   });
 

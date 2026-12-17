@@ -14,6 +14,10 @@ vi.mock('../src/lib/firebase/write-env', () => ({
   operationalMutationsAllowed: () => true,
 }));
 
+vi.mock('../src/lib/firebase/push-delivery-auth', () => ({
+  invalidatePushDeliveryAuth: vi.fn(async () => undefined),
+}));
+
 vi.mock('../src/lib/notifications/devices', () => ({
   fingerprintToken: vi.fn(async (token: string) => `fp-${token}`.padEnd(64, '0')),
 }));
@@ -131,6 +135,26 @@ describe('notification session isolation', () => {
 
     expect(token).toBeNull();
     expect(readPushTokenOwner()?.uid).not.toBe('uid-b');
+    // Prior exclusion must remain so a later attempt cannot accept the same token.
+    expect(readPendingPushDetach()?.uid).toBe('uid-a');
+    expect(readPendingPushDetach()?.token).toBe('token-a');
+  });
+
+  it('repeated enrollment still refuses the original token after revoke reported success', async () => {
+    rememberPendingPushDetach({
+      uid: 'uid-a',
+      token: 'token-a',
+      tokenFingerprint: 'fp-token-a'.padEnd(64, '0'),
+      at: Date.now(),
+    });
+    vi.mocked(revokeFcmRegistrationToken).mockResolvedValue(true);
+    vi.mocked(removeNotificationDeviceByToken).mockRejectedValue(new Error('permission-denied'));
+    vi.mocked(getFcmRegistrationToken).mockResolvedValue('token-a');
+
+    expect(await prepareSharedDeviceTokenForAccount('uid-b')).toBeNull();
+    expect(await prepareSharedDeviceTokenForAccount('uid-b')).toBeNull();
+    expect(readPushTokenOwner()?.uid).not.toBe('uid-b');
+    expect(readPendingPushDetach()?.token).toBe('token-a');
   });
 
   it('enrolls B only after successful revoke yields a distinct token', async () => {

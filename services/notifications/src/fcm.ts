@@ -7,6 +7,8 @@ export type FcmMessage = {
   title: string;
   body: string;
   href: string | null;
+  /** Opaque device enrollment secret for recipient-bound client display. Not a uid. */
+  deliveryAuth: string;
 };
 
 export type FcmAdapter = {
@@ -26,7 +28,7 @@ export function isInvalidTokenError(error: unknown): boolean {
   return code === 'messaging/registration-token-not-registered' || code === 'messaging/invalid-registration-token';
 }
 
-type MockSend = { title: string; body: string; href: string | null };
+type MockSend = { title: string; body: string; href: string | null; deliveryAuth: string };
 
 const mockSends: MockSend[] = [];
 
@@ -38,7 +40,12 @@ export function createFcmAdapter(): FcmAdapter {
   if (process.env.FCM_ADAPTER === 'mock') {
     return {
       async send(message) {
-        mockSends.push({ title: message.title, body: message.body, href: message.href });
+        mockSends.push({
+          title: message.title,
+          body: message.body,
+          href: message.href,
+          deliveryAuth: message.deliveryAuth,
+        });
         return 'mock';
       },
     };
@@ -57,6 +64,7 @@ async function sendViaAdmin(message: FcmMessage): Promise<string> {
       title: message.title,
       body: message.body,
       href,
+      deliveryAuth: message.deliveryAuth,
     },
   });
 }

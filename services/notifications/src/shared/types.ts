@@ -65,6 +65,8 @@ export type NotificationDeviceRecord = {
   tokenFingerprint: string;
   /** FCM registration token. Never log this value. */
   token: string;
+  /** Opaque recipient-binding secret for client display authorization. Not a uid. */
+  deliveryAuth: string;
   enabled: boolean;
   label: string;
   userAgent: string;

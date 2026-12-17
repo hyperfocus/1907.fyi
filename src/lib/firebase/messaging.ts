@@ -75,7 +75,12 @@ export async function revokeFcmRegistrationToken(): Promise<boolean> {
 }
 
 export async function subscribeForegroundMessages(
-  handler: (payload: { title: string; body: string; href: string | null }) => void,
+  handler: (payload: {
+    title: string;
+    body: string;
+    href: string | null;
+    deliveryAuth: string | null;
+  }) => void,
 ): Promise<() => void> {
   const instance = await getFirebaseMessaging();
   if (!instance) return () => undefined;
@@ -87,7 +92,9 @@ export async function subscribeForegroundMessages(
       typeof payload.data?.href === 'string' && payload.data.href.startsWith('/')
         ? payload.data.href
         : null;
-    handler({ title, body, href });
+    const deliveryAuth =
+      typeof payload.data?.deliveryAuth === 'string' ? payload.data.deliveryAuth : null;
+    handler({ title, body, href, deliveryAuth });
   });
 }
 

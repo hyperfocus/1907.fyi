@@ -448,6 +448,7 @@ describe('firestore security rules', () => {
       setDoc(doc(member, `users/user-member/notificationDevices/${deviceId}`), {
         tokenFingerprint: fingerprint,
         token: 'fcm-token-example-value-0001',
+        deliveryAuth: 'ab'.repeat(32),
         enabled: true,
         label: 'This browser',
         userAgent: 'vitest',

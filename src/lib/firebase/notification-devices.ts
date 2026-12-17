@@ -16,6 +16,11 @@ import type { NotificationDeviceDoc } from '../notifications/types';
 import { assertOperationalMutationsAllowed } from './write-env';
 import { getFirestoreDb } from './client';
 import {
+  createPushDeliveryAuth,
+  isValidPushDeliveryAuth,
+  writePushDeliveryAuth,
+} from './push-delivery-auth';
+import {
   currentOwnerMutationGeneration,
   rememberPushTokenOwner,
   ownerMutationStillCurrent,
@@ -34,10 +39,12 @@ function devicesCollection(uid: string) {
 function parseDevice(id: string, data: Record<string, unknown>): NotificationDeviceDoc | null {
   if (typeof data.token !== 'string' || !data.token) return null;
   if (typeof data.tokenFingerprint !== 'string' || !data.tokenFingerprint) return null;
+  if (!isValidPushDeliveryAuth(data.deliveryAuth)) return null;
   return {
     id,
     tokenFingerprint: data.tokenFingerprint,
     token: data.token,
+    deliveryAuth: data.deliveryAuth,
     enabled: data.enabled !== false,
     label: typeof data.label === 'string' ? data.label : 'This browser',
     userAgent: typeof data.userAgent === 'string' ? data.userAgent : '',
@@ -84,9 +91,12 @@ export async function upsertNotificationDevice(input: {
   if (!ownerMutationStillCurrent(expectedOwnerGen)) {
     throw new Error('Push device enrollment was superseded by a newer account change.');
   }
+  const existingAuth = existing.exists() ? existing.data()?.deliveryAuth : null;
+  const deliveryAuth = isValidPushDeliveryAuth(existingAuth) ? existingAuth : createPushDeliveryAuth();
   const shared = {
     tokenFingerprint,
     token: input.token,
+    deliveryAuth,
     enabled: input.enabled !== false,
     label: input.label?.trim() || 'This browser',
     userAgent: userAgent.slice(0, 400),
@@ -108,11 +118,13 @@ export async function upsertNotificationDevice(input: {
     throw new Error('Push device enrollment was superseded by a newer account change.');
   }
   rememberPushTokenOwner(input.uid, tokenFingerprint);
+  await writePushDeliveryAuth(deliveryAuth);
 
   return {
     id,
     tokenFingerprint,
     token: input.token,
+    deliveryAuth,
     enabled: shared.enabled,
     label: shared.label,
     userAgent: shared.userAgent,

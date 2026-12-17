@@ -407,6 +407,10 @@ service cloud.firestore {
         allow update: if isSelf(userId)
           && validNotificationDeviceShape(request.resource.data)
           && request.resource.data.tokenFingerprint == resource.data.tokenFingerprint
+          && (
+            !('deliveryAuth' in resource.data)
+            || request.resource.data.deliveryAuth == resource.data.deliveryAuth
+          )
           && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.updatedAt == request.time
           && request.resource.data.lastSeenAt == request.time;
@@ -494,7 +498,7 @@ service cloud.firestore {
 
     function validNotificationDeviceShape(data) {
       return data.keys().hasOnly([
-          'tokenFingerprint', 'token', 'enabled', 'label', 'userAgent', 'platform',
+          'tokenFingerprint', 'token', 'deliveryAuth', 'enabled', 'label', 'userAgent', 'platform',
           'createdAt', 'updatedAt', 'lastSeenAt'
         ])
         && data.tokenFingerprint is string
@@ -502,6 +506,8 @@ service cloud.firestore {
         && data.token is string
         && data.token.size() >= 20
         && data.token.size() <= 4096
+        && data.deliveryAuth is string
+        && data.deliveryAuth.size() == 64
         && data.enabled is bool
         && data.label is string
         && data.label.size() >= 1

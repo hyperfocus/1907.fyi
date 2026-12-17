@@ -50,7 +50,7 @@ Browser security rules are in `firestore.rules`. The Cloud Run service uses the 
 | Path | Client rules | Purpose |
 | --- | --- | --- |
 | `users/{uid}/notificationPreferences/settings` | Owner read/write. No admin inheritance. No delete. | Master switch, category switches, quiet hours, `pushOptIn`. Time zone is always `America/New_York`. |
-| `users/{uid}/notificationDevices/{id}` | Owner only. Document id is the first 40 hex characters of the token fingerprint. | FCM registration token, fingerprint, label, platform, timestamps. Never log the token. |
+| `users/{uid}/notificationDevices/{id}` | Owner only. Document id is the first 40 hex characters of the token fingerprint. | FCM registration token, fingerprint, opaque `deliveryAuth`, label, platform, timestamps. Never log the token. |
 | `users/{uid}/notifications/{id}` | Owner read. Owner may set `readAt` or `dismissedAt` only. **Create is false.** | Inbox history. |
 | `reminderWork/{id}` | **All client read/write denied.** | Delivery jobs. |
 | `notificationDeliveries/{id}` | **All client read/write denied.** | Live per-channel attempt log (`inbox` or `push`: `sent`, `failed`, `suppressed`, `claimed`). |
@@ -127,7 +127,7 @@ The public Web Push certificate (VAPID **public** key) is the GitHub Actions rep
 
 The matching **private** Web Push key stays only in Firebase (Project settings → Cloud Messaging → Web configuration). Never commit it, never store it as a GitHub secret or variable, never pass it into a workflow input, and never bake it into the browser build or the Cloud Run image.
 
-The browser calls `getToken` with that public key and the existing service-worker registration. The token is written to `notificationDevices` for the signed-in user. An invalid FCM token deletes that device document. Tokens are not logged.
+The browser calls `getToken` with that public key and the existing service-worker registration. The token is written to `notificationDevices` for the signed-in user together with an opaque `deliveryAuth` secret. FCM data payloads include that secret (never a uid). The service worker and foreground handler display a message only when it matches the locally enrolled value in IndexedDB. Logout and account replacement clear that local authorization immediately. An invalid FCM token deletes that device document. Tokens are not logged.
 
 Push is off until `pushOptIn` is true. Inbox delivery can still run when push is off, unless the master switch or the category is off.
 
@@ -388,7 +388,7 @@ Unavoidable limitations (document, do not “fix” with wider scope):
 
 - At-least-once delivery under lease expiry: a worker that dies after FCM accept but before writing `sent` can retry; clients may see a duplicate system notification with the same tag.
 - Quiet-hour deferrals and retry backoff on `reminderWork.dueAt` / `attemptCount` are preserved across reconcile refreshes of an unchanged schedule; a real schedule or offset change replaces the pending row.
-- Shared-device isolation rotates and revokes the browser FCM token and deletes the prior account’s device doc when online. Offline logout records a pending detach and revokes the token when possible. Enrollment for a new account fails closed if an unresolved prior detach cannot revoke or if `getToken` would reuse that prior token — the new account is never marked as owner of the old token. An orphaned Firestore device row for the previous uid may linger until that uid signs in again or an admin cleans it up.
+- Shared-device isolation rotates and revokes the browser FCM token and deletes the prior account’s device doc when online. Offline logout records a pending detach and revokes the token when possible. Enrollment for a new account fails closed if an unresolved prior detach cannot revoke or if `getToken` would reuse that prior token — the prior-token exclusion stays until a distinct replacement is confirmed, and repeated enrollment attempts keep refusing the original token. Local `deliveryAuth` is cleared immediately on logout so delayed pushes for the previous account are suppressed even when revoke fails. An orphaned Firestore device row for the previous uid may linger until that uid signs in again or an admin cleans it up.
 - Announcement fan-out and per-device push use transactional claims with expiring leases so overlapping scheduler ticks cannot independently send the same channel. Successfully `sent` channels are not overwritten. Each tick uses its own lease owner (`{revision}-{pid}/{random}`), because one Cloud Run process serves several requests at once.
 - A push result is recorded only while the worker still holds the claim it sent under: same lease owner and same attempt number. If the lease expired and another worker reclaimed the row, the late result is dropped and the second worker's outcome stands.
 - Reconcile writes to `reminderWork` (create, refresh, cancel) and `announcementDispatch` creation are transactions. A row another worker holds a live lease on is never overwritten; once the lease expires, the next tick returns it to `pending` and reconcile can update it.
