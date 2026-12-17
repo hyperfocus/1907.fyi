@@ -39,7 +39,7 @@ export const primaryNav: NavItem[] = [
   { href: '/meetings/', label: 'Meetings', description: 'Agendas, motions, minutes, quorum, and meeting conduct.' },
   { href: '/learn/', label: 'Learn', description: 'Orientation, responsibilities, training, and frequently asked questions.' },
   { href: '/get-involved/', label: 'Get Involved', description: 'Committees, volunteer work, community service, and participation.' },
-  { href: '/about/', label: 'About', description: 'Purpose, independence, editorial standards, and privacy.' },
+  { href: '/about/', label: 'About', description: 'Purpose, independence, editorial standards, privacy, and terms.' },
 ];
 
 export const bottomNav = [
@@ -84,7 +84,7 @@ export const sectionMeta: Record<
   about: {
     href: '/about/',
     label: 'About',
-    lede: 'Why this website exists, who it is not, and how its editors handle corrections and privacy.',
+    lede: 'Why this website exists, who it is not, and how its editors handle corrections, privacy, and terms.',
   },
 };
 

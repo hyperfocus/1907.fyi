@@ -33,6 +33,10 @@ describe('article reading experience', () => {
     const footer = read('src/components/Footer.astro');
     expect(footer).not.toMatch(/href="\/install\/"/);
     expect(footer).toContain('Privacy');
+    expect(footer).toContain('/about/privacy/');
+    expect(footer).toContain('/about/terms/');
+    expect(footer).toMatch(/aria-label="Privacy Policy"/);
+    expect(footer).toMatch(/aria-label="Terms of Service"/);
 
     const site = read('src/lib/site.ts');
     expect(site).toContain("href: '/install/'");

@@ -35,6 +35,8 @@ test.describe('article reading experience', () => {
     ).toBeVisible();
 
     await expect(page.locator('footer a[href="/install/"]')).toHaveCount(0);
+    await expect(page.locator('footer a[href="/about/privacy/"]')).toBeVisible();
+    await expect(page.locator('footer a[href="/about/terms/"]')).toBeVisible();
 
     await page.getByRole('button', { name: 'More' }).click();
     await expect(page.getByRole('link', { name: /Install the app/i })).toBeVisible();

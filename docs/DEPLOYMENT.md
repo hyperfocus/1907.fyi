@@ -235,6 +235,27 @@ npm run test:browser
 
 Both require Java for the Firestore emulator. `test:browser` builds with `PUBLIC_FIREBASE_USE_EMULATORS=true`, serves `dist/` via Astro preview, and runs Playwright against Auth/Firestore emulators. CI installs Temurin and Chromium before those scripts.
 
+## Manual checklist: privacy, terms, and Google sign-in readiness
+
+Complete these items manually before treating Google sign-in as production-ready. This checklist does **not** claim Google approval. Console changes, OAuth branding submission, and mailbox setup stay manual. Do not add OAuth scopes beyond the default Google identity used by Firebase Authentication.
+
+References:
+
+- [OAuth API verification / brand verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification)
+- [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy)
+
+Checklist for Scott:
+
+1. **support@1907.fyi** — Confirm the mailbox receives mail and that replies are monitored. Google’s brand verification and support-email fields should use this address only after delivery works.
+2. **Google support email eligibility** — In Google Cloud / OAuth consent branding, confirm `support@1907.fyi` is accepted as the support email (domain-owned address, not a personal Gmail).
+3. **Domain ownership** — Confirm `1907.fyi` ownership in Google Search Console or the Cloud Console verification method Google requires for the OAuth brand.
+4. **Public homepage** — After deploy, open `https://1907.fyi/` signed out and confirm the site purpose copy and working links to `/about/privacy/` and `/about/terms/`.
+5. **Privacy and Terms pages** — Open both URLs signed out (phone-width and desktop). Confirm `mailto:support@1907.fyi`, readable layout without Firebase, footer links, and About policy cards.
+6. **OAuth web client redirect URI** — In Google Cloud Credentials for the Firebase/web OAuth client, confirm the authorized redirect URIs match Firebase Auth for this project (including `https://fyi-7fa4a.firebaseapp.com/__/auth/handler` and any console-listed handlers). Do not invent extra redirect paths in this repository.
+7. **Firebase authorized domains** — Authentication → Settings → Authorized domains includes `1907.fyi`, `localhost`, and the Firebase Hosting domains for this project.
+8. **Build `authDomain`** — Confirm GitHub variable / production build `PUBLIC_FIREBASE_AUTH_DOMAIN` matches the authorized Auth domain (typically `fyi-7fa4a.firebaseapp.com`).
+9. **Branding submission** — If Google requires brand verification for the production OAuth consent screen, submit it from the Cloud Console after the public Privacy Policy and Terms of Service URLs are live. Keep that submission out of automated contributor sessions.
+
 ## Local deploys
 
 Local `firebase deploy` is not part of the normal path. Prefer the GitHub Actions Hosting workflow after a pull request lands on `main`. Deploy Firestore rules only after explicit approval, using `--only firestore` as above.

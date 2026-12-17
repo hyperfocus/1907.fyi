@@ -1,4 +1,5 @@
 ---
+import GoogleSignInNotice from '../../components/GoogleSignInNotice.astro';
 import SectionLayout from '../../layouts/SectionLayout.astro';
 import { isFirebaseConfigured } from '../../lib/firebase/config';
 
@@ -30,6 +31,7 @@ const configured = isFirebaseConfigured();
         Public pages remain available. An owner must enable Authentication and publish the public Firebase web config
         before Google sign-in works.
       </p>
+      <GoogleSignInNotice />
     </div>
 
     <div data-account-signed-out class="mt-8" hidden={!configured}>
@@ -40,6 +42,7 @@ const configured = isFirebaseConfigured();
       >
         Sign in with Google
       </button>
+      <GoogleSignInNotice />
       <p class="mt-3 text-sm text-muted dark:text-mist" data-account-status></p>
       <button
         type="button"

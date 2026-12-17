@@ -16,6 +16,7 @@ featured: false
 related:
   - editorial-standards
   - privacy
+  - terms
   - frequently-asked-questions
 ---
 

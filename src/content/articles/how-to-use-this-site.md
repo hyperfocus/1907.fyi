@@ -30,7 +30,7 @@ related:
 - [Meetings](/meetings/) will explain agendas, motions, minutes, quorum, and conduct once each topic is checked.
 - [Learning Center](/learn/) holds orientation and reference pages, including [New Member Orientation](/learn/new-member-orientation/), this page, and [How Members May Discuss Lodge Elections](/learn/how-members-may-discuss-lodge-elections/).
 - [Get Involved](/get-involved/) explains committees and participation. [Volunteer opportunities](/volunteer/) are listed separately and do not require a committee seat. Sign-up on those pages is a demonstration and does not record a commitment.
-- [About](/about/) explains the site’s purpose, independence, corrections, and privacy.
+- [About](/about/) explains the site’s purpose, independence, corrections, privacy, and terms.
 
 ## Search
 

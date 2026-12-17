@@ -1,5 +1,6 @@
 ---
 import Breadcrumbs from '../../../components/Breadcrumbs.astro';
+import GoogleSignInNotice from '../../../components/GoogleSignInNotice.astro';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 ---
 
@@ -29,6 +30,7 @@ import BaseLayout from '../../../layouts/BaseLayout.astro';
     <div data-mine-signed-out hidden class="mt-4">
       <p>Sign in with Google to see your commitments.</p>
       <button type="button" class="btn btn-primary mt-3" data-mine-sign-in>Sign in with Google</button>
+      <GoogleSignInNotice />
     </div>
 
     <div data-mine-ready hidden class="mt-6 grid gap-10">
