@@ -18,6 +18,7 @@ import {
 import { subscribeToAuthSession, type AuthSession } from '../lib/firebase/session';
 import { createAsyncAction } from '../lib/ui/async-action';
 import { humanizeError } from '../lib/ui/errors';
+import { FormController } from '../lib/ui/form-controller';
 import { notify } from '../lib/ui/notify';
 import { OperationLock } from '../lib/ui/operation-lock';
 import type { ManagedUserProfile, UserListSort, UserRoleAuditRecord } from '../lib/users/types';
@@ -61,6 +62,12 @@ function initials(name: string): string {
   return `${parts[0]![0] ?? ''}${parts[1]![0] ?? ''}`.toUpperCase();
 }
 
+function mergeByUid(existing: ManagedUserProfile[], incoming: ManagedUserProfile[]): ManagedUserProfile[] {
+  const map = new Map(existing.map((user) => [user.uid, user]));
+  for (const user of incoming) map.set(user.uid, user);
+  return [...map.values()];
+}
+
 function readListPage(
   options: Parameters<typeof listManagedUsersPage>[0],
 ): Promise<UserPage<ManagedUserProfile>> {
@@ -77,6 +84,17 @@ function readUser(uid: string): Promise<ManagedUserProfile | null> {
     if (hook) return hook(uid);
   }
   return getManagedUser(uid);
+}
+
+function readAudits(
+  targetUid: string,
+  cursor: QueryDocumentSnapshot<DocumentData> | null = null,
+): Promise<UserPage<UserRoleAuditRecord & { id: string }>> {
+  if (FIREBASE_USE_EMULATORS) {
+    const hook = window.__1907TestAuth?.listUserRoleAuditsPage;
+    if (hook) return hook(targetUid, undefined, cursor);
+  }
+  return listUserRoleAuditsPage(targetUid, undefined, cursor);
 }
 
 function avatarMarkup(user: ManagedUserProfile): string {
@@ -104,6 +122,9 @@ function matchesSearch(user: ManagedUserProfile, needle: string): boolean {
   return hay.includes(needle);
 }
 
+const DISCARD_ROLE_EDITS =
+  'Discard unsaved website role changes for this account? Your proposed role and reason will be lost.';
+
 const root = document.querySelector('[data-admin-users]');
 if (root) {
   const opLock = new OperationLock();
@@ -111,6 +132,25 @@ if (root) {
   const loadMoreAction = createAsyncAction(el<HTMLButtonElement>('users-load-more'), { busy: 'Loading…' }, opLock);
   const saveAction = createAsyncAction(el<HTMLButtonElement>('users-role-save'), { busy: 'Saving…' }, opLock);
   const auditMoreAction = createAsyncAction(el<HTMLButtonElement>('users-audit-more'), { busy: 'Loading…' }, opLock);
+
+  const roleForm = el<HTMLFormElement>('users-role-form');
+  const nextRoleEl = el<HTMLSelectElement>('users-next-role');
+  const reasonEl = el<HTMLTextAreaElement>('users-role-reason');
+  const formUi = new FormController({
+    form: roleForm,
+    summary: el<HTMLElement>('users-role-form-summary'),
+    fieldMap: {
+      role: 'users-next-role',
+      reason: 'users-role-reason',
+    },
+    snapshot: () =>
+      JSON.stringify({
+        role: nextRoleEl.value,
+        reason: reasonEl.value,
+      }),
+  });
+  const releaseUnload = formUi.guardUnload(true);
+  window.addEventListener('pagehide', () => releaseUnload());
 
   let actorUid: string | null = null;
   let loaded: ManagedUserProfile[] = [];
@@ -120,6 +160,9 @@ if (root) {
   let loadedUpdatedAt = 0;
   let audits: (UserRoleAuditRecord & { id: string })[] = [];
   let ready = false;
+  let selectionGeneration = 0;
+  let lastRoleFilter = '';
+  let lastSort = 'displayName-asc';
 
   const listEl = el<HTMLUListElement>('users-list');
   const emptyEl = el<HTMLElement>('users-empty');
@@ -137,6 +180,19 @@ if (root) {
   const searchNeedle = () => el<HTMLInputElement>('users-search').value.trim().toLowerCase();
 
   const visibleUsers = () => loaded.filter((user) => matchesSearch(user, searchNeedle()));
+
+  const setControlsBusy = (busy: boolean) => {
+    for (const id of ['users-refresh', 'users-load-more', 'users-role-save', 'users-audit-more']) {
+      const node = document.getElementById(id);
+      if (node instanceof HTMLButtonElement) node.disabled = busy || node.classList.contains('is-loading');
+    }
+    for (const button of document.querySelectorAll<HTMLButtonElement>('[data-user-id]')) {
+      button.disabled = busy;
+    }
+    el<HTMLSelectElement>('users-filter-role').disabled = busy;
+    el<HTMLSelectElement>('users-sort').disabled = busy;
+  };
+  opLock.subscribe(setControlsBusy);
 
   const updateListNote = (hasMore: boolean) => {
     const note = el<HTMLElement>('users-list-note');
@@ -180,6 +236,13 @@ if (root) {
     }
     el<HTMLButtonElement>('users-load-more').hidden = !hasMore;
     updateListNote(hasMore);
+    setControlsBusy(opLock.isBusy);
+  };
+
+  const clearAuditsUi = () => {
+    audits = [];
+    auditCursor = null;
+    renderAudits(false);
   };
 
   const renderAudits = (hasMore: boolean) => {
@@ -206,7 +269,7 @@ if (root) {
       roleDiff.hidden = true;
       return;
     }
-    const next = el<HTMLSelectElement>('users-next-role').value as AssignableWebsiteRole;
+    const next = nextRoleEl.value as AssignableWebsiteRole;
     if (next === selected.role) {
       roleDiff.hidden = true;
       return;
@@ -224,9 +287,20 @@ if (root) {
     roleDiff.hidden = false;
   };
 
-  const showDetail = async (user: ManagedUserProfile) => {
-    selected = user;
-    loadedUpdatedAt = timestampMillis(user.updatedAt);
+  const resetRoleForm = (user: ManagedUserProfile, canAssign: boolean) => {
+    formUi.clearErrors();
+    roleError.hidden = true;
+    if (canAssign && isAssignableWebsiteRole(user.role)) {
+      nextRoleEl.value = user.role;
+      reasonEl.value = '';
+      updateRoleDiff();
+    } else {
+      roleDiff.hidden = true;
+    }
+    formUi.markClean();
+  };
+
+  const paintDetailChrome = (user: ManagedUserProfile) => {
     detailEl.hidden = false;
     el<HTMLElement>('users-detail-name').textContent = user.displayName || 'Unnamed';
     el<HTMLElement>('users-detail-email').textContent = user.email;
@@ -264,26 +338,38 @@ if (root) {
       ? 'Changing this website role updates navigation and write access for the signed-in person on their next profile sync. It does not verify Moose membership.'
       : 'This account cannot receive an in-portal role change.';
 
-    if (canAssign) {
-      el<HTMLSelectElement>('users-next-role').value = user.role;
-      el<HTMLTextAreaElement>('users-role-reason').value = '';
-      roleError.hidden = true;
-      updateRoleDiff();
-    }
+    return canAssign;
+  };
 
-    audits = [];
-    auditCursor = null;
+  const showDetail = async (user: ManagedUserProfile, options: { resetForm?: boolean } = {}) => {
+    const generation = ++selectionGeneration;
+    const resetForm = options.resetForm !== false;
+    selected = user;
+    loadedUpdatedAt = timestampMillis(user.updatedAt);
+
+    clearAuditsUi();
+    const canAssign = paintDetailChrome(user);
+    if (resetForm) resetRoleForm(user, canAssign);
+    else updateRoleDiff();
+
+    renderList(Boolean(listCursor));
+
     try {
-      const page = await listUserRoleAuditsPage(user.uid);
+      const page = await readAudits(user.uid);
+      if (generation !== selectionGeneration || selected?.uid !== user.uid) return;
       audits = page.items;
       auditCursor = page.nextCursor;
       renderAudits(Boolean(page.nextCursor));
     } catch (error) {
+      if (generation !== selectionGeneration || selected?.uid !== user.uid) return;
       renderAudits(false);
       setStatus(`Account loaded, but role history could not load (${humanizeError(error)}).`, true);
     }
+  };
 
-    renderList(Boolean(listCursor));
+  const confirmDiscardEdits = (message = DISCARD_ROLE_EDITS): boolean => {
+    if (!formUi.isDirty()) return true;
+    return window.confirm(message);
   };
 
   const reloadList = async (reset: boolean) => {
@@ -295,7 +381,7 @@ if (root) {
       ...currentQuery(),
       cursor: reset ? null : listCursor,
     });
-    loaded = reset ? page.items : [...loaded, ...page.items];
+    loaded = reset ? page.items : mergeByUid(loaded, page.items);
     listCursor = page.nextCursor;
     renderList(Boolean(page.nextCursor));
     if (selected) {
@@ -304,11 +390,17 @@ if (root) {
     }
   };
 
+  const reconcileLoadedAfterRoleChange = (user: ManagedUserProfile) => {
+    const roleFilter = el<HTMLSelectElement>('users-filter-role').value;
+    const matchesFilter = !roleFilter || user.role === roleFilter;
+    const without = loaded.filter((row) => row.uid !== user.uid);
+    loaded = matchesFilter ? mergeByUid(without, [user]) : without;
+  };
+
   const applyCommit = async (result: UserRoleCommitResult, message: string) => {
-    const index = loaded.findIndex((row) => row.uid === result.value.uid);
-    if (index >= 0) loaded[index] = result.value;
-    else loaded.unshift(result.value);
-    await showDetail(result.value);
+    reconcileLoadedAfterRoleChange(result.value);
+    await showDetail(result.value, { resetForm: true });
+    formUi.markClean();
     if (result.refreshError) {
       setStatus(
         `${message} The list or record could not refresh (${result.refreshError}). Do not save again — the write already succeeded.`,
@@ -321,6 +413,36 @@ if (root) {
     notify(message, 'success');
   };
 
+  const selectAccount = async (uid: string) => {
+    if (selected?.uid === uid && !formUi.isDirty()) return;
+    if (!confirmDiscardEdits()) return;
+    const user = loaded.find((row) => row.uid === uid);
+    if (!user) return;
+    await showDetail(user, { resetForm: true });
+    setStatus(`Reviewing ${user.displayName || user.email}.`);
+  };
+
+  const clearAdministration = (message: string) => {
+    selectionGeneration += 1;
+    ready = false;
+    actorUid = null;
+    loaded = [];
+    listCursor = null;
+    selected = null;
+    loadedUpdatedAt = 0;
+    clearAuditsUi();
+    formUi.clearErrors();
+    formUi.markClean();
+    roleError.hidden = true;
+    listEl.replaceChildren();
+    detailEl.hidden = true;
+    emptyEl.hidden = true;
+    el<HTMLButtonElement>('users-load-more').hidden = true;
+    el<HTMLElement>('users-list-count').textContent = '';
+    el<HTMLElement>('users-list-note').textContent = '';
+    setStatus(message);
+  };
+
   root.addEventListener('click', (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
@@ -328,9 +450,7 @@ if (root) {
     if (!(button instanceof HTMLElement)) return;
     const uid = button.getAttribute('data-user-id');
     if (!uid) return;
-    const user = loaded.find((row) => row.uid === uid);
-    if (!user) return;
-    void showDetail(user);
+    void opLock.run(() => selectAccount(uid));
   });
 
   el<HTMLInputElement>('users-search').addEventListener('input', () => {
@@ -339,8 +459,16 @@ if (root) {
 
   el<HTMLSelectElement>('users-filter-role').addEventListener('change', () => {
     void refreshAction.run(async () => {
+      if (!confirmDiscardEdits()) {
+        el<HTMLSelectElement>('users-filter-role').value = lastRoleFilter;
+        return;
+      }
+      lastRoleFilter = el<HTMLSelectElement>('users-filter-role').value;
       try {
         await reloadList(true);
+        if (selected) {
+          await showDetail(selected, { resetForm: true });
+        }
         setStatus('Website accounts refreshed.');
       } catch (error) {
         setStatus(`Could not load website accounts (${humanizeError(error)}).`, true);
@@ -350,8 +478,16 @@ if (root) {
 
   el<HTMLSelectElement>('users-sort').addEventListener('change', () => {
     void refreshAction.run(async () => {
+      if (!confirmDiscardEdits()) {
+        el<HTMLSelectElement>('users-sort').value = lastSort;
+        return;
+      }
+      lastSort = el<HTMLSelectElement>('users-sort').value;
       try {
         await reloadList(true);
+        if (selected) {
+          await showDetail(selected, { resetForm: true });
+        }
         setStatus('Website accounts refreshed.');
       } catch (error) {
         setStatus(`Could not load website accounts (${humanizeError(error)}).`, true);
@@ -359,15 +495,26 @@ if (root) {
     });
   });
 
-  el<HTMLSelectElement>('users-next-role').addEventListener('change', () => updateRoleDiff());
+  nextRoleEl.addEventListener('change', () => updateRoleDiff());
 
   el<HTMLButtonElement>('users-refresh').addEventListener('click', () => {
     void refreshAction.run(async () => {
       try {
+        if (selected) {
+          if (
+            !confirmDiscardEdits(
+              'Reload the selected account and discard unsaved website role changes?',
+            )
+          ) {
+            await reloadList(true);
+            setStatus('List refreshed. Your website role edits were kept.');
+            return;
+          }
+        }
         await reloadList(true);
         if (selected) {
           const latest = await readUser(selected.uid);
-          if (latest) await showDetail(latest);
+          if (latest) await showDetail(latest, { resetForm: true });
         }
         setStatus('Website accounts refreshed.');
       } catch (error) {
@@ -391,12 +538,16 @@ if (root) {
   el<HTMLButtonElement>('users-audit-more').addEventListener('click', () => {
     if (!selected) return;
     void auditMoreAction.run(async () => {
+      const uid = selected!.uid;
+      const generation = selectionGeneration;
       try {
-        const page = await listUserRoleAuditsPage(selected!.uid, undefined, auditCursor);
+        const page = await readAudits(uid, auditCursor);
+        if (generation !== selectionGeneration || selected?.uid !== uid) return;
         audits = [...audits, ...page.items];
         auditCursor = page.nextCursor;
         renderAudits(Boolean(page.nextCursor));
       } catch (error) {
+        if (generation !== selectionGeneration || selected?.uid !== uid) return;
         setStatus(`Could not load more role history (${humanizeError(error)}).`, true);
       }
     });
@@ -405,14 +556,15 @@ if (root) {
   el<HTMLButtonElement>('users-role-save').addEventListener('click', () => {
     void saveAction.run(async () => {
       roleError.hidden = true;
+      formUi.clearErrors();
       if (!selected || !actorUid) return;
       if (!isAssignableWebsiteRole(selected.role)) {
         roleError.textContent = 'Administrator accounts stay read-only in this tool.';
         roleError.hidden = false;
         return;
       }
-      const nextRole = el<HTMLSelectElement>('users-next-role').value as AssignableWebsiteRole;
-      const reason = el<HTMLTextAreaElement>('users-role-reason').value.trim();
+      const nextRole = nextRoleEl.value as AssignableWebsiteRole;
+      const reason = reasonEl.value.trim();
       if (!isAssignableWebsiteRole(nextRole)) {
         roleError.textContent = 'Choose a valid website role.';
         roleError.hidden = false;
@@ -455,9 +607,13 @@ if (root) {
           expectedUpdatedAtMs: loadedUpdatedAt,
           expectedRole: selected.role,
         });
-        await applyCommit(result, `Updated website role for ${result.value.displayName} to ${roleLabel(result.value.role)}.`);
+        await applyCommit(
+          result,
+          `Updated website role for ${result.value.displayName} to ${roleLabel(result.value.role)}.`,
+        );
       } catch (error) {
         if (isStaleUserRoleError(error)) {
+          // Keep proposed role + reason so the administrator can refresh and retry.
           setStatus('This account changed since you opened it. Refresh, then try again.', true);
           notify('Account changed since you opened it. Refresh before retrying.', 'error');
           return;
@@ -473,18 +629,14 @@ if (root) {
   subscribeToAuthSession((session: AuthSession) => {
     if (session.status === 'initializing' || session.status === 'idle') return;
     if (!session.user || session.role !== 'administrator') {
-      ready = false;
-      actorUid = null;
-      loaded = [];
-      selected = null;
-      listEl.replaceChildren();
-      detailEl.hidden = true;
-      setStatus('Website account administration requires the administrator role.');
+      clearAdministration('Website account administration requires the administrator role.');
       return;
     }
     actorUid = session.user.uid;
     if (ready) return;
     ready = true;
+    lastRoleFilter = el<HTMLSelectElement>('users-filter-role').value;
+    lastSort = el<HTMLSelectElement>('users-sort').value;
     void refreshAction.run(async () => {
       try {
         await reloadList(true);
@@ -495,4 +647,3 @@ if (root) {
     });
   });
 }
-

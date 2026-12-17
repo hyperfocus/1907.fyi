@@ -92,19 +92,22 @@ import { assignableWebsiteRoles, roleLabel, siteRoles } from '../../../lib/acces
           <p class="mt-1 text-sm text-muted dark:text-mist">
             Assign member, volunteer organizer, or event publisher only. Administrator elevation uses the bootstrap script.
           </p>
-          <label class="field mt-3">
-            <span class="field-label">Proposed website role</span>
-            <select id="users-next-role" class="field-control">
-              {assignableWebsiteRoles.map((role) => <option value={role}>{roleLabel(role)}</option>)}
-            </select>
-          </label>
-          <label class="field mt-3">
-            <span class="field-label">Administrative reason</span>
-            <textarea id="users-role-reason" class="field-control" rows="3" maxlength="500" required></textarea>
-          </label>
-          <div id="users-role-diff" class="mt-3 text-sm" hidden></div>
-          <p id="users-role-error" class="mt-2 text-sm text-red-800 dark:text-red-200" role="alert" hidden></p>
-          <button type="button" id="users-role-save" class="btn btn-primary mt-4">Review and save role</button>
+          <form id="users-role-form" class="mt-3 grid gap-3" novalidate data-users-role-form>
+            <label class="field">
+              <span class="field-label">Proposed website role</span>
+              <select id="users-next-role" class="field-control" name="role">
+                {assignableWebsiteRoles.map((role) => <option value={role}>{roleLabel(role)}</option>)}
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Administrative reason</span>
+              <textarea id="users-role-reason" class="field-control" name="reason" rows="3" maxlength="500" required></textarea>
+            </label>
+            <div id="users-role-diff" class="text-sm" hidden></div>
+            <div id="users-role-form-summary" class="form-summary" hidden data-form-summary></div>
+            <p id="users-role-error" class="text-sm text-red-800 dark:text-red-200" role="alert" hidden></p>
+            <button type="button" id="users-role-save" class="btn btn-primary">Review and save role</button>
+          </form>
         </section>
 
         <p id="users-role-readonly" class="mt-6 text-sm text-muted dark:text-mist" hidden></p>

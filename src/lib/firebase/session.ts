@@ -43,7 +43,12 @@ import {
   setAnnouncementStatus,
   updateAnnouncement,
 } from './announcements';
-import { changeUserWebsiteRole, getManagedUser, listManagedUsersPage } from './users';
+import {
+  changeUserWebsiteRole,
+  getManagedUser,
+  listManagedUsersPage,
+  listUserRoleAuditsPage,
+} from './users';
 
 export type AuthStatus = 'idle' | 'initializing' | 'ready' | 'error';
 
@@ -427,6 +432,7 @@ declare global {
       listManagedAnnouncementsPage?: typeof listManagedAnnouncementsPage;
       listManagedUsersPage?: typeof listManagedUsersPage;
       getManagedUser?: typeof getManagedUser;
+      listUserRoleAuditsPage?: typeof listUserRoleAuditsPage;
       changeUserWebsiteRole?: typeof changeUserWebsiteRole;
     };
   }
@@ -459,6 +465,7 @@ if (typeof window !== 'undefined' && FIREBASE_USE_EMULATORS) {
     listManagedAnnouncementsPage,
     listManagedUsersPage,
     getManagedUser,
+    listUserRoleAuditsPage,
     changeUserWebsiteRole,
   };
 }

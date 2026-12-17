@@ -44,6 +44,8 @@ const fieldLabels: Record<string, string> = {
   pinned: 'Pinned',
   publishAt: 'Publish at',
   expiresAt: 'Expires at',
+  role: 'Proposed website role',
+  reason: 'Administrative reason',
 };
 
 const knownMessages: Record<string, string> = {
