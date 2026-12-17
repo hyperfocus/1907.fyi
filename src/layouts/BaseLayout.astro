@@ -74,8 +74,10 @@ const props = Astro.props;
     <script>
       import { initAccountControls } from '../scripts/account-controls';
       import { initInstallBanner } from '../scripts/install-banner';
+      import { initSaveControls } from '../scripts/save-controls';
       initAccountControls();
       initInstallBanner();
+      initSaveControls();
     </script>
     <script is:inline>
       (function () {

@@ -1,0 +1,32 @@
+---
+import Icon from './Icon.astro';
+import type { SavedItemType } from '../lib/saved/types';
+
+interface Props {
+  type: SavedItemType;
+  sourceId: string;
+  occurrenceId?: string;
+  class?: string;
+}
+
+const { type, sourceId, occurrenceId, class: className = '' } = Astro.props;
+---
+
+<button
+  type="button"
+  class:list={['article-tool-btn no-print', className]}
+  data-save-control
+  data-save-type={type}
+  data-save-source={sourceId}
+  data-save-occurrence={occurrenceId || undefined}
+  aria-pressed="false"
+  aria-label="Save for later"
+>
+  <span data-save-icon-unsaved class="inline-flex">
+    <Icon name="bookmark" class="h-5 w-5 shrink-0" />
+  </span>
+  <span data-save-icon-saved class="inline-flex" hidden>
+    <Icon name="bookmark-solid" class="h-5 w-5 shrink-0" />
+  </span>
+  <span data-save-label>Save</span>
+</button>

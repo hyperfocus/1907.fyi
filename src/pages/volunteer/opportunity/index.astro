@@ -1,5 +1,6 @@
 ---
 import GoogleSignInNotice from '../../../components/GoogleSignInNotice.astro';
+import SaveControl from '../../../components/SaveControl.astro';
 import SharePage from '../../../components/SharePage.astro';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 ---
@@ -77,6 +78,9 @@ import BaseLayout from '../../../layouts/BaseLayout.astro';
       </section>
 
       <div class="mt-8 flex flex-wrap gap-3">
+        <span data-opp-save hidden>
+          <SaveControl type="volunteer" sourceId="pending" />
+        </span>
         <a class="btn btn-secondary" href="/volunteer/mine/">My commitments</a>
         <a class="btn btn-secondary" href="/calendar/?view=agenda&show=volunteer">Back to calendar</a>
         <a class="btn btn-secondary" href="/volunteer/">All opportunities</a>

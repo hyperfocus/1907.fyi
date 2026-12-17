@@ -305,6 +305,88 @@ describe('firestore security rules', () => {
     await assertFails(getDocs(collection(member, 'users')));
   });
 
+  it('keeps saved items owner-private, including from administrators', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, 'users/user-member'), profile());
+      await setDoc(
+        doc(db, 'users/user-admin'),
+        profile({
+          uid: 'user-admin',
+          email: 'admin@example.com',
+          displayName: 'Admin',
+          role: 'administrator',
+        }),
+      );
+      await setDoc(
+        doc(db, 'users/user-other'),
+        profile({
+          uid: 'user-other',
+          email: 'other@example.com',
+          displayName: 'Other',
+        }),
+      );
+    });
+
+    const member = testEnv.authenticatedContext('user-member', { email: 'member@example.com' }).firestore();
+    await assertSucceeds(
+      setDoc(doc(member, 'users/user-member/savedItems/article_privacy'), {
+        type: 'article',
+        sourceId: 'privacy',
+        savedAt: serverTimestamp(),
+        occurrenceId: null,
+      }),
+    );
+    await assertSucceeds(
+      setDoc(doc(member, 'users/user-member/savedItems/calendar_evt1_2026-12-20'), {
+        type: 'calendar',
+        sourceId: 'evt1',
+        savedAt: serverTimestamp(),
+        occurrenceId: '2026-12-20',
+      }),
+    );
+    await assertFails(
+      setDoc(doc(member, 'users/user-member/savedItems/article_bad'), {
+        type: 'article',
+        sourceId: '../evil',
+        savedAt: serverTimestamp(),
+        occurrenceId: null,
+      }),
+    );
+    await assertFails(
+      setDoc(doc(member, 'users/user-member/savedItems/article_privacy'), {
+        type: 'article',
+        sourceId: 'privacy',
+        savedAt: serverTimestamp(),
+        occurrenceId: null,
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(member, 'users/user-member/savedItems/article_privacy'), {
+        sourceId: 'terms',
+      }),
+    );
+
+    const other = testEnv.authenticatedContext('user-other', { email: 'other@example.com' }).firestore();
+    await assertFails(getDoc(doc(other, 'users/user-member/savedItems/article_privacy')));
+    await assertFails(getDocs(collection(other, 'users/user-member/savedItems')));
+    await assertFails(
+      setDoc(doc(other, 'users/user-member/savedItems/article_hijack'), {
+        type: 'article',
+        sourceId: 'hijack',
+        savedAt: serverTimestamp(),
+        occurrenceId: null,
+      }),
+    );
+
+    const admin = testEnv.authenticatedContext('user-admin', { email: 'admin@example.com' }).firestore();
+    await assertFails(getDoc(doc(admin, 'users/user-member/savedItems/article_privacy')));
+    await assertFails(getDocs(collection(admin, 'users/user-member/savedItems')));
+    await assertFails(deleteDoc(doc(admin, 'users/user-member/savedItems/article_privacy')));
+
+    await assertSucceeds(deleteDoc(doc(member, 'users/user-member/savedItems/article_privacy')));
+  });
+
   async function seedPublisher() {
     await testEnv.withSecurityRulesDisabled(async (context) => {
       const db = context.firestore();

@@ -42,6 +42,8 @@ const related = data.related.flatMap((slug) => {
   notice={freshnessNotice(data.authority, data.verifiedDate)}
   headings={headings}
   hasSources={data.sources.length > 0}
+  saveType="article"
+  saveSourceId={article.slug}
 >
   <Content />
   <Fragment slot="after">

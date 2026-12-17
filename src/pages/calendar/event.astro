@@ -1,4 +1,5 @@
 ---
+import SaveControl from '../../components/SaveControl.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 ---
 
@@ -31,7 +32,10 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
         <a data-live-event-source-link href="#">Source</a>
       </p>
       <p class="mt-4 text-sm text-muted dark:text-mist" data-live-event-verification></p>
-      <div class="mt-8 flex flex-wrap gap-3">
+      <div class="mt-8 flex flex-wrap gap-3" data-live-event-actions>
+        <span data-live-event-save hidden>
+          <SaveControl type="calendar" sourceId="pending" />
+        </span>
         <button
           type="button"
           data-live-event-ics
@@ -150,6 +154,16 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
         anchor.click();
         URL.revokeObjectURL(url);
       });
+
+      const saveHost = document.querySelector('[data-live-event-save]');
+      const saveButton = saveHost?.querySelector<HTMLButtonElement>('[data-save-control]');
+      if (saveHost instanceof HTMLElement && saveButton) {
+        saveButton.dataset.saveSource = event.id;
+        const occurrenceDate = occurrence?.occurrenceDate ?? event.startDate;
+        saveButton.dataset.saveOccurrence = occurrenceDate;
+        saveHost.hidden = false;
+        document.dispatchEvent(new CustomEvent('1907:saved-controls-refresh'));
+      }
 
       show(loading, false);
       show(ready, true);

@@ -66,6 +66,10 @@ Dates in front matter are calendar dates, not timestamps. Quote them: `"2026-12-
 
 `/admin/users/` reviews website accounts and assigns `member`, `volunteer-organizer`, or `event-publisher`. It does not verify Moose membership. Administrator elevation stays on `scripts/bootstrap-admin.mjs`. Do not invent a public member directory, bulk export, or self-serve promotion.
 
+### My 1907 (member dashboard)
+
+`/account/` is the personal My 1907 dashboard for signed-in members. Bookmarks live in `users/{uid}/savedItems` and must stay owner-private. Do not cache dashboard data in the service worker. Do not treat the first page of registrations (ordered by `updatedAt`) as a complete chronological schedule—disclose partial results and link to `/volunteer/mine/`.
+
 ### Live announcements (administrators)
 
 Short-lived operational notices are managed in Firestore at `/admin/announcements/` by administrators only. They are not Markdown files and are not reviewed through pull requests, so the same rules apply at the form:

@@ -1,4 +1,5 @@
 ---
+import SaveControl from '../../../components/SaveControl.astro';
 import SharePage from '../../../components/SharePage.astro';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 ---
@@ -45,6 +46,9 @@ import BaseLayout from '../../../layouts/BaseLayout.astro';
       </dl>
       <p class="mt-4 text-sm text-muted dark:text-mist" data-ann-verification></p>
       <div class="mt-8 flex flex-wrap gap-3">
+        <span data-ann-save hidden>
+          <SaveControl type="announcement" sourceId="pending" />
+        </span>
         <a class="btn btn-secondary" href="/updates/">All updates</a>
       </div>
       <SharePage note="An announcement from the 1907.fyi independent site." />

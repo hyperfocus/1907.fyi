@@ -110,6 +110,14 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     setText(root, '[data-opp-when]', opportunityWhen(item));
     setText(root, '[data-opp-location]', item.location ?? '');
     setText(root, '[data-opp-description]', item.description);
+
+    const saveHost = query(root, '[data-opp-save]');
+    const saveButton = saveHost?.querySelector<HTMLButtonElement>('[data-save-control]');
+    if (saveHost && saveButton) {
+      saveButton.dataset.saveSource = item.id;
+      saveHost.hidden = false;
+      document.dispatchEvent(new CustomEvent('1907:saved-controls-refresh'));
+    }
     setText(root, '[data-opp-status]', `${statusLabel(item.status)}. ${statusNote(item.status, false)}`);
     setText(
       root,
