@@ -1,6 +1,8 @@
 # Architecture
 
-1907.fyi is a static site served by classic Firebase Hosting. The browser is the client. There is no custom application server. Firebase Authentication and Firestore provide member accounts and authorization for the administrative foundation. Public browsing does not require authentication.
+1907.fyi is a static site served by classic Firebase Hosting. The browser is the client for pages. Firebase Authentication and Firestore provide member accounts and authorization for the administrative foundation. Public browsing does not require authentication.
+
+Notification delivery is a separate worker. After Scott provisions it, Cloud Run in `us-east1` runs `services/notifications` when Cloud Scheduler calls `POST /v1/tick`. The worker reads Firestore with the Admin SDK and may send Firebase Cloud Messaging. It does not render the site. Hosting preview does not deploy it. The Firebase Blaze plan is approved for that stack (FCM, Cloud Run, Cloud Scheduler, Firestore, Artifact Registry, and the existing GitHub Actions identity). Details, cost, and the kill switch are in [NOTIFICATIONS.md](NOTIFICATIONS.md). Hosting stays on the classic path in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Stack
 
@@ -10,7 +12,9 @@
 - Content collections in `src/content.config.ts`, with Zod schemas in `src/lib/schemas.ts`.
 - Pagefind indexes `dist/` after `astro build`. Search runs in the browser.
 - A hand-written service worker in `public/sw.js` provides the installable app shell and offline fallback.
-- Firebase JS SDK (client) for Google sign-in and Firestore profile reads/writes.
+- Firebase JS SDK (client) for Google sign-in, Firestore profile reads/writes, and optional web push.
+- `public/sw.js` is the only service worker (`CACHE_VERSION` v4). Firebase Cloud Messaging is initialized inside that worker from a `1907:FCM_CONFIG` message. Document navigations stay network-first.
+- `services/notifications` is the Cloud Run processor for inbox rows and FCM. Browser clients cannot create `reminderWork`.
 - Version-controlled `firestore.rules` and `firestore.indexes.json`, exercised by the Firebase Emulator Suite.
 - Vitest covers rules that do not need a browser. `scripts/validate-links.mjs` checks the built HTML.
 - GitHub Actions runs those checks. Classic Firebase Hosting is configured for project and site `fyi-7fa4a`. Deploys use Workload Identity Federation plus the Firebase CLI; setup stays documented in [DEPLOYMENT.md](DEPLOYMENT.md) until an owner runs `scripts/setup-firebase-hosting-wif.ps1`.
@@ -41,7 +45,7 @@ Verified educational and governance Markdown stays source-controlled forever. Op
 - **Bootstrap.** `scripts/bootstrap-admin.mjs` promotes an existing profile to administrator using Application Default Credentials or the Auth/Firestore emulators. There is no self-service elevation in the browser. Browser clients cannot grant or remove `administrator`.
 - **`/admin`.** Role-aware shell. Calendar event management is live for `event-publisher` and `administrator`. Volunteer opportunity management is live for `volunteer-organizer` and `administrator` (an event publisher does not inherit volunteer management). Announcement management is live for `administrator` only. Website account review and non-administrator role assignment are live for `administrator` at `/admin/users/`. Unauthenticated or under-privileged visitors see a denial state. Sitemap omits `/admin` and `/account`.
 - **Website role assignment.** Administrators may change another non-administrator account among `member`, `volunteer-organizer`, and `event-publisher` with a required reason. Self-changes and administrator targets are refused. Each change runs in a Firestore transaction that re-reads `updatedAt`, updates only `role` / `updatedAt` / `lastRoleAuditId`, and writes `userRoleAudits/{auditId}` atomically. Profile listeners refresh navigation and revoke unauthorized admin surfaces without another sign-in.
-- **My 1907 (`/account/`).** Signed-in members get a personal dashboard: greeting, commitments (from registration pages ordered by `updatedAt`, then filtered/sorted by schedule with an explicit partial-result note), upcoming calendar occurrences, pinned announcements, role-aware quick links, and private bookmarks in `users/{uid}/savedItems/{itemId}`. Bookmarks store type, source id, optional occurrence date, and `savedAt` only. Owner-only rules; administrators do not inherit another user’s bookmarks. Signed-out visitors still see the Google sign-in explanation without a forced redirect.
+- **My 1907 (`/account/`).** Signed-in members get a personal dashboard: greeting, commitments (from registration pages ordered by `updatedAt`, then filtered/sorted by schedule with an explicit partial-result note), upcoming calendar occurrences, pinned announcements, role-aware quick links, and private bookmarks in `users/{uid}/savedItems/{itemId}`. Bookmarks store type, source id, optional occurrence date, and `savedAt` only. Owner-only rules; administrators do not inherit another user’s bookmarks. Notification preferences live at `users/{uid}/notificationPreferences/settings`, this browser’s push device at `users/{uid}/notificationDevices/{id}`, and the inbox at `users/{uid}/notifications`. Owners may read the inbox and mark items read or dismissed. Inbox creates are server-only. Signed-out visitors still see the Google sign-in explanation without a forced redirect.
 - **Client config.** Public web config uses `PUBLIC_FIREBASE_*` environment variables (see `.env.example`). Builds without those variables keep public pages working and show “sign-in not configured” states.
 
 `firebaseConfigured()` returns true when the public Firebase web config is present. `calendarPersistenceAvailable()`, `volunteerPersistenceAvailable()`, and `announcementPersistenceAvailable()` each follow that config so calendar, volunteer, and announcement CRUD can ship independently. `persistenceAvailable()` is an alias for `announcementPersistenceAvailable()`. Role checks still gate every write; Firebase Auth alone does not unlock management controls. Demonstration Markdown volunteer listings never write commitments.
@@ -84,7 +88,9 @@ Hashed files under `/_astro/` are cache-first. The Pagefind index and `sw.js` ar
 
 **Authenticated shells are never cached.** Paths under `/account/` and `/admin/`, and any request with an `Authorization` header, use network-only handling. Credentials and private records must not enter the page cache.
 
-`CACHE_VERSION` namespaces those caches. Activating a new worker deletes caches from older versions. The update banner appears when a new worker is installed and a previous one was already controlling the page. It asks the member to refresh. It does not reload the page by itself.
+`CACHE_VERSION` namespaces those caches. The current value is `v4`, which added Firebase Cloud Messaging on this same worker. Activating a new worker deletes caches from older versions. The update banner appears when a new worker is installed and a previous one was already controlling the page. It asks the member to refresh. It does not reload the page by itself.
+
+The page posts `1907:FCM_CONFIG` to the worker. The worker shows a notification whose click target is a same-origin relative path, or `/account/notifications/` when the payload has none. Do not register a second service worker for push. HTML stays network-first.
 
 The install banner listens for `beforeinstallprompt` on Android-capable browsers and shows Safari Add-to-Home-Screen instructions on iOS. It is dismissible and stays hidden in standalone display mode.
 
@@ -127,7 +133,7 @@ Lifecycle: `draft` → `open` → `filled` (capacity) → `cancelled` / `complet
 
 Registration and cancellation use Firestore transactions with deterministic IDs (`registrations/{uid}`). Each write pairs a registration document (`lastAuditId`), a capacity update (including `hasRegistrationHistory: true` on register), and a matching `volunteerAudits` entry validated with `getAfter` (including before/after status). `registrationClosesAt` is a UTC Timestamp computed from America/New_York wall time (known end time or end of last date) so client checks and rules share one DST-correct boundary. Creation/mutation/audit timestamps must equal `request.time`. Collection-group rules authorize registration reads only; writes stay on the nested opportunity path. Public lists use upcoming vs past windows on `registrationClosesAt` with cursor pagination; calendar/agenda, the volunteer board, admin, roster, audit, dashboard, and My Commitments walk pages under Spark-friendly page sizes with Load More (no silent multi-page fetch). Dashboard statistics cover loaded rows only and say so when more pages remain. Website authentication is not verified Moose membership.
 
-Hours tracking, waitlists, recurring per-occurrence registration, email/SMS reminders, and member-submitted opportunity moderation remain deferred.
+Hours tracking, waitlists, recurring per-occurrence registration, email and SMS reminders, and member-submitted opportunity moderation remain deferred. Web inbox reminders and optional browser push are the Cloud Run worker below.
 
 ## Announcements (Firestore)
 
@@ -145,15 +151,32 @@ Short-lived operational notices (kitchen closures, schedule changes, reminders) 
 - **Election policy.** The admin form shows `electionEditorialPolicy`, warns when the text looks like election content, and asks for confirmation before publishing it. Announcements must not carry candidate information, campaign materials, nominations, election schedules, open positions, or results.
 - **Public surfaces.** `/updates/` merges live announcements into the matching category below the Markdown updates; each category pages 100 at a time with Load More. Pinned live announcements appear on the homepage above Latest updates. Detail pages are `/updates/announcement/?id=…`.
 
-### Scheduling on Spark
+### Announcement visibility
 
-There are no Cloud Functions or scheduled jobs. Nothing rewrites `status` when a notice starts or ends. Visibility is decided at read time by comparing `publishAt` and `expiresAt` with the current time, both in client queries and in rules (`request.time`).
+The notification scheduler does not publish, unpublish, expire, or otherwise rewrite announcement `status`. Visibility is decided at read time by comparing `publishAt` and `expiresAt` with the current time, both in client queries and in rules (`request.time`).
 
 - Every document always has `publishAt` and `expiresAt` timestamps so queries and rules can range over them. “Publish now” stores the server commit time. “No expiration” stores the sentinel `2100-01-01T00:00:00Z`.
 - Public list queries must prove the rule from their filters, so they use `status == published`, `publishAt <=` a bound slightly in the past, and `expiresAt >` a bound slightly in the future. A newly live notice can take about 5 seconds to appear in lists, and a notice disappears from lists up to about 60 seconds before it expires. A permission-denied query is retried once with 15-minute margins to absorb a badly skewed device clock.
 - Reads by id (detail pages) use `request.time` directly and switch exactly at the boundaries.
 - A page that is already open does not re-query when a notice starts or expires. Visitors see the change on their next load.
 - Composite indexes cover `status + publishAt + expiresAt`, with `pinned` or `category` for the homepage and per-category lists. `announcementAudits` are indexed by `announcementId + at`.
+
+## Notifications
+
+Blaze is approved for this worker. Region is `us-east1`, next to the `nam5` Firestore multi-region. The budget target is about $5 per month with min instances at 0 and a 5-minute schedule. Full IAM, dry-run, kill switch, and provisioning steps are in [NOTIFICATIONS.md](NOTIFICATIONS.md).
+
+Cloud Scheduler calls `POST /v1/tick` with an OIDC token for `notifications-scheduler@fyi-7fa4a.iam.gserviceaccount.com`. Cloud Run (`notifications-runtime`) then:
+
+1. Returns immediately when the kill switch is on (`NOTIFICATIONS_KILL_SWITCH` or `notificationOps/control.killSwitch`).
+2. Pages volunteer registrations and saved calendar items. The reconciler writes `reminderWork` with a deterministic id. Clients cannot create those jobs (`allow read, write: if false`).
+3. Fans out visible pinned announcements through `announcementDispatch`. That path does not change announcement `status`.
+4. Claims due work and writes an inbox row. When `pushOptIn` is true and dry run is off, it sends an FCM payload of title, body, and a same-origin href.
+
+Quiet hours use `America/New_York`. A notice inside the window waits until the window ends. It is not dropped. Election-pattern title or body is suppressed and is never written to an inbox.
+
+Dry run (`NOTIFICATIONS_DRY_RUN` or `notificationOps/control.dryRun`) records `notificationDeliveries` as `dry_run`, skips inbox writes, and does not call FCM. Due work is still completed. Production deploys stay in dry run until Scott sets `NOTIFICATIONS_DRY_RUN` to `false`.
+
+Preview and pull-request workflows do not deploy this service and do not send real notifications. The deploy workflow is `workflow_dispatch` plus an optional main-branch push, and Cloud Run deploy runs only when `NOTIFICATIONS_PRODUCTION_DEPLOY` is `true` and the WIF variables are present. A main-branch push also requires `NOTIFICATIONS_DEPLOY_ENABLED=true`.
 
 ## Security rules posture
 
@@ -171,7 +194,11 @@ Authorization is enforced in `firestore.rules`:
 - `volunteerOpportunities` follow the same public/private split. Anonymous clients may read public statuses; create/update require `volunteer-organizer` or `administrator` (not event publishers alone), schema validation, and paired private + audit writes.
 - Registrations are self-writable only for the signed-in UID, with atomic capacity validation. Rosters are manager-only. Audits never store personal contact details.
 - `announcements` are readable by anyone only while published and inside their time window. Create/update require `administrator`, schema validation, and paired private + audit writes that mutate the announcement in the same operation. Audit actions must match the real status transition. Audits are append-only; delete is refused.
-- Hosting preview domains cannot mutate calendar, volunteer, announcement, or website-role records in the client; emulator writes remain available for tests.
+- `users/{uid}/notificationPreferences/settings` is owner read/write. Administrators do not inherit it. Deletes are refused.
+- `users/{uid}/notificationDevices/{deviceId}` is owner-only, including the FCM registration token.
+- `users/{uid}/notifications/{id}` inbox rows are created by the Cloud Run service. The owner may read them and set `readAt` or `dismissedAt` only.
+- `reminderWork`, `notificationDeliveries`, `notificationOps`, and `announcementDispatch` deny all client access. The runtime service account uses the Admin SDK. Browser clients cannot create reminder jobs.
+- Hosting preview domains cannot mutate calendar, volunteer, announcement, or website-role records in the client; emulator writes remain available for tests. Preview does not deploy notification infrastructure and does not send real notifications.
 - Unknown collections deny all access until a later increment adds them deliberately.
 
 Emulator tests in `tests/firestore.rules.test.ts` cover allowed and denied operations. Run `npm run test:rules` (requires Java for the Firestore emulator).

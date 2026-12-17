@@ -1,0 +1,366 @@
+import { announcementHref, blockedCopy, eventHref, publicTitle, volunteerHref } from './copy.js';
+import type { NotificationDb, StoredDoc } from './db.js';
+import type { EffectiveControl } from './firestore.js';
+import { eventStartUtc, occurrenceDateForReminder } from './schedule.js';
+import { REMINDER_OFFSETS, reminderOffsetMinutes, reminderWorkDocumentId, type ReminderOffset } from './shared/types.js';
+import { toDate, toMillis } from './time.js';
+import { allows, cancelOpen, cancelReminderOffsets, loadPrefs, upsertPending, type WorkDraft } from './work.js';
+
+const START_MOVE_MS = 60_000;
+
+function str(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function nextCursor(page: StoredDoc[], previous: number | null, limit: number, field: string): number | null {
+  if (page.length < limit) return null;
+  const last = page[page.length - 1];
+  const ms = last ? toMillis(last.data[field]) : null;
+  if (ms == null) return (previous ?? 0) + 1;
+  if (previous != null && ms <= previous) return previous + 1;
+  return ms;
+}
+
+function dueFor(start: Date, offset: ReminderOffset, now: Date): Date | null {
+  if (start.getTime() <= now.getTime()) return null;
+  const due = new Date(start.getTime() - reminderOffsetMinutes(offset) * 60_000);
+  return due.getTime() < now.getTime() ? now : due;
+}
+
+async function previousStartMs(
+  db: NotificationDb,
+  uid: string,
+  type: 'volunteer_reminder' | 'event_reminder',
+  sourceId: string,
+  occurrenceId: string | null,
+): Promise<number | null> {
+  const prefs = await loadPrefs(db, uid);
+  const category = type === 'volunteer_reminder' ? 'volunteerCommitments' : 'savedCalendarEvents';
+  const offsets = prefs.categories[category].offsets ?? [];
+  for (const offset of offsets) {
+    const id = reminderWorkDocumentId({ uid, type, sourceId, occurrenceId, offset });
+    const existing = await db.get(`reminderWork/${id}`);
+    const ms = toMillis(existing?.data.eventStartAt);
+    if (ms != null) return ms;
+  }
+  return null;
+}
+
+/**
+ * Page confirmed and recently updated volunteer registrations.
+ * Each tick reads at most maxReconcileBatch rows, then stores an updatedAt cursor.
+ * A short page resets the cursor so the next tick starts again. Upserts are skipped
+ * when the pending row is already current.
+ */
+export async function reconcileRegistrations(
+  db: NotificationDb,
+  control: EffectiveControl,
+  now: Date,
+): Promise<{ count: number; cursor: number | null }> {
+  const page = await db.query({
+    collection: 'registrations',
+    group: true,
+    orderBy: { field: 'updatedAt', direction: 'asc' },
+    limit: control.maxReconcileBatch,
+    ...(control.registrationsCursorMs != null ? { startAfter: new Date(control.registrationsCursorMs) } : {}),
+  });
+  let count = 0;
+  for (const row of page) {
+    if (!row.path.includes('volunteerOpportunities/')) continue;
+    await reconcileRegistration(db, row, now);
+    count += 1;
+  }
+  return { count, cursor: nextCursor(page, control.registrationsCursorMs, control.maxReconcileBatch, 'updatedAt') };
+}
+
+async function reconcileRegistration(db: NotificationDb, row: StoredDoc, now: Date): Promise<void> {
+  const parts = row.path.split('/');
+  const uid = str(row.data.uid) ?? parts[3] ?? row.id;
+  const opportunityId = str(row.data.opportunityId) ?? parts[1] ?? '';
+  if (!uid || !opportunityId) return;
+  const prefs = await loadPrefs(db, uid);
+  const opportunity = await db.get(`volunteerOpportunities/${opportunityId}`);
+  const opportunityData = opportunity?.data;
+  const title = publicTitle(opportunityData?.title);
+  const notice = publicTitle(opportunityData?.cancellationNotice);
+  const blocked = blockedCopy(title, notice);
+  const reminderType = 'volunteer_reminder' as const;
+
+  if (row.data.status !== 'confirmed' || !opportunityData || opportunityData.demonstration === true || blocked) {
+    await cancelReminderOffsets(db, uid, reminderType, opportunityId, null, now);
+    await cancelOpen(db, reminderWorkDocumentId({ uid, type: 'volunteer_cancellation', sourceId: opportunityId }), now);
+    return;
+  }
+
+  if (opportunityData.status === 'cancelled') {
+    await cancelReminderOffsets(db, uid, reminderType, opportunityId, null, now);
+    if (allows(prefs, 'volunteerCancellations')) {
+      await upsertPending(db, {
+        uid,
+        type: 'volunteer_cancellation',
+        sourceType: 'volunteer',
+        sourceId: opportunityId,
+        occurrenceId: null,
+        offset: null,
+        dueAt: now,
+        eventStartAt: null,
+        titleHint: title,
+        href: volunteerHref(opportunityId),
+      }, now);
+    }
+    return;
+  }
+
+  if (opportunityData.status !== 'open' && opportunityData.status !== 'filled') {
+    await cancelReminderOffsets(db, uid, reminderType, opportunityId, null, now);
+    return;
+  }
+
+  const timeKnown = opportunityData.timeKnown === true;
+  const start = eventStartUtc(str(opportunityData.startDate) ?? '', str(opportunityData.startTime), timeKnown);
+  if (!start || start.getTime() <= now.getTime()) {
+    await cancelReminderOffsets(db, uid, reminderType, opportunityId, null, now);
+    return;
+  }
+
+  const previous = await previousStartMs(db, uid, reminderType, opportunityId, null);
+  const offsets = allows(prefs, 'volunteerCommitments') ? (prefs.categories.volunteerCommitments.offsets ?? []) : [];
+  if (offsets.length === 0) {
+    await cancelReminderOffsets(db, uid, reminderType, opportunityId, null, now);
+  } else {
+    await syncOffsets(db, uid, reminderType, 'volunteer', opportunityId, null, offsets, start, title, volunteerHref(opportunityId), now);
+  }
+  if (
+    previous != null &&
+    Math.abs(previous - start.getTime()) >= START_MOVE_MS &&
+    allows(prefs, 'materialScheduleChanges')
+  ) {
+    await upsertPending(
+      db,
+      scheduleDraft(uid, 'volunteer', opportunityId, null, start, title, volunteerHref(opportunityId), now),
+      now,
+      { reopenIfStartMoved: true },
+    );
+  }
+}
+
+export async function reconcileSavedCalendar(
+  db: NotificationDb,
+  control: EffectiveControl,
+  now: Date,
+): Promise<{ count: number; cursor: number | null }> {
+  const page = await db.query({
+    collection: 'savedItems',
+    group: true,
+    filters: [{ field: 'type', op: '==', value: 'calendar' }],
+    orderBy: { field: 'savedAt', direction: 'asc' },
+    limit: control.maxReconcileBatch,
+    ...(control.savedItemsCursorMs != null ? { startAfter: new Date(control.savedItemsCursorMs) } : {}),
+  });
+  for (const row of page) {
+    if (!row.path.includes('/savedItems/')) continue;
+    await reconcileSavedItem(db, row, now);
+  }
+  return {
+    count: page.length,
+    cursor: nextCursor(page, control.savedItemsCursorMs, control.maxReconcileBatch, 'savedAt'),
+  };
+}
+
+async function reconcileSavedItem(db: NotificationDb, row: StoredDoc, now: Date): Promise<void> {
+  const parts = row.path.split('/');
+  const uid = parts[1] ?? '';
+  const sourceId = str(row.data.sourceId);
+  const occurrenceId = str(row.data.occurrenceId);
+  if (!uid || !sourceId) return;
+  const prefs = await loadPrefs(db, uid);
+  const event = await db.get(`calendarEvents/${sourceId}`);
+  const data = event?.data;
+  const title = publicTitle(data?.title);
+  const notice = publicTitle(data?.cancellationNotice);
+  const reminderType = 'event_reminder' as const;
+  if (!data || data.demonstration === true || blockedCopy(title, notice, str(data.description))) {
+    await cancelReminderOffsets(db, uid, reminderType, sourceId, occurrenceId, now);
+    await cancelOpen(db, reminderWorkDocumentId({ uid, type: 'event_cancellation', sourceId, occurrenceId }), now);
+    return;
+  }
+  if (data.status === 'cancelled') {
+    await cancelReminderOffsets(db, uid, reminderType, sourceId, occurrenceId, now);
+    if (allows(prefs, 'savedEventCancellations')) {
+      await upsertPending(db, {
+        uid,
+        type: 'event_cancellation',
+        sourceType: 'calendar',
+        sourceId,
+        occurrenceId,
+        offset: null,
+        dueAt: now,
+        eventStartAt: null,
+        titleHint: title,
+        href: eventHref(sourceId, occurrenceId),
+      }, now);
+    }
+    return;
+  }
+  if (data.status !== 'published') {
+    await cancelReminderOffsets(db, uid, reminderType, sourceId, occurrenceId, now);
+    return;
+  }
+  const date = occurrenceDateForReminder(
+    {
+      startDate: str(data.startDate) ?? '',
+      repeats: str(data.repeats),
+      repeatUntil: str(data.repeatUntil),
+      weekday: typeof data.weekday === 'number' ? data.weekday : null,
+      ordinalWeek: typeof data.ordinalWeek === 'number' ? data.ordinalWeek : null,
+      exceptionDates: Array.isArray(data.exceptionDates) ? data.exceptionDates.filter((item) => typeof item === 'string') : [],
+      occurrenceId,
+    },
+    now,
+  );
+  const timeKnown = data.timeKnown === true;
+  const start = date ? eventStartUtc(date, str(data.startTime), timeKnown) : null;
+  if (!start || start.getTime() <= now.getTime()) {
+    await cancelReminderOffsets(db, uid, reminderType, sourceId, occurrenceId, now);
+    return;
+  }
+  const previous = await previousStartMs(db, uid, reminderType, sourceId, occurrenceId);
+  const offsets = allows(prefs, 'savedCalendarEvents') ? (prefs.categories.savedCalendarEvents.offsets ?? []) : [];
+  const href = eventHref(sourceId, occurrenceId ?? date);
+  if (offsets.length === 0) {
+    await cancelReminderOffsets(db, uid, reminderType, sourceId, occurrenceId, now);
+  } else {
+    await syncOffsets(db, uid, reminderType, 'calendar', sourceId, occurrenceId, offsets, start, title, href, now);
+  }
+  if (previous != null && Math.abs(previous - start.getTime()) >= START_MOVE_MS && allows(prefs, 'materialScheduleChanges')) {
+    await upsertPending(db, scheduleDraft(uid, 'calendar', sourceId, occurrenceId, start, title, href, now), now, {
+      reopenIfStartMoved: true,
+    });
+  }
+}
+
+async function syncOffsets(
+  db: NotificationDb,
+  uid: string,
+  type: 'volunteer_reminder' | 'event_reminder',
+  sourceType: 'volunteer' | 'calendar',
+  sourceId: string,
+  occurrenceId: string | null,
+  offsets: ReminderOffset[],
+  start: Date,
+  title: string,
+  href: string | null,
+  now: Date,
+): Promise<void> {
+  const wanted = new Set(offsets);
+  for (const offset of REMINDER_OFFSETS) {
+    const id = reminderWorkDocumentId({ uid, type, sourceId, occurrenceId, offset });
+    if (!wanted.has(offset)) {
+      await cancelOpen(db, id, now);
+      continue;
+    }
+    const dueAt = dueFor(start, offset, now);
+    if (!dueAt) {
+      await cancelOpen(db, id, now);
+      continue;
+    }
+    await upsertPending(db, {
+      uid,
+      type,
+      sourceType,
+      sourceId,
+      occurrenceId,
+      offset,
+      dueAt,
+      eventStartAt: start,
+      titleHint: title,
+      href,
+    }, now);
+  }
+}
+
+function scheduleDraft(
+  uid: string,
+  sourceType: 'volunteer' | 'calendar',
+  sourceId: string,
+  occurrenceId: string | null,
+  start: Date,
+  title: string,
+  href: string | null,
+  now: Date,
+): WorkDraft {
+  return {
+    uid,
+    type: 'schedule_change',
+    sourceType,
+    sourceId,
+    occurrenceId,
+    offset: null,
+    dueAt: now,
+    eventStartAt: start,
+    titleHint: title,
+    href,
+  };
+}
+
+export function visiblePinnedAnnouncement(data: Record<string, unknown>, now: Date): boolean {
+  if (data.pinned !== true || data.status !== 'published') return false;
+  const publishAt = toDate(data.publishAt);
+  const expiresAt = toDate(data.expiresAt);
+  if (!publishAt || !expiresAt) return false;
+  return publishAt.getTime() <= now.getTime() && expiresAt.getTime() > now.getTime();
+}
+
+/**
+ * Enqueue one announcementDispatch document per newly visible pinned announcement.
+ * The control-doc watermark moves only after every currently visible pinned item
+ * has a dispatch row, so a capped tick cannot skip one.
+ */
+export async function enqueueAnnouncements(
+  db: NotificationDb,
+  control: EffectiveControl,
+  now: Date,
+): Promise<{ enqueued: number; watermark: number | null }> {
+  const pinned = await db.query({
+    collection: 'announcements',
+    filters: [{ field: 'pinned', op: '==', value: true }],
+    limit: 20,
+  });
+  let enqueued = 0;
+  let blocked = false;
+  let maxPublish = control.announcementWatermarkMs ?? 0;
+  for (const row of pinned) {
+    if (!visiblePinnedAnnouncement(row.data, now)) {
+      const dispatch = await db.get(`announcementDispatch/${row.id}`);
+      if (dispatch?.data.status === 'paging') {
+        await db.update(`announcementDispatch/${row.id}`, { status: 'done', updatedAt: now });
+      }
+      continue;
+    }
+    const publishMs = toMillis(row.data.publishAt) ?? now.getTime();
+    if (publishMs > maxPublish) maxPublish = publishMs;
+    const title = publicTitle(row.data.title);
+    const summary = publicTitle(row.data.summary);
+    const path = `announcementDispatch/${row.id}`;
+    const existing = await db.get(path);
+    if (existing) continue;
+    if (enqueued >= control.maxReconcileBatch) {
+      blocked = true;
+      continue;
+    }
+    const suppressed = blockedCopy(title, summary);
+    await db.set(path, {
+      announcementId: row.id,
+      title,
+      body: summary || 'A pinned announcement was published.',
+      href: announcementHref(row.id),
+      publishAt: toDate(row.data.publishAt) ?? now,
+      status: suppressed ? 'suppressed' : 'paging',
+      cursor: null,
+      updatedAt: now,
+    });
+    enqueued += 1;
+  }
+  const watermark = blocked ? control.announcementWatermarkMs : pinned.length === 0 ? control.announcementWatermarkMs : maxPublish;
+  return { enqueued, watermark };
+}

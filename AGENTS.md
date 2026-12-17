@@ -13,11 +13,11 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITEC
 - Do not copy copyrighted manuals into the repo. Link to official sources.
 - Do not present a recommendation as a requirement. Use the authority labels in `src/lib/authority.ts`.
 - Do not switch the service worker so that HTML is cache-first. Online readers must get a fresh document.
-- Do not add analytics or paid services. Authentication, Firestore profiles, and `/admin` exist only as described in [ROADMAP.md](ROADMAP.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Do not invent operational collections, self-service privilege elevation, or a membership directory.
+- Do not add analytics or other paid services. The Blaze plan is approved only for the notification services documented in [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md) (FCM, Cloud Run, Cloud Scheduler, Firestore, Artifact Registry, and the existing GitHub Actions Workload Identity Federation). Authentication, Firestore profiles, and `/admin` exist only as described in [ROADMAP.md](ROADMAP.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Do not invent operational collections, self-service privilege elevation, or a membership directory.
 - Do not cache `/account/`, `/admin/`, credentials, or private records through the service worker.
 - Do not commit `.env` files, Firebase service-account keys, or other credentials. Use Application Default Credentials or Workload Identity Federation for bootstrap and deploy.
 - Do not present a demonstration sign-up, cancellation, or request as a real volunteer commitment. Demonstration listings must say they are demonstrations, and their confirmed counts stay at zero. Live volunteer opportunities and registrations belong in Firestore (`volunteerPersistenceAvailable()`), never as invented production seed data in git.
-- Do not create Firebase projects, deploy, change DNS, or commit credentials.
+- Do not create Firebase projects, deploy, change DNS, run `scripts/setup-firebase-hosting-wif.ps1` or `scripts/setup-notifications-wif.ps1`, or commit credentials without explicit approval.
 - Do not use Moose International logos or trademarks as the site brand.
 
 ## Editorial workflow (pre-launch and post-launch)
@@ -43,7 +43,7 @@ The site uses two editorial modes. **Scott must explicitly declare when the webs
 - Do the work on the `develop` branch.
 - Open pull requests into `main`. Do not merge those pull requests.
 - Before starting later work, fetch `origin/main` and update `develop` so it includes what has landed on `main`.
-- Do not create Firebase projects, deploy the site, change DNS, run `scripts/setup-firebase-hosting-wif.ps1`, or commit credentials without explicit approval. The Firebase project and Hosting site are `fyi-7fa4a`. Hosting CI is prepared in `firebase.json` and `.github/workflows/firebase-hosting.yml` with Workload Identity Federation and the Firebase CLI. Remaining steps are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+- Do not create Firebase projects, deploy the site, change DNS, run `scripts/setup-firebase-hosting-wif.ps1` or `scripts/setup-notifications-wif.ps1`, or commit credentials without explicit approval. The Firebase project and Hosting site are `fyi-7fa4a`. Blaze is approved for the documented notification services; Scott still has to run provisioning. Hosting CI is prepared in `firebase.json` and `.github/workflows/firebase-hosting.yml` with Workload Identity Federation and the Firebase CLI. Notification CI is gated in `.github/workflows/firebase-notifications.yml` and must not deploy from a pull request. Remaining steps are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).
 
 ## Where things go
 
@@ -66,6 +66,7 @@ npm run test:rules
 npm run test:browser
 npm run build
 npm run test:links
+npm ci --prefix services/notifications && npm test --prefix services/notifications
 ```
 
 `npm run test:rules` and `npm run test:browser` need the Firebase Emulator Suite (and Java for Firestore). Browser tests also need Playwright Chromium.

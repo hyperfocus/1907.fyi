@@ -52,7 +52,8 @@ export const bottomNav = [
 export const moreNav: NavItem[] = [
   ...primaryNav.filter((item) => !['/calendar/', '/updates/', '/learn/'].includes(item.href)),
   { href: '/search/', label: 'Search', description: 'Search articles, updates, events, and resources.' },
-  { href: '/account/', label: 'My 1907', description: 'Personal dashboard for saved items, volunteer commitments, and website tools. Public reading does not require an account.' },
+  { href: '/account/', label: 'My 1907', description: 'Personal dashboard for saved items, volunteer commitments, notifications, and website tools. Public reading does not require an account.' },
+  { href: '/account/notifications/', label: 'Notifications', description: 'Private reminder history and notification preferences for your website account.' },
   { href: '/install/', label: 'Install the app', description: 'Add 1907.fyi to your home screen.' },
 ];
 

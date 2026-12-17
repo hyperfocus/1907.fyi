@@ -2,9 +2,10 @@
    Online visits always prefer a fresh response so governance pages do not stay stale.
    Previously opened pages remain available if the network fails.
    Hashed build assets are cache-first. The search index is revalidated.
-   Authenticated shells (/account/, /admin/) and credentialed responses are never cached. */
+   Authenticated shells (/account/, /admin/) and credentialed responses are never cached.
+   Firebase Cloud Messaging reuses this worker — do not register a second service worker. */
 
-const CACHE_VERSION = 'v3';
+const CACHE_VERSION = 'v4';
 const PRECACHE = `1907-precache-${CACHE_VERSION}`;
 const PAGES = `1907-pages-${CACHE_VERSION}`;
 const ASSETS = `1907-assets-${CACHE_VERSION}`;
@@ -41,6 +42,9 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
+  if (event.data?.type === '1907:FCM_CONFIG' && event.data.config) {
+    initFirebaseMessaging(event.data.config);
+  }
 });
 
 self.addEventListener('fetch', (event) => {
@@ -75,8 +79,71 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(staleWhileRevalidate(request));
 });
 
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const href = sanitizeNotificationHref(event.notification?.data?.href) || '/account/notifications/';
+  const target = new URL(href, self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client && client.url.startsWith(self.location.origin)) {
+          client.navigate(target);
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(target);
+      return undefined;
+    }),
+  );
+});
+
 function isPrivatePath(pathname) {
   return pathname === '/account' || pathname.startsWith('/account/') || pathname === '/admin' || pathname.startsWith('/admin/');
+}
+
+function sanitizeNotificationHref(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed.startsWith('/')) return null;
+  if (trimmed.startsWith('//')) return null;
+  if (trimmed.includes('://')) return null;
+  if (trimmed.includes('\\')) return null;
+  if (/[\s<>"]/.test(trimmed)) return null;
+  if (trimmed.length > 500) return null;
+  return trimmed;
+}
+
+let messagingInitialized = false;
+
+function initFirebaseMessaging(config) {
+  if (messagingInitialized) return;
+  if (typeof importScripts !== 'function') return;
+  try {
+    importScripts(
+      'https://www.gstatic.com/firebasejs/12.16.0/firebase-app-compat.js',
+      'https://www.gstatic.com/firebasejs/12.16.0/firebase-messaging-compat.js',
+    );
+    if (!self.firebase) return;
+    if (!self.firebase.apps.length) self.firebase.initializeApp(config);
+    const messaging = self.firebase.messaging();
+    messaging.onBackgroundMessage((payload) => {
+      const data = payload.data || {};
+      const title = data.title || payload.notification?.title || '1907.fyi';
+      const body = data.body || payload.notification?.body || '';
+      const href = sanitizeNotificationHref(data.href);
+      return self.registration.showNotification(title, {
+        body,
+        icon: '/icons/icon-192.png',
+        badge: '/icons/icon-192.png',
+        data: { href },
+        tag: data.deliveryKey || title,
+        renotify: false,
+      });
+    });
+    messagingInitialized = true;
+  } catch {
+    // Push still works through the push event listener above.
+  }
 }
 
 async function networkOnly(request) {

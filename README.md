@@ -96,7 +96,7 @@ This writes the static site to `dist/` and then runs Pagefind so `/search/` can 
 
 ## Deployment
 
-Hosting is prepared for classic Firebase Hosting and is not turned on. The site is the static `dist/` directory. Firebase App Hosting is not used.
+Hosting is prepared for classic Firebase Hosting and is not turned on. The site is the static `dist/` directory. Firebase App Hosting is not used. Optional notification delivery is a separate Cloud Run worker, documented in [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md). Blaze is approved for that stack. Do not provision or deploy it without approval, and do not send real notifications from a preview.
 
 - `firebase.json` serves `dist/` for Hosting site `fyi-7fa4a`, keeps HTML, the service worker, search index, and calendar files revalidated, and caches hashed `/_astro/` assets.
 - Astro’s routes stay as built files. `dist/404.html` is the not-found page. There is no single-page rewrite.
@@ -104,7 +104,7 @@ Hosting is prepared for classic Firebase Hosting and is not turned on. The site 
 - The public domain is `https://1907.fyi`.
 - GitHub Actions CI checks the site and does not deploy. A second workflow verifies the build, then deploys Hosting with the Firebase CLI after Workload Identity Federation variables are set: preview channels for pull requests into `main`, live deploys for pushes to `main` and manual `workflow_dispatch`. Fork pull requests cannot use deploy credentials. It does not use a permanent service-account JSON key.
 
-The WIF setup script and remaining domain steps are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Do not run the setup script or deploy without approval. This repository does not store Firebase credentials.
+The WIF setup scripts and remaining domain steps are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md). Do not run the setup scripts or deploy without approval. This repository does not store Firebase credentials.
 
 `npm run icons` rebuilds the PWA PNGs, the 32px favicon, and `og.png` from the approved files in `public/`. It leaves the supplied logos, `favicon.svg`, `favicon.ico`, and `apple-touch-icon.png` alone.
 
@@ -114,3 +114,4 @@ The WIF setup script and remaining domain steps are in [docs/DEPLOYMENT.md](docs
 - [ROADMAP.md](ROADMAP.md) — what should happen next
 - [AGENTS.md](AGENTS.md) — instructions for automated contributors
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — why the site is built this way
+- [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md) — inbox and push delivery, when provisioned

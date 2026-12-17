@@ -78,6 +78,8 @@ const unconfiguredSession = (): AuthSession => ({
 let currentSession: AuthSession = unconfiguredSession();
 let bootstrapped = false;
 let bootstrapPromise: Promise<void> | null = null;
+/** Last uid that may still own this browser's FCM device registration. */
+let pushDeviceUid: string | null = null;
 /**
  * Invalidates in-flight bootstrapAuthListener work when retryAuthInitialization
  * starts a new attempt. Without this, an earlier startup that is still awaiting
@@ -234,7 +236,9 @@ async function bootstrapAuthListener(epoch: number): Promise<void> {
   unsubscribeAuth = onAuthStateChanged(auth, (user) => {
     const generation = ++authGeneration;
     stopProfileListener();
+    const previousPushUid = pushDeviceUid;
     if (!user) {
+      pushDeviceUid = null;
       emit({
         user: null,
         profile: null,
@@ -245,6 +249,12 @@ async function bootstrapAuthListener(epoch: number): Promise<void> {
       });
       return;
     }
+    if (previousPushUid && previousPushUid !== user.uid) {
+      void import('./notification-session')
+        .then(({ detachCurrentDeviceFromAccount }) => detachCurrentDeviceFromAccount(previousPushUid))
+        .catch(() => undefined);
+    }
+    pushDeviceUid = user.uid;
     emit({
       user,
       profile: null,
@@ -342,6 +352,7 @@ export async function signInWithEmulatorGoogle(email: string, displayName = 'Tes
 
 export async function signOutCurrentUser(): Promise<void> {
   const auth = getFirebaseAuth();
+  const previousUid = auth?.currentUser?.uid ?? currentSession?.user?.uid ?? null;
   authGeneration += 1;
   stopProfileListener();
   if (!auth) {
@@ -354,6 +365,12 @@ export async function signOutCurrentUser(): Promise<void> {
       error: null,
     });
     return;
+  }
+  try {
+    const { detachCurrentDeviceFromAccount } = await import('./notification-session');
+    await detachCurrentDeviceFromAccount(previousUid);
+  } catch {
+    // Continue signing out even if device cleanup fails.
   }
   await signOut(auth);
   emit({

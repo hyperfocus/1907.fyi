@@ -1,0 +1,74 @@
+---
+import SectionLayout from '../../../layouts/SectionLayout.astro';
+import GoogleSignInNotice from '../../../components/GoogleSignInNotice.astro';
+import { isFirebaseConfigured } from '../../../lib/firebase/config';
+const configured = isFirebaseConfigured();
+---
+
+<SectionLayout
+  title="Notifications"
+  description="Review recent reminders and manage how 1907.fyi notifies you about commitments, saved events, and important updates."
+  crumbs={[
+    { label: 'Home', href: '/' },
+    { label: 'My 1907', href: '/account/' },
+    { label: 'Notifications' },
+  ]}
+  section="My 1907"
+  noindex
+>
+  <div class="max-w-3xl" data-notification-center>
+    {
+      !configured && (
+        <div class="rounded-xl border border-line bg-cream p-5 dark:border-line-dark dark:bg-night-2">
+          <p class="font-bold">Sign-in is not configured in this build</p>
+          <p class="mt-2 text-muted dark:text-mist">
+            Notification history and preferences need Firebase Authentication and Firestore.
+          </p>
+          <GoogleSignInNotice />
+        </div>
+      )
+    }
+
+    <div data-notification-signed-out hidden={!configured}>
+      <h2 class="font-sans text-3xl text-navy-900 dark:text-fog">Sign in to see notifications</h2>
+      <p class="mt-3 text-muted dark:text-mist">
+        Your notification history stays private to your website account. Public browsing does not require sign-in.
+      </p>
+      <button
+        type="button"
+        data-account-sign-in
+        class="mt-6 inline-flex min-h-12 items-center justify-center rounded-xl bg-navy-900 px-5 font-bold text-cream dark:bg-fog dark:text-night"
+      >
+        Sign in with Google
+      </button>
+      <GoogleSignInNotice />
+    </div>
+
+    <div data-notification-signed-in hidden>
+      <div class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 class="font-sans text-3xl text-navy-900 dark:text-fog">Notification center</h2>
+          <p class="mt-2 text-sm text-muted dark:text-mist">
+            Chronological history for this account. Push delivery is optional and opt-in.
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" class="btn btn-secondary" data-notification-mark-all hidden>Mark displayed as read</button>
+          <a class="btn btn-secondary" href="/account/notifications/settings/">Preferences</a>
+        </div>
+      </div>
+
+      <p class="mt-4 font-bold" role="status" data-notification-status>Loading notifications…</p>
+      <ul class="mt-4 grid gap-3" data-notification-list></ul>
+      <p class="mt-4 text-muted dark:text-mist" data-notification-empty hidden>
+        No notifications yet. Enable reminders in preferences when you want them.
+      </p>
+      <button type="button" class="btn btn-secondary mt-4" data-notification-more hidden>Load more</button>
+    </div>
+  </div>
+</SectionLayout>
+
+<script>
+  import { initNotificationCenter } from '../../../scripts/notification-center';
+  initNotificationCenter();
+</script>

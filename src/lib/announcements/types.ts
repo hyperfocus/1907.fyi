@@ -32,7 +32,7 @@ export type AnnouncementVisibility = (typeof announcementVisibilities)[number];
 
 /**
  * Far-future sentinel for “no expiration”. Always store expiresAt so public queries can use
- * `expiresAt > now` under Spark (no Cloud Functions to flip status).
+ * `expiresAt > now`. The notification scheduler does not rewrite announcement status.
  */
 export const ANNOUNCEMENT_NEVER_EXPIRES_ISO = '2100-01-01T00:00:00.000Z';
 

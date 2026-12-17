@@ -387,6 +387,123 @@ describe('firestore security rules', () => {
     await assertSucceeds(deleteDoc(doc(member, 'users/user-member/savedItems/article_privacy')));
   });
 
+  it('keeps notification preferences and devices owner-private and blocks delivery job creation', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, 'users/user-member'), profile());
+      await setDoc(
+        doc(db, 'users/user-admin'),
+        profile({
+          uid: 'user-admin',
+          email: 'admin@example.com',
+          displayName: 'Admin',
+          role: 'administrator',
+        }),
+      );
+      await setDoc(
+        doc(db, 'users/user-other'),
+        profile({
+          uid: 'user-other',
+          email: 'other@example.com',
+          displayName: 'Other',
+        }),
+      );
+      await setDoc(doc(db, 'users/user-member/notifications/n1'), {
+        type: 'volunteer_reminder',
+        category: 'volunteerCommitments',
+        title: 'Reminder',
+        body: 'Your shift starts soon.',
+        href: '/volunteer/mine/',
+        sourceType: 'volunteer',
+        sourceId: 'opp1',
+        occurrenceId: null,
+        createdAt: Timestamp.now(),
+        readAt: null,
+        dismissedAt: null,
+        deliveryKey: 'n1',
+      });
+    });
+
+    const fingerprint = 'a'.repeat(64);
+    const deviceId = fingerprint.slice(0, 40);
+    const prefs = {
+      masterEnabled: true,
+      pushOptIn: false,
+      timezone: 'America/New_York',
+      quietHours: { enabled: false, startMinute: 21 * 60, endMinute: 7 * 60 },
+      categories: {
+        volunteerCommitments: { enabled: true, offsets: ['1d', '1h'] },
+        savedCalendarEvents: { enabled: true, offsets: ['1d', '2h'] },
+        importantAnnouncements: { enabled: true },
+        volunteerCancellations: { enabled: true },
+        savedEventCancellations: { enabled: true },
+        materialScheduleChanges: { enabled: true },
+      },
+      updatedAt: serverTimestamp(),
+    };
+
+    const member = testEnv.authenticatedContext('user-member', { email: 'member@example.com' }).firestore();
+    await assertSucceeds(setDoc(doc(member, 'users/user-member/notificationPreferences/settings'), prefs));
+    await assertSucceeds(
+      setDoc(doc(member, `users/user-member/notificationDevices/${deviceId}`), {
+        tokenFingerprint: fingerprint,
+        token: 'fcm-token-example-value-0001',
+        enabled: true,
+        label: 'This browser',
+        userAgent: 'vitest',
+        platform: 'unknown',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        lastSeenAt: serverTimestamp(),
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(member, 'users/user-member/notifications/n1'), {
+        readAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      setDoc(doc(member, 'users/user-member/notifications/forged'), {
+        type: 'volunteer_reminder',
+        category: 'volunteerCommitments',
+        title: 'Forged',
+        body: 'Nope',
+        href: '/volunteer/',
+        sourceType: 'volunteer',
+        sourceId: 'x',
+        occurrenceId: null,
+        createdAt: serverTimestamp(),
+        readAt: null,
+        dismissedAt: null,
+        deliveryKey: 'forged',
+      }),
+    );
+    await assertFails(
+      setDoc(doc(member, 'reminderWork/job1'), {
+        uid: 'user-member',
+        status: 'pending',
+      }),
+    );
+    await assertFails(setDoc(doc(member, 'notificationDeliveries/d1'), { uid: 'user-member' }));
+    await assertFails(setDoc(doc(member, 'notificationOps/control'), { killSwitch: true }));
+    await assertFails(setDoc(doc(member, 'announcementDispatch/a1'), { status: 'pending' }));
+
+    const other = testEnv.authenticatedContext('user-other', { email: 'other@example.com' }).firestore();
+    await assertFails(getDoc(doc(other, 'users/user-member/notificationPreferences/settings')));
+    await assertFails(getDocs(collection(other, 'users/user-member/notificationDevices')));
+    await assertFails(getDoc(doc(other, 'users/user-member/notifications/n1')));
+
+    const admin = testEnv.authenticatedContext('user-admin', { email: 'admin@example.com' }).firestore();
+    await assertFails(getDoc(doc(admin, 'users/user-member/notificationPreferences/settings')));
+    await assertFails(getDocs(collection(admin, 'users/user-member/notificationDevices')));
+    await assertFails(getDoc(doc(admin, 'users/user-member/notifications/n1')));
+    await assertFails(
+      updateDoc(doc(admin, 'users/user-member/notifications/n1'), {
+        title: 'hijack',
+      }),
+    );
+  });
+
   async function seedPublisher() {
     await testEnv.withSecurityRulesDisabled(async (context) => {
       const db = context.firestore();

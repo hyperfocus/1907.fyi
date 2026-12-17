@@ -82,6 +82,11 @@ jobs:
       - name: Test
         run: npm test
 
+      - name: Test notification processor
+        # Unit tests only. No Google credentials, no Cloud Run deploy, no preview sends.
+        working-directory: services/notifications
+        run: npm ci && npm test
+
       - name: Emulator rules tests
         run: npm run test:rules
 

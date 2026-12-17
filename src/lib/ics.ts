@@ -1,8 +1,16 @@
 import type { CalendarOccurrence } from './calendar';
 
+export interface IcsAlarm {
+  /** Minutes before the start. Only applied when the occurrence has a known start time. */
+  minutesBefore: number;
+  description?: string;
+}
+
 export interface IcsCalendar {
   name: string;
   description: string;
+  /** Optional VALARM entries. Skipped for all-day / unknown-time events. */
+  alarms?: IcsAlarm[];
 }
 
 function escapeText(value: string): string {
@@ -35,7 +43,18 @@ function endWhen(date: string, time: string): { key: string; value: string } {
   return { key: 'DTEND;TZID=America/New_York', value: `${day}T${time.replace(':', '')}00` };
 }
 
-function eventBody(item: CalendarOccurrence): string {
+function alarmBody(alarm: IcsAlarm): string[] {
+  const minutes = Math.max(0, Math.floor(alarm.minutesBefore));
+  return [
+    'BEGIN:VALARM',
+    'ACTION:DISPLAY',
+    `DESCRIPTION:${escapeText(alarm.description || '1907.fyi reminder')}`,
+    `TRIGGER:-PT${minutes}M`,
+    'END:VALARM',
+  ];
+}
+
+function eventBody(item: CalendarOccurrence, alarms: IcsAlarm[] = []): string {
   const start = when(item.occurrenceDate, item.startTime);
   const description = item.demonstration
     ? `DEMONSTRATION. This is not a lodge event and not a volunteer commitment.\n${item.description}`
@@ -56,6 +75,12 @@ function eventBody(item: CalendarOccurrence): string {
   lines.push(`CATEGORIES:${item.category}`);
   lines.push(`STATUS:${item.status === 'cancelled' ? 'CANCELLED' : item.demonstration ? 'TENTATIVE' : 'CONFIRMED'}`);
   lines.push(`URL:https://1907.fyi${item.href}`);
+  // Never invent a clock time for all-day or unknown-time events.
+  if (item.startTime) {
+    for (const alarm of alarms) {
+      lines.push(...alarmBody(alarm));
+    }
+  }
   lines.push('END:VEVENT');
   return lines.map(fold).join('\r\n');
 }
@@ -69,6 +94,6 @@ export function buildIcs(items: CalendarOccurrence[], meta: IcsCalendar): string
     `X-WR-CALNAME:${escapeText(meta.name)}`,
     `X-WR-CALDESC:${escapeText(meta.description)}`,
   ];
-  const body = items.map(eventBody);
+  const body = items.map((item) => eventBody(item, meta.alarms ?? []));
   return `${[...header, ...body, 'END:VCALENDAR'].join('\r\n')}\r\n`;
 }

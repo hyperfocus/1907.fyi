@@ -1,0 +1,77 @@
+import { getMessaging, getToken, isSupported, onMessage, type Messaging } from 'firebase/messaging';
+import { getFirebaseApp, getFirebaseAuth } from './client';
+import { getFirebasePublicConfig } from './config';
+
+let messaging: Messaging | undefined;
+
+export function getVapidKey(): string | null {
+  const key = (import.meta.env.PUBLIC_FIREBASE_VAPID_KEY ?? '').trim();
+  return key || null;
+}
+
+export async function isWebPushSupported(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  if (!getFirebasePublicConfig()) return false;
+  if (!getVapidKey()) return false;
+  try {
+    return await isSupported();
+  } catch {
+    return false;
+  }
+}
+
+export async function getFirebaseMessaging(): Promise<Messaging | null> {
+  const app = getFirebaseApp();
+  if (!app) return null;
+  if (!(await isWebPushSupported())) return null;
+  if (!messaging) {
+    messaging = getMessaging(app);
+  }
+  return messaging;
+}
+
+export async function requestNotificationPermission(): Promise<NotificationPermission> {
+  if (typeof Notification === 'undefined') return 'denied';
+  if (Notification.permission === 'granted' || Notification.permission === 'denied') {
+    return Notification.permission;
+  }
+  return Notification.requestPermission();
+}
+
+export async function getFcmRegistrationToken(): Promise<string | null> {
+  const instance = await getFirebaseMessaging();
+  const vapidKey = getVapidKey();
+  if (!instance || !vapidKey) return null;
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return null;
+
+  const registration = await navigator.serviceWorker.getRegistration();
+  if (!registration) return null;
+
+  return getToken(instance, {
+    vapidKey,
+    serviceWorkerRegistration: registration,
+  });
+}
+
+export async function subscribeForegroundMessages(
+  handler: (payload: { title: string; body: string; href: string | null }) => void,
+): Promise<() => void> {
+  const instance = await getFirebaseMessaging();
+  if (!instance) return () => undefined;
+
+  return onMessage(instance, (payload) => {
+    const title = payload.notification?.title || payload.data?.title || '1907.fyi';
+    const body = payload.notification?.body || payload.data?.body || '';
+    const href =
+      typeof payload.data?.href === 'string' && payload.data.href.startsWith('/')
+        ? payload.data.href
+        : null;
+    handler({ title, body, href });
+  });
+}
+
+/** Clears the in-memory messaging handle after logout / account switch. */
+export function resetMessagingClient(): void {
+  messaging = undefined;
+  void getFirebaseAuth();
+}

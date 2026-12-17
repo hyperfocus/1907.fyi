@@ -9,6 +9,7 @@ import { generateIcons } from '../scripts/generate-icons.mjs';
 import {
   buildFirebaseFirestoreWifAttributeCondition,
   buildFirebaseHostingWifAttributeCondition,
+  buildFirebaseNotificationsWifAttributeCondition,
   defaultWifIds,
 } from '../scripts/wif-attribute-condition.mjs';
 
@@ -242,5 +243,58 @@ describe('firebase hosting prep', () => {
     const setup = readFileSync(path.join(root, 'scripts', 'setup-firebase-hosting-wif.ps1'), 'utf8');
     expect(setup).toContain('wif-attribute-condition.mjs');
     expect(setup).toContain('missing && operators');
+  });
+
+  it('builds a main-only notifications WIF attribute condition', () => {
+    const notifications = buildFirebaseNotificationsWifAttributeCondition();
+    const expected =
+      `assertion.repository_id=='${defaultWifIds.repositoryId}' && ` +
+      `assertion.repository_owner_id=='${defaultWifIds.ownerId}' && ` +
+      `assertion.workflow_ref.startsWith('${defaultWifIds.repository}/${defaultWifIds.notificationsWorkflowPath}@') && ` +
+      "((assertion.event_name=='push' && assertion.ref=='refs/heads/main') || (assertion.event_name=='workflow_dispatch' && assertion.ref=='refs/heads/main'))";
+
+    expect(notifications).toBe(expected);
+    expect(notifications).not.toContain("assertion.event_name=='pull_request'");
+    expect(notifications).toContain('firebase-notifications.yml');
+    expect(notifications).not.toContain('firebase-hosting.yml');
+
+    const setup = readFileSync(path.join(root, 'scripts', 'setup-notifications-wif.ps1'), 'utf8');
+    expect(setup).toContain('wif-attribute-condition.mjs');
+    expect(setup).toContain('--notifications');
+    expect(setup).toContain('github-actions-notifications');
+    expect(setup).toContain('notifications-runtime');
+    expect(setup).toContain('notifications-deploy');
+    expect(setup).toContain('notifications-scheduler');
+    expect(setup).toContain('roles/datastore.user');
+    expect(setup).toContain('roles/firebasecloudmessaging.admin');
+    expect(setup).toContain('roles/run.invoker');
+    expect(setup).toContain('SupportsShouldProcess');
+    expect(setup).toContain('missing && operators');
+    expect(setup).toContain('must not allow pull_request');
+
+    const workflow = readFileSync(path.join(root, '.github', 'workflows', 'firebase-notifications.yml'), 'utf8');
+    expect(workflow).toContain('workflow_dispatch');
+    expect(workflow).not.toMatch(/^\s*pull_request\s*:/m);
+    expect(workflow).toContain("NOTIFICATIONS_PRODUCTION_DEPLOY == 'true'");
+    expect(workflow).toContain("NOTIFICATIONS_DEPLOY_ENABLED == 'true'");
+    expect(workflow).toContain('npm ci && npm test');
+    expect(workflow).toContain('--no-allow-unauthenticated');
+    expect(workflow).toContain('--min-instances 0');
+    expect(workflow).toContain('--max-instances 2');
+    expect(workflow).toContain('--cpu-throttling');
+    expect(workflow).toContain('firebase-notifications-live');
+
+    const verify = readFileSync(path.join(root, '.github', 'workflows', 'verify.yml'), 'utf8');
+    expect(verify).toContain('services/notifications');
+    expect(verify).toContain('npm ci && npm test');
+
+    const cloudRun = readFileSync(path.join(root, 'services', 'notifications', 'cloudrun.yaml'), 'utf8');
+    expect(cloudRun).toContain('minScale: "0"');
+    expect(cloudRun).toContain('maxScale: "2"');
+    expect(cloudRun).toContain('cpu: "1"');
+    expect(cloudRun).toContain('memory: 512Mi');
+    expect(cloudRun).toContain('timeoutSeconds: 60');
+    expect(cloudRun).toContain('containerConcurrency: 4');
+    expect(cloudRun).toContain('cpu-throttling: "true"');
   });
 });

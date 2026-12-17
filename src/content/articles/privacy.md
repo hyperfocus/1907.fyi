@@ -1,6 +1,6 @@
 ---
 title: Privacy Policy
-description: How 1907.fyi uses Google account information, manages volunteer records and handles privacy requests.
+description: How 1907.fyi uses Google account information, manages volunteer records, optional notifications, and privacy requests.
 section: about
 category: policy
 tags:
@@ -39,9 +39,21 @@ When you are signed in, you can save educational articles, calendar events, volu
 
 You can remove a bookmark from My 1907 at any time. If a source is deleted, unpublished, expired or archived, My 1907 shows that it is unavailable without revealing restricted content. Signing out clears the dashboard from the browser session; it does not by itself erase bookmarks stored in Firestore.
 
+## Notification preferences and device tokens
+
+When you are signed in, you can choose reminder categories, quiet hours in Eastern Time, and whether this browser may receive push notices. Those choices are stored with your user ID. Push is off until you turn it on. Inbox reminders can still be saved when push is off, unless you turn notifications off entirely or turn off that category.
+
+If you allow push, Firebase Cloud Messaging issues a token for this site in this browser. We store that token, a fingerprint of it, a short device label, the browser platform, and timestamps on your account. The token is used only to deliver notices you opted into. It is not shown to other members. Website administrators do not receive your device tokens through this site. You can remove a device, turn push off, or deny notification permission in the browser. An unusable token is removed when delivery fails because the token is no longer registered.
+
+## Delivery processing
+
+A scheduled worker reads your volunteer registrations and saved calendar items to prepare reminder jobs. You cannot create those jobs from the browser. When a reminder is due, we may add an inbox item on My 1907 and, if you opted into push, send a short title, message, and link to this site. Quiet hours delay a notice until the quiet period ends. They do not delete it.
+
+Notices that match this site’s election-content check are not delivered. Reminders are a convenience. They are not an official lodge channel, and a missed or delayed notice can happen.
+
 ## Service providers and activity records
 
-We use Google Firebase for hosting, authentication and database storage. These services process information to operate and protect the site. Hosting logs may include your IP address, browser and requested page. See [Google’s Privacy Policy](https://policies.google.com/privacy).
+We use Google Firebase for hosting, authentication, database storage, and optional message delivery. Delivery processing uses Cloud Run, Cloud Scheduler, and Firebase Cloud Messaging. These services process information to operate and protect the site. Hosting logs may include your IP address, browser, and requested page. See [Google’s Privacy Policy](https://policies.google.com/privacy).
 
 We record changes to calendar events, volunteer opportunities, registrations and announcements so authorized managers can review what changed and when. These records may include account IDs, actions, timestamps and change summaries. Access depends on the manager’s website role.
 
@@ -53,7 +65,9 @@ Your browser can keep you signed in between visits. Sign out on shared devices. 
 
 ## Retention and your choices
 
-The site does not automatically expire profiles, volunteer registrations, saved items or change histories. Records can remain until separately removed. You can remove individual bookmarks yourself on My 1907. Signing out or clearing browser data only affects your device. You can also [remove the Google connection](https://myaccount.google.com/connections). Removing access does not erase information already stored by 1907.fyi.
+The site does not automatically expire profiles, volunteer registrations, saved items, notification preferences, device records, inbox items, or change histories. Records can remain until separately removed. You can remove individual bookmarks and push devices yourself on My 1907. You can turn off all notifications, turn off a category, or turn off push and keep the inbox. Signing out or clearing browser data only affects your device. You can also [remove the Google connection](https://myaccount.google.com/connections). Removing access does not erase information already stored by 1907.fyi.
+
+Reminder jobs and delivery logs are operational records used to send or skip a notice and to avoid sending it twice. They are tied to your user ID and are not shown to other members. They remain until separately removed.
 
 To ask about your data, request a correction or request deletion, email [support@1907.fyi](mailto:support@1907.fyi) from the address you use to sign in. We may need to confirm account ownership. Never send a password, sign-in code or private lodge records. Keep personal information out of public issue trackers.
 

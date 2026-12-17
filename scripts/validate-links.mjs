@@ -198,7 +198,7 @@ await withHostingServer(async (origin) => {
     failures.push('Service worker must not be served with a long immutable cache');
   }
   const swText = await sw.text();
-  if (!swText.includes("CACHE_VERSION = 'v3'")) failures.push('Service worker CACHE_VERSION was not bumped with precache URL changes');
+  if (!swText.includes("CACHE_VERSION = 'v4'")) failures.push('Service worker CACHE_VERSION was not bumped with precache URL changes');
   if (!swText.includes('/apple-touch-icon.png')) failures.push('Service worker must precache /apple-touch-icon.png');
   if (!swText.includes("pathname.startsWith('/admin/')")) {
     failures.push('Service worker must exclude /admin/ from the page cache');

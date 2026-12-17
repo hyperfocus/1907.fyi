@@ -6,7 +6,7 @@ describe('service worker private path policy', () => {
   const source = readFileSync(resolve(process.cwd(), 'public/sw.js'), 'utf8');
 
   it('uses a bumped cache version and excludes account/admin from page cache', () => {
-    expect(source).toContain("CACHE_VERSION = 'v3'");
+    expect(source).toContain("CACHE_VERSION = 'v4'");
     expect(source).toContain("pathname.startsWith('/account/')");
     expect(source).toContain("pathname.startsWith('/admin/')");
     expect(source).toContain('networkOnly');

@@ -143,6 +143,8 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
     const ics = buildIcs([opportunityToOccurrence(opportunity)], {
       name: opportunity.title,
       description: 'Volunteer commitment from My 1907',
+      // VALARM only applies when the opportunity has a known start time.
+      alarms: [{ minutesBefore: 60, description: '1907.fyi volunteer reminder' }],
     });
     const blob = new Blob([ics], { type: 'text/calendar' });
     const url = URL.createObjectURL(blob);
@@ -192,6 +194,8 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
     list.replaceChildren();
     list.append(
       actionLink('/volunteer/mine/', 'My commitments'),
+      actionLink('/account/notifications/', 'Notifications'),
+      actionLink('/account/notifications/settings/', 'Notification preferences'),
       actionLink('/account/#my1907-saved-title', 'Saved items'),
       actionLink('/calendar/', 'Calendar'),
       actionLink('/volunteer/', 'Volunteer opportunities'),
