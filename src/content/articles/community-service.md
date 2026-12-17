@@ -1,38 +1,36 @@
 ---
-title: Community service
-description: A draft for community service. It does not describe a project as scheduled.
+title: "How Lacey members helped local organizations in 2021"
+description: "At a 2021 barbecue, Lacey Moose Lodge #1907 presented checks to local organizations and collected food for the Lacey Food Bank."
 section: get-involved
 category: participation
 tags:
-  - draft
+  - community service
+  - local history
+  - lacey
 pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
+updatedDate: "2026-12-17"
+verifiedDate: "2026-12-17"
 author: 1907.fyi Editors
-draft: true
-authority: recommended-practice
+draft: false
+authority: site-editorial
+authorityNotes:
+  - level: site-editorial
+    summary: Local history attributed to contemporaneous reporting. This is not a Moose International rule or an official lodge notice.
+  - level: recommended-practice
+    summary: The volunteer-board link is current guidance for members who want to help.
 featured: false
-sources: []
-related: []
+sources:
+  - title: Moose Lodge Gives Back To Community
+    publisher: Jersey Shore Online
+    url: https://www.jerseyshoreonline.com/southern-ocean/moose-lodge-gives-back-to-community/
+    note: Bob Vosseller, June 30, 2021. Historical reporting of the barbecue and distributions.
+related:
+  - volunteer-opportunities
+  - committees
 ---
 
-**Draft template.** This page is not published. It does not state a lodge requirement.
+At a 2021 barbecue, Lacey Moose Lodge #1907 presented $22,000 in checks to local organizations, according to [Jersey Shore Online](https://www.jerseyshoreonline.com/southern-ocean/moose-lodge-gives-back-to-community/). Recipients included the Lacey Food Bank, three township fire departments and two EMS units.
 
-## Purpose
+Members took turns at the grill. Guests also brought food for the Lacey Food Bank, with a truck on hand to collect donations.
 
-Service the lodge undertakes, described from verified notices.
-
-## Questions a reviewer must answer from a source
-
-- The project name, the beneficiary, and the lodge’s role.
-- The date and the source of that date.
-- What a member should not assume is official.
-
-## Before this page can be published
-
-- Open the official document. Do not write from memory.
-- Add a source with a URL for every outside authority the page uses.
-- Separate Moose International requirements, parliamentary procedure, New Jersey law, lodge bylaws, and recommendations.
-- Set `verifiedDate` and change `draft` to `false`.
-- Do not add section numbers, page numbers, quorum figures, election dates, or local deadlines that are not copied from the document you have open.
-
-Slug: `community-service`
+Want to lend a hand? [Check the volunteer board](/volunteer/) for current requests. Listings marked as demonstrations are examples.

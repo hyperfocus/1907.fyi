@@ -1,0 +1,18 @@
+---
+/**
+ * Left-facing moose bust extracted from the upper-left panel of
+ * Lacey_Moose_Identity_Concept_Board. The PNG is a luminance mask;
+ * currentColor supplies navy / fog from the page theme.
+ */
+interface Props {
+  class?: string;
+}
+
+const { class: className = '' } = Astro.props;
+---
+
+<span
+  class:list={['moose-mark inline-block shrink-0 bg-current', className]}
+  style="mask-image: url('/brand/moose-outline-mask.png'); mask-size: contain; mask-repeat: no-repeat; mask-position: center; -webkit-mask-image: url('/brand/moose-outline-mask.png'); -webkit-mask-size: contain; -webkit-mask-repeat: no-repeat; -webkit-mask-position: center;"
+  aria-hidden="true"
+></span>
