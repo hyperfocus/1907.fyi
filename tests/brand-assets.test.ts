@@ -271,12 +271,17 @@ describe('firebase hosting prep', () => {
     expect(setup).toContain('SupportsShouldProcess');
     expect(setup).toContain('missing && operators');
     expect(setup).toContain('must not allow pull_request');
+    expect(setup).toMatch(/\$Region\s*=\s*'us-central1'/);
+    expect(setup).toContain('PUBLIC_FIREBASE_VAPID_KEY');
 
     const workflow = readFileSync(path.join(root, '.github', 'workflows', 'firebase-notifications.yml'), 'utf8');
     expect(workflow).toContain('workflow_dispatch');
     expect(workflow).not.toMatch(/^\s*pull_request\s*:/m);
     expect(workflow).toContain("NOTIFICATIONS_PRODUCTION_DEPLOY == 'true'");
     expect(workflow).toContain("NOTIFICATIONS_DEPLOY_ENABLED == 'true'");
+    expect(workflow).toContain('NOTIFICATIONS_REGION: us-central1');
+    expect(workflow).toContain('us-central1-docker.pkg.dev/fyi-7fa4a/notifications/processor');
+    expect(workflow).not.toContain('us-east1');
     expect(workflow).toContain('npm ci && npm test');
     expect(workflow).toContain('--no-allow-unauthenticated');
     expect(workflow).toContain('--min-instances 0');
@@ -287,6 +292,15 @@ describe('firebase hosting prep', () => {
     const verify = readFileSync(path.join(root, '.github', 'workflows', 'verify.yml'), 'utf8');
     expect(verify).toContain('services/notifications');
     expect(verify).toContain('npm ci && npm test');
+    expect(verify).toContain('firebase_vapid_key');
+    expect(verify).toContain('PUBLIC_FIREBASE_VAPID_KEY');
+    expect(verify).toContain('Never export or require a private Web Push key');
+
+    const ci = readFileSync(path.join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
+    expect(ci).toContain('vars.PUBLIC_FIREBASE_VAPID_KEY');
+
+    const hosting = readFileSync(path.join(root, '.github', 'workflows', 'firebase-hosting.yml'), 'utf8');
+    expect(hosting).toContain('vars.PUBLIC_FIREBASE_VAPID_KEY');
 
     const cloudRun = readFileSync(path.join(root, 'services', 'notifications', 'cloudrun.yaml'), 'utf8');
     expect(cloudRun).toContain('minScale: "0"');
@@ -296,5 +310,8 @@ describe('firebase hosting prep', () => {
     expect(cloudRun).toContain('timeoutSeconds: 60');
     expect(cloudRun).toContain('containerConcurrency: 4');
     expect(cloudRun).toContain('cpu-throttling: "true"');
+    expect(cloudRun).toContain('us-central1-docker.pkg.dev/fyi-7fa4a/notifications/processor');
+    expect(cloudRun).toContain('value: us-central1');
+    expect(cloudRun).not.toContain('us-east1');
   });
 });

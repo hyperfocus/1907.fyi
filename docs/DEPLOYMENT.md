@@ -2,7 +2,9 @@
 
 1907.fyi is a static site. Production hosting is classic Firebase Hosting, not Firebase App Hosting. There is no `apphosting.yaml`. Pages are not served by Cloud Run.
 
-Scott approved the Firebase **Blaze** plan for notification delivery on project `fyi-7fa4a`. That approval covers Firebase Cloud Messaging, Cloud Run, Cloud Scheduler, Firestore, Artifact Registry, and the existing GitHub Actions Workload Identity Federation. Hosting may still use the classic Hosting path in this document. Notification architecture, cost, IAM, and provisioning steps are in [NOTIFICATIONS.md](NOTIFICATIONS.md). Scott retains approval for every provisioning step. Automated contributors must not run `scripts/setup-notifications-wif.ps1` or deploy the notification service.
+Scott approved the Firebase **Blaze** plan for notification delivery on project `fyi-7fa4a`. Blaze is active, Firestore is in `nam5`, and the required notification APIs are enabled. That approval covers Firebase Cloud Messaging, Cloud Run, Cloud Scheduler, Firestore, Artifact Registry, and the existing GitHub Actions Workload Identity Federation. Cloud Run, Scheduler, and Artifact Registry use **us-central1**. Hosting may still use the classic Hosting path in this document. Notification architecture, cost, IAM, and provisioning steps are in [NOTIFICATIONS.md](NOTIFICATIONS.md). Scott retains approval for every remaining provisioning step (service accounts, WIF, Cloud Run deploy). Automated contributors must not run `scripts/setup-notifications-wif.ps1` or deploy the notification service.
+
+Public Web Push uses repository variable `PUBLIC_FIREBASE_VAPID_KEY` (public key only). CI forwards it into verify and Hosting builds. Never store or export the private VAPID key.
 
 The production domain is `https://1907.fyi`. The Firebase project ID and Hosting site ID are both `fyi-7fa4a` (project number `314903008502`). Those identifiers are recorded in `.firebaserc` and `firebase.json`. This repository does not create cloud resources, change DNS, or run `firebase deploy` from an automated contributor session.
 

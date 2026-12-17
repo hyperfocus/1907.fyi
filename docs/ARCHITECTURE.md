@@ -2,7 +2,7 @@
 
 1907.fyi is a static site served by classic Firebase Hosting. The browser is the client for pages. Firebase Authentication and Firestore provide member accounts and authorization for the administrative foundation. Public browsing does not require authentication.
 
-Notification delivery is a separate worker. After Scott provisions it, Cloud Run in `us-east1` runs `services/notifications` when Cloud Scheduler calls `POST /v1/tick`. The worker reads Firestore with the Admin SDK and may send Firebase Cloud Messaging. It does not render the site. Hosting preview does not deploy it. The Firebase Blaze plan is approved for that stack (FCM, Cloud Run, Cloud Scheduler, Firestore, Artifact Registry, and the existing GitHub Actions identity). Details, cost, and the kill switch are in [NOTIFICATIONS.md](NOTIFICATIONS.md). Hosting stays on the classic path in [DEPLOYMENT.md](DEPLOYMENT.md).
+Notification delivery is a separate worker. After Scott provisions the remaining IAM and deploys it, Cloud Run in `us-central1` runs `services/notifications` when Cloud Scheduler calls `POST /v1/tick`. The worker reads Firestore (`nam5`) with the Admin SDK and may send Firebase Cloud Messaging. It does not render the site. Hosting preview does not deploy it. Blaze is active for that stack (FCM, Cloud Run, Cloud Scheduler, Firestore, Artifact Registry, and the existing GitHub Actions identity); required APIs are enabled. Details, cost, and the kill switch are in [NOTIFICATIONS.md](NOTIFICATIONS.md). Hosting stays on the classic path in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Stack
 
@@ -163,7 +163,7 @@ The notification scheduler does not publish, unpublish, expire, or otherwise rew
 
 ## Notifications
 
-Blaze is approved for this worker. Region is `us-east1`, next to the `nam5` Firestore multi-region. The budget target is about $5 per month with min instances at 0 and a 5-minute schedule. Full IAM, dry-run, kill switch, and provisioning steps are in [NOTIFICATIONS.md](NOTIFICATIONS.md).
+Blaze is active for this worker. Region is `us-central1` (Firestore `nam5`). The budget target is about $5 per month with min instances at 0 and a 5-minute schedule. Full IAM, dry-run, kill switch, and provisioning steps are in [NOTIFICATIONS.md](NOTIFICATIONS.md).
 
 Cloud Scheduler calls `POST /v1/tick` with an OIDC token for `notifications-scheduler@fyi-7fa4a.iam.gserviceaccount.com`. Cloud Run (`notifications-runtime`) then:
 

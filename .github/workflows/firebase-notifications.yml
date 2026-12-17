@@ -25,10 +25,10 @@ permissions: {}
 
 env:
   FIREBASE_PROJECT_ID: fyi-7fa4a
-  NOTIFICATIONS_REGION: us-east1
+  NOTIFICATIONS_REGION: us-central1
   NOTIFICATIONS_SERVICE: notifications
   NOTIFICATIONS_REPOSITORY: notifications
-  IMAGE_REPOSITORY: us-east1-docker.pkg.dev/fyi-7fa4a/notifications/processor
+  IMAGE_REPOSITORY: us-central1-docker.pkg.dev/fyi-7fa4a/notifications/processor
 
 jobs:
   test:

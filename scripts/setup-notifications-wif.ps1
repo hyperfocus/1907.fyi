@@ -50,7 +50,7 @@
 param(
   [string] $ProjectId = 'fyi-7fa4a',
   [string] $ProjectNumber = '314903008502',
-  [string] $Region = 'us-east1',
+  [string] $Region = 'us-central1',
   [string] $GitHubRepository = 'hyperfocus/1907.fyi',
   [string] $GitHubRepositoryId = '1499321256',
   [string] $RuntimeServiceAccountId = 'notifications-runtime',
@@ -199,7 +199,7 @@ Write-Host '    NOTIFICATIONS_PRODUCTION_DEPLOY=true    # required before any Cl
 Write-Host '    NOTIFICATIONS_DEPLOY_ENABLED=true       # required before a push to main may deploy'
 Write-Host '    NOTIFICATIONS_DRY_RUN=true              # leave true until a dry-run tick is reviewed'
 Write-Host '    NOTIFICATIONS_KILL_SWITCH=true          # emergency only; CI never sets false'
-Write-Host '    PUBLIC_FIREBASE_VAPID_KEY=<public key>  # Web Push public key; not a secret'
+Write-Host '    PUBLIC_FIREBASE_VAPID_KEY=<public key>  # Web Push PUBLIC key only; never the private key'
 Write-Host '  No GitHub secrets. Do not create a service-account JSON key.'
 Write-Host ''
 Write-Host 'This pool is separate from github-actions and github-actions-firestore.'

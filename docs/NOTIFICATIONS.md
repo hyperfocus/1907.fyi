@@ -4,20 +4,22 @@ Optional inbox reminders and browser push for signed-in members. The public site
 
 Scott approved the Firebase **Blaze** plan for this stack on project `fyi-7fa4a` (number `314903008502`). Approved products: Firebase Cloud Messaging, Cloud Run, Cloud Scheduler, Firestore, Artifact Registry, and the existing GitHub Actions Workload Identity Federation pattern. Target budget is about **$5 per month**. Hosting can keep the path in [DEPLOYMENT.md](DEPLOYMENT.md).
 
-Automated contributors must not run `scripts/setup-notifications-wif.ps1`, enable APIs, create service accounts, or deploy Cloud Run. Scott retains provisioning approval.
+**Confirmed as of this increment:** Blaze is active, Firestore is in `nam5`, and the required Google Cloud APIs listed below have been enabled. Service accounts, WIF, Artifact Registry, Cloud Run, and Cloud Scheduler jobs are still not provisioned until Scott runs the setup script.
+
+Automated contributors must not run `scripts/setup-notifications-wif.ps1`, create service accounts, or deploy Cloud Run. Scott retains provisioning approval.
 
 ## Region
 
-Firestore for this project is in `nam5` (United States multi-region). Cloud Run, Artifact Registry, and Cloud Scheduler are regional services. This stack uses **us-east1**.
+Firestore for this project is in `nam5` (United States multi-region). Cloud Run, Artifact Registry, and Cloud Scheduler are regional services. This stack uses **us-central1**.
 
-`nam5` places data in the United States, including an eastern replica. `us-east1` is inside that footprint and is a Tier 1 Cloud Run region. `us-central1` would also sit inside `nam5`. **us-east1 is the recorded choice.** Do not deploy the processor outside the United States.
+`nam5` places data in the United States. **us-central1** is a Tier 1 Cloud Run region inside that footprint and is the recorded choice for the notification worker. Do not deploy the processor outside the United States.
 
 ## Architecture
 
 ```text
-Cloud Scheduler (us-east1, every 5 minutes, UTC)
+Cloud Scheduler (us-central1, every 5 minutes, UTC)
   -- OIDC as notifications-scheduler -->
-Cloud Run service "notifications" (us-east1, request-based billing)
+Cloud Run service "notifications" (us-central1, request-based billing)
   -- Admin SDK as notifications-runtime -->
 Firestore nam5
   reads registrations, savedItems, preferences, announcements
@@ -91,7 +93,9 @@ A notice that comes due inside the window is not dropped. `dueAt` moves to the n
 
 The site has one service worker, `public/sw.js`, at `CACHE_VERSION` **v4**. Firebase Cloud Messaging is initialized in that worker when the page posts `1907:FCM_CONFIG`. Do not register a second service worker. Document navigations stay network-first.
 
-The public Web Push certificate (VAPID public key) is the GitHub **variable** `PUBLIC_FIREBASE_VAPID_KEY`. It is public client configuration, like the other `PUBLIC_FIREBASE_*` values. The matching private key stays in Firebase (Project settings → Cloud Messaging → Web configuration). Do not commit it, and do not store it as a GitHub secret to be baked into the image.
+The public Web Push certificate (VAPID **public** key) is the GitHub Actions repository **variable** `PUBLIC_FIREBASE_VAPID_KEY`. CI forwards it into `verify.yml` (and therefore Hosting builds) the same way as the other `PUBLIC_FIREBASE_*` values so production and preview shells can call `getToken`. It is public client configuration.
+
+The matching **private** Web Push key stays only in Firebase (Project settings → Cloud Messaging → Web configuration). Never commit it, never store it as a GitHub secret or variable, never pass it into a workflow input, and never bake it into the browser build or the Cloud Run image.
 
 The browser calls `getToken` with that public key and the existing service-worker registration. The token is written to `notificationDevices` for the signed-in user. An invalid FCM token deletes that device document. Tokens are not logged.
 
@@ -103,7 +107,7 @@ Source of truth for the limits: `services/notifications/cloudrun.yaml`. The gate
 
 | Setting | Value |
 | --- | --- |
-| Region | `us-east1` |
+| Region | `us-central1` |
 | Min instances | 0 |
 | Max instances | 2 |
 | CPU | 1 |
@@ -121,7 +125,7 @@ Ingress is `all` because Cloud Scheduler is not inside the project's VPC. The se
 
 ## Schedule
 
-`notifications-tick` in `us-east1`:
+`notifications-tick` in `us-central1`:
 
 - Cron `*/5 * * * *`, time zone `Etc/UTC` (8,640 runs in a 30-day month)
 - `POST {service-url}/v1/tick` with body `{}`
@@ -202,11 +206,11 @@ Two ways to leave the $5 target:
 - A 1-minute schedule multiplies reconcile reads by about five (on the order of $20 in reads).
 - Ticks that run the full 60 seconds: about 518,000 vCPU-seconds per month. After the free allotment that is roughly $8 in CPU before Firestore. Keep the batch caps, and treat a timeout in the logs as a budget incident.
 
-Network egress between `us-east1` and `nam5` is inside the United States. At this volume it should stay small. Confirm it on the first billing report rather than treating this paragraph as an invoice.
+Network egress between `us-central1` and `nam5` is inside the United States. At this volume it should stay small. Confirm it on the first billing report rather than treating this paragraph as an invoice.
 
 ## Artifact Registry cleanup
 
-Repository: `us-east1-docker.pkg.dev/fyi-7fa4a/notifications` (Docker). Image name: `processor`, tagged with the git commit SHA.
+Repository: `us-central1-docker.pkg.dev/fyi-7fa4a/notifications` (Docker). Image name: `processor`, tagged with the git commit SHA.
 
 The setup script applies a cleanup policy that:
 
@@ -268,9 +272,9 @@ The setup script can set the identity variables. It does **not** set the gate va
 | `NOTIFICATIONS_DEPLOY_ENABLED` | **Scott** | Must be the string `true` before a **push to `main`** may deploy. `workflow_dispatch` on `main` does not read this variable. |
 | `NOTIFICATIONS_DRY_RUN` | **Scott** | `true` or unset keeps deploys in dry run. The string `false` allows real inbox writes and FCM on later ticks. |
 | `NOTIFICATIONS_KILL_SWITCH` | **Scott, emergency** | The string `true` makes CI set the kill-switch environment variable. CI never sets `false`. |
-| `PUBLIC_FIREBASE_VAPID_KEY` | **Scott** | Public Web Push key from the Firebase console. Not a secret. |
+| `PUBLIC_FIREBASE_VAPID_KEY` | **Scott** | Public Web Push key from the Firebase console. Repository **variable** (not a secret). Forwarded into verify / Hosting builds. Never the private key. |
 
-`FIREBASE_PROJECT_ID` and the existing `PUBLIC_FIREBASE_*` variables stay as documented in [DEPLOYMENT.md](DEPLOYMENT.md). Region, service name, and repository are fixed in the workflow as `us-east1`, `notifications`, and `notifications`. Changing region is an edit to the workflow and this document, not a variable flip.
+`FIREBASE_PROJECT_ID` and the existing `PUBLIC_FIREBASE_*` variables stay as documented in [DEPLOYMENT.md](DEPLOYMENT.md). Region, service name, and repository are fixed in the workflow as `us-central1`, `notifications`, and `notifications`. Changing region is an edit to the workflow and this document, not a variable flip.
 
 ## CI
 
@@ -307,27 +311,27 @@ Hosting preview must not send real notifications and must not deploy this stack.
 
 Do this from a machine where `gcloud` is authenticated as a project administrator and `gh` can set repository variables. Read the `-WhatIf` output before applying.
 
-1. Confirm Firebase / Google Cloud project `fyi-7fa4a`, number `314903008502`, Firestore already in `nam5`, and Blaze already enabled for the approved products. Do not create a new project.
-2. In Firebase console → Project settings → Cloud Messaging → Web configuration, generate a Web Push certificate if one does not exist. Copy the **public** key.
-3. Dry run:
+1. Confirm Firebase / Google Cloud project `fyi-7fa4a`, number `314903008502`. Blaze is already active, Firestore is already in `nam5`, and the required APIs are already enabled. Do not create a new project.
+2. In Firebase console → Project settings → Cloud Messaging → Web configuration, generate a Web Push certificate if one does not exist. Copy only the **public** key. Leave the private key in Firebase.
+3. Dry run (default region `us-central1`):
 
 ```powershell
 pwsh -File scripts/setup-notifications-wif.ps1 -WhatIf
 ```
 
-Confirm project `fyi-7fa4a`, number `314903008502`, region `us-east1`, the three service accounts, pool `github-actions-notifications`, the attribute condition (no `pull_request`), the API list, and the GitHub variable list.
+Confirm project `fyi-7fa4a`, number `314903008502`, region `us-central1`, the three service accounts, pool `github-actions-notifications`, the attribute condition (no `pull_request`), the API list, and the GitHub variable list.
 
-4. Apply after that review:
+4. Apply after that review (still Scott-only; automated contributors do not run this):
 
 ```powershell
 pwsh -File scripts/setup-notifications-wif.ps1
 ```
 
-The script is idempotent. It enables the APIs, creates or reuses the three service accounts and the least-privilege bindings, creates or updates pool `github-actions-notifications` and provider `github-notifications`, creates the Artifact Registry repository and the keep-10 cleanup policy, binds `roles/run.invoker` for the scheduler account when the Cloud Run service already exists, and creates the scheduler job **paused** when the service URL already exists. It does not deploy a container. It does not resume a paused job. It does not set the gate variables.
+The script is idempotent. It creates or reuses the three service accounts and the least-privilege bindings, creates or updates pool `github-actions-notifications` and provider `github-notifications`, creates the Artifact Registry repository in `us-central1` and the keep-10 cleanup policy, binds `roles/run.invoker` for the scheduler account when the Cloud Run service already exists, and creates the scheduler job **paused** when the service URL already exists. It does not deploy a container. It does not resume a paused job. It does not set the gate variables. APIs are already enabled; the script may still call enable as a no-op.
 
 5. Set GitHub repository **variables** (the script prints the identity values; set the gates yourself):
    - Identity variables, if you used `-SkipGitHubVariables`
-   - `PUBLIC_FIREBASE_VAPID_KEY` = the public Web Push key
+   - `PUBLIC_FIREBASE_VAPID_KEY` = the public Web Push key only (never the private key)
    - `NOTIFICATIONS_DRY_RUN` = `true`
    - Leave `NOTIFICATIONS_PRODUCTION_DEPLOY` unset or any value other than `true`
    - Leave `NOTIFICATIONS_DEPLOY_ENABLED` unset
@@ -346,7 +350,7 @@ Do these in order. The site and Hosting can stay up.
 
 1. Write `notificationOps/control` with `killSwitch: true` (merge; leave the cursors). The next tick returns immediately and does not send. Clients cannot do this; use the Firestore console or an Admin SDK session.
 2. Set Cloud Run environment variable `NOTIFICATIONS_KILL_SWITCH=true` on a new revision so a replaced control document cannot resume sending by itself. Optionally set repository variable `NOTIFICATIONS_KILL_SWITCH` to `true` before the next CI deploy.
-3. Pause Cloud Scheduler job `notifications-tick` in `us-east1` (`gcloud scheduler jobs pause notifications-tick --location=us-east1 --project=fyi-7fa4a`).
+3. Pause Cloud Scheduler job `notifications-tick` in `us-central1` (`gcloud scheduler jobs pause notifications-tick --location=us-central1 --project=fyi-7fa4a`).
 4. Set `NOTIFICATIONS_PRODUCTION_DEPLOY` and `NOTIFICATIONS_DEPLOY_ENABLED` to something other than `true` (or delete them) so CI cannot roll a new serving revision over the stop.
 5. If the bad code is already serving, send all traffic to the previous Cloud Run revision, or deploy the last known image. Do not delete the Artifact Registry repository as the first step.
 6. Leave `reminderWork` and inbox history in place until the incident is understood. Deleting the queue is not required to stop sends.
