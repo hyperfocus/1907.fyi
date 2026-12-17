@@ -32,15 +32,17 @@ const kicker = data.origin === 'lodge-official' ? 'Official lodge announcement' 
   pubDate={data.pubDate}
   updatedDate={data.updatedDate}
   verifiedDate={data.verifiedDate}
+  notice={data.verifiedDate ? null : freshnessNote(undefined, undefined)}
   freshness={
     data.verifiedDate
       ? data.origin === 'lodge-official'
         ? `Last verified ${formatDate(data.verifiedDate)}. This is labeled an official lodge announcement because it is tied to the source below.`
         : `Last verified ${formatDate(data.verifiedDate)}. This is an independent update, not an official lodge announcement.`
-      : freshnessNote(undefined, undefined)
+      : undefined
   }
   headings={headings}
   kicker={kicker}
+  hasSources={data.sources.length > 0}
 >
   <Content />
   <Sources slot="after" sources={data.sources} />

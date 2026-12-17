@@ -50,8 +50,8 @@ export function firebaseConfigured(): boolean {
 }
 
 /**
- * Volunteer and announcement write helpers remain off until those Firestore collections
- * ship. Do not key this on Firebase config alone.
+ * Announcement write helpers remain off until that Firestore collection ships.
+ * Volunteer persistence is independent via `volunteerPersistenceAvailable()`.
  */
 export function persistenceAvailable(): boolean {
   return false;
@@ -62,6 +62,14 @@ export function persistenceAvailable(): boolean {
  * Independent of volunteer/announcement persistence.
  */
 export function calendarPersistenceAvailable(): boolean {
+  return isFirebaseConfigured();
+}
+
+/**
+ * Volunteer opportunity CRUD and registration are available when the public Firebase
+ * web config is present. Independent of calendar and announcement persistence.
+ */
+export function volunteerPersistenceAvailable(): boolean {
   return isFirebaseConfigured();
 }
 
@@ -97,6 +105,11 @@ export function canManageCalendarEvents(role: SiteRole | null | undefined): bool
   return calendarPersistenceAvailable() && permissionsFor(role).publishOfficialEvents;
 }
 
+export function canManageVolunteers(role: SiteRole | null | undefined): boolean {
+  if (!role) return false;
+  return volunteerPersistenceAvailable() && permissionsFor(role).organizeOpportunities;
+}
+
 export function canAccessAdminPortal(role: SiteRole | null | undefined): boolean {
   if (!role) return false;
   return permissionsFor(role).accessAdminPortal;
@@ -124,8 +137,8 @@ export const adminRoutes: readonly AdminRoute[] = [
   {
     href: '/admin/volunteers/',
     label: 'Volunteers',
-    description: 'Placeholder for moderating volunteer listings and capacity.',
-    roles: ['administrator', 'event-publisher', 'volunteer-organizer'],
+    description: 'Create, publish, and manage volunteer opportunities and private rosters.',
+    roles: ['administrator', 'volunteer-organizer'],
   },
   {
     href: '/admin/announcements/',

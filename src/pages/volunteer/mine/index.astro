@@ -1,0 +1,59 @@
+---
+import Breadcrumbs from '../../../components/Breadcrumbs.astro';
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+---
+
+<BaseLayout
+  title="My volunteer commitments"
+  description="Your own volunteer registrations: upcoming, completed, and cancelled. Only you and organizers can see them."
+  section="Volunteer"
+  noindex
+>
+  <Breadcrumbs
+    items={[
+      { label: 'Home', href: '/' },
+      { label: 'Volunteer', href: '/volunteer/' },
+      { label: 'My commitments' },
+    ]}
+  />
+  <div class="max-w-3xl" data-volunteer-mine>
+    <header>
+      <h1 class="font-sans text-4xl leading-tight text-navy-900 sm:text-5xl dark:text-fog">My commitments</h1>
+      <p class="mt-4 text-lg text-muted dark:text-mist">
+        Your own volunteer registrations. Other volunteers cannot see them; organizers see your display name on the roster.
+      </p>
+    </header>
+
+    <p class="mt-6 font-bold" role="status" data-mine-status>Checking your account…</p>
+
+    <div data-mine-signed-out hidden class="mt-4">
+      <p>Sign in with Google to see your commitments.</p>
+      <button type="button" class="btn btn-primary mt-3" data-mine-sign-in>Sign in with Google</button>
+    </div>
+
+    <div data-mine-ready hidden class="mt-6 grid gap-10">
+      <section aria-labelledby="mine-upcoming-title">
+        <h2 id="mine-upcoming-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Upcoming</h2>
+        <ul class="mt-3 grid gap-3" data-mine-list="upcoming"></ul>
+        <p class="mt-3 text-muted dark:text-mist" data-mine-empty="upcoming" hidden>Nothing upcoming.</p>
+      </section>
+      <section aria-labelledby="mine-completed-title">
+        <h2 id="mine-completed-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Completed</h2>
+        <ul class="mt-3 grid gap-3" data-mine-list="completed"></ul>
+        <p class="mt-3 text-muted dark:text-mist" data-mine-empty="completed" hidden>Nothing completed yet.</p>
+      </section>
+      <section aria-labelledby="mine-cancelled-title">
+        <h2 id="mine-cancelled-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Cancelled</h2>
+        <ul class="mt-3 grid gap-3" data-mine-list="cancelled"></ul>
+        <p class="mt-3 text-muted dark:text-mist" data-mine-empty="cancelled" hidden>Nothing cancelled.</p>
+      </section>
+      <button type="button" class="btn btn-secondary" data-mine-load-more hidden>Load more commitments</button>
+    </div>
+
+    <p class="mt-10"><a href="/volunteer/">Browse volunteer opportunities</a></p>
+  </div>
+</BaseLayout>
+
+<script>
+  import '../../../scripts/volunteer-mine';
+</script>

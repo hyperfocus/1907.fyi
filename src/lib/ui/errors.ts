@@ -33,6 +33,12 @@ const fieldLabels: Record<string, string> = {
   sourceType: 'Source type',
   verificationStatus: 'Verification',
   verifiedDate: 'Verified date',
+  kind: 'Kind of help',
+  skills: 'What helps',
+  volunteersRequested: 'Volunteers requested',
+  contactVisibility: 'Contact visibility',
+  contactLabel: 'Public contact label',
+  relatedCalendarEventId: 'Related calendar event',
 };
 
 const knownMessages: Record<string, string> = {

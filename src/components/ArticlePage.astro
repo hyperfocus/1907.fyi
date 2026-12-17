@@ -5,7 +5,7 @@ import AuthorityBadge from './AuthorityBadge.astro';
 import RelatedList from './RelatedList.astro';
 import Sources from './Sources.astro';
 import { getArticles, type ArticleItem } from '../lib/content';
-import { freshnessNote } from '../lib/freshness';
+import { freshnessNotice } from '../lib/freshness';
 import { sectionMeta } from '../lib/site';
 
 interface Props {
@@ -39,8 +39,9 @@ const related = data.related.flatMap((slug) => {
   pubDate={data.pubDate}
   updatedDate={data.updatedDate}
   verifiedDate={data.verifiedDate}
-  freshness={freshnessNote(data.authority, data.verifiedDate)}
+  notice={freshnessNotice(data.authority, data.verifiedDate)}
   headings={headings}
+  hasSources={data.sources.length > 0}
 >
   <Content />
   <Fragment slot="after">

@@ -79,12 +79,14 @@ describe('roles and sign-up', () => {
     vi.mocked(isFirebaseConfigured).mockReturnValue(false);
   });
 
-  it('keeps volunteer persistence off in both Firebase configurations', () => {
+  it('keeps announcement persistence off while calendar and volunteer writes follow Firebase config', () => {
     expect(persistenceAvailable()).toBe(false);
     expect(permissionsFor('member').editOfficialListings).toBe(false);
     expect(permissionsFor('event-publisher').editOfficialListings).toBe(true);
     expect(permissionsFor('administrator').manageSite).toBe(true);
     expect(permissionsFor('volunteer-organizer').recordVolunteerHours).toBe(true);
+    expect(permissionsFor('volunteer-organizer').organizeOpportunities).toBe(true);
+    expect(permissionsFor('event-publisher').organizeOpportunities).toBe(false);
 
     vi.mocked(isFirebaseConfigured).mockReturnValue(false);
     expect(persistenceAvailable()).toBe(false);

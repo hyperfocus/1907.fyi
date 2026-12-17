@@ -1,0 +1,264 @@
+import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
+import { isFirebaseConfigured } from '../lib/firebase/config';
+import { signInWithGoogle, subscribeToAuthSession } from '../lib/firebase/session';
+import {
+  cancelOpportunityRegistration,
+  enrichMyRegistrationRows,
+  listMyRegistrationsPage,
+  opportunityDetailHref,
+} from '../lib/firebase/volunteer-opportunities';
+import { operationalMutationsAllowed } from '../lib/firebase/write-env';
+import { humanizeError } from '../lib/ui/errors';
+import { notify } from '../lib/ui/notify';
+import { OperationLock } from '../lib/ui/operation-lock';
+import type { VolunteerOpportunityDoc, VolunteerRegistrationDoc } from '../lib/volunteers/types';
+import { h, isOpportunityOver, kindLabel, opportunityWhen, setHidden, statusLabel } from './volunteer-ui';
+
+type Bucket = 'upcoming' | 'completed' | 'cancelled';
+interface Entry {
+  registration: VolunteerRegistrationDoc;
+  opportunity: VolunteerOpportunityDoc | null;
+}
+
+function bucketFor(entry: Entry, today?: string): Bucket {
+  const { registration, opportunity } = entry;
+  if (registration.status === 'cancelled') return 'cancelled';
+  if (!opportunity) return 'cancelled';
+  if (opportunity.status === 'cancelled') return 'cancelled';
+  if (opportunity.status === 'completed' || opportunity.status === 'archived') return 'completed';
+  if (isOpportunityOver(opportunity, today)) return 'completed';
+  return 'upcoming';
+}
+
+function buildRow(entry: Entry, bucket: Bucket, onCancel: (entry: Entry) => void, canCancel: boolean): HTMLElement {
+  const { registration, opportunity } = entry;
+  const li = h('li', 'rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2');
+  li.setAttribute('data-mine-item', registration.opportunityId);
+  if (!opportunity) {
+    li.appendChild(h('p', 'font-bold', 'Opportunity no longer available'));
+    return li;
+  }
+  li.appendChild(
+    h(
+      'p',
+      'text-sm font-bold uppercase tracking-wide text-muted dark:text-mist',
+      `${kindLabel(opportunity.kind)} · ${statusLabel(opportunity.status)}`,
+    ),
+  );
+  const heading = h('h3', 'mt-1 font-sans text-xl text-navy-900 dark:text-fog');
+  const link = h('a', 'no-underline', opportunity.title);
+  link.href = opportunityDetailHref(opportunity.id);
+  heading.appendChild(link);
+  li.appendChild(heading);
+  li.appendChild(h('p', 'mt-1', opportunityWhen(opportunity)));
+  if (opportunity.location) li.appendChild(h('p', 'mt-1 text-muted dark:text-mist', opportunity.location));
+  if (bucket === 'cancelled') {
+    li.appendChild(
+      h(
+        'p',
+        'mt-2 font-bold',
+        registration.status === 'cancelled'
+          ? 'You cancelled this registration.'
+          : opportunity.cancellationNotice || 'The organizer cancelled this opportunity.',
+      ),
+    );
+  }
+  if (bucket === 'upcoming' && canCancel) {
+    const button = h('button', 'btn btn-secondary mt-3', 'Cancel my registration');
+    button.type = 'button';
+    button.setAttribute('data-mine-cancel', registration.opportunityId);
+    button.addEventListener('click', () => onCancel(entry));
+    li.appendChild(button);
+  }
+  return li;
+}
+
+function initVolunteerMine(root: HTMLElement) {
+  const status = root.querySelector('[data-mine-status]');
+  const signedOut = root.querySelector('[data-mine-signed-out]');
+  const ready = root.querySelector('[data-mine-ready]');
+  const loadMore = root.querySelector('[data-mine-load-more]');
+  const lock = new OperationLock();
+  let uid: string | null = null;
+  let loadGeneration = 0;
+  let entries: Entry[] = [];
+  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+  let hasMore = false;
+
+  const setStatus = (text: string, isError = false) => {
+    if (!(status instanceof HTMLElement)) return;
+    status.textContent = text;
+    status.classList.toggle('text-red-800', isError);
+    status.classList.toggle('dark:text-red-200', isError);
+  };
+
+  const setLoadMoreVisible = (visible: boolean) => {
+    if (!(loadMore instanceof HTMLButtonElement)) return;
+    loadMore.hidden = !visible;
+    loadMore.disabled = false;
+    loadMore.textContent = 'Load more commitments';
+  };
+
+  const clearLists = () => {
+    for (const bucket of ['upcoming', 'completed', 'cancelled'] as const) {
+      const list = root.querySelector(`[data-mine-list="${bucket}"]`);
+      const empty = root.querySelector(`[data-mine-empty="${bucket}"]`);
+      if (list instanceof HTMLElement) list.replaceChildren();
+      setHidden(empty, false);
+    }
+    entries = [];
+    cursor = null;
+    hasMore = false;
+    setLoadMoreVisible(false);
+  };
+
+  const render = () => {
+    const buckets: Record<Bucket, Entry[]> = { upcoming: [], completed: [], cancelled: [] };
+    for (const entry of entries) buckets[bucketFor(entry)].push(entry);
+    buckets.upcoming.sort((a, b) => (a.opportunity?.startDate ?? '').localeCompare(b.opportunity?.startDate ?? ''));
+    buckets.completed.sort((a, b) => (b.opportunity?.startDate ?? '').localeCompare(a.opportunity?.startDate ?? ''));
+    buckets.cancelled.sort((a, b) => (b.opportunity?.startDate ?? '').localeCompare(a.opportunity?.startDate ?? ''));
+    const canCancel = operationalMutationsAllowed();
+    for (const bucket of ['upcoming', 'completed', 'cancelled'] as const) {
+      const list = root.querySelector(`[data-mine-list="${bucket}"]`);
+      const empty = root.querySelector(`[data-mine-empty="${bucket}"]`);
+      if (!(list instanceof HTMLElement)) continue;
+      list.replaceChildren();
+      for (const entry of buckets[bucket]) {
+        list.appendChild(buildRow(entry, bucket, (target) => void cancel(target), canCancel));
+      }
+      setHidden(empty, buckets[bucket].length > 0);
+    }
+    setLoadMoreVisible(hasMore);
+  };
+
+  const load = async (expectedUid: string, generation: number, append = false) => {
+    setStatus(append ? 'Loading more commitments…' : 'Loading your commitments…');
+    if (loadMore instanceof HTMLButtonElement && append) {
+      loadMore.disabled = true;
+      loadMore.textContent = 'Loading…';
+    }
+    try {
+      const page = await listMyRegistrationsPage(expectedUid, undefined, append ? cursor : null);
+      if (generation !== loadGeneration || uid !== expectedUid) return;
+      const nextEntries = await enrichMyRegistrationRows(page.items);
+      if (generation !== loadGeneration || uid !== expectedUid) return;
+      if (append) {
+        const seen = new Set(entries.map((entry) => entry.registration.opportunityId));
+        for (const entry of nextEntries) {
+          if (!seen.has(entry.registration.opportunityId)) entries.push(entry);
+        }
+      } else {
+        entries = nextEntries;
+      }
+      cursor = page.nextCursor;
+      hasMore = Boolean(page.nextCursor);
+      render();
+      setHidden(ready, false);
+      setStatus(entries.length === 0 ? 'You have no volunteer registrations yet.' : '');
+    } catch (error) {
+      if (generation !== loadGeneration || uid !== expectedUid) return;
+      if (!append) {
+        setHidden(ready, true);
+        clearLists();
+      }
+      setStatus(`Could not load your commitments (${humanizeError(error)}).`, true);
+      setLoadMoreVisible(hasMore);
+      throw error;
+    }
+  };
+
+  const cancel = async (entry: Entry) => {
+    if (!uid) return;
+    const title = entry.opportunity?.title ?? 'this opportunity';
+    const when = entry.opportunity ? opportunityWhen(entry.opportunity) : 'the scheduled date';
+    if (
+      !window.confirm(
+        `Cancel your registration for “${title}” on ${when}?\n\nChoose OK to release your place, or Cancel to keep your registration.`,
+      )
+    ) {
+      return;
+    }
+    await lock.run(async () => {
+      for (const button of root.querySelectorAll<HTMLButtonElement>('[data-mine-cancel]')) button.disabled = true;
+      try {
+        const result = await cancelOpportunityRegistration(entry.registration.opportunityId, uid!);
+        notify('Your registration was cancelled.', 'success');
+        setStatus('Your registration was cancelled.');
+        const generation = loadGeneration;
+        const expectedUid = uid;
+        try {
+          if (expectedUid) await load(expectedUid, generation, false);
+          if (result.refreshError) {
+            setStatus(
+              `Your registration was cancelled. The list could not refresh (${result.refreshError}). Do not cancel again.`,
+              true,
+            );
+            notify('Cancelled, but the list could not refresh.', 'error');
+          }
+        } catch (refreshError) {
+          setStatus(
+            `Your registration was cancelled. The list could not refresh (${humanizeError(refreshError)}). Do not cancel again.`,
+            true,
+          );
+          notify('Cancelled, but the list could not refresh.', 'error');
+        }
+      } catch (error) {
+        const text = humanizeError(error);
+        setStatus(text, true);
+        notify(text, 'error');
+        for (const button of root.querySelectorAll<HTMLButtonElement>('[data-mine-cancel]')) button.disabled = false;
+      }
+    });
+  };
+
+  root.querySelector('[data-mine-sign-in]')?.addEventListener('click', () => {
+    void signInWithGoogle().catch((error: unknown) => setStatus(humanizeError(error), true));
+  });
+  loadMore?.addEventListener('click', () => {
+    if (!uid || !hasMore) return;
+    void load(uid, loadGeneration, true).catch(() => undefined);
+  });
+
+  if (!isFirebaseConfigured()) {
+    setHidden(signedOut, true);
+    setHidden(ready, true);
+    setStatus('Commitments are available when Firebase is configured for this build.');
+    return;
+  }
+
+  let lastUid: string | null | undefined;
+  subscribeToAuthSession((session) => {
+    if (session.status === 'initializing' || session.status === 'idle') {
+      setStatus('Checking your account…');
+      return;
+    }
+    if (!session.user) {
+      uid = null;
+      lastUid = null;
+      loadGeneration += 1;
+      clearLists();
+      setHidden(ready, true);
+      setHidden(signedOut, false);
+      setStatus('You are signed out.');
+      return;
+    }
+    if (session.status === 'error' || !session.profile) {
+      setHidden(ready, true);
+      clearLists();
+      setStatus(session.error || 'Your profile could not be loaded. Sign out and sign in again.', true);
+      return;
+    }
+    setHidden(signedOut, true);
+    uid = session.user.uid;
+    if (uid !== lastUid) {
+      lastUid = uid;
+      loadGeneration += 1;
+      clearLists();
+      void load(uid, loadGeneration, false).catch(() => undefined);
+    }
+  });
+}
+
+const page = document.querySelector('[data-volunteer-mine]');
+if (page instanceof HTMLElement) initVolunteerMine(page);

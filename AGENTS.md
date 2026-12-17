@@ -16,7 +16,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITEC
 - Do not add analytics or paid services. Authentication, Firestore profiles, and `/admin` exist only as described in [ROADMAP.md](ROADMAP.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Do not invent operational collections, self-service privilege elevation, or a membership directory.
 - Do not cache `/account/`, `/admin/`, credentials, or private records through the service worker.
 - Do not commit `.env` files, Firebase service-account keys, or other credentials. Use Application Default Credentials or Workload Identity Federation for bootstrap and deploy.
-- Do not present a demonstration sign-up, cancellation, or request as a real volunteer commitment. Demonstration listings must say they are demonstrations, and their confirmed counts stay at zero.
+- Do not present a demonstration sign-up, cancellation, or request as a real volunteer commitment. Demonstration listings must say they are demonstrations, and their confirmed counts stay at zero. Live volunteer opportunities and registrations belong in Firestore (`volunteerPersistenceAvailable()`), never as invented production seed data in git.
 - Do not create Firebase projects, deploy, change DNS, or commit credentials.
 - Do not use Moose International logos or trademarks as the site brand.
 

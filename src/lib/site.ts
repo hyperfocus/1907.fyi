@@ -291,10 +291,12 @@ export const volunteerKindLabels = {
 } as const;
 
 export const volunteerStatusLabels = {
+  draft: 'Draft',
   open: 'Open',
   filled: 'Filled',
   completed: 'Completed',
   cancelled: 'Cancelled',
+  archived: 'Archived',
 } as const;
 
 export const quickLinks = [

@@ -47,7 +47,7 @@ Security controls:
 - Preview Hosting uses `GCP_WORKLOAD_IDENTITY_PROVIDER` + `FIREBASE_DEPLOY_SERVICE_ACCOUNT` (Hosting SA only).
 - Production Firestore uses `GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER` + `FIREBASE_FIRESTORE_DEPLOY_SERVICE_ACCOUNT` (Firestore SA only). Hosting production waits on that job.
 - Preview channels never modify production Firestore rules or indexes.
-- Client calendar mutations are blocked on Hosting preview hostnames; write testing uses Auth/Firestore emulators (`demo-1907-fyi`).
+- Client calendar and volunteer mutations are blocked on Hosting preview hostnames; write testing uses Auth/Firestore emulators (`demo-1907-fyi`).
 - Production Hosting uses concurrency group `firebase-hosting-live`; production Firestore uses `firebase-firestore-live`. Both set `cancel-in-progress: false`.
 
 The workflow does not merge pull requests.
@@ -169,7 +169,7 @@ Locally, copy `.env.example` to `.env` (never commit `.env`).
 
 ### Deploy Firestore rules separately from Hosting
 
-Production CI deploys Firestore with `--only firestore` before live Hosting so public event reads match the new shell. Preview Hosting jobs never run that step.
+Production CI deploys Firestore with `--only firestore` before live Hosting so public calendar and volunteer reads match the new shell (rules and indexes for `calendarEvents`, `volunteerOpportunities`, registrations, and audits). Preview Hosting jobs never run that step.
 
 **IAM prerequisites (owner approval required before granting):** create/update the dedicated Firestore deploy SA and `github-firestore` OIDC provider via `scripts/setup-firebase-hosting-wif.ps1` after approval. Preview Hosting must keep using the Hosting-only identity. Do not provision IAM from an automated contributor session.
 

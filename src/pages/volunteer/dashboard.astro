@@ -1,79 +1,97 @@
 ---
 import PermissionMatrix from '../../components/PermissionMatrix.astro';
 import SectionLayout from '../../layouts/SectionLayout.astro';
-import { getVolunteers } from '../../lib/content';
-import { capacitySummary } from '../../lib/coordination';
-import { volunteerStatusLabels } from '../../lib/site';
-
-const opportunities = await getVolunteers();
 ---
 
 <SectionLayout
-  title="Organizer preview"
-  description="A preview of the dashboard a volunteer organizer will use. It does not record hours, send reminders, or list real volunteers."
+  title="Organizer dashboard"
+  description="Live capacity and private rosters for volunteer opportunities. Available to volunteer organizers and administrators."
   crumbs={[
     { label: 'Home', href: '/' },
     { label: 'Volunteer', href: '/volunteer/' },
-    { label: 'Organizer preview' },
+    { label: 'Organizer dashboard' },
   ]}
   section="Volunteer"
 >
-  <p class="callout callout-verify">
-    Preview of a future organizer dashboard. These figures are not live commitments. No names are stored, and no hours are recorded.
-  </p>
-  <div class="prose mt-6 max-w-3xl">
-    <p>
-      An organizer will eventually see requests waiting for approval, places still open, and hours members report. None of that
-      is connected. The table uses the demonstration listings already on the site.
-    </p>
-  </div>
-  <div class="mt-8 overflow-x-auto">
-    <table class="w-full min-w-[36rem] border-collapse text-left">
-      <caption class="sr-only">Demonstration opportunities with zero confirmed volunteers</caption>
-      <thead>
-        <tr class="border-b border-line dark:border-line-dark">
-          <th class="py-3 pr-3" scope="col">Request</th>
-          <th class="px-3 py-3" scope="col">Status</th>
-          <th class="py-3 pl-3" scope="col">Capacity</th>
-        </tr>
-      </thead>
-      <tbody>
-        {
-          opportunities.map((item) => (
-            <tr class="border-b border-line align-top dark:border-line-dark">
-              <th class="py-3 pr-3 font-bold" scope="row">
-                <a class="text-navy-800 underline dark:text-sand" href={item.href}>
-                  {item.entry.data.title}
-                </a>
-              </th>
-              <td class="px-3 py-3">{volunteerStatusLabels[item.entry.data.status]}</td>
-              <td class="py-3 pl-3">
-                {capacitySummary(item.entry.data.volunteersRequested, item.entry.data.confirmedCount, item.entry.data.demonstration)}
-              </td>
+  <div data-volunteer-dashboard>
+    <p class="font-bold" role="status" data-dash-status>Checking your account…</p>
+
+    <div data-dash-denied hidden class="mt-4 rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2">
+      <p data-dash-denied-reason>The organizer dashboard is for volunteer organizers and administrators.</p>
+      <div class="form-actions mt-3">
+        <button type="button" class="btn btn-primary" data-dash-sign-in hidden>Sign in with Google</button>
+        <a class="btn btn-secondary" href="/volunteer/">Back to opportunities</a>
+      </div>
+    </div>
+
+    <div data-dash-ready hidden>
+      <div class="prose max-w-3xl">
+        <p>
+          Figures come from live opportunities. Rosters show display names only and are private to organizers and
+          administrators. <a href="/admin/volunteers/">Manage opportunities</a>
+        </p>
+      </div>
+
+      <dl class="mt-6 grid gap-3 sm:grid-cols-3 lg:grid-cols-6" data-dash-stats>
+        <div class="rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2">
+          <dt class="text-sm font-bold">Open</dt>
+          <dd class="mt-1 font-sans text-3xl text-navy-900 dark:text-fog" data-stat="open">0</dd>
+        </div>
+        <div class="rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2">
+          <dt class="text-sm font-bold">Filled</dt>
+          <dd class="mt-1 font-sans text-3xl text-navy-900 dark:text-fog" data-stat="filled">0</dd>
+        </div>
+        <div class="rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2">
+          <dt class="text-sm font-bold">Upcoming</dt>
+          <dd class="mt-1 font-sans text-3xl text-navy-900 dark:text-fog" data-stat="upcoming">0</dd>
+        </div>
+        <div class="rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2">
+          <dt class="text-sm font-bold">Requested</dt>
+          <dd class="mt-1 font-sans text-3xl text-navy-900 dark:text-fog" data-stat="requested">0</dd>
+        </div>
+        <div class="rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2">
+          <dt class="text-sm font-bold">Confirmed</dt>
+          <dd class="mt-1 font-sans text-3xl text-navy-900 dark:text-fog" data-stat="confirmed">0</dd>
+        </div>
+        <div class="rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2">
+          <dt class="text-sm font-bold">Places left</dt>
+          <dd class="mt-1 font-sans text-3xl text-navy-900 dark:text-fog" data-stat="remaining">0</dd>
+        </div>
+      </dl>
+      <p class="mt-2 text-sm text-muted dark:text-mist">
+        Requested, confirmed, and places left count open and filled opportunities that have not ended.
+      </p>
+      <p class="mt-2 text-sm font-bold text-muted dark:text-mist" data-dash-stats-partial hidden role="status"></p>
+
+      <div class="mt-8 overflow-x-auto">
+        <table class="w-full min-w-[40rem] border-collapse text-left">
+          <caption class="sr-only">Volunteer opportunities with live capacity</caption>
+          <thead>
+            <tr class="border-b border-line dark:border-line-dark">
+              <th class="py-3 pr-3" scope="col">Opportunity</th>
+              <th class="px-3 py-3" scope="col">Date</th>
+              <th class="px-3 py-3" scope="col">Status</th>
+              <th class="px-3 py-3" scope="col">Capacity</th>
+              <th class="py-3 pl-3" scope="col">Actions</th>
             </tr>
-          ))
-        }
-      </tbody>
-    </table>
+          </thead>
+          <tbody data-dash-rows></tbody>
+        </table>
+      </div>
+      <p class="mt-4 text-muted dark:text-mist" data-dash-empty hidden>No volunteer opportunities yet.</p>
+      <button type="button" class="btn btn-secondary mt-4" data-dash-load-more hidden>Load more opportunities</button>
+    </div>
   </div>
-  <section class="mt-10 grid gap-4" aria-labelledby="not-live-title">
-    <h2 id="not-live-title" class="font-sans text-3xl text-navy-900 dark:text-fog">Not connected yet</h2>
-    <article class="rounded-2xl border border-line p-4 dark:border-line-dark">
-      <h3 class="font-sans text-2xl text-navy-900 dark:text-fog">Approval queue</h3>
-      <p class="mt-2">No member requests are waiting. The request form on the volunteer board does not submit anything.</p>
-    </article>
-    <article class="rounded-2xl border border-line p-4 dark:border-line-dark">
-      <h3 class="font-sans text-2xl text-navy-900 dark:text-fog">Reminders</h3>
-      <p class="mt-2">No reminders are sent. There is no list of people to remind.</p>
-    </article>
-    <article class="rounded-2xl border border-line p-4 dark:border-line-dark">
-      <h3 class="font-sans text-2xl text-navy-900 dark:text-fog">Hours</h3>
-      <p class="mt-2">No hours are recorded. The field below is disabled so it cannot be mistaken for a timesheet.</p>
-      <label class="mt-3 grid max-w-xs gap-1 font-bold">
-        Hours
-        <input class="min-h-12 rounded-xl border border-line bg-paper px-3 font-normal dark:border-line-dark dark:bg-night" type="number" value="0" disabled />
-      </label>
-    </article>
+
+  <section class="mt-10 max-w-3xl" aria-labelledby="not-available-title">
+    <h2 id="not-available-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Not available</h2>
+    <p class="mt-2">
+      Hours, waitlists, reminders, and member-submitted requests are not part of this dashboard.
+    </p>
   </section>
   <PermissionMatrix />
 </SectionLayout>
+
+<script>
+  import '../../scripts/volunteer-dashboard';
+</script>
