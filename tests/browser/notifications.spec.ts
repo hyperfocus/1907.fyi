@@ -141,9 +141,13 @@ test.describe('Notifications center and preferences', () => {
     await page.goto('/account/notifications/settings/');
     await expect(page.locator('[name="masterEnabled"]')).toBeChecked({ timeout: 15_000 });
     await expect(page.locator('[name="cat-volunteerCommitments-offset-1d"]')).toBeChecked();
+    // Wait until the initial load finishes so a late paint cannot restore checkboxes mid-edit.
+    await expect(page.locator('[data-notification-prefs-status]')).toHaveText('', { timeout: 15_000 });
     await page.locator('[name="cat-importantAnnouncements-enabled"]').uncheck();
+    await expect(page.locator('[name="cat-importantAnnouncements-enabled"]')).not.toBeChecked();
     await page.locator('[data-notification-prefs-form] button[type="submit"]').click();
     await expect(page.locator('[data-notification-prefs-status]')).toContainText(/saved/i, { timeout: 15_000 });
+    await expect(page.locator('#app-notifications .app-toast')).toContainText(/saved/i);
 
     const userA = await emulatorSignIn('notify-a@example.com', 'Notify A');
     const prefsSnap = await getDoc(doc(db, `users/${userA.user.uid}/notificationPreferences/settings`));

@@ -19,6 +19,7 @@ import {
   categoryForType,
   deliveryDocumentId,
   isNotificationType,
+  isReminderOffset,
   sanitizeNotificationHref,
   type NotificationType,
 } from './shared/types.js';
@@ -28,6 +29,8 @@ import { allows, loadPrefs } from './work.js';
 const MAX_PUSH_ATTEMPTS = 3;
 
 export type DeliveryOutcome = 'delivered' | 'dry_run' | 'suppressed' | 'duplicate' | 'deferred' | 'failed' | 'cancelled';
+
+export type DeliveryLease = { owner: string; seconds: number };
 
 type Notice = {
   uid: string;
@@ -53,6 +56,8 @@ export async function processClaimedWork(input: {
   dryRun: boolean;
   path: string;
   generation: number;
+  leaseOwner: string;
+  leaseSeconds: number;
 }): Promise<DeliveryOutcome> {
   const snap = await input.db.get(input.path);
   if (!snap || snap.data.status !== 'claimed' || snap.data.claimGeneration !== input.generation) return 'cancelled';
@@ -60,6 +65,8 @@ export async function processClaimedWork(input: {
   const uid = str(data.uid);
   const type = isNotificationType(data.type) ? data.type : null;
   const sourceId = str(data.sourceId);
+  const dueAt = toDate(data.dueAt) ?? input.now;
+  const lease: DeliveryLease = { owner: input.leaseOwner, seconds: input.leaseSeconds };
   if (!uid || !type || !sourceId) {
     await finishWork(input.db, input.path, input.generation, input.now, { status: 'cancelled' });
     return 'cancelled';
@@ -74,6 +81,13 @@ export async function processClaimedWork(input: {
   if (!allows(prefs, category)) {
     await finishWork(input.db, input.path, input.generation, input.now, { status: 'cancelled' });
     return 'cancelled';
+  }
+  if (type === 'volunteer_reminder' || type === 'event_reminder') {
+    const selected = prefs.categories[category].offsets ?? [];
+    if (!isReminderOffset(data.offset) || !selected.includes(data.offset)) {
+      await finishWork(input.db, input.path, input.generation, input.now, { status: 'cancelled' });
+      return 'cancelled';
+    }
   }
 
   const live = await liveNotice(input.db, {
@@ -91,24 +105,43 @@ export async function processClaimedWork(input: {
     return 'cancelled';
   }
   if (live.action === 'suppress') {
-    await recordTerminal(input.db, live.notice, input.now, 'suppressed', 'election_policy');
+    await recordTerminal(input.db, live.notice, input.now, 'suppressed', 'election_policy', input.dryRun);
+    if (input.dryRun) {
+      await releaseSimulation(input.db, input.path, input.generation, input.now, dueAt);
+      return 'suppressed';
+    }
     await finishWork(input.db, input.path, input.generation, input.now, { status: 'done' });
     return 'suppressed';
   }
 
   if (isInsideQuietHours(prefs.quietHours, input.now, prefs.timezone)) {
-    const dueAt = nextQuietHoursEnd(prefs.quietHours, input.now, prefs.timezone);
-    await finishWork(input.db, input.path, input.generation, input.now, { status: 'pending', dueAt });
+    const quietUntil = nextQuietHoursEnd(prefs.quietHours, input.now, prefs.timezone);
+    await finishWork(input.db, input.path, input.generation, input.now, { status: 'pending', dueAt: quietUntil });
     return 'deferred';
   }
 
-  const sent = await sendNotice(input.db, input.fcm, live.notice, input.now, input.dryRun, prefs.pushOptIn);
+  const sent = await sendNotice(input.db, input.fcm, live.notice, input.now, input.dryRun, prefs.pushOptIn, lease);
+  if (input.dryRun) {
+    await releaseSimulation(input.db, input.path, input.generation, input.now, dueAt);
+    return sent.retry ? 'failed' : sent.outcome;
+  }
   if (sent.retry) {
     await releaseForRetry(input.db, input.path, input.generation, input.now);
     return 'failed';
   }
   await finishWork(input.db, input.path, input.generation, input.now, { status: 'done' });
   return sent.outcome;
+}
+
+/** Dry-run must not mark work done. The same dueAt lets the next live tick claim it. */
+async function releaseSimulation(
+  db: NotificationDb,
+  path: string,
+  generation: number,
+  now: Date,
+  dueAt: Date,
+): Promise<void> {
+  await finishWork(db, path, generation, now, { status: 'pending', dueAt });
 }
 
 /**
@@ -122,12 +155,21 @@ export async function deliverPrepared(input: {
   dryRun: boolean;
   notice: Notice;
   pushOptIn: boolean;
+  lease: DeliveryLease;
 }): Promise<{ outcome: DeliveryOutcome; retry: boolean }> {
   if (blockedCopy(input.notice.title, input.notice.body)) {
-    await recordTerminal(input.db, input.notice, input.now, 'suppressed', 'election_policy');
+    await recordTerminal(input.db, input.notice, input.now, 'suppressed', 'election_policy', input.dryRun);
     return { outcome: 'suppressed', retry: false };
   }
-  const sent = await sendNotice(input.db, input.fcm, input.notice, input.now, input.dryRun, input.pushOptIn);
+  const sent = await sendNotice(
+    input.db,
+    input.fcm,
+    input.notice,
+    input.now,
+    input.dryRun,
+    input.pushOptIn,
+    input.lease,
+  );
   return { outcome: sent.retry ? 'failed' : sent.outcome, retry: sent.retry };
 }
 
@@ -138,12 +180,13 @@ async function sendNotice(
   now: Date,
   dryRun: boolean,
   pushOptIn: boolean,
+  lease: DeliveryLease,
 ): Promise<{ outcome: 'delivered' | 'dry_run' | 'duplicate'; retry: boolean }> {
   const inbox = await commitInbox(db, notice, now, dryRun);
   if (!pushOptIn) {
     return { outcome: inbox, retry: false };
   }
-  const retry = await sendPushes(db, fcm, notice, now, dryRun);
+  const retry = await sendPushes(db, fcm, notice, now, dryRun, lease);
   return { outcome: inbox, retry };
 }
 
@@ -155,13 +198,14 @@ async function commitInbox(
 ): Promise<'delivered' | 'dry_run' | 'duplicate'> {
   const deliveryId = deliveryDocumentId(notice.deliveryKey, 'inbox');
   const deliveryPath = `notificationDeliveries/${deliveryId}`;
+  const dryPath = `notificationDryRuns/${deliveryId}`;
   const inboxPath = `users/${notice.uid}/notifications/${deliveryId}`;
   return db.runTransaction(async (tx) => {
     const existing = await tx.get(deliveryPath);
     const status = existing?.data.status;
-    if (status === 'sent' || status === 'dry_run' || status === 'suppressed') return 'duplicate';
+    if (status === 'sent' || status === 'suppressed') return 'duplicate';
     if (dryRun) {
-      tx.set(deliveryPath, deliveryRow(notice, 'inbox', 'dry_run', null, now, 1, null));
+      tx.set(dryPath, deliveryRow(notice, 'inbox', 'dry_run', null, now, 1, null));
       return 'dry_run';
     }
     const inbox = await tx.get(inboxPath);
@@ -192,6 +236,7 @@ async function sendPushes(
   notice: Notice,
   now: Date,
   dryRun: boolean,
+  lease: DeliveryLease,
 ): Promise<boolean> {
   const devices = await db.query({
     collection: `users/${notice.uid}/notificationDevices`,
@@ -204,29 +249,89 @@ async function sendPushes(
     if (!token || device.data.enabled !== true) continue;
     const deliveryId = deliveryDocumentId(notice.deliveryKey, 'push', device.id);
     const deliveryPath = `notificationDeliveries/${deliveryId}`;
-    const existing = await db.get(deliveryPath);
-    const status = existing?.data.status;
-    if (status === 'sent' || status === 'dry_run' || status === 'suppressed') continue;
-    const attempts = (typeof existing?.data.attemptCount === 'number' ? existing.data.attemptCount : 0) + 1;
     if (dryRun) {
-      await db.set(deliveryPath, deliveryRow(notice, 'push', 'dry_run', device.id, now, attempts, null));
+      const existing = await db.get(deliveryPath);
+      const status = existing?.data.status;
+      if (status === 'sent' || status === 'suppressed') continue;
+      await db.set(
+        `notificationDryRuns/${deliveryId}`,
+        deliveryRow(notice, 'push', 'dry_run', device.id, now, 1, null),
+      );
+      continue;
+    }
+    const claim = await claimPush(db, deliveryPath, notice, device.id, now, lease);
+    if (claim.action === 'skip') continue;
+    if (claim.action === 'busy') {
+      retry = true;
       continue;
     }
     try {
       await fcm.send({ token, title: notice.title, body: notice.body, href: notice.href });
-      await db.set(deliveryPath, deliveryRow(notice, 'push', 'sent', device.id, now, attempts, null));
+      await completePush(db, deliveryPath, notice, device.id, now, claim.attempts, 'sent', null);
     } catch (error) {
       const code = errorCode(error);
       if (isInvalidTokenError(error)) {
         await db.delete(device.path);
-        await db.set(deliveryPath, deliveryRow(notice, 'push', 'failed', device.id, now, attempts, code));
+        await completePush(db, deliveryPath, notice, device.id, now, claim.attempts, 'failed', code);
         continue;
       }
-      await db.set(deliveryPath, deliveryRow(notice, 'push', 'failed', device.id, now, attempts, code));
-      if (attempts < MAX_PUSH_ATTEMPTS) retry = true;
+      await completePush(db, deliveryPath, notice, device.id, now, claim.attempts, 'failed', code);
+      if (claim.attempts < MAX_PUSH_ATTEMPTS) retry = true;
     }
   }
   return retry;
+}
+
+type PushClaim = { action: 'send'; attempts: number } | { action: 'skip' } | { action: 'busy' };
+
+/** Claim a push row before FCM. A live lease held by anyone blocks a second send. */
+async function claimPush(
+  db: NotificationDb,
+  path: string,
+  notice: Notice,
+  deviceId: string,
+  now: Date,
+  lease: DeliveryLease,
+): Promise<PushClaim> {
+  return db.runTransaction(async (tx) => {
+    const existing = await tx.get(path);
+    const status = existing?.data.status;
+    if (status === 'sent' || status === 'suppressed') return { action: 'skip' };
+    if (status === 'claimed') {
+      const expires = toDate(existing?.data.leaseExpiresAt);
+      if (expires && expires.getTime() > now.getTime()) return { action: 'busy' };
+    }
+    const prior = typeof existing?.data.attemptCount === 'number' ? existing.data.attemptCount : 0;
+    if (prior >= MAX_PUSH_ATTEMPTS && (status === 'failed' || status === 'claimed')) return { action: 'skip' };
+    const attempts = prior + 1;
+    tx.set(path, {
+      ...deliveryRow(notice, 'push', 'claimed', deviceId, now, attempts, null),
+      leaseOwner: lease.owner,
+      leaseExpiresAt: new Date(now.getTime() + lease.seconds * 1000),
+    });
+    return { action: 'send', attempts };
+  });
+}
+
+async function completePush(
+  db: NotificationDb,
+  path: string,
+  notice: Notice,
+  deviceId: string,
+  now: Date,
+  attempts: number,
+  status: 'sent' | 'failed',
+  lastError: string | null,
+): Promise<void> {
+  await db.runTransaction(async (tx) => {
+    const existing = await tx.get(path);
+    if (existing?.data.status === 'sent' || existing?.data.status === 'suppressed') return;
+    tx.set(path, {
+      ...deliveryRow(notice, 'push', status, deviceId, now, attempts, lastError),
+      leaseOwner: null,
+      leaseExpiresAt: null,
+    });
+  });
 }
 
 async function recordTerminal(
@@ -235,13 +340,16 @@ async function recordTerminal(
   now: Date,
   status: 'suppressed',
   reason: string,
+  dryRun: boolean,
 ): Promise<void> {
   const deliveryId = deliveryDocumentId(notice.deliveryKey, 'inbox');
+  const path = `${dryRun ? 'notificationDryRuns' : 'notificationDeliveries'}/${deliveryId}`;
   await db.runTransaction(async (tx) => {
-    const path = `notificationDeliveries/${deliveryId}`;
-    const existing = await tx.get(path);
-    const current = existing?.data.status;
-    if (current === 'sent' || current === 'dry_run' || current === 'suppressed') return;
+    if (!dryRun) {
+      const existing = await tx.get(path);
+      const current = existing?.data.status;
+      if (current === 'sent' || current === 'suppressed') return;
+    }
     tx.set(path, deliveryRow(notice, 'inbox', status, null, now, 1, reason));
   });
 }
@@ -249,12 +357,13 @@ async function recordTerminal(
 function deliveryRow(
   notice: Notice,
   channel: 'inbox' | 'push',
-  status: 'sent' | 'failed' | 'suppressed' | 'dry_run',
+  status: 'sent' | 'failed' | 'suppressed' | 'dry_run' | 'claimed',
   deviceId: string | null,
   now: Date,
   attemptCount: number,
   lastError: string | null,
 ): Record<string, unknown> {
+  const completed = status === 'sent' || status === 'suppressed' || status === 'dry_run';
   return {
     uid: notice.uid,
     workId: notice.workId,
@@ -265,7 +374,7 @@ function deliveryRow(
     lastError,
     deviceId,
     createdAt: now,
-    completedAt: status === 'failed' ? null : now,
+    completedAt: completed ? now : null,
   };
 }
 

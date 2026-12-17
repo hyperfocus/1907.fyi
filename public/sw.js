@@ -11,6 +11,7 @@ const PAGES = `1907-pages-${CACHE_VERSION}`;
 const ASSETS = `1907-assets-${CACHE_VERSION}`;
 const CURRENT_CACHES = [PRECACHE, PAGES, ASSETS];
 const NETWORK_TIMEOUT_MS = 4000;
+const FIREBASE_SW_CONFIG_URL = '/firebase-sw-config.json';
 
 const PRECACHE_URLS = [
   '/offline/',
@@ -36,7 +37,8 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) => Promise.all(keys.filter((key) => !CURRENT_CACHES.includes(key)).map((key) => caches.delete(key))))
-      .then(() => self.clients.claim()),
+      .then(() => self.clients.claim())
+      .then(() => ensureFirebaseMessagingReady()),
   );
 });
 
@@ -79,6 +81,27 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(staleWhileRevalidate(request));
 });
 
+self.addEventListener('push', (event) => {
+  event.waitUntil(
+    ensureFirebaseMessagingReady().then(() => {
+      // Compat messaging may already display via onBackgroundMessage.
+      // When the payload arrives as a raw push without that path, show it here.
+      if (!event.data) return undefined;
+      let payload;
+      try {
+        payload = event.data.json();
+      } catch {
+        return undefined;
+      }
+      const data = payload.data || {};
+      if (!data.title && !payload.notification?.title) return undefined;
+      // Prefer the Firebase messaging handler when it is already active.
+      if (messagingInitialized) return undefined;
+      return showPushNotification(payload);
+    }),
+  );
+});
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const href = sanitizeNotificationHref(event.notification?.data?.href) || '/account/notifications/';
@@ -114,9 +137,65 @@ function sanitizeNotificationHref(value) {
 }
 
 let messagingInitialized = false;
+let messagingInitPromise = null;
+
+function isValidFirebaseConfig(config) {
+  return Boolean(
+    config &&
+      typeof config === 'object' &&
+      typeof config.apiKey === 'string' &&
+      config.apiKey &&
+      typeof config.projectId === 'string' &&
+      config.projectId &&
+      typeof config.appId === 'string' &&
+      config.appId &&
+      typeof config.messagingSenderId === 'string' &&
+      config.messagingSenderId,
+  );
+}
+
+async function loadBuildFirebaseConfig() {
+  try {
+    const response = await fetch(FIREBASE_SW_CONFIG_URL, { cache: 'no-store' });
+    if (!response.ok) return null;
+    const config = await response.json();
+    return isValidFirebaseConfig(config) ? config : null;
+  } catch {
+    return null;
+  }
+}
+
+async function ensureFirebaseMessagingReady() {
+  if (messagingInitialized) return true;
+  if (messagingInitPromise) return messagingInitPromise;
+  messagingInitPromise = (async () => {
+    const config = await loadBuildFirebaseConfig();
+    if (config) initFirebaseMessaging(config);
+    return messagingInitialized;
+  })().finally(() => {
+    messagingInitPromise = null;
+  });
+  return messagingInitPromise;
+}
+
+function showPushNotification(payload) {
+  const data = payload.data || {};
+  const title = data.title || payload.notification?.title || '1907.fyi';
+  const body = data.body || payload.notification?.body || '';
+  const href = sanitizeNotificationHref(data.href);
+  return self.registration.showNotification(title, {
+    body,
+    icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192.png',
+    data: { href },
+    tag: data.deliveryKey || title,
+    renotify: false,
+  });
+}
 
 function initFirebaseMessaging(config) {
   if (messagingInitialized) return;
+  if (!isValidFirebaseConfig(config)) return;
   if (typeof importScripts !== 'function') return;
   try {
     importScripts(
@@ -126,23 +205,10 @@ function initFirebaseMessaging(config) {
     if (!self.firebase) return;
     if (!self.firebase.apps.length) self.firebase.initializeApp(config);
     const messaging = self.firebase.messaging();
-    messaging.onBackgroundMessage((payload) => {
-      const data = payload.data || {};
-      const title = data.title || payload.notification?.title || '1907.fyi';
-      const body = data.body || payload.notification?.body || '';
-      const href = sanitizeNotificationHref(data.href);
-      return self.registration.showNotification(title, {
-        body,
-        icon: '/icons/icon-192.png',
-        badge: '/icons/icon-192.png',
-        data: { href },
-        tag: data.deliveryKey || title,
-        renotify: false,
-      });
-    });
+    messaging.onBackgroundMessage((payload) => showPushNotification(payload));
     messagingInitialized = true;
   } catch {
-    // Push still works through the push event listener above.
+    // Raw push listener remains as a cold-start fallback.
   }
 }
 

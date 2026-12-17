@@ -8,17 +8,45 @@ import { allows, cancelOpen, cancelReminderOffsets, loadPrefs, upsertPending, ty
 
 const START_MOVE_MS = 60_000;
 
-function str(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value.trim() : null;
+/**
+ * Required Firestore composite indexes:
+ * - collection group `registrations`: updatedAt ASC, __name__ ASC
+ * - collection group `savedItems`: type ASC, savedAt ASC, __name__ ASC
+ * - collection `announcements`: pinned ASC, publishAt ASC, __name__ ASC
+ */
+
+/**
+ * Cursor is `${millis}|${name}`. Collection groups store the full document path
+ * so two rows with the same timestamp both get visited. A short page returns
+ * null and the next tick starts again.
+ */
+function parseCursor(value: string | null): { ms: number; name: string } | null {
+  if (!value) return null;
+  const splitAt = value.indexOf('|');
+  if (splitAt <= 0) return null;
+  const ms = Number(value.slice(0, splitAt));
+  const name = value.slice(splitAt + 1);
+  if (!Number.isFinite(ms) || !name) return null;
+  return { ms, name };
 }
 
-function nextCursor(page: StoredDoc[], previous: number | null, limit: number, field: string): number | null {
+function cursorStart(value: string | null): [Date, string] | undefined {
+  const parsed = parseCursor(value);
+  if (!parsed) return undefined;
+  return [new Date(parsed.ms), parsed.name];
+}
+
+function nextCursor(page: StoredDoc[], limit: number, field: string, group: boolean): string | null {
   if (page.length < limit) return null;
   const last = page[page.length - 1];
-  const ms = last ? toMillis(last.data[field]) : null;
-  if (ms == null) return (previous ?? 0) + 1;
-  if (previous != null && ms <= previous) return previous + 1;
-  return ms;
+  if (!last) return null;
+  const ms = toMillis(last.data[field]) ?? 0;
+  const name = group ? last.path : last.id;
+  return `${ms}|${name}`;
+}
+
+function str(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
 function dueFor(start: Date, offset: ReminderOffset, now: Date): Date | null {
@@ -56,13 +84,16 @@ export async function reconcileRegistrations(
   db: NotificationDb,
   control: EffectiveControl,
   now: Date,
-): Promise<{ count: number; cursor: number | null }> {
+): Promise<{ count: number; cursor: string | null }> {
+  // Index: collection group registrations, updatedAt ASC + __name__ ASC.
+  const start = cursorStart(control.registrationsCursor);
   const page = await db.query({
     collection: 'registrations',
     group: true,
     orderBy: { field: 'updatedAt', direction: 'asc' },
+    orderBySecondary: { field: '__name__', direction: 'asc' },
     limit: control.maxReconcileBatch,
-    ...(control.registrationsCursorMs != null ? { startAfter: new Date(control.registrationsCursorMs) } : {}),
+    ...(start ? { startAfter: start } : {}),
   });
   let count = 0;
   for (const row of page) {
@@ -70,7 +101,7 @@ export async function reconcileRegistrations(
     await reconcileRegistration(db, row, now);
     count += 1;
   }
-  return { count, cursor: nextCursor(page, control.registrationsCursorMs, control.maxReconcileBatch, 'updatedAt') };
+  return { count, cursor: nextCursor(page, control.maxReconcileBatch, 'updatedAt', true) };
 }
 
 async function reconcileRegistration(db: NotificationDb, row: StoredDoc, now: Date): Promise<void> {
@@ -148,14 +179,17 @@ export async function reconcileSavedCalendar(
   db: NotificationDb,
   control: EffectiveControl,
   now: Date,
-): Promise<{ count: number; cursor: number | null }> {
+): Promise<{ count: number; cursor: string | null }> {
+  // Index: collection group savedItems, type ASC + savedAt ASC + __name__ ASC.
+  const start = cursorStart(control.savedItemsCursor);
   const page = await db.query({
     collection: 'savedItems',
     group: true,
     filters: [{ field: 'type', op: '==', value: 'calendar' }],
     orderBy: { field: 'savedAt', direction: 'asc' },
+    orderBySecondary: { field: '__name__', direction: 'asc' },
     limit: control.maxReconcileBatch,
-    ...(control.savedItemsCursorMs != null ? { startAfter: new Date(control.savedItemsCursorMs) } : {}),
+    ...(start ? { startAfter: start } : {}),
   });
   for (const row of page) {
     if (!row.path.includes('/savedItems/')) continue;
@@ -163,7 +197,7 @@ export async function reconcileSavedCalendar(
   }
   return {
     count: page.length,
-    cursor: nextCursor(page, control.savedItemsCursorMs, control.maxReconcileBatch, 'savedAt'),
+    cursor: nextCursor(page, control.maxReconcileBatch, 'savedAt', true),
   };
 }
 
@@ -312,42 +346,42 @@ export function visiblePinnedAnnouncement(data: Record<string, unknown>, now: Da
 }
 
 /**
- * Enqueue one announcementDispatch document per newly visible pinned announcement.
- * The control-doc watermark moves only after every currently visible pinned item
- * has a dispatch row, so a capped tick cannot skip one.
+ * Enqueue one announcementDispatch document per visible pinned announcement.
+ * Pages by publishAt then document id, past `announcementEnqueueCursor`, and
+ * filters the publish window in code. A full page keeps the cursor so later
+ * ticks reach announcements beyond the first batch. A short page clears it.
  */
 export async function enqueueAnnouncements(
   db: NotificationDb,
   control: EffectiveControl,
   now: Date,
-): Promise<{ enqueued: number; watermark: number | null }> {
-  const pinned = await db.query({
+): Promise<{ enqueued: number; cursor: string | null }> {
+  // Index: announcements, pinned ASC + publishAt ASC + __name__ ASC.
+  const start = cursorStart(control.announcementEnqueueCursor);
+  const page = await db.query({
     collection: 'announcements',
     filters: [{ field: 'pinned', op: '==', value: true }],
-    limit: 20,
+    orderBy: { field: 'publishAt', direction: 'asc' },
+    orderBySecondary: { field: '__name__', direction: 'asc' },
+    limit: control.maxReconcileBatch,
+    ...(start ? { startAfter: start } : {}),
   });
   let enqueued = 0;
-  let blocked = false;
-  let maxPublish = control.announcementWatermarkMs ?? 0;
-  for (const row of pinned) {
+  for (const row of page) {
+    const path = `announcementDispatch/${row.id}`;
     if (!visiblePinnedAnnouncement(row.data, now)) {
-      const dispatch = await db.get(`announcementDispatch/${row.id}`);
-      if (dispatch?.data.status === 'paging') {
-        await db.update(`announcementDispatch/${row.id}`, { status: 'done', updatedAt: now });
-      }
+      await db.runTransaction(async (tx) => {
+        const dispatch = await tx.get(path);
+        if (dispatch?.data.status === 'paging') {
+          tx.update(path, { status: 'done', updatedAt: now });
+        }
+      });
       continue;
     }
-    const publishMs = toMillis(row.data.publishAt) ?? now.getTime();
-    if (publishMs > maxPublish) maxPublish = publishMs;
-    const title = publicTitle(row.data.title);
-    const summary = publicTitle(row.data.summary);
-    const path = `announcementDispatch/${row.id}`;
     const existing = await db.get(path);
     if (existing) continue;
-    if (enqueued >= control.maxReconcileBatch) {
-      blocked = true;
-      continue;
-    }
+    const title = publicTitle(row.data.title);
+    const summary = publicTitle(row.data.summary);
     const suppressed = blockedCopy(title, summary);
     await db.set(path, {
       announcementId: row.id,
@@ -357,10 +391,14 @@ export async function enqueueAnnouncements(
       publishAt: toDate(row.data.publishAt) ?? now,
       status: suppressed ? 'suppressed' : 'paging',
       cursor: null,
+      dryRunCursor: null,
+      dryRunStatus: null,
+      leaseOwner: null,
+      leaseExpiresAt: null,
+      claimGeneration: 0,
       updatedAt: now,
     });
     enqueued += 1;
   }
-  const watermark = blocked ? control.announcementWatermarkMs : pinned.length === 0 ? control.announcementWatermarkMs : maxPublish;
-  return { enqueued, watermark };
+  return { enqueued, cursor: nextCursor(page, control.maxReconcileBatch, 'publishAt', false) };
 }

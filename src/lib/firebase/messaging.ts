@@ -1,5 +1,12 @@
-import { getMessaging, getToken, isSupported, onMessage, type Messaging } from 'firebase/messaging';
-import { getFirebaseApp, getFirebaseAuth } from './client';
+import {
+  deleteToken,
+  getMessaging,
+  getToken,
+  isSupported,
+  onMessage,
+  type Messaging,
+} from 'firebase/messaging';
+import { getFirebaseApp } from './client';
 import { getFirebasePublicConfig } from './config';
 
 let messaging: Messaging | undefined;
@@ -53,6 +60,20 @@ export async function getFcmRegistrationToken(): Promise<string | null> {
   });
 }
 
+/**
+ * Deletes the current FCM registration token so the previous account cannot keep
+ * receiving on this browser after logout or account switch. Best-effort.
+ */
+export async function revokeFcmRegistrationToken(): Promise<boolean> {
+  try {
+    const instance = await getFirebaseMessaging();
+    if (!instance) return false;
+    return await deleteToken(instance);
+  } catch {
+    return false;
+  }
+}
+
 export async function subscribeForegroundMessages(
   handler: (payload: { title: string; body: string; href: string | null }) => void,
 ): Promise<() => void> {
@@ -73,5 +94,4 @@ export async function subscribeForegroundMessages(
 /** Clears the in-memory messaging handle after logout / account switch. */
 export function resetMessagingClient(): void {
   messaging = undefined;
-  void getFirebaseAuth();
 }

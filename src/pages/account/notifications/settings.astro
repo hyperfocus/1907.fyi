@@ -105,7 +105,11 @@ const configured = isFirebaseConfigured();
                         <span>{reminderOffsetLabels[offset]}</span>
                       </label>
                     ))}
-                    <p class="sm:col-span-2 text-xs text-muted dark:text-mist">Choose up to four reminder times.</p>
+                    <p class="sm:col-span-2 text-xs text-muted dark:text-mist">
+                      Choose up to four reminder times. These also set calendar (.ics) alarms for individual downloads.
+                      Uncheck all offsets (or turn the category off) for no calendar alarm. Public lodge feeds stay without
+                      alarms.
+                    </p>
                   </div>
                 )}
               </div>

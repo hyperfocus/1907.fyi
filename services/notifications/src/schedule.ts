@@ -123,16 +123,45 @@ export type RepeatRule = {
   occurrenceId?: string | null;
 };
 
+/** True when `isoDate` is still a scheduled occurrence, including exception dates. */
+function occurrenceIsOnSchedule(rule: RepeatRule, isoDate: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate) || !/^\d{4}-\d{2}-\d{2}$/.test(rule.startDate)) return false;
+  if ((rule.exceptionDates ?? []).includes(isoDate)) return false;
+  if (isoDate < rule.startDate) return false;
+  const until = rule.repeatUntil && /^\d{4}-\d{2}-\d{2}$/.test(rule.repeatUntil) ? rule.repeatUntil : null;
+  const repeats = rule.repeats ?? 'none';
+  if (repeats === 'none' || !until) return isoDate === rule.startDate;
+  if (isoDate > until) return false;
+  if (repeats === 'weekly') {
+    const start = Date.parse(`${rule.startDate}T00:00:00Z`);
+    const candidate = Date.parse(`${isoDate}T00:00:00Z`);
+    return (candidate - start) % (7 * 86_400_000) === 0;
+  }
+  if (repeats === 'monthly') {
+    let cursor = rule.startDate;
+    for (let step = 0; step < 240 && cursor <= until; step += 1) {
+      if (cursor === isoDate) return true;
+      cursor = addMonthsIso(rule.startDate, step + 1);
+    }
+    return false;
+  }
+  if (repeats === 'monthly-weekday' && rule.weekday != null && rule.ordinalWeek != null) {
+    const [year, month] = isoDate.split('-').map(Number);
+    return nthWeekday(year ?? 1970, (month ?? 1) - 1, rule.weekday, rule.ordinalWeek) === isoDate;
+  }
+  return false;
+}
+
 /**
  * Date a saved calendar bookmark should remind for.
- * A saved occurrence stays on that date. A series bookmark uses the next date
- * that is still today or later, capped so one bookmark cannot fan out.
+ * A saved occurrence stays on that date only while it is still on the recurrence
+ * and not listed as an exception. A series bookmark uses the next date that is
+ * still today or later, capped so one bookmark cannot fan out.
  */
 export function occurrenceDateForReminder(rule: RepeatRule, now: Date): string | null {
   const exceptions = new Set(rule.exceptionDates ?? []);
   if (rule.occurrenceId) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(rule.occurrenceId)) return null;
-    if (exceptions.has(rule.occurrenceId)) return null;
+    if (!occurrenceIsOnSchedule(rule, rule.occurrenceId)) return null;
     return rule.occurrenceId;
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(rule.startDate)) return null;

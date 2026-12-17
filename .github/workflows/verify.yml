@@ -93,6 +93,10 @@ jobs:
         working-directory: services/notifications
         run: npm ci && npm test
 
+      - name: Build notification container without pushing
+        # Proves the Dockerfile still builds on every PR. No Artifact Registry auth, no push, no deploy.
+        run: docker build -t "notifications-pr-verify:${GITHUB_SHA}" services/notifications
+
       - name: Emulator rules tests
         run: npm run test:rules
 

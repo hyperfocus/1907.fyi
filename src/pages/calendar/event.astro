@@ -32,10 +32,27 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
         <a data-live-event-source-link href="#">Source</a>
       </p>
       <p class="mt-4 text-sm text-muted dark:text-mist" data-live-event-verification></p>
-      <div class="mt-8 flex flex-wrap gap-3" data-live-event-actions>
+      <div class="mt-8 flex flex-wrap items-end gap-3" data-live-event-actions>
         <span data-live-event-save hidden>
           <SaveControl type="calendar" sourceId="pending" />
         </span>
+        <label class="grid gap-1 text-sm">
+          <span class="font-bold text-muted dark:text-mist">Calendar alarm</span>
+          <select
+            data-live-event-ics-alarm
+            class="min-h-12 rounded-xl border border-line bg-white px-3 dark:border-line-dark dark:bg-navy-950"
+          >
+            <option value="">Use my reminder settings</option>
+            <option value="none">No reminder</option>
+            <option value="15m">15 minutes before</option>
+            <option value="30m">30 minutes before</option>
+            <option value="1h">1 hour before</option>
+            <option value="2h">2 hours before</option>
+            <option value="1d">1 day before</option>
+            <option value="2d">2 days before</option>
+            <option value="1w">1 week before</option>
+          </select>
+        </label>
         <button
           type="button"
           data-live-event-ics
@@ -58,6 +75,10 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
   import { safeSourceHref } from '../../lib/events/validate';
   import { buildIcs } from '../../lib/ics';
   import { isFirebaseConfigured } from '../../lib/firebase/config';
+  import { getNotificationPreferences } from '../../lib/firebase/notification-preferences';
+  import { getAuthSession } from '../../lib/firebase/session';
+  import { eventIcsAlarms, icsAlarmsForChoice, type CalendarAlarmChoice } from '../../lib/notifications/ics-alarms';
+  import { isReminderOffset } from '../../lib/notifications/types';
 
   const params = new URLSearchParams(location.search);
   const id = params.get('id');
@@ -141,18 +162,36 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
       }
 
       document.querySelector('[data-live-event-ics]')?.addEventListener('click', () => {
-        const items = occurrence ? [occurrence] : all.slice(0, 1);
-        const ics = buildIcs(items, {
-          name: event.title,
-          description: event.cancellationNotice || event.description,
-        });
-        const blob = new Blob([ics], { type: 'text/calendar' });
-        const url = URL.createObjectURL(blob);
-        const anchor = document.createElement('a');
-        anchor.href = url;
-        anchor.download = `${event.id}-${occurrence?.occurrenceDate ?? event.startDate}.ics`;
-        anchor.click();
-        URL.revokeObjectURL(url);
+        void (async () => {
+          const items = occurrence ? [occurrence] : all.slice(0, 1);
+          const override = document.querySelector<HTMLSelectElement>('[data-live-event-ics-alarm]')?.value;
+          let choice: CalendarAlarmChoice | null = null;
+          if (override === 'none') choice = 'none';
+          else if (isReminderOffset(override)) choice = override;
+
+          let fallback = eventIcsAlarms(null);
+          const uid = getAuthSession().user?.uid;
+          if (uid) {
+            try {
+              fallback = eventIcsAlarms(await getNotificationPreferences(uid));
+            } catch {
+              fallback = [];
+            }
+          }
+
+          const ics = buildIcs(items, {
+            name: event.title,
+            description: event.cancellationNotice || event.description,
+            alarms: icsAlarmsForChoice(choice, fallback, '1907.fyi event reminder'),
+          });
+          const blob = new Blob([ics], { type: 'text/calendar' });
+          const url = URL.createObjectURL(blob);
+          const anchor = document.createElement('a');
+          anchor.href = url;
+          anchor.download = `${event.id}-${occurrence?.occurrenceDate ?? event.startDate}.ics`;
+          anchor.click();
+          URL.revokeObjectURL(url);
+        })();
       });
 
       const saveHost = document.querySelector('[data-live-event-save]');

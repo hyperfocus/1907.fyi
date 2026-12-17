@@ -53,9 +53,10 @@ Browser security rules are in `firestore.rules`. The Cloud Run service uses the 
 | `users/{uid}/notificationDevices/{id}` | Owner only. Document id is the first 40 hex characters of the token fingerprint. | FCM registration token, fingerprint, label, platform, timestamps. Never log the token. |
 | `users/{uid}/notifications/{id}` | Owner read. Owner may set `readAt` or `dismissedAt` only. **Create is false.** | Inbox history. |
 | `reminderWork/{id}` | **All client read/write denied.** | Delivery jobs. |
-| `notificationDeliveries/{id}` | **All client read/write denied.** | Per-channel attempt log (`inbox` or `push`: `sent`, `failed`, `suppressed`, `dry_run`). |
-| `notificationOps/control` | **All client read/write denied.** | Kill switch, dry run, batch caps, reconcile cursors. |
-| `announcementDispatch/{announcementId}` | **All client read/write denied.** | Pinned-announcement fan-out cursor. |
+| `notificationDeliveries/{id}` | **All client read/write denied.** | Live per-channel attempt log (`inbox` or `push`: `sent`, `failed`, `suppressed`, `claimed`). |
+| `notificationDryRuns/{id}` | **All client read/write denied.** | Simulation-only rows from dry-run ticks. Never blocks a later live send. |
+| `notificationOps/control` | **All client read/write denied.** | Kill switch, dry run, batch caps, reconcile cursors (`${millis}\|${path}`). |
+| `announcementDispatch/{announcementId}` | **All client read/write denied.** | Pinned-announcement fan-out cursor, dry-run cursor, and short-lived claim lease. |
 
 `reminderWork` document id (deterministic, from `reminderWorkDocumentId`):
 
@@ -91,7 +92,7 @@ A notice that comes due inside the window is not dropped. `dueAt` moves to the n
 
 ## Web push and VAPID
 
-The site has one service worker, `public/sw.js`, at `CACHE_VERSION` **v4**. Firebase Cloud Messaging is initialized in that worker when the page posts `1907:FCM_CONFIG`. Do not register a second service worker. Document navigations stay network-first.
+The site has one service worker, `public/sw.js`, at `CACHE_VERSION` **v4**. On activate (including cold starts with no open tabs) the worker fetches build-generated `/firebase-sw-config.json` and initializes Firebase Messaging. Open pages may still post `1907:FCM_CONFIG` as a redundant warm path. A `push` listener ensures background display if messaging init races the first message. Notification click handling and offline caching stay on this single worker. Do not register a second service worker. Document navigations stay network-first. Foreground messages are handled site-wide from `BaseLayout` (not only on the settings page).
 
 The public Web Push certificate (VAPID **public** key) is the GitHub Actions repository **variable** `PUBLIC_FIREBASE_VAPID_KEY`. CI forwards it into `verify.yml` (and therefore Hosting builds) the same way as the other `PUBLIC_FIREBASE_*` values so production and preview shells can call `getToken`. It is public client configuration.
 
@@ -159,9 +160,15 @@ Either source turns dry run on. They also combine with OR.
 - Environment `NOTIFICATIONS_DRY_RUN=true`
 - `notificationOps/control` field `dryRun: true`
 
-Dry run still reconciles and still completes due work, so the same item is not retried forever. It writes `notificationDeliveries` with status `dry_run`. It does not write inbox rows and does not call FCM.
+Dry run still reconciles so work is discovered. It does **not** consume live delivery state:
 
-Dry run is not the kill switch. Use the kill switch to stop processing. Use dry run to exercise the pipeline without member-visible delivery.
+- Simulation rows go only to `notificationDryRuns/{id}`.
+- Due `reminderWork` is claimed for the simulation, then released back to `pending` with the same `dueAt` (not marked `done`).
+- Announcement fan-out records progress on `dryRunCursor` / `dryRunStatus` and leaves the live dispatch `cursor` alone.
+- Live delivery treats only `sent` and `suppressed` on `notificationDeliveries` as duplicates. Dry-run rows never suppress a later real send.
+- Inbox rows are not written. FCM is not called.
+
+Dry run is not the kill switch. Use the kill switch to stop processing. Use dry run to exercise the pipeline without member-visible delivery. The emergency kill switch and default dry-run deploy stay in place.
 
 The deploy workflow defaults dry run to **true** when `NOTIFICATIONS_DRY_RUN` is unset. Scott sets that variable to the string `false` only after a reviewed dry-run tick.
 
@@ -208,6 +215,8 @@ Two ways to leave the $5 target:
 
 Network egress between `us-central1` and `nam5` is inside the United States. At this volume it should stay small. Confirm it on the first billing report rather than treating this paragraph as an invoice.
 
+**Operating target:** about **$5 / month**. Configure a Cloud Billing budget alert at **$23** (roughly a month of accidental 1-minute ticks or a stuck full-timeout worker) so spend is noticed before it compounds. The alert is a signal, not an automatic kill switch.
+
 ## Artifact Registry cleanup
 
 Repository: `us-central1-docker.pkg.dev/fyi-7fa4a/notifications` (Docker). Image name: `processor`, tagged with the git commit SHA.
@@ -226,7 +235,7 @@ Three accounts. GitHub impersonates only the deploy account, and only from `fire
 | Account | Who uses it | Roles |
 | --- | --- | --- |
 | `notifications-runtime@fyi-7fa4a.iam.gserviceaccount.com` | Cloud Run runtime | `roles/datastore.user` on the project. `roles/firebasecloudmessaging.admin` on the project (the permission that matters is `cloudmessaging.messages.create`; there is no narrower predefined role). **No** `roles/run.invoker`. **No** Workload Identity binding. |
-| `notifications-deploy@fyi-7fa4a.iam.gserviceaccount.com` | GitHub Actions via WIF | `roles/run.admin` on the project. `roles/artifactregistry.writer` on the `notifications` repository only. `roles/iam.serviceAccountUser` on the **runtime** service account only, so Cloud Run can run as that identity. `roles/serviceusage.serviceUsageConsumer` on the project. |
+| `notifications-deploy@fyi-7fa4a.iam.gserviceaccount.com` | GitHub Actions via WIF | `roles/run.developer` on the project (**not** project-wide `roles/run.admin`). `roles/artifactregistry.writer` on the `notifications` repository only. `roles/iam.serviceAccountUser` on the **runtime** service account only, so Cloud Run can run as that identity. `roles/serviceusage.serviceUsageConsumer` on the project. Scheduler `roles/run.invoker` is bound once by the setup script (project admin), not by deploy. |
 | `notifications-scheduler@fyi-7fa4a.iam.gserviceaccount.com` | Cloud Scheduler OIDC | `roles/run.invoker` on the Cloud Run service `notifications` only. Not a project-wide invoker. **No** Workload Identity binding. |
 
 Workload Identity pool `github-actions-notifications` (provider `github-notifications`) is separate from `github-actions` (Hosting) and `github-actions-firestore`. Preview Hosting credentials cannot impersonate the notifications deploy account.
@@ -278,6 +287,11 @@ The setup script can set the identity variables. It does **not** set the gate va
 
 ## CI
 
+`.github/workflows/verify.yml` (pull requests and `main` via CI / Hosting):
+
+- `npm ci` and `npm test` in `services/notifications`
+- `docker build` of `services/notifications` with **no push**, **no Artifact Registry auth**, and **no deploy**
+
 `.github/workflows/firebase-notifications.yml`:
 
 - Triggers: `workflow_dispatch`, and `push` to `main`. **No `pull_request`.**
@@ -291,9 +305,30 @@ The setup script can set the identity variables. It does **not** set the gate va
 - Deploy uses `google-github-actions/auth@v3` to impersonate the deploy service account, pushes `processor:$GITHUB_SHA`, and deploys the limits in `cloudrun.yaml`.
 - Concurrency group `firebase-notifications-live` with `cancel-in-progress: false`.
 
-`.github/workflows/verify.yml` runs the same `npm ci` and `npm test` on pull requests and on `main` through CI and Hosting. That job has no Google credentials and does not deploy.
-
 **Scott must set `NOTIFICATIONS_PRODUCTION_DEPLOY` to `true` before a deploy can happen.** Until that variable is set, main pushes and manual runs only build and test.
+
+## Firestore indexes (production readiness)
+
+`firestore.indexes.json` must stay aligned with processor queries:
+
+- Collection group `registrations`: `updatedAt` ASC, `__name__` ASC
+- Collection group `savedItems`: `type` ASC, `savedAt` ASC, `__name__` ASC (plus the existing member-facing `savedAt` DESC index)
+- `reminderWork`: `status` + `dueAt`; `status` + `leaseExpiresAt`
+- `announcements`: `pinned` + `publishAt` + `__name__`
+- `announcementDispatch`: `status` + `__name__`; `status` + `leaseExpiresAt`
+
+Unit coverage lives in `tests/firestore-notification-indexes.test.ts`.
+
+**Before enabling processing (resume scheduler / turn dry run off):** deploy these indexes with the Firestore deploy path, wait until every composite shows **Enabled** in the Firebase console (or `gcloud firestore indexes composite list`), and confirm a dry-run tick completes without `FAILED_PRECONDITION` / missing-index errors in Cloud Run logs. Do not resume live delivery while indexes are still building.
+
+## Delivery guarantees and limits
+
+Unavoidable limitations (document, do not “fix” with wider scope):
+
+- At-least-once delivery under lease expiry: a worker that dies after FCM accept but before writing `sent` can retry; clients may see a duplicate system notification with the same tag.
+- Quiet-hour deferrals and retry backoff on `reminderWork.dueAt` / `attemptCount` are preserved across reconcile refreshes of an unchanged schedule; a real schedule or offset change replaces the pending row.
+- Shared-device isolation rotates and revokes the browser FCM token and deletes the prior account’s device doc when online. Offline logout records a pending detach and revokes the token when possible; a previous account cannot keep receiving after revoke, but the old Firestore device row may linger until that uid signs in again or an admin cleans it up.
+- Announcement fan-out and per-device push use transactional claims with expiring leases so overlapping scheduler ticks cannot independently send the same channel. Successfully `sent` channels are not overwritten.
 
 ## Preview isolation
 

@@ -95,12 +95,18 @@ export async function runTick(deps: TickDependencies): Promise<TickSummary> {
   summary.savedItemsReconciled = saved.count;
   summary.announcementsEnqueued = announcements.enqueued;
   await mergeOpsFields(deps.db, {
-    registrationsCursorMs: registrations.cursor,
-    savedItemsCursorMs: saved.cursor,
-    announcementWatermarkMs: announcements.watermark,
+    registrationsCursor: registrations.cursor,
+    savedItemsCursor: saved.cursor,
+    announcementEnqueueCursor: announcements.cursor,
   });
 
-  addFanout(summary, await pageAnnouncementFanout(deps.db, deps.fcm, control, now));
+  addFanout(
+    summary,
+    await pageAnnouncementFanout(deps.db, deps.fcm, control, now, {
+      owner: deps.config.leaseOwner,
+      seconds: deps.config.leaseSeconds,
+    }),
+  );
 
   const due = await deps.db.query({
     collection: 'reminderWork',
@@ -124,6 +130,8 @@ export async function runTick(deps: TickDependencies): Promise<TickSummary> {
         dryRun: control.dryRun,
         path: row.path,
         generation: claim.generation,
+        leaseOwner: deps.config.leaseOwner,
+        leaseSeconds: deps.config.leaseSeconds,
       });
       addOutcome(summary, outcome);
     } catch {

@@ -544,6 +544,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /notificationDryRuns/{deliveryId} {
+      allow read, write: if false;
+    }
+
     match /notificationOps/{docId} {
       allow read, write: if false;
     }

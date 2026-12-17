@@ -75,10 +75,12 @@ const props = Astro.props;
       import { initAccountControls } from '../scripts/account-controls';
       import { initInstallBanner } from '../scripts/install-banner';
       import { initNotificationBell } from '../scripts/notification-bell';
+      import { initNotificationForeground } from '../scripts/notification-foreground';
       import { initSaveControls } from '../scripts/save-controls';
       initAccountControls();
       initInstallBanner();
       initNotificationBell();
+      initNotificationForeground();
       initSaveControls();
     </script>
     <script is:inline>

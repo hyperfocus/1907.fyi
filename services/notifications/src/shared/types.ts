@@ -118,7 +118,7 @@ export type ReminderWorkRecord = {
 };
 
 export type DeliveryChannel = 'inbox' | 'push';
-export type DeliveryStatus = 'pending' | 'sent' | 'failed' | 'suppressed' | 'dry_run';
+export type DeliveryStatus = 'pending' | 'claimed' | 'sent' | 'failed' | 'suppressed' | 'dry_run';
 
 export type NotificationDeliveryRecord = {
   uid: string;

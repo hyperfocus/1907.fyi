@@ -14,8 +14,9 @@ import {
   isWebPushSupported,
   requestNotificationPermission,
   resetMessagingClient,
-  subscribeForegroundMessages,
+  revokeFcmRegistrationToken,
 } from '../lib/firebase/messaging';
+import { prepareSharedDeviceTokenForAccount } from '../lib/firebase/notification-session';
 import { isFirebaseConfigured } from '../lib/firebase/config';
 import { subscribeToAuthSession, type AuthSession } from '../lib/firebase/session';
 import { operationalMutationsAllowed } from '../lib/firebase/write-env';
@@ -62,9 +63,13 @@ function isStandaloneDisplay(): boolean {
   );
 }
 
+let preferencesPageInitialized = false;
+
 export function initNotificationPreferences(): void {
   const root = el<HTMLElement>('[data-notification-prefs]');
   if (!root || !isFirebaseConfigured()) return;
+  if (preferencesPageInitialized) return;
+  preferencesPageInitialized = true;
 
   const status = el<HTMLElement>('[data-notification-prefs-status]');
   const form = el<HTMLFormElement>('[data-notification-prefs-form]');
@@ -77,9 +82,10 @@ export function initNotificationPreferences(): void {
   const resetBtn = el<HTMLButtonElement>('[data-notification-prefs-reset]');
 
   let authGeneration = 0;
+  /** Bumped on account change and after local saves so in-flight loads cannot wipe the form. */
+  let loadGeneration = 0;
   let actorUid: string | null = null;
   let prefs = defaultNotificationPreferences();
-  let stopForeground: (() => void) | undefined;
   const lock = new OperationLock();
 
   const setStatus = (message: string) => {
@@ -222,11 +228,15 @@ export function initNotificationPreferences(): void {
   };
 
   const savePrefs = async () => {
-    if (!actorUid || !operationalMutationsAllowed()) {
+    const saveUid = actorUid;
+    const saveGen = authGeneration;
+    if (!saveUid || !operationalMutationsAllowed()) {
+      setStatus('Preference writes are unavailable in this environment.');
       notify('Notification preference writes are unavailable in this environment.');
       return;
     }
     await lock.run(async () => {
+      if (saveGen !== authGeneration || actorUid !== saveUid) return;
       try {
         prefs = readForm();
         for (const category of NOTIFICATION_CATEGORIES) {
@@ -237,18 +247,33 @@ export function initNotificationPreferences(): void {
             return;
           }
         }
-        prefs = await saveNotificationPreferences(actorUid!, prefs);
+        const saved = await saveNotificationPreferences(saveUid, prefs);
+        if (actorUid !== saveUid) return;
+        // Invalidate in-flight preference loads from the initial page apply.
+        loadGeneration += 1;
+        prefs = saved;
         paintForm(prefs);
         setStatus('Preferences saved.');
         notify('Notification preferences saved.');
       } catch (error) {
+        if (actorUid !== saveUid) return;
         setStatus(humanizeError(error));
         notify(humanizeError(error));
       }
     });
   };
 
-  form?.addEventListener('submit', (event) => {
+  // Delegate from the page root so a replaced form node cannot drop the listener.
+  root.addEventListener('submit', (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLFormElement)) return;
+    if (!target.matches('[data-notification-prefs-form]')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void savePrefs();
+  });
+
+  form?.querySelector<HTMLButtonElement>('button[type="submit"]')?.addEventListener('click', (event) => {
     event.preventDefault();
     void savePrefs();
   });
@@ -267,12 +292,16 @@ export function initNotificationPreferences(): void {
   });
 
   enablePush?.addEventListener('click', () => {
-    if (!actorUid || !operationalMutationsAllowed()) {
+    const enrollmentUid = actorUid;
+    const enrollmentGen = authGeneration;
+    if (!enrollmentUid || !operationalMutationsAllowed()) {
       notify('Push registration is unavailable in this environment.');
       return;
     }
     void lock.run(async () => {
+      if (enrollmentGen !== authGeneration || actorUid !== enrollmentUid) return;
       const supported = await isWebPushSupported();
+      if (enrollmentGen !== authGeneration || actorUid !== enrollmentUid) return;
       if (!supported) {
         notify('Web push is not supported in this browser.');
         return;
@@ -283,79 +312,105 @@ export function initNotificationPreferences(): void {
         return;
       }
       const permission = await requestNotificationPermission();
+      if (enrollmentGen !== authGeneration || actorUid !== enrollmentUid) return;
       if (permission !== 'granted') {
         notify('Notification permission was not granted.');
         await refreshPushChrome();
         return;
       }
-      const token = await getFcmRegistrationToken();
+      const token = await prepareSharedDeviceTokenForAccount(enrollmentUid);
+      if (enrollmentGen !== authGeneration || actorUid !== enrollmentUid) return;
       if (!token) {
         notify('Could not register this device for push. Confirm the service worker is active.');
         return;
       }
-      await upsertNotificationDevice({ uid: actorUid!, token, enabled: true });
+      await upsertNotificationDevice({ uid: enrollmentUid, token, enabled: true });
+      if (enrollmentGen !== authGeneration || actorUid !== enrollmentUid) return;
       prefs = { ...prefs, pushOptIn: true };
       paintForm(prefs);
-      await saveNotificationPreferences(actorUid!, prefs);
-      await paintDevices(actorUid!, authGeneration);
+      await saveNotificationPreferences(enrollmentUid, prefs);
+      if (enrollmentGen !== authGeneration || actorUid !== enrollmentUid) return;
+      await paintDevices(enrollmentUid, enrollmentGen);
       notify('Push notifications enabled for this device.');
     });
   });
 
   disablePush?.addEventListener('click', () => {
-    if (!actorUid || !operationalMutationsAllowed()) {
+    const disableUid = actorUid;
+    const disableGen = authGeneration;
+    if (!disableUid || !operationalMutationsAllowed()) {
       notify('Push changes are unavailable in this environment.');
       return;
     }
     void lock.run(async () => {
+      if (disableGen !== authGeneration || actorUid !== disableUid) return;
       const token = await getFcmRegistrationToken().catch(() => null);
+      if (disableGen !== authGeneration || actorUid !== disableUid) return;
       if (token) {
         try {
           const { removeNotificationDeviceByToken } = await import('../lib/firebase/notification-devices');
-          await removeNotificationDeviceByToken(actorUid!, token);
+          await removeNotificationDeviceByToken(disableUid, token);
         } catch {
           // Device may already be gone.
         }
       }
+      await revokeFcmRegistrationToken();
+      if (disableGen !== authGeneration || actorUid !== disableUid) return;
       prefs = { ...prefs, pushOptIn: false };
       paintForm(prefs);
-      await saveNotificationPreferences(actorUid!, prefs);
+      await saveNotificationPreferences(disableUid, prefs);
+      if (disableGen !== authGeneration || actorUid !== disableUid) return;
       resetMessagingClient();
-      await paintDevices(actorUid!, authGeneration);
+      await paintDevices(disableUid, disableGen);
       notify('Push opt-in turned off for this account. Disable individual devices below if needed.');
     });
   });
 
   const apply = (session: AuthSession) => {
+    const sessionUid = session.user?.uid ?? null;
+
+    // Profile snapshot refreshes re-emit the same uid. Do not wipe the form or
+    // clear a just-saved status unless the signed-in account actually changed.
+    if (sessionUid && sessionUid === actorUid) {
+      return;
+    }
+
     authGeneration += 1;
-    const expected = authGeneration;
-    stopForeground?.();
-    stopForeground = undefined;
+    loadGeneration += 1;
+    const expectedAuth = authGeneration;
+    const expectedLoad = loadGeneration;
     resetMessagingClient();
 
-    if (!session.user) {
+    if (!sessionUid) {
       actorUid = null;
+      prefs = defaultNotificationPreferences();
+      paintForm(prefs);
+      if (devicesList) devicesList.replaceChildren();
       setStatus('Sign in to manage notification preferences.');
       return;
     }
 
-    actorUid = session.user.uid;
+    actorUid = sessionUid;
     void (async () => {
       setStatus('Loading preferences…');
       try {
-        prefs = await getNotificationPreferences(session.user!.uid);
-        if (expected !== authGeneration || actorUid !== session.user!.uid) return;
+        const loaded = await getNotificationPreferences(sessionUid);
+        if (expectedAuth !== authGeneration || expectedLoad !== loadGeneration || actorUid !== sessionUid) {
+          return;
+        }
+        prefs = loaded;
         paintForm(prefs);
-        await paintDevices(session.user!.uid, expected);
+        await paintDevices(sessionUid, expectedAuth);
+        if (expectedAuth !== authGeneration || expectedLoad !== loadGeneration || actorUid !== sessionUid) {
+          return;
+        }
         await refreshPushChrome();
-        stopForeground = await subscribeForegroundMessages(({ title, body }) => {
-          // Foreground: show a single in-app toast; avoid duplicate system notifications.
-          notify(`${title}: ${body}`);
-          window.dispatchEvent(new CustomEvent('1907:notifications-changed'));
-        });
+        if (expectedAuth !== authGeneration || expectedLoad !== loadGeneration || actorUid !== sessionUid) {
+          return;
+        }
         setStatus('');
       } catch (error) {
-        if (expected !== authGeneration) return;
+        if (expectedAuth !== authGeneration || expectedLoad !== loadGeneration) return;
         setStatus(humanizeError(error));
       }
     })();

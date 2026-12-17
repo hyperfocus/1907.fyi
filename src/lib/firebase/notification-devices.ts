@@ -15,6 +15,7 @@ import { deviceDocumentId, detectPlatform, fingerprintToken } from '../notificat
 import type { NotificationDeviceDoc } from '../notifications/types';
 import { assertOperationalMutationsAllowed } from './write-env';
 import { getFirestoreDb } from './client';
+import { rememberPushTokenOwner } from './push-token-local';
 
 function db(): Firestore {
   const instance = getFirestoreDb();
@@ -82,6 +83,8 @@ export async function upsertNotificationDevice(input: {
       createdAt: serverTimestamp(),
     });
   }
+
+  rememberPushTokenOwner(input.uid, tokenFingerprint);
 
   return {
     id,

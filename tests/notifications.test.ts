@@ -16,6 +16,11 @@ import {
 } from '../src/lib/notifications/types';
 import { buildIcs } from '../src/lib/ics';
 import type { CalendarOccurrence } from '../src/lib/calendar';
+import {
+  eventIcsAlarms,
+  icsAlarmsForChoice,
+  volunteerIcsAlarms,
+} from '../src/lib/notifications/ics-alarms';
 
 describe('notification preferences', () => {
   it('defaults push to opt-out and timed categories to separate offsets', () => {
@@ -133,5 +138,26 @@ describe('ics VALARM', () => {
       alarms: [{ minutesBefore: 60 }],
     });
     expect(withoutTime).not.toContain('BEGIN:VALARM');
+  });
+
+  it('uses preference offsets instead of a hardcoded 60-minute alarm', () => {
+    const prefs = defaultNotificationPreferences();
+    prefs.categories.volunteerCommitments.offsets = ['15m', '1d'];
+    const alarms = volunteerIcsAlarms(prefs);
+    expect(alarms.map((a) => a.minutesBefore)).toEqual([15, 24 * 60]);
+
+    prefs.categories.volunteerCommitments.enabled = false;
+    expect(volunteerIcsAlarms(prefs)).toEqual([]);
+
+    prefs.categories.volunteerCommitments.enabled = true;
+    prefs.categories.volunteerCommitments.offsets = [];
+    // normalize path: empty offsets fall back in prefs writes; explicit empty here means no alarm helper input
+    expect(volunteerIcsAlarms({ ...prefs, categories: { ...prefs.categories, volunteerCommitments: { enabled: true, offsets: [] } } })).toEqual([]);
+
+    const eventPrefs = defaultNotificationPreferences();
+    eventPrefs.categories.savedCalendarEvents.offsets = ['2h'];
+    expect(eventIcsAlarms(eventPrefs)[0]?.minutesBefore).toBe(120);
+    expect(icsAlarmsForChoice('none', eventIcsAlarms(eventPrefs))).toEqual([]);
+    expect(icsAlarmsForChoice('30m', eventIcsAlarms(eventPrefs))[0]?.minutesBefore).toBe(30);
   });
 });

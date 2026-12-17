@@ -249,11 +249,16 @@ async function bootstrapAuthListener(epoch: number): Promise<void> {
       });
       return;
     }
-    if (previousPushUid && previousPushUid !== user.uid) {
-      void import('./notification-session')
-        .then(({ detachCurrentDeviceFromAccount }) => detachCurrentDeviceFromAccount(previousPushUid))
-        .catch(() => undefined);
-    }
+    void import('./notification-session')
+      .then(async ({ detachCurrentDeviceFromAccount, flushPendingPushDetach }) => {
+        if (generation !== authGeneration) return;
+        await flushPendingPushDetach();
+        if (generation !== authGeneration) return;
+        if (previousPushUid && previousPushUid !== user.uid) {
+          await detachCurrentDeviceFromAccount(previousPushUid);
+        }
+      })
+      .catch(() => undefined);
     pushDeviceUid = user.uid;
     emit({
       user,

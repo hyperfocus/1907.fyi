@@ -50,6 +50,43 @@ function matchesFilter(value: unknown, op: '==' | '<' | '<=' | '>' | '>=', expec
   return cmp >= 0;
 }
 
+function sortDirection(direction: 'asc' | 'desc' | undefined): number {
+  return direction === 'desc' ? -1 : 1;
+}
+
+/** Collection-group document order is the full path. A single collection orders by id. */
+function nameValue(row: StoredDoc, group: boolean): string {
+  return group ? row.path : row.id;
+}
+
+function fieldValue(row: StoredDoc, field: string, group: boolean): unknown {
+  if (field === '__name__') return nameValue(row, group);
+  return row.data[field];
+}
+
+function orderFields(spec: QuerySpec): Array<{ field: string; direction: number }> {
+  const fields: Array<{ field: string; direction: number }> = [];
+  if (spec.orderBy) fields.push({ field: spec.orderBy.field, direction: sortDirection(spec.orderBy.direction) });
+  if (spec.orderBySecondary) {
+    fields.push({ field: spec.orderBySecondary.field, direction: sortDirection(spec.orderBySecondary.direction) });
+  }
+  return fields;
+}
+
+function isAfterCursor(row: StoredDoc, spec: QuerySpec, fields: Array<{ field: string; direction: number }>): boolean {
+  if (spec.startAfter === undefined || spec.startAfter === null || fields.length === 0) return true;
+  const cursor = Array.isArray(spec.startAfter) ? spec.startAfter : [spec.startAfter];
+  const group = spec.group === true;
+  for (let index = 0; index < fields.length; index += 1) {
+    const field = fields[index];
+    if (!field) continue;
+    const cmp = compareValues(fieldValue(row, field.field, group), cursor[index]) * field.direction;
+    if (cmp > 0) return true;
+    if (cmp < 0) return false;
+  }
+  return false;
+}
+
 function queryDocs(docs: Map<string, DocData>, spec: QuerySpec): StoredDoc[] {
   let rows = [...docs.entries()]
     .filter(([path]) => inCollection(path, spec))
@@ -59,21 +96,17 @@ function queryDocs(docs: Map<string, DocData>, spec: QuerySpec): StoredDoc[] {
     rows = rows.filter((row) => matchesFilter(row.data[filter.field], filter.op, filter.value));
   }
 
-  const orderField = spec.orderBy?.field;
-  const direction = spec.orderBy?.direction === 'desc' ? -1 : 1;
-  if (orderField) {
+  const fields = orderFields(spec);
+  if (fields.length > 0) {
+    const group = spec.group === true;
     rows.sort((a, b) => {
-      const left = orderField === '__name__' ? a.id : a.data[orderField];
-      const right = orderField === '__name__' ? b.id : b.data[orderField];
-      return compareValues(left, right) * direction;
+      for (const field of fields) {
+        const cmp = compareValues(fieldValue(a, field.field, group), fieldValue(b, field.field, group)) * field.direction;
+        if (cmp !== 0) return cmp;
+      }
+      return 0;
     });
-  }
-
-  if (spec.startAfter !== undefined && spec.startAfter !== null && orderField) {
-    rows = rows.filter((row) => {
-      const value = orderField === '__name__' ? row.id : row.data[orderField];
-      return compareValues(value, spec.startAfter) * direction > 0;
-    });
+    rows = rows.filter((row) => isAfterCursor(row, spec, fields));
   }
 
   if (spec.limit != null) rows = rows.slice(0, spec.limit);

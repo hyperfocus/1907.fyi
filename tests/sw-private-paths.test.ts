@@ -12,4 +12,13 @@ describe('service worker private path policy', () => {
     expect(source).toContain('networkOnly');
     expect(source).toContain("request.headers.has('Authorization')");
   });
+
+  it('initializes Firebase Messaging on cold start from build-generated config', () => {
+    expect(source).toContain("FIREBASE_SW_CONFIG_URL = '/firebase-sw-config.json'");
+    expect(source).toContain('ensureFirebaseMessagingReady');
+    expect(source).toContain("addEventListener('push'");
+    expect(source).toContain('onBackgroundMessage');
+    expect(source).toContain("addEventListener('notificationclick'");
+  });
 });
+

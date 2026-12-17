@@ -30,7 +30,7 @@ Production (`NOTIFICATIONS_AUTH_MODE` unset) requires `Authorization: Bearer` wi
 
 Either the environment or `notificationOps/control` can stop delivery. They combine with OR: either source enables the flag, and clearing only one of them does not resume sending.
 
-- `NOTIFICATIONS_DRY_RUN=true` or `dryRun: true` records `notificationDeliveries` as `dry_run`, does not write inbox rows, and does not call FCM. Due work is still completed so the same item is not retried forever.
+- `NOTIFICATIONS_DRY_RUN=true` or `dryRun: true` writes simulation rows to `notificationDryRuns` only. It does not write inbox rows or `notificationDeliveries`, and it does not call FCM. Claimed reminder work is released back to `pending` with the same `dueAt`, so a later live tick can deliver it. Announcement fanout stores `dryRunCursor` and `dryRunStatus` and does not advance the live dispatch cursor. Deployments keep dry run on until `NOTIFICATIONS_DRY_RUN` is the string `false`.
 - `NOTIFICATIONS_KILL_SWITCH=true` or `killSwitch: true` returns before lease recovery, reconcile, or delivery.
 
 `MAX_DELIVERIES_PER_TICK` (default 50), `MAX_RECONCILE_BATCH` (default 40), and `LEASE_SECONDS` (default 90) cap each tick. The control document can override the two batch sizes.
@@ -38,9 +38,9 @@ Either the environment or `notificationOps/control` can stop delivery. They comb
 ## What a tick does
 
 1. Recover `reminderWork` rows stuck in `claimed` after the lease expires.
-2. Page volunteer registrations and saved calendar items with a cursor on the control document. Reminder ids come from `reminderWorkDocumentId`. Quiet hours use `America/New_York`.
-3. Ensure each visible pinned announcement has one `announcementDispatch/{id}` row. Each tick pages at most one announcement and at most one batch of users, then saves that user-id cursor. It does not read the whole `users` collection every tick.
-4. Transactionally claim due pending work and send inbox plus, when `pushOptIn` is set, an FCM `notification` and `data` payload of title, body, and href only.
+2. Page volunteer registrations and saved calendar items with a `${millis}|${path}` cursor so rows that share a timestamp are not skipped. Reminder ids come from `reminderWorkDocumentId`. Quiet hours use `America/New_York`. A quiet-hours or retry `dueAt` in the future is left in place when the schedule itself did not change.
+3. Page pinned announcements by `publishAt` and document id (`announcementEnqueueCursor` on the control document). Each tick claims one `announcementDispatch` row with a lease and reads at most one batch of users. It does not read the whole `users` collection every tick.
+4. Transactionally claim due pending work. Inbox delivery is deduped on `sent` and `suppressed`. Push sends claim `notificationDeliveries` before FCM and do not overwrite `sent`. The FCM payload is title, body, and href only, and only when `pushOptIn` is set.
 
 Election-pattern title or body is suppressed and never written to an inbox. Invalid FCM tokens delete that device document. Tokens are not logged.
 

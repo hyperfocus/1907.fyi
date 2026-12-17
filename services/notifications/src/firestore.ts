@@ -79,13 +79,20 @@ async function runQuery(fs: Firestore, spec: QuerySpec): Promise<StoredDoc[]> {
   for (const filter of spec.filters ?? []) {
     query = query.where(filter.field, filter.op, filter.value);
   }
-  if (spec.orderBy?.field === '__name__') {
-    query = query.orderBy(FieldPath.documentId(), spec.orderBy.direction);
-  } else if (spec.orderBy) {
-    query = query.orderBy(spec.orderBy.field, spec.orderBy.direction);
+  const orders: Array<{ field: string; direction: 'asc' | 'desc' }> = [];
+  if (spec.orderBy) orders.push(spec.orderBy);
+  if (spec.orderBySecondary) orders.push(spec.orderBySecondary);
+  for (const order of orders) {
+    if (order.field === '__name__') query = query.orderBy(FieldPath.documentId(), order.direction);
+    else query = query.orderBy(order.field, order.direction);
   }
   if (spec.startAfter !== undefined && spec.startAfter !== null) {
-    query = query.startAfter(spec.startAfter);
+    const raw = Array.isArray(spec.startAfter) ? spec.startAfter : [spec.startAfter];
+    const bound = raw.map((value, index) => {
+      if (orders[index]?.field !== '__name__' || typeof value !== 'string' || !spec.group) return value;
+      return fs.doc(value);
+    });
+    query = query.startAfter(...bound);
   }
   if (spec.limit != null) query = query.limit(spec.limit);
   const snap = await query.get();
@@ -101,10 +108,18 @@ export type EffectiveControl = {
   dryRun: boolean;
   maxDeliveriesPerTick: number;
   maxReconcileBatch: number;
-  registrationsCursorMs: number | null;
-  savedItemsCursorMs: number | null;
-  /** Greatest pinned publish time observed once every visible pinned item has a dispatch doc. */
-  announcementWatermarkMs: number | null;
+  /**
+   * `${millis}|${documentPath}` cursor for the registrations collection group.
+   * Replaces numeric `registrationsCursorMs`, which skipped rows that shared a timestamp.
+   */
+  registrationsCursor: string | null;
+  /** `${millis}|${documentPath}` cursor for the savedItems collection group. Replaces `savedItemsCursorMs`. */
+  savedItemsCursor: string | null;
+  /**
+   * `${millis}|${documentId}` cursor for pinned announcement enqueue.
+   * Replaces `announcementWatermarkMs`.
+   */
+  announcementEnqueueCursor: string | null;
 };
 
 function bounded(value: unknown, fallback: number): number {
@@ -112,8 +127,13 @@ function bounded(value: unknown, fallback: number): number {
   return value;
 }
 
-function cursorMs(value: unknown): number | null {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+function cursorString(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const splitAt = value.indexOf('|');
+  if (splitAt <= 0) return null;
+  const ms = Number(value.slice(0, splitAt));
+  const name = value.slice(splitAt + 1);
+  if (!Number.isFinite(ms) || !name) return null;
   return value;
 }
 
@@ -129,9 +149,9 @@ export async function readOpsControl(db: NotificationDb, env: NotificationsConfi
     dryRun: env.dryRun || data.dryRun === true,
     maxDeliveriesPerTick: bounded(data.maxDeliveriesPerTick, env.maxDeliveriesPerTick),
     maxReconcileBatch: bounded(data.maxReconcileBatch, env.maxReconcileBatch),
-    registrationsCursorMs: cursorMs(data.registrationsCursorMs),
-    savedItemsCursorMs: cursorMs(data.savedItemsCursorMs),
-    announcementWatermarkMs: cursorMs(data.announcementWatermarkMs),
+    registrationsCursor: cursorString(data.registrationsCursor),
+    savedItemsCursor: cursorString(data.savedItemsCursor),
+    announcementEnqueueCursor: cursorString(data.announcementEnqueueCursor),
   };
 }
 

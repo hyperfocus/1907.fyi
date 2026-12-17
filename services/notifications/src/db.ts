@@ -14,8 +14,11 @@ export type QuerySpec = {
   group?: boolean;
   filters?: Array<{ field: string; op: FilterOp; value: unknown }>;
   orderBy?: { field: string; direction: 'asc' | 'desc' };
+  /** Tie-break when the primary field is shared. `__name__` is the document id, or the full path for a collection group. */
+  orderBySecondary?: { field: '__name__'; direction: 'asc' | 'desc' };
   limit?: number;
-  startAfter?: unknown;
+  /** One value per order field. An array is a tuple cursor (`startAfter(timestamp, documentId)`). */
+  startAfter?: unknown | unknown[];
 };
 
 export interface DocTransaction {

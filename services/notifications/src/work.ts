@@ -68,16 +68,29 @@ export async function cancelOpen(db: NotificationDb, id: string, now: Date): Pro
   });
 }
 
-function unchanged(existing: StoredDoc, draft: WorkDraft, category: NotificationCategory): boolean {
-  if (existing.data.status !== 'pending') return false;
+function sameSchedule(existing: StoredDoc, draft: WorkDraft, category: NotificationCategory): boolean {
   return (
     existing.data.type === draft.type &&
     existing.data.category === category &&
-    existing.data.titleHint === clampText(draft.titleHint, 140) &&
+    existing.data.offset === draft.offset &&
+    existing.data.titleHint === draft.titleHint &&
     existing.data.href === draft.href &&
-    toMillis(existing.data.dueAt) === draft.dueAt.getTime() &&
     toMillis(existing.data.eventStartAt) === (draft.eventStartAt ? draft.eventStartAt.getTime() : null)
   );
+}
+
+/**
+ * Quiet-hour deferrals and retry backoff store a future dueAt that is not the
+ * schedule's computed instant. A later reconcile of the same event must not
+ * pull that dueAt forward or clear attemptCount.
+ */
+function preserveFutureDue(existing: StoredDoc, computedDueMs: number, now: Date): boolean {
+  const existingDue = toMillis(existing.data.dueAt);
+  if (existingDue == null || existingDue <= now.getTime()) return false;
+  if (existingDue > computedDueMs) return true;
+  const attempts = typeof existing.data.attemptCount === 'number' ? existing.data.attemptCount : 0;
+  const nextRetryAt = toMillis(existing.data.nextRetryAt);
+  return attempts > 0 || (nextRetryAt != null && nextRetryAt > now.getTime());
 }
 
 /**
@@ -123,8 +136,10 @@ export async function upsertPending(
     const previous = toMillis(existing.data.eventStartAt);
     const next = normalized.eventStartAt ? normalized.eventStartAt.getTime() : null;
     if (previous == null || next == null || Math.abs(previous - next) < 60_000) return;
-  } else if (unchanged(existing, normalized, category)) {
-    return;
+  } else if (existing.data.status === 'pending' && sameSchedule(existing, normalized, category)) {
+    const computed = normalized.dueAt.getTime();
+    if (toMillis(existing.data.dueAt) === computed) return;
+    if (preserveFutureDue(existing, computed, now)) return;
   }
   await db.set(path, {
     ...payload,

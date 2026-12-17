@@ -31,8 +31,10 @@ import {
   listMyRegistrationsPage,
   opportunityDetailHref,
 } from '../lib/firebase/volunteer-opportunities';
+import { getNotificationPreferences } from '../lib/firebase/notification-preferences';
 import { operationalMutationsAllowed } from '../lib/firebase/write-env';
 import { buildIcs } from '../lib/ics';
+import { volunteerIcsAlarms } from '../lib/notifications/ics-alarms';
 import {
   compareSchedule,
   isCalendarOccurrenceBookmarked,
@@ -140,19 +142,34 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
   });
 
   const downloadCommitmentIcs = (opportunity: VolunteerOpportunityDoc) => {
-    const ics = buildIcs([opportunityToOccurrence(opportunity)], {
-      name: opportunity.title,
-      description: 'Volunteer commitment from My 1907',
-      // VALARM only applies when the opportunity has a known start time.
-      alarms: [{ minutesBefore: 60, description: '1907.fyi volunteer reminder' }],
-    });
-    const blob = new Blob([ics], { type: 'text/calendar' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `${opportunity.id}-${opportunity.startDate}.ics`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    const downloadUid = actorUid;
+    const downloadGen = authGeneration;
+    void (async () => {
+      let alarms = volunteerIcsAlarms(null);
+      if (downloadUid) {
+        try {
+          const prefs = await getNotificationPreferences(downloadUid);
+          if (downloadGen !== authGeneration || actorUid !== downloadUid) return;
+          alarms = volunteerIcsAlarms(prefs);
+        } catch {
+          // Fall through with no alarm rather than inventing a hardcoded offset.
+        }
+      }
+      if (downloadGen !== authGeneration) return;
+      const ics = buildIcs([opportunityToOccurrence(opportunity)], {
+        name: opportunity.title,
+        description: 'Volunteer commitment from My 1907',
+        // VALARM only when start time is known and the member selected reminder offsets.
+        alarms,
+      });
+      const blob = new Blob([ics], { type: 'text/calendar' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `${opportunity.id}-${opportunity.startDate}.ics`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    })();
   };
 
   const isAuthorized = (expected: number) =>

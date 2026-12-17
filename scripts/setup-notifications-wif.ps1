@@ -15,7 +15,7 @@
          There is no narrower predefined role. Do not grant roles/run.invoker.)
       No Workload Identity binding. GitHub must not impersonate this account.
   - notifications-deploy — GitHub Actions deploy via WIF
-      roles/run.admin on the project
+      roles/run.developer on the project (not project-wide run.admin)
       roles/serviceusage.serviceUsageConsumer on the project
       roles/artifactregistry.writer on the notifications repository only
         (not project-wide)
@@ -139,8 +139,11 @@ $runtimeRoles = @(
 )
 
 # Deploy: project roles. Repository writer and serviceAccountUser are bound on the resource.
+# Prefer run.developer over project-wide run.admin. Creating/updating the service and
+# revising traffic does not need setIamPolicy; the scheduler invoker binding is applied
+# once by this setup script (project admin), not by the deploy service account.
 $deployProjectRoles = @(
-  'roles/run.admin',
+  'roles/run.developer',
   'roles/serviceusage.serviceUsageConsumer'
 )
 
