@@ -169,6 +169,33 @@ test.describe('Notifications center and preferences', () => {
     expect(denied).toBe(true);
   });
 
+  test('direct account switch clears preference form before loading the next account', async ({ page }) => {
+    await signInAs(page, 'notify-prefs-switch-a@example.com', 'Notify Prefs A');
+    await page.goto('/account/notifications/settings/');
+    await expect(page.locator('[data-notification-prefs-status]')).toHaveText('', { timeout: 15_000 });
+    await page.locator('[name="cat-importantAnnouncements-enabled"]').uncheck();
+    await page.locator('[data-notification-prefs-form] button[type="submit"]').click();
+    await expect(page.locator('[data-notification-prefs-status]')).toContainText(/saved/i, {
+      timeout: 15_000,
+    });
+    await expect(page.locator('[name="cat-importantAnnouncements-enabled"]')).not.toBeChecked();
+
+    await page.evaluate(async () => {
+      const api = window.__1907TestAuth;
+      if (!api) throw new Error('__1907TestAuth missing');
+      await api.signOutCurrentUser();
+      await api.signInWithEmulatorGoogle('notify-prefs-switch-b@example.com', 'Notify Prefs B');
+    });
+
+    // Defaults are painted immediately; B must never keep A's unchecked announcement switch.
+    await expect(page.locator('[name="cat-importantAnnouncements-enabled"]')).toBeChecked({
+      timeout: 15_000,
+    });
+    await expect(page.locator('[data-notification-devices]')).toContainText(/No devices registered|Loading/i, {
+      timeout: 15_000,
+    });
+  });
+
   test('inbox read and dismiss update only interaction fields', async ({ page }) => {
     await signInAs(page, 'notify-inbox@example.com', 'Notify Inbox');
     const cred = await emulatorSignIn('notify-inbox@example.com', 'Notify Inbox');

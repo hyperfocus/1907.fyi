@@ -16,7 +16,10 @@ import {
   resetMessagingClient,
   revokeFcmRegistrationToken,
 } from '../lib/firebase/messaging';
-import { prepareSharedDeviceTokenForAccount } from '../lib/firebase/notification-session';
+import {
+  currentOwnerMutationGeneration,
+  prepareSharedDeviceTokenForAccount,
+} from '../lib/firebase/notification-session';
 import { isFirebaseConfigured } from '../lib/firebase/config';
 import { subscribeToAuthSession, type AuthSession } from '../lib/firebase/session';
 import { operationalMutationsAllowed } from '../lib/firebase/write-env';
@@ -256,7 +259,7 @@ export function initNotificationPreferences(): void {
           }
         }
         const saved = await saveNotificationPreferences(saveUid, prefs);
-        if (actorUid !== saveUid) return;
+        if (saveGen !== authGeneration || actorUid !== saveUid) return;
         // Invalidate in-flight preference loads from the initial page apply.
         loadGeneration += 1;
         prefs = saved;
@@ -264,7 +267,7 @@ export function initNotificationPreferences(): void {
         setStatus('Preferences saved.');
         notify('Notification preferences saved.');
       } catch (error) {
-        if (actorUid !== saveUid) return;
+        if (saveGen !== authGeneration || actorUid !== saveUid) return;
         setStatus(humanizeError(error));
         notify(humanizeError(error));
       }
@@ -334,10 +337,18 @@ export function initNotificationPreferences(): void {
       const token = await prepareSharedDeviceTokenForAccount(enrollmentUid);
       if (enrollmentGen !== authGeneration || actorUid !== enrollmentUid) return;
       if (!token) {
-        notify('Could not register this device for push. Confirm the service worker is active.');
+        notify(
+          'Could not register this device for push. Sign in again after logout finishes cleaning up the previous account, or confirm the service worker is active.',
+        );
         return;
       }
-      await upsertNotificationDevice({ uid: enrollmentUid, token, enabled: true });
+      const ownerGen = currentOwnerMutationGeneration();
+      await upsertNotificationDevice({
+        uid: enrollmentUid,
+        token,
+        enabled: true,
+        ownerMutationGeneration: ownerGen,
+      });
       if (enrollmentGen !== authGeneration || actorUid !== enrollmentUid) return;
       prefs = { ...prefs, pushOptIn: true };
       paintForm(prefs);
@@ -394,11 +405,14 @@ export function initNotificationPreferences(): void {
     const expectedLoad = loadGeneration;
     resetMessagingClient();
 
+    // Clear previous account values immediately on every UID change (including
+    // direct A→B switches) so stale form/device UI cannot be saved or shown.
+    prefs = defaultNotificationPreferences();
+    paintForm(prefs);
+    if (devicesList) devicesList.replaceChildren();
+
     if (!sessionUid) {
       actorUid = null;
-      prefs = defaultNotificationPreferences();
-      paintForm(prefs);
-      if (devicesList) devicesList.replaceChildren();
       setStatus('Sign in to manage notification preferences.');
       return;
     }

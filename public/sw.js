@@ -104,24 +104,30 @@ self.addEventListener('fetch', (event) => {
 });
 
 /**
- * Single push display path. Firebase onBackgroundMessage also calls showPushNotification;
- * handledPushIds dedupes so only one notification is shown per payload.
+ * Single reliable display path for every push event, including cold starts where
+ * Firebase's onBackgroundMessage is registered only after this event has begun.
+ * onBackgroundMessage may also call showPushNotification on a warm worker;
+ * handledPushIds ensures exactly one system notification per payload.
  */
 self.addEventListener('push', (event) => {
   event.waitUntil(
     (async () => {
-      await ensureFirebaseMessagingReady();
-      if (!event.data) return;
+      if (!event.data) {
+        await ensureFirebaseMessagingReady();
+        return;
+      }
       let payload;
       try {
         payload = event.data.json();
       } catch {
+        await ensureFirebaseMessagingReady();
         return;
       }
-      // When messaging is initialized, onBackgroundMessage owns display for FCM payloads.
-      // Still show here for raw/data-only pushes that did not go through that handler.
-      if (messagingInitialized && payload.from) return;
-      await showPushNotification(payload);
+      // Display from this event immediately — do not wait for async messaging init
+      // and do not defer to a listener that was not registered when the event started.
+      const display = showPushNotification(payload);
+      const ready = ensureFirebaseMessagingReady();
+      await Promise.all([display, ready]);
     })(),
   );
 });
@@ -342,6 +348,7 @@ self.__1907SwTest = {
   pushDedupeKey,
   showPushNotification,
   initFirebaseMessaging,
+  ensureFirebaseMessagingReady,
   get messagingInitialized() {
     return messagingInitialized;
   },
@@ -349,6 +356,11 @@ self.__1907SwTest = {
     return firebaseScriptsLoaded;
   },
   resetDedupe() {
+    handledPushIds.clear();
+  },
+  resetMessagingState() {
+    messagingInitialized = false;
+    messagingConfigPromise = null;
     handledPushIds.clear();
   },
 };

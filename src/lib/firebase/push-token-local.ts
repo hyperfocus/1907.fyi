@@ -6,6 +6,30 @@ const TOKEN_OWNER_KEY = '1907.fyi:push-token-owner';
 /** In-memory fallback when localStorage is unavailable (SSR / unit tests). */
 const memoryStore = new Map<string, string>();
 
+/**
+ * Monotonic guard shared by detach, prepare, and device upserts so a stale
+ * async completion cannot overwrite a newer owner's marker.
+ */
+let ownerMutationGeneration = 0;
+
+export function nextOwnerMutationGeneration(): number {
+  ownerMutationGeneration += 1;
+  return ownerMutationGeneration;
+}
+
+export function ownerMutationStillCurrent(expected: number): boolean {
+  return expected === ownerMutationGeneration;
+}
+
+export function currentOwnerMutationGeneration(): number {
+  return ownerMutationGeneration;
+}
+
+/** Test-only: reset generation between cases. */
+export function resetOwnerMutationGenerationForTests(): void {
+  ownerMutationGeneration = 0;
+}
+
 export type PendingPushDetach = {
   uid: string;
   tokenFingerprint: string | null;

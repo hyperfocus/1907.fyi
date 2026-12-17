@@ -15,7 +15,11 @@ import { deviceDocumentId, detectPlatform, fingerprintToken } from '../notificat
 import type { NotificationDeviceDoc } from '../notifications/types';
 import { assertOperationalMutationsAllowed } from './write-env';
 import { getFirestoreDb } from './client';
-import { rememberPushTokenOwner } from './push-token-local';
+import {
+  currentOwnerMutationGeneration,
+  rememberPushTokenOwner,
+  ownerMutationStillCurrent,
+} from './push-token-local';
 
 function db(): Firestore {
   const instance = getFirestoreDb();
@@ -56,14 +60,30 @@ export async function upsertNotificationDevice(input: {
   token: string;
   label?: string;
   enabled?: boolean;
+  /**
+   * When set, the local owner marker is written only if this generation is still
+   * current after Firestore awaits — prevents a stale enrollment from claiming
+   * the browser token after logout or account replacement.
+   */
+  ownerMutationGeneration?: number;
 }): Promise<NotificationDeviceDoc> {
   assertOperationalMutationsAllowed('Notification device');
+  const expectedOwnerGen =
+    typeof input.ownerMutationGeneration === 'number'
+      ? input.ownerMutationGeneration
+      : currentOwnerMutationGeneration();
   const tokenFingerprint = await fingerprintToken(input.token);
+  if (!ownerMutationStillCurrent(expectedOwnerGen)) {
+    throw new Error('Push device enrollment was superseded by a newer account change.');
+  }
   const id = deviceDocumentId(tokenFingerprint);
   const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : '';
   const platform = detectPlatform(userAgent);
   const ref = doc(db(), 'users', input.uid, 'notificationDevices', id);
   const existing = await getDoc(ref);
+  if (!ownerMutationStillCurrent(expectedOwnerGen)) {
+    throw new Error('Push device enrollment was superseded by a newer account change.');
+  }
   const shared = {
     tokenFingerprint,
     token: input.token,
@@ -84,6 +104,9 @@ export async function upsertNotificationDevice(input: {
     });
   }
 
+  if (!ownerMutationStillCurrent(expectedOwnerGen)) {
+    throw new Error('Push device enrollment was superseded by a newer account change.');
+  }
   rememberPushTokenOwner(input.uid, tokenFingerprint);
 
   return {

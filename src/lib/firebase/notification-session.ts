@@ -8,6 +8,8 @@ import { removeNotificationDeviceByToken } from './notification-devices';
 import {
   clearPendingPushDetach,
   clearPushTokenOwner,
+  nextOwnerMutationGeneration,
+  ownerMutationStillCurrent,
   readPendingPushDetach,
   readPushTokenOwner,
   rememberPendingPushDetach,
@@ -16,19 +18,14 @@ import {
 } from './push-token-local';
 import { operationalMutationsAllowed } from './write-env';
 
-export { rememberPushTokenOwner, clearPushTokenOwner, readPushTokenOwner } from './push-token-local';
-
-/** Monotonic guard so a stale prepare/detach cannot overwrite a newer owner's marker. */
-let ownerMutationGeneration = 0;
-
-function nextOwnerMutationGeneration(): number {
-  ownerMutationGeneration += 1;
-  return ownerMutationGeneration;
-}
-
-function ownerMutationStillCurrent(expected: number): boolean {
-  return expected === ownerMutationGeneration;
-}
+export {
+  rememberPushTokenOwner,
+  clearPushTokenOwner,
+  readPushTokenOwner,
+  nextOwnerMutationGeneration,
+  ownerMutationStillCurrent,
+  currentOwnerMutationGeneration,
+} from './push-token-local';
 
 /**
  * Persist cleanup identifiers synchronously before any network work so offline
@@ -162,37 +159,76 @@ export async function detachCurrentDeviceFromAccount(uid: string | null | undefi
 }
 
 /**
+ * Write the local owner marker only when `expectedGeneration` is still current.
+ * Used by device upserts after awaits so a superseded enrollment cannot stick.
+ */
+export function rememberPushTokenOwnerIfCurrent(
+  uid: string,
+  tokenFingerprint: string,
+  expectedGeneration: number,
+): boolean {
+  if (!ownerMutationStillCurrent(expectedGeneration)) return false;
+  rememberPushTokenOwner(uid, tokenFingerprint);
+  return true;
+}
+
+/**
  * Before associating a token with a new account, detach any prior owner recorded
- * for this browser and rotate the FCM token. Does not clear a failed pending
- * detach for a different uid, and does not revoke a newer owner's token.
+ * for this browser and rotate the FCM token. Fail closed: never associate an
+ * unresolved previous account's token with a new account. Nested detach bumps
+ * generation; this function captures its enrollment generation only after that
+ * nested work so it does not invalidate itself.
  */
 export async function prepareSharedDeviceTokenForAccount(nextUid: string): Promise<string | null> {
-  const mutationGen = nextOwnerMutationGeneration();
   const previous = readPushTokenOwner();
   const pending = readPendingPushDetach();
+  const priorFingerprint =
+    (previous && previous.uid !== nextUid ? previous.tokenFingerprint : null) ||
+    (pending && pending.uid !== nextUid ? pending.tokenFingerprint : null);
+  const priorToken = pending && pending.uid !== nextUid ? pending.token : null;
 
   if (previous && previous.uid !== nextUid) {
     await detachCurrentDeviceFromAccount(previous.uid);
   } else if (pending && pending.uid !== nextUid) {
-    // Retry old account cleanup without revoking a token that may already belong
-    // to the account we are about to enroll.
+    // Retry old account Firestore cleanup without claiming the browser token yet.
     if (pending.token && operationalMutationsAllowed()) {
       try {
         await removeNotificationDeviceByToken(pending.uid, pending.token);
-        if (ownerMutationStillCurrent(mutationGen)) clearPendingPushDetach();
       } catch {
-        // Keep pending for the old uid.
+        // Keep pending for the old uid — common when the new account is signed in.
       }
-    }
-  } else {
-    const revoked = await revokeFcmRegistrationToken();
-    resetMessagingClient();
-    if (!revoked && previous?.uid === nextUid) {
-      // Re-enrollment for same account; continue to getToken which may refresh.
     }
   }
 
-  if (!ownerMutationStillCurrent(mutationGen)) return null;
+  const pendingAfter = readPendingPushDetach();
+  const previousAfter = readPushTokenOwner();
+  const unresolvedOther =
+    Boolean(pendingAfter && pendingAfter.uid !== nextUid) ||
+    Boolean(previousAfter && previousAfter.uid !== nextUid);
+
+  if (unresolvedOther) {
+    // Fail closed: require a successful revoke so the prior token cannot keep receiving.
+    const revoked = await revokeFcmRegistrationToken().catch(() => false);
+    resetMessagingClient();
+    if (!revoked) {
+      return null;
+    }
+    // Token is dead; stop retrying revoke for the old uid. Orphaned device docs
+    // for that uid are cleaned when that account signs in again.
+    if (pendingAfter && pendingAfter.uid !== nextUid) {
+      clearPendingPushDetach();
+    }
+    if (previousAfter && previousAfter.uid !== nextUid) {
+      clearPushTokenOwner();
+    }
+  } else {
+    // Clean slate or same-account re-enrollment: rotate when possible.
+    await revokeFcmRegistrationToken().catch(() => false);
+    resetMessagingClient();
+  }
+
+  // Capture generation only after nested detach/revoke so we do not invalidate ourselves.
+  const mutationGen = nextOwnerMutationGeneration();
 
   if (typeof Notification !== 'undefined' && Notification.permission !== 'granted') {
     return null;
@@ -202,11 +238,19 @@ export async function prepareSharedDeviceTokenForAccount(nextUid: string): Promi
   if (!token) return null;
   if (!ownerMutationStillCurrent(mutationGen)) return null;
 
+  // Verified distinct token: refuse if FCM handed back the unresolved prior token.
+  if (priorToken && token === priorToken) return null;
+
   const tokenFingerprint = await fingerprintToken(token);
   if (!ownerMutationStillCurrent(mutationGen)) return null;
+  if (priorFingerprint && tokenFingerprint === priorFingerprint) return null;
 
-  rememberPushTokenOwner(nextUid, tokenFingerprint);
-  // Do not clear a pending detach for a different uid — that cleanup is still owed.
+  if (!rememberPushTokenOwnerIfCurrent(nextUid, tokenFingerprint, mutationGen)) {
+    return null;
+  }
+
+  // Do not clear a pending detach for a different uid — that cleanup is still owed
+  // only when revoke failed above (we already returned). Here pending should be ours or gone.
   const stillPending = readPendingPushDetach();
   if (!stillPending || stillPending.uid === nextUid) {
     clearPendingPushDetach();

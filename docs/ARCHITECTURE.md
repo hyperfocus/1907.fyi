@@ -90,7 +90,7 @@ Hashed files under `/_astro/` are cache-first. The Pagefind index and `sw.js` ar
 
 `CACHE_VERSION` namespaces those caches. The current value is `v4`, which added Firebase Cloud Messaging on this same worker. Activating a new worker deletes caches from older versions. The update banner appears when a new worker is installed and a previous one was already controlling the page. It asks the member to refresh. It does not reload the page by itself.
 
-The worker loads public Firebase config from `/firebase-sw-config.json` on activate so cold starts without open tabs still initialize Messaging. Open pages may also post `1907:FCM_CONFIG`. The worker shows a notification whose click target is a same-origin relative path, or `/account/notifications/` when the payload has none. Foreground messages are handled site-wide. Do not register a second service worker for push. HTML stays network-first.
+Firebase compat scripts load during worker evaluation. Config comes from `/firebase-sw-config.json` on activate and from `1907:FCM_CONFIG` when a tab is open. The `push` listener always displays the payload (deduped if Messaging's background handler also runs), so a cold-started worker does not drop the first event while Messaging initializes. Click targets stay same-origin relative paths, or `/account/notifications/` when the payload has none. Foreground messages are handled site-wide. Do not register a second service worker for push. HTML stays network-first.
 
 The install banner listens for `beforeinstallprompt` on Android-capable browsers and shows Safari Add-to-Home-Screen instructions on iOS. It is dismissible and stays hidden in standalone display mode.
 

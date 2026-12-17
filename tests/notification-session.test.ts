@@ -15,20 +15,25 @@ vi.mock('../src/lib/firebase/write-env', () => ({
 }));
 
 vi.mock('../src/lib/notifications/devices', () => ({
-  fingerprintToken: vi.fn(async () => 'fp'.repeat(32)),
+  fingerprintToken: vi.fn(async (token: string) => `fp-${token}`.padEnd(64, '0')),
 }));
 
 import {
   beginDetachCurrentDeviceFromAccount,
   flushPendingPushDetach,
   prepareSharedDeviceTokenForAccount,
+  rememberPushTokenOwnerIfCurrent,
 } from '../src/lib/firebase/notification-session';
 import {
   clearPendingPushDetach,
   clearPushTokenOwner,
+  currentOwnerMutationGeneration,
+  nextOwnerMutationGeneration,
   readPendingPushDetach,
   readPushTokenOwner,
+  rememberPendingPushDetach,
   rememberPushTokenOwner,
+  resetOwnerMutationGenerationForTests,
 } from '../src/lib/firebase/push-token-local';
 import { getFcmRegistrationToken, revokeFcmRegistrationToken } from '../src/lib/firebase/messaging';
 import { removeNotificationDeviceByToken } from '../src/lib/firebase/notification-devices';
@@ -36,7 +41,11 @@ import { removeNotificationDeviceByToken } from '../src/lib/firebase/notificatio
 afterEach(() => {
   clearPendingPushDetach();
   clearPushTokenOwner();
+  resetOwnerMutationGenerationForTests();
   vi.clearAllMocks();
+  vi.mocked(getFcmRegistrationToken).mockResolvedValue('token-a');
+  vi.mocked(revokeFcmRegistrationToken).mockResolvedValue(true);
+  vi.mocked(removeNotificationDeviceByToken).mockResolvedValue(undefined);
 });
 
 describe('notification session isolation', () => {
@@ -53,14 +62,11 @@ describe('notification session isolation', () => {
     vi.mocked(revokeFcmRegistrationToken).mockResolvedValueOnce(false);
     rememberPushTokenOwner('uid-old', 'fp'.repeat(32));
     await beginDetachCurrentDeviceFromAccount('uid-old').cleanup;
-    // Pending must remain when revoke failed.
     expect(readPendingPushDetach()?.uid).toBe('uid-old');
   });
 
   it('does not revoke a newer owner token while flushing old pending cleanup', async () => {
     rememberPushTokenOwner('uid-new', 'fp'.repeat(32));
-    // Simulate leftover pending for previous account.
-    const { rememberPendingPushDetach } = await import('../src/lib/firebase/push-token-local');
     rememberPendingPushDetach({
       uid: 'uid-old',
       token: 'old-token',
@@ -86,5 +92,84 @@ describe('notification session isolation', () => {
     const token = await prepareSharedDeviceTokenForAccount('uid-a');
     expect(token).toBeNull();
     expect(readPushTokenOwner()?.uid).not.toBe('uid-a');
+  });
+
+  it('fails closed when pending detach revoke fails and getToken would reuse account A token for B', async () => {
+    // Independent reproduction: A left a pending detach; revoke fails; Firestore delete
+    // fails because B is authenticated; getToken still returns A's token.
+    rememberPendingPushDetach({
+      uid: 'uid-a',
+      token: 'token-a',
+      tokenFingerprint: 'fp-token-a'.padEnd(64, '0'),
+      at: Date.now(),
+    });
+    vi.mocked(revokeFcmRegistrationToken).mockResolvedValue(false);
+    vi.mocked(removeNotificationDeviceByToken).mockRejectedValue(new Error('permission-denied'));
+    vi.mocked(getFcmRegistrationToken).mockResolvedValue('token-a');
+
+    const token = await prepareSharedDeviceTokenForAccount('uid-b');
+
+    expect(token).toBeNull();
+    expect(readPushTokenOwner()?.uid).not.toBe('uid-b');
+    expect(readPendingPushDetach()?.uid).toBe('uid-a');
+    expect(getFcmRegistrationToken).not.toHaveBeenCalled();
+  });
+
+  it('requires a distinct rotated token after successful revoke of an unresolved prior account', async () => {
+    rememberPendingPushDetach({
+      uid: 'uid-a',
+      token: 'token-a',
+      tokenFingerprint: 'fp-token-a'.padEnd(64, '0'),
+      at: Date.now(),
+    });
+    vi.mocked(revokeFcmRegistrationToken).mockResolvedValue(true);
+    vi.mocked(removeNotificationDeviceByToken).mockRejectedValue(new Error('permission-denied'));
+    // FCM incorrectly returns the same token string after a reported revoke.
+    vi.mocked(getFcmRegistrationToken).mockResolvedValue('token-a');
+
+    const token = await prepareSharedDeviceTokenForAccount('uid-b');
+
+    expect(token).toBeNull();
+    expect(readPushTokenOwner()?.uid).not.toBe('uid-b');
+  });
+
+  it('enrolls B only after successful revoke yields a distinct token', async () => {
+    rememberPendingPushDetach({
+      uid: 'uid-a',
+      token: 'token-a',
+      tokenFingerprint: 'fp-token-a'.padEnd(64, '0'),
+      at: Date.now(),
+    });
+    vi.mocked(revokeFcmRegistrationToken).mockResolvedValue(true);
+    vi.mocked(removeNotificationDeviceByToken).mockRejectedValue(new Error('permission-denied'));
+    vi.mocked(getFcmRegistrationToken).mockResolvedValue('token-b');
+
+    const token = await prepareSharedDeviceTokenForAccount('uid-b');
+
+    expect(token).toBe('token-b');
+    expect(readPushTokenOwner()?.uid).toBe('uid-b');
+    expect(readPendingPushDetach()).toBeNull();
+  });
+
+  it('nested detach during prepare does not invalidate a legitimate enrollment', async () => {
+    rememberPushTokenOwner('uid-a', 'fp-token-a'.padEnd(64, '0'));
+    vi.mocked(revokeFcmRegistrationToken).mockResolvedValue(true);
+    vi.mocked(getFcmRegistrationToken).mockResolvedValue('token-b');
+
+    const token = await prepareSharedDeviceTokenForAccount('uid-b');
+
+    expect(token).toBe('token-b');
+    expect(readPushTokenOwner()?.uid).toBe('uid-b');
+  });
+
+  it('rememberPushTokenOwnerIfCurrent rejects stale generations', () => {
+    const gen = nextOwnerMutationGeneration();
+    nextOwnerMutationGeneration();
+    expect(rememberPushTokenOwnerIfCurrent('uid-x', 'fp'.repeat(32), gen)).toBe(false);
+    expect(readPushTokenOwner()).toBeNull();
+
+    const current = currentOwnerMutationGeneration();
+    expect(rememberPushTokenOwnerIfCurrent('uid-y', 'fp'.repeat(32), current)).toBe(true);
+    expect(readPushTokenOwner()?.uid).toBe('uid-y');
   });
 });
