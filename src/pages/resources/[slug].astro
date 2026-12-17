@@ -3,7 +3,7 @@ import { render } from 'astro:content';
 import Sources from '../../components/Sources.astro';
 import DocumentLayout from '../../layouts/DocumentLayout.astro';
 import { getResource, getResources } from '../../lib/content';
-import { freshnessNote } from '../../lib/freshness';
+import { freshnessNotice } from '../../lib/freshness';
 import { resourceGroups } from '../../lib/site';
 
 export async function getStaticPaths() {
@@ -32,9 +32,10 @@ const { Content, headings } = await render(resource.entry);
   pubDate={data.pubDate}
   updatedDate={data.updatedDate}
   verifiedDate={data.verifiedDate}
-  freshness={freshnessNote('moose-international', data.verifiedDate)}
+  notice={freshnessNotice('moose-international', data.verifiedDate)}
   headings={headings}
   kicker={group?.title}
+  hasSources={data.sources.length > 0}
 >
   {
     data.externalUrl && (

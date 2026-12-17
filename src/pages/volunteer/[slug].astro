@@ -41,15 +41,17 @@ const shareNote = data.demonstration
   pubDate={data.pubDate}
   updatedDate={data.updatedDate}
   verifiedDate={data.verifiedDate}
+  notice={data.demonstration || data.verifiedDate ? null : 'Not verified.'}
   freshness={
     data.demonstration
       ? `Marked as a demonstration on ${data.verifiedDate ? formatDate(data.verifiedDate) : 'an unverified date'}. The date on this page is sample data, not a date confirmed from a lodge notice.`
       : data.verifiedDate
         ? `Last verified ${formatDate(data.verifiedDate)}. This date is published only because the sources below support it.`
-        : 'Not verified.'
+        : undefined
   }
   headings={headings}
   kicker={volunteerKindLabels[data.category]}
+  hasSources={data.sources.length > 0}
 >
   {
     data.demonstration && (
