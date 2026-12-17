@@ -617,21 +617,28 @@ test.describe('auth, profiles, and admin gates', () => {
   test('authentication recovery after persistence failure', async ({ page }) => {
     await page.goto('/account/');
     await page.waitForFunction(() => Boolean(window.__1907TestAuth));
+    // __1907TestAuth is installed at module load. Wait for the first bootstrap to
+    // reach a terminal status so arming the one-shot persistence failure cannot be
+    // consumed (or overwritten) by still-running initial startup work.
+    await page.waitForFunction(() => {
+      const status = window.__1907AuthSession?.status;
+      return status === 'ready' || status === 'error';
+    });
 
     await page.evaluate(async () => {
       const api = window.__1907TestAuth;
       if (!api) throw new Error('__1907TestAuth missing');
       api.armAuthPersistenceFailureForTests();
-      try {
-        await api.retryAuthInitialization();
-      } catch {
-        // Expected: first recovery attempt hits the armed persistence failure.
-      }
+      await api.retryAuthInitialization();
     });
 
-    await page.waitForFunction(() => window.__1907AuthSession?.status === 'error', null, {
-      timeout: 15_000,
-    });
+    await page.waitForFunction(
+      () =>
+        window.__1907AuthSession?.status === 'error' &&
+        Boolean(window.__1907AuthSession?.error?.includes('Simulated Auth persistence failure')),
+      null,
+      { timeout: 15_000 },
+    );
 
     await page.evaluate(async () => {
       const api = window.__1907TestAuth;

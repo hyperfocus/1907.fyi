@@ -22,5 +22,6 @@ interface Window {
     role: string | null;
     displayName: string | null;
     status?: string;
+    error?: string | null;
   };
 }

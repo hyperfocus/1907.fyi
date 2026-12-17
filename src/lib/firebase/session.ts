@@ -52,6 +52,13 @@ const unconfiguredSession = (): AuthSession => ({
 let currentSession: AuthSession = unconfiguredSession();
 let bootstrapped = false;
 let bootstrapPromise: Promise<void> | null = null;
+/**
+ * Invalidates in-flight bootstrapAuthListener work when retryAuthInitialization
+ * starts a new attempt. Without this, an earlier startup that is still awaiting
+ * persistence can finish later and overwrite an intentional error/ready state,
+ * or register a second onAuthStateChanged listener after unsubscribe.
+ */
+let bootstrapEpoch = 0;
 let authGeneration = 0;
 let unsubscribeAuth: (() => void) | null = null;
 let unsubscribeProfile: Unsubscribe | null = null;
@@ -59,13 +66,16 @@ const listeners = new Set<AuthSessionListener>();
 
 function emit(session: AuthSession): void {
   currentSession = session;
-  window.__1907AuthSession = {
-    configured: session.configured,
-    signedIn: Boolean(session.user),
-    role: session.role,
-    displayName: session.profile?.displayName ?? session.user?.displayName ?? null,
-    status: session.status,
-  };
+  if (typeof window !== 'undefined') {
+    window.__1907AuthSession = {
+      configured: session.configured,
+      signedIn: Boolean(session.user),
+      role: session.role,
+      displayName: session.profile?.displayName ?? session.user?.displayName ?? null,
+      status: session.status,
+      error: session.error,
+    };
+  }
   for (const listener of listeners) {
     listener(session);
   }
@@ -157,7 +167,9 @@ async function loadProfileForUser(user: User, generation: number): Promise<void>
   }
 }
 
-async function bootstrapAuthListener(): Promise<void> {
+async function bootstrapAuthListener(epoch: number): Promise<void> {
+  if (epoch !== bootstrapEpoch) return;
+
   if (!isFirebaseConfigured()) {
     emit(unconfiguredSession());
     return;
@@ -173,6 +185,8 @@ async function bootstrapAuthListener(): Promise<void> {
   });
 
   const auth = await ensureAuthPersistence();
+  if (epoch !== bootstrapEpoch) return;
+
   const db = getFirestoreDb();
   if (!auth || !db) {
     emit({
@@ -186,8 +200,11 @@ async function bootstrapAuthListener(): Promise<void> {
     return;
   }
 
+  if (epoch !== bootstrapEpoch) return;
   unsubscribeAuth?.();
   stopProfileListener();
+  if (epoch !== bootstrapEpoch) return;
+
   unsubscribeAuth = onAuthStateChanged(auth, (user) => {
     const generation = ++authGeneration;
     stopProfileListener();
@@ -217,8 +234,10 @@ async function bootstrapAuthListener(): Promise<void> {
 function ensureBootstrapped(): Promise<void> {
   if (bootstrapped) return Promise.resolve();
   if (!bootstrapPromise) {
-    bootstrapPromise = bootstrapAuthListener()
+    const epoch = bootstrapEpoch;
+    bootstrapPromise = bootstrapAuthListener(epoch)
       .catch((error: unknown) => {
+        if (epoch !== bootstrapEpoch) return;
         const message = error instanceof Error ? error.message : 'Authentication failed to start.';
         emit({
           user: null,
@@ -230,7 +249,9 @@ function ensureBootstrapped(): Promise<void> {
         });
       })
       .finally(() => {
-        bootstrapped = true;
+        if (epoch === bootstrapEpoch) {
+          bootstrapped = true;
+        }
       });
   }
   return bootstrapPromise;
@@ -345,6 +366,7 @@ export async function refreshAuthProfile(): Promise<UserProfile | null> {
 }
 
 export async function retryAuthInitialization(): Promise<void> {
+  bootstrapEpoch += 1;
   bootstrapped = false;
   bootstrapPromise = null;
   unsubscribeAuth?.();
