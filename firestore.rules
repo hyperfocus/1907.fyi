@@ -35,11 +35,15 @@ service cloud.firestore {
     }
 
     function profileKeys() {
-      return ['uid', 'email', 'displayName', 'photoURL', 'role', 'createdAt', 'updatedAt'];
+      return ['uid', 'email', 'displayName', 'photoURL', 'role', 'createdAt', 'updatedAt', 'lastRoleAuditId'];
     }
 
     function validRole(role) {
       return role in ['member', 'volunteer-organizer', 'event-publisher', 'administrator'];
+    }
+
+    function assignableWebsiteRole(role) {
+      return role in ['member', 'volunteer-organizer', 'event-publisher'];
     }
 
     function validProfileShape(data) {
@@ -50,7 +54,87 @@ service cloud.firestore {
         && (data.photoURL == null || data.photoURL is string)
         && validRole(data.role)
         && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && data.updatedAt is timestamp
+        && (!data.keys().hasAny(['lastRoleAuditId']) || data.lastRoleAuditId == null || data.lastRoleAuditId is string);
+    }
+
+    function sameOptionalLastRoleAuditId() {
+      return (!resource.data.keys().hasAny(['lastRoleAuditId'])
+          && !request.resource.data.keys().hasAny(['lastRoleAuditId']))
+        || (resource.data.keys().hasAny(['lastRoleAuditId'])
+          && request.resource.data.keys().hasAny(['lastRoleAuditId'])
+          && resource.data.lastRoleAuditId == request.resource.data.lastRoleAuditId);
+    }
+
+    function userRoleAuditPath(auditId) {
+      return /databases/$(database)/documents/userRoleAudits/$(auditId);
+    }
+
+    function newlyCreatedUserRoleAudit(auditId) {
+      return !exists(userRoleAuditPath(auditId)) && existsAfter(userRoleAuditPath(auditId));
+    }
+
+    function matchingUserRoleAudit(targetUid, beforeRole, afterRole) {
+      return request.resource.data.keys().hasAny(['lastRoleAuditId'])
+        && request.resource.data.lastRoleAuditId is string
+        && newlyCreatedUserRoleAudit(request.resource.data.lastRoleAuditId)
+        && getAfter(userRoleAuditPath(request.resource.data.lastRoleAuditId)).data.targetUid == targetUid
+        && getAfter(userRoleAuditPath(request.resource.data.lastRoleAuditId)).data.byUid == request.auth.uid
+        && getAfter(userRoleAuditPath(request.resource.data.lastRoleAuditId)).data.beforeRole == beforeRole
+        && getAfter(userRoleAuditPath(request.resource.data.lastRoleAuditId)).data.afterRole == afterRole
+        && getAfter(userRoleAuditPath(request.resource.data.lastRoleAuditId)).data.reason is string
+        && getAfter(userRoleAuditPath(request.resource.data.lastRoleAuditId)).data.reason.size() >= 3
+        && getAfter(userRoleAuditPath(request.resource.data.lastRoleAuditId)).data.reason.size() <= 500;
+    }
+
+    function validAdminAssignableRoleUpdate(userId, data) {
+      return isAdministrator()
+        && request.auth.uid != userId
+        && data.email == resource.data.email
+        && data.displayName == resource.data.displayName
+        && data.photoURL == resource.data.photoURL
+        && assignableWebsiteRole(resource.data.role)
+        && assignableWebsiteRole(data.role)
+        && data.role != resource.data.role
+        && data.updatedAt == request.time
+        && data.keys().hasAny(['lastRoleAuditId'])
+        && data.lastRoleAuditId is string
+        && (
+          !resource.data.keys().hasAny(['lastRoleAuditId'])
+          || data.lastRoleAuditId != resource.data.lastRoleAuditId
+        )
+        && matchingUserRoleAudit(userId, resource.data.role, data.role);
+    }
+
+    function validSelfProfileUpdate(userId, data) {
+      return isSelf(userId)
+        && data.role == resource.data.role
+        && data.email == resource.data.email
+        && sameOptionalLastRoleAuditId();
+    }
+
+    function validUserRoleAuditShape(data) {
+      return data.keys().hasOnly(['targetUid', 'byUid', 'beforeRole', 'afterRole', 'reason', 'at'])
+        && data.targetUid is string
+        && data.byUid == request.auth.uid
+        && assignableWebsiteRole(data.beforeRole)
+        && assignableWebsiteRole(data.afterRole)
+        && data.beforeRole != data.afterRole
+        && data.reason is string
+        && data.reason.size() >= 3
+        && data.reason.size() <= 500
+        && data.at is timestamp
+        && !data.keys().hasAny(['email', 'displayName']);
+    }
+
+    function userRoleAuditPairedWithMutation(auditId, data) {
+      return exists(/databases/$(database)/documents/users/$(data.targetUid))
+        && existsAfter(/databases/$(database)/documents/users/$(data.targetUid))
+        && get(/databases/$(database)/documents/users/$(data.targetUid)).data.role == data.beforeRole
+        && getAfter(/databases/$(database)/documents/users/$(data.targetUid)).data.role == data.afterRole
+        && getAfter(/databases/$(database)/documents/users/$(data.targetUid)).data.lastRoleAuditId == auditId
+        && getAfter(/databases/$(database)/documents/users/$(data.targetUid)).data.updatedAt == request.time
+        && request.auth.uid != data.targetUid;
     }
 
     function isIsoDate(value) {
@@ -238,21 +322,29 @@ service cloud.firestore {
         && validProfileShape(request.resource.data)
         && request.resource.data.uid == userId
         && request.resource.data.role == 'member'
-        && request.resource.data.email == request.auth.token.email;
+        && request.resource.data.email == request.auth.token.email
+        && !request.resource.data.keys().hasAny(['lastRoleAuditId']);
 
       allow update: if validProfileShape(request.resource.data)
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.createdAt == resource.data.createdAt
         && (
-          (
-            isSelf(userId)
-            && request.resource.data.role == resource.data.role
-            && request.resource.data.email == resource.data.email
-          )
-          || isAdministrator()
+          validSelfProfileUpdate(userId, request.resource.data)
+          || validAdminAssignableRoleUpdate(userId, request.resource.data)
         );
 
       allow delete: if false;
+    }
+
+    // Administrator-only append-only website role history. No emails or display names.
+    match /userRoleAudits/{auditId} {
+      allow get, list: if isAdministrator();
+      allow create: if isAdministrator()
+        && validUserRoleAuditShape(request.resource.data)
+        && request.resource.data.at == request.time
+        && newlyCreatedUserRoleAudit(auditId)
+        && userRoleAuditPairedWithMutation(auditId, request.resource.data);
+      allow update, delete: if false;
     }
 
     // Public operational events. No administrative UIDs.

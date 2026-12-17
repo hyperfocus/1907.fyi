@@ -1,19 +1,128 @@
 ---
 import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { assignableWebsiteRoles, roleLabel, siteRoles } from '../../../lib/access';
 ---
 
 <AdminLayout
-  title="User management"
-  description="Placeholder for reviewing accounts. New Google accounts always start as members. There is no self-service privilege elevation."
+  title="Website accounts"
+  description="Review Google website accounts and assign non-administrator roles. Website membership does not verify Moose membership. Administrator elevation stays on the privileged bootstrap path."
 >
-  <div class="max-w-3xl space-y-4 text-muted dark:text-mist">
-    <p>
-      Role changes are performed only by an existing administrator through the documented bootstrap or Admin SDK
-      procedure. This page does not offer a self-serve promote control.
+  <div class="max-w-6xl" data-admin-users>
+    <p class="max-w-3xl text-muted dark:text-mist">
+      These are <strong>website accounts</strong> and <strong>website permissions</strong> for 1907.fyi. They do not
+      establish lodge membership or officer authority. Administrator accounts are read-only here. You cannot change your
+      own role.
     </p>
-    <p>
-      See <code>scripts/bootstrap-admin.mjs</code> and the deployment documentation for the one-time first-administrator
-      step. Do not commit service-account keys.
-    </p>
+
+    <p id="users-admin-status" class="mt-4 font-bold" role="status">Loading website accounts…</p>
+
+    <div class="mt-6 grid gap-3 rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2 sm:grid-cols-2 lg:grid-cols-4">
+      <label class="field">
+        <span class="field-label field-optional">Search loaded accounts</span>
+        <input id="users-search" type="search" class="field-control" autocomplete="off" placeholder="Name or email" />
+      </label>
+      <label class="field">
+        <span class="field-label field-optional">Website role</span>
+        <select id="users-filter-role" class="field-control">
+          <option value="">All roles</option>
+          {siteRoles.map((role) => <option value={role}>{roleLabel(role)}</option>)}
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label field-optional">Sort</span>
+        <select id="users-sort" class="field-control">
+          <option value="displayName-asc">Name A–Z</option>
+          <option value="displayName-desc">Name Z–A</option>
+          <option value="createdAt-desc">Newest created</option>
+          <option value="createdAt-asc">Oldest created</option>
+        </select>
+      </label>
+      <div class="flex items-end gap-2">
+        <button type="button" id="users-refresh" class="btn btn-secondary w-full sm:w-auto">Refresh</button>
+      </div>
+    </div>
+    <p id="users-list-note" class="mt-2 text-sm text-muted dark:text-mist"></p>
+
+    <div class="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
+      <section aria-labelledby="users-list-title">
+        <div class="flex items-center justify-between gap-3">
+          <h2 id="users-list-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Accounts</h2>
+          <p id="users-list-count" class="text-sm text-muted dark:text-mist"></p>
+        </div>
+        <ul id="users-list" class="mt-4 grid gap-3" data-users-list></ul>
+        <p id="users-empty" class="mt-4 rounded-2xl border border-dashed border-line px-4 py-5 text-muted dark:border-line-dark dark:text-mist" hidden>
+          No website accounts match the current view.
+        </p>
+        <button type="button" id="users-load-more" class="btn btn-secondary mt-4" hidden>Load more accounts</button>
+      </section>
+
+      <aside class="rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2" data-users-detail hidden>
+        <h2 class="font-sans text-2xl text-navy-900 dark:text-fog">Account details</h2>
+        <div class="mt-4 flex items-start gap-3">
+          <img id="users-detail-photo" alt="" class="h-14 w-14 rounded-full bg-paper-2 object-cover dark:bg-night-3" width="56" height="56" hidden />
+          <div class="min-w-0">
+            <p id="users-detail-name" class="font-sans text-xl text-navy-900 dark:text-fog"></p>
+            <p id="users-detail-email" class="break-all text-sm text-muted dark:text-mist"></p>
+            <p id="users-detail-role" class="mt-1 text-sm font-bold"></p>
+          </div>
+        </div>
+
+        <dl class="mt-4 grid gap-2 text-sm">
+          <div>
+            <dt class="font-bold text-muted dark:text-mist">Created</dt>
+            <dd id="users-detail-created"></dd>
+          </div>
+          <div>
+            <dt class="font-bold text-muted dark:text-mist">Profile updated</dt>
+            <dd id="users-detail-updated"></dd>
+          </div>
+          <div>
+            <dt class="font-bold text-muted dark:text-mist">Website UID</dt>
+            <dd id="users-detail-uid" class="break-all font-mono text-xs"></dd>
+          </div>
+        </dl>
+
+        <details class="mt-4 rounded-xl border border-line px-3 py-2 dark:border-line-dark">
+          <summary class="cursor-pointer font-bold">Expand account notes</summary>
+          <p id="users-detail-notes" class="mt-2 text-sm text-muted dark:text-mist"></p>
+        </details>
+
+        <section class="mt-6" aria-labelledby="users-role-title" data-users-role-panel hidden>
+          <h3 id="users-role-title" class="font-sans text-xl text-navy-900 dark:text-fog">Change website role</h3>
+          <p class="mt-1 text-sm text-muted dark:text-mist">
+            Assign member, volunteer organizer, or event publisher only. Administrator elevation uses the bootstrap script.
+          </p>
+          <form id="users-role-form" class="mt-3 grid gap-3" novalidate data-users-role-form>
+            <label class="field">
+              <span class="field-label">Proposed website role</span>
+              <select id="users-next-role" class="field-control" name="role">
+                {assignableWebsiteRoles.map((role) => <option value={role}>{roleLabel(role)}</option>)}
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Administrative reason</span>
+              <textarea id="users-role-reason" class="field-control" name="reason" rows="3" maxlength="500" required></textarea>
+            </label>
+            <div id="users-role-diff" class="text-sm" hidden></div>
+            <div id="users-role-form-summary" class="form-summary" hidden data-form-summary></div>
+            <p id="users-role-error" class="text-sm text-red-800 dark:text-red-200" role="alert" hidden></p>
+            <button type="button" id="users-role-save" class="btn btn-primary">Review and save role</button>
+          </form>
+        </section>
+
+        <p id="users-role-readonly" class="mt-6 text-sm text-muted dark:text-mist" hidden></p>
+
+        <section class="mt-6" aria-labelledby="users-audit-title">
+          <h3 id="users-audit-title" class="font-sans text-xl text-navy-900 dark:text-fog">Role change history</h3>
+          <ul id="users-audit-list" class="mt-3 grid gap-2 text-sm"></ul>
+          <p id="users-audit-empty" class="mt-2 text-sm text-muted dark:text-mist" hidden>No in-portal role changes recorded yet.</p>
+          <button type="button" id="users-audit-more" class="btn btn-secondary mt-3 text-sm" hidden>Load more history</button>
+        </section>
+      </aside>
+    </div>
   </div>
 </AdminLayout>
+
+<script>
+  import '../../../scripts/admin-users';
+</script>

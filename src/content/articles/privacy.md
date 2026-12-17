@@ -7,8 +7,8 @@ tags:
   - privacy
   - data
 pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
-verifiedDate: "2026-12-16"
+updatedDate: "2026-12-17"
+verifiedDate: "2026-12-17"
 author: 1907.fyi Editors
 draft: false
 authority: site-editorial
@@ -38,6 +38,8 @@ Cancelling releases your place and records the cancellation. It does not erase t
 We use Google Firebase for hosting, authentication and database storage. These services process information to operate and protect the site. Hosting logs may include your IP address, browser and requested page. See [Google’s Privacy Policy](https://policies.google.com/privacy).
 
 We record changes to calendar events, volunteer opportunities, registrations and announcements so authorized managers can review what changed and when. These records may include account IDs, actions, timestamps and change summaries. Access depends on the manager’s website role.
+
+When an administrator changes another person’s website role through this site, we also store an append-only role-change record with the target account ID, the administrator’s account ID, the previous and new website roles, a short administrative reason and a server timestamp. Those records do not duplicate email addresses or display names. Only website administrators can read them.
 
 ## Your device
 
