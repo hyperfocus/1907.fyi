@@ -58,6 +58,14 @@ export function initNotificationCenter(): void {
     if (status) status.textContent = message;
   };
 
+  const clearPrivateUi = () => {
+    cursor = null;
+    loaded = [];
+    setStatus('');
+    paint();
+    if (more) more.hidden = true;
+  };
+
   const paint = () => {
     if (!list || !empty) return;
     list.replaceChildren();
@@ -148,12 +156,16 @@ export function initNotificationCenter(): void {
   };
 
   const onMarkRead = async (id: string) => {
-    if (!actorUid || !operationalMutationsAllowed()) {
+    const markUid = actorUid;
+    const markGen = authGeneration;
+    if (!markUid || !operationalMutationsAllowed()) {
       notify('Notification updates are unavailable in this environment.');
       return;
     }
     await lock.run(async () => {
-      await markNotificationRead(actorUid!, id);
+      if (markGen !== authGeneration || actorUid !== markUid) return;
+      await markNotificationRead(markUid, id);
+      if (markGen !== authGeneration || actorUid !== markUid) return;
       loaded = loaded.map((item) => (item.id === id ? { ...item, readAt: new Date() } : item));
       paint();
       window.dispatchEvent(new CustomEvent('1907:notifications-changed'));
@@ -161,12 +173,16 @@ export function initNotificationCenter(): void {
   };
 
   const onDismiss = async (id: string) => {
-    if (!actorUid || !operationalMutationsAllowed()) {
+    const dismissUid = actorUid;
+    const dismissGen = authGeneration;
+    if (!dismissUid || !operationalMutationsAllowed()) {
       notify('Notification updates are unavailable in this environment.');
       return;
     }
     await lock.run(async () => {
-      await dismissNotification(actorUid!, id);
+      if (dismissGen !== authGeneration || actorUid !== dismissUid) return;
+      await dismissNotification(dismissUid, id);
+      if (dismissGen !== authGeneration || actorUid !== dismissUid) return;
       loaded = loaded.filter((item) => item.id !== id);
       paint();
       window.dispatchEvent(new CustomEvent('1907:notifications-changed'));
@@ -174,14 +190,18 @@ export function initNotificationCenter(): void {
   };
 
   markAll?.addEventListener('click', () => {
-    if (!actorUid || !operationalMutationsAllowed()) {
+    const markUid = actorUid;
+    const markGen = authGeneration;
+    if (!markUid || !operationalMutationsAllowed()) {
       notify('Notification updates are unavailable in this environment.');
       return;
     }
     const ids = loaded.filter((item) => !item.readAt).map((item) => item.id);
     if (ids.length === 0) return;
     void lock.run(async () => {
-      await markNotificationsRead(actorUid!, ids);
+      if (markGen !== authGeneration || actorUid !== markUid) return;
+      await markNotificationsRead(markUid, ids);
+      if (markGen !== authGeneration || actorUid !== markUid) return;
       loaded = loaded.map((item) => ({ ...item, readAt: item.readAt ?? new Date() }));
       paint();
       window.dispatchEvent(new CustomEvent('1907:notifications-changed'));
@@ -189,21 +209,21 @@ export function initNotificationCenter(): void {
   });
 
   more?.addEventListener('click', () => {
-    if (!actorUid || !cursor) return;
-    void loadPage(authGeneration, actorUid, true);
+    const moreUid = actorUid;
+    const moreGen = authGeneration;
+    if (!moreUid || !cursor) return;
+    void loadPage(moreGen, moreUid, true);
   });
 
   const apply = (session: AuthSession) => {
     authGeneration += 1;
     const expected = authGeneration;
-    cursor = null;
-    loaded = [];
+    // Clear previous account UI immediately on every auth change, including direct switches.
+    clearPrivateUi();
     if (!session.user) {
       actorUid = null;
       if (signedOut) signedOut.hidden = false;
       if (signedIn) signedIn.hidden = true;
-      setStatus('');
-      paint();
       return;
     }
     actorUid = session.user.uid;

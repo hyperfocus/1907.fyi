@@ -404,7 +404,8 @@ else {
 }
 
 if ($serviceUrl) {
-  $jobArgs = @(
+  # Shared job fields. Header flags differ: create uses --headers, update uses --update-headers.
+  $jobBaseArgs = @(
     '--project', $ProjectId,
     '--location', $Region,
     '--schedule', '*/5 * * * *',
@@ -412,7 +413,6 @@ if ($serviceUrl) {
     '--uri', "$serviceUrl/v1/tick",
     '--http-method', 'POST',
     '--message-body', '{}',
-    '--headers', 'Content-Type=application/json',
     '--oidc-service-account-email', $schedulerSaEmail,
     '--oidc-token-audience', $serviceUrl,
     '--attempt-deadline', '60s',
@@ -425,11 +425,15 @@ if ($serviceUrl) {
       '--location', $Region
     )) {
     Write-Host "  Updating scheduler job $SchedulerJobId without changing pause state..."
-    Invoke-GCloud (@('scheduler', 'jobs', 'update', 'http', $SchedulerJobId) + $jobArgs)
+    Invoke-GCloud (@(
+        'scheduler', 'jobs', 'update', 'http', $SchedulerJobId
+      ) + $jobBaseArgs + @('--update-headers', 'Content-Type=application/json'))
   }
   else {
     Write-Host "  Creating scheduler job $SchedulerJobId and pausing it..."
-    Invoke-GCloud (@('scheduler', 'jobs', 'create', 'http', $SchedulerJobId) + $jobArgs)
+    Invoke-GCloud (@(
+        'scheduler', 'jobs', 'create', 'http', $SchedulerJobId
+      ) + $jobBaseArgs + @('--headers', 'Content-Type=application/json'))
     Invoke-GCloud @(
       'scheduler', 'jobs', 'pause', $SchedulerJobId,
       '--project', $ProjectId,

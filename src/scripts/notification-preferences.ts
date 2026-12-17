@@ -184,9 +184,13 @@ export function initNotificationPreferences(): void {
         toggle.className = 'btn btn-secondary';
         toggle.textContent = device.enabled ? 'Disable' : 'Enable';
         toggle.addEventListener('click', () => {
+          const deviceUid = uid;
+          const deviceGen = authGeneration;
           void lock.run(async () => {
-            await setNotificationDeviceEnabled(uid, device.id, !device.enabled);
-            await paintDevices(uid, authGeneration);
+            if (deviceGen !== authGeneration || actorUid !== deviceUid) return;
+            await setNotificationDeviceEnabled(deviceUid, device.id, !device.enabled);
+            if (deviceGen !== authGeneration || actorUid !== deviceUid) return;
+            await paintDevices(deviceUid, deviceGen);
           });
         });
         const remove = document.createElement('button');
@@ -194,9 +198,13 @@ export function initNotificationPreferences(): void {
         remove.className = 'btn btn-secondary';
         remove.textContent = 'Remove';
         remove.addEventListener('click', () => {
+          const deviceUid = uid;
+          const deviceGen = authGeneration;
           void lock.run(async () => {
-            await removeNotificationDevice(uid, device.id);
-            await paintDevices(uid, authGeneration);
+            if (deviceGen !== authGeneration || actorUid !== deviceUid) return;
+            await removeNotificationDevice(deviceUid, device.id);
+            if (deviceGen !== authGeneration || actorUid !== deviceUid) return;
+            await paintDevices(deviceUid, deviceGen);
           });
         });
         actions.append(toggle, remove);
@@ -279,12 +287,17 @@ export function initNotificationPreferences(): void {
   });
 
   resetBtn?.addEventListener('click', () => {
-    if (!actorUid || !operationalMutationsAllowed()) {
+    const resetUid = actorUid;
+    const resetGen = authGeneration;
+    if (!resetUid || !operationalMutationsAllowed()) {
       notify('Notification preference writes are unavailable in this environment.');
       return;
     }
     void lock.run(async () => {
-      prefs = await resetNotificationPreferences(actorUid!);
+      if (resetGen !== authGeneration || actorUid !== resetUid) return;
+      const restored = await resetNotificationPreferences(resetUid);
+      if (resetGen !== authGeneration || actorUid !== resetUid) return;
+      prefs = restored;
       paintForm(prefs);
       setStatus('Defaults restored.');
       notify('Notification preferences reset to defaults.');

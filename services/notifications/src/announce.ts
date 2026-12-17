@@ -44,8 +44,9 @@ export function emptyFanout(): FanoutStats {
  * done and is never walked again. A tick claims the row with a lease first; a second
  * tick with a live lease skips it and cursor updates must match the claim generation.
  *
- * Dry-run fanout writes `dryRunCursor` and `dryRunStatus` only. It leaves `cursor`
- * and the live `status` unchanged so a later live tick can still deliver.
+ * A dry tick runs this same code against the dry-run overlay, so claims, cursor
+ * moves, and quiet-hours work stay in memory. Its progress is saved as
+ * `notificationDryRuns/announcementDispatch_{id}`, never on the live dispatch row.
  *
  * Users inside quiet hours do not block the cursor. They get one
  * `important_announcement` reminderWork row due at the quiet-hours end, which the
@@ -72,7 +73,6 @@ export async function pageAnnouncementFanout(
   let claimedPath: string | null = null;
   let generation = 0;
   for (const candidate of paging) {
-    if (control.dryRun && candidate.data.dryRunStatus === 'done') continue;
     const claim = await claimDispatch(db, candidate.path, lease.owner, now, lease.seconds);
     if (!claim.claimed) continue;
     claimedPath = candidate.path;
@@ -95,24 +95,18 @@ export async function pageAnnouncementFanout(
     const announcementId = typeof dispatch.data.announcementId === 'string' ? dispatch.data.announcementId : dispatch.id;
     const announcement = await db.get(`announcements/${announcementId}`);
     if (!announcement || !visiblePinnedAnnouncement(announcement.data, now)) {
-      await settle(control.dryRun ? { status: 'paging', dryRunStatus: 'done' } : { status: 'done' });
+      await settle({ status: 'done' });
       return stats;
     }
     const title = typeof dispatch.data.title === 'string' ? dispatch.data.title : '';
     const body = typeof dispatch.data.body === 'string' ? dispatch.data.body : '';
     if (blockedCopy(title, body, typeof announcement.data.title === 'string' ? announcement.data.title : '')) {
-      await settle(control.dryRun ? { status: 'paging', dryRunStatus: 'suppressed' } : { status: 'suppressed' });
+      await settle({ status: 'suppressed' });
       stats.suppressed += 1;
       return stats;
     }
 
-    const cursor = control.dryRun
-      ? typeof dispatch.data.dryRunCursor === 'string'
-        ? dispatch.data.dryRunCursor
-        : null
-      : typeof dispatch.data.cursor === 'string'
-        ? dispatch.data.cursor
-        : null;
+    const cursor = typeof dispatch.data.cursor === 'string' ? dispatch.data.cursor : null;
     const users = await db.query({
       collection: 'users',
       orderBy: { field: '__name__', direction: 'asc' },
@@ -145,18 +139,10 @@ export async function pageAnnouncementFanout(
     }
     stats.usersPaged = completed;
     const finished = completed === users.length && users.length < control.maxReconcileBatch;
-    if (control.dryRun) {
-      await settle({
-        status: 'paging',
-        dryRunCursor: advanced,
-        dryRunStatus: finished ? 'done' : 'paging',
-      });
-    } else {
-      await settle({
-        cursor: advanced,
-        status: finished ? 'done' : 'paging',
-      });
-    }
+    await settle({
+      cursor: advanced,
+      status: finished ? 'done' : 'paging',
+    });
     return stats;
   } finally {
     if (!settled) await finishDispatch(db, claimedPath, generation, now, { status: 'paging' });

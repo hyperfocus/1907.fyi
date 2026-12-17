@@ -250,12 +250,13 @@ async function bootstrapAuthListener(epoch: number): Promise<void> {
       return;
     }
     void import('./notification-session')
-      .then(async ({ detachCurrentDeviceFromAccount, flushPendingPushDetach }) => {
+      .then(async ({ beginDetachCurrentDeviceFromAccount, flushPendingPushDetach }) => {
         if (generation !== authGeneration) return;
         await flushPendingPushDetach();
         if (generation !== authGeneration) return;
         if (previousPushUid && previousPushUid !== user.uid) {
-          await detachCurrentDeviceFromAccount(previousPushUid);
+          // Do not await network cleanup on account switch; UI must clear immediately.
+          beginDetachCurrentDeviceFromAccount(previousPushUid);
         }
       })
       .catch(() => undefined);
@@ -359,7 +360,17 @@ export async function signOutCurrentUser(): Promise<void> {
   const auth = getFirebaseAuth();
   const previousUid = auth?.currentUser?.uid ?? currentSession?.user?.uid ?? null;
   authGeneration += 1;
+  pushDeviceUid = null;
   stopProfileListener();
+  // Persist pending push detach synchronously, then sign out immediately.
+  // Network cleanup must not block logout while offline.
+  let cleanup: Promise<void> = Promise.resolve();
+  try {
+    const { beginDetachCurrentDeviceFromAccount } = await import('./notification-session');
+    cleanup = beginDetachCurrentDeviceFromAccount(previousUid).cleanup;
+  } catch {
+    // Continue signing out even if detach bootstrap fails.
+  }
   if (!auth) {
     emit({
       user: null,
@@ -369,13 +380,8 @@ export async function signOutCurrentUser(): Promise<void> {
       status: 'ready',
       error: null,
     });
+    void cleanup.catch(() => undefined);
     return;
-  }
-  try {
-    const { detachCurrentDeviceFromAccount } = await import('./notification-session');
-    await detachCurrentDeviceFromAccount(previousUid);
-  } catch {
-    // Continue signing out even if device cleanup fails.
   }
   await signOut(auth);
   emit({
@@ -386,6 +392,7 @@ export async function signOutCurrentUser(): Promise<void> {
     status: 'ready',
     error: null,
   });
+  void cleanup.catch(() => undefined);
 }
 
 /** Reload the signed-in profile (for role changes applied out-of-band). */

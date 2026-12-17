@@ -39,7 +39,9 @@ export function initNotificationForeground(): void {
       if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
 
       const unsubscribe = await subscribeForegroundMessages(({ title, body, href }) => {
+        // Drop messages that arrive after logout or account replacement.
         if (expected !== authGeneration || actorUid !== uid) return;
+        if (!actorUid) return;
         notify(body ? `${title}: ${body}` : title);
         window.dispatchEvent(
           new CustomEvent('1907:notifications-changed', {

@@ -13,12 +13,19 @@ describe('service worker private path policy', () => {
     expect(source).toContain("request.headers.has('Authorization')");
   });
 
-  it('initializes Firebase Messaging on cold start from build-generated config', () => {
+  it('loads Firebase scripts during worker evaluation and registers handlers at startup', () => {
     expect(source).toContain("FIREBASE_SW_CONFIG_URL = '/firebase-sw-config.json'");
     expect(source).toContain('ensureFirebaseMessagingReady');
     expect(source).toContain("addEventListener('push'");
     expect(source).toContain('onBackgroundMessage');
     expect(source).toContain("addEventListener('notificationclick'");
+    // importScripts must run at evaluation time, not only inside activate/push.
+    const importIndex = source.indexOf('importScripts(');
+    const activateIndex = source.indexOf("addEventListener('activate'");
+    expect(importIndex).toBeGreaterThan(-1);
+    expect(importIndex).toBeLessThan(activateIndex);
+    expect(source).toContain('handledPushIds');
   });
 });
+
 

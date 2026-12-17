@@ -20,15 +20,40 @@ import {
   deliveryDocumentId,
   isNotificationType,
   isReminderOffset,
+  reminderOffsetMinutes,
   sanitizeNotificationHref,
   type NotificationType,
+  type ReminderOffset,
 } from './shared/types.js';
 import { clampText, toDate } from './time.js';
 import { allows, loadPrefs } from './work.js';
 
 const MAX_PUSH_ATTEMPTS = 3;
 
-export type DeliveryOutcome = 'delivered' | 'dry_run' | 'suppressed' | 'duplicate' | 'deferred' | 'failed' | 'cancelled';
+export type DeliveryOutcome =
+  | 'delivered'
+  | 'dry_run'
+  | 'suppressed'
+  | 'duplicate'
+  | 'deferred'
+  | 'rescheduled'
+  | 'failed'
+  | 'cancelled';
+
+/**
+ * Reminders and schedule-change notices are deduped per occurrence. The key carries
+ * the start minute (`…_20260615T1530Z`), so a send for one start never blocks the
+ * notice for a later, legitimately different start. Other types key on the work id.
+ */
+export function occurrenceDeliveryKey(workId: string, type: NotificationType, start: Date | null): string {
+  if (!start || (type !== 'volunteer_reminder' && type !== 'event_reminder' && type !== 'schedule_change')) return workId;
+  const stamp = start.toISOString().replace(/[-:]/g, '').slice(0, 13);
+  return `${workId}_${stamp}Z`;
+}
+
+function reminderDue(start: Date, offset: ReminderOffset): Date {
+  return new Date(start.getTime() - reminderOffsetMinutes(offset) * 60_000);
+}
 
 export type DeliveryLease = { owner: string; seconds: number };
 
@@ -49,6 +74,11 @@ function str(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
+/**
+ * Deliver one claimed reminderWork row. With `dryRun` set, delivery rows go to
+ * `notificationDryRuns` and FCM is skipped, but the work row still moves through
+ * the live state machine, so `db` must be the dry-run overlay from `openDryRun`.
+ */
 export async function processClaimedWork(input: {
   db: NotificationDb;
   fcm: FcmAdapter;
@@ -65,7 +95,6 @@ export async function processClaimedWork(input: {
   const uid = str(data.uid);
   const type = isNotificationType(data.type) ? data.type : null;
   const sourceId = str(data.sourceId);
-  const dueAt = toDate(data.dueAt) ?? input.now;
   const lease: DeliveryLease = { owner: input.leaseOwner, seconds: input.leaseSeconds };
   if (!uid || !type || !sourceId) {
     await finishWork(input.db, input.path, input.generation, input.now, { status: 'cancelled' });
@@ -82,12 +111,15 @@ export async function processClaimedWork(input: {
     await finishWork(input.db, input.path, input.generation, input.now, { status: 'cancelled' });
     return 'cancelled';
   }
-  if (type === 'volunteer_reminder' || type === 'event_reminder') {
+  const reminder = type === 'volunteer_reminder' || type === 'event_reminder';
+  let offset: ReminderOffset | null = null;
+  if (reminder) {
     const selected = prefs.categories[category].offsets ?? [];
     if (!isReminderOffset(data.offset) || !selected.includes(data.offset)) {
       await finishWork(input.db, input.path, input.generation, input.now, { status: 'cancelled' });
       return 'cancelled';
     }
+    offset = data.offset;
   }
 
   const live = await liveNotice(input.db, {
@@ -104,44 +136,39 @@ export async function processClaimedWork(input: {
     await finishWork(input.db, input.path, input.generation, input.now, { status: 'cancelled' });
     return 'cancelled';
   }
-  if (live.action === 'suppress') {
-    await recordTerminal(input.db, live.notice, input.now, 'suppressed', 'election_policy', input.dryRun);
-    if (input.dryRun) {
-      await releaseSimulation(input.db, input.path, input.generation, input.now, dueAt);
-      return 'suppressed';
+
+  // The source may have moved since this row was scheduled. Never send a reminder
+  // before its offset from the current start; put it back for the right time instead.
+  const start = live.start;
+  const startPatch = start ? { eventStartAt: start } : {};
+  if (offset && start) {
+    const due = reminderDue(start, offset);
+    if (due.getTime() > input.now.getTime()) {
+      await finishWork(input.db, input.path, input.generation, input.now, { status: 'pending', dueAt: due, eventStartAt: start });
+      return 'rescheduled';
     }
-    await finishWork(input.db, input.path, input.generation, input.now, { status: 'done' });
+  }
+  const notice = { ...live.notice, deliveryKey: occurrenceDeliveryKey(snap.id, type, start) };
+
+  if (live.action === 'suppress') {
+    await recordTerminal(input.db, notice, input.now, 'suppressed', 'election_policy', input.dryRun);
+    await finishWork(input.db, input.path, input.generation, input.now, { status: 'done', ...startPatch });
     return 'suppressed';
   }
 
   if (isInsideQuietHours(prefs.quietHours, input.now, prefs.timezone)) {
     const quietUntil = nextQuietHoursEnd(prefs.quietHours, input.now, prefs.timezone);
-    await finishWork(input.db, input.path, input.generation, input.now, { status: 'pending', dueAt: quietUntil });
+    await finishWork(input.db, input.path, input.generation, input.now, { status: 'pending', dueAt: quietUntil, ...startPatch });
     return 'deferred';
   }
 
-  const sent = await sendNotice(input.db, input.fcm, live.notice, input.now, input.dryRun, prefs.pushOptIn, lease);
-  if (input.dryRun) {
-    await releaseSimulation(input.db, input.path, input.generation, input.now, dueAt);
-    return sent.retry ? 'failed' : sent.outcome;
-  }
+  const sent = await sendNotice(input.db, input.fcm, notice, input.now, input.dryRun, prefs.pushOptIn, lease);
   if (sent.retry) {
     await releaseForRetry(input.db, input.path, input.generation, input.now);
     return 'failed';
   }
-  await finishWork(input.db, input.path, input.generation, input.now, { status: 'done' });
+  await finishWork(input.db, input.path, input.generation, input.now, { status: 'done', ...startPatch });
   return sent.outcome;
-}
-
-/** Dry-run must not mark work done. The same dueAt lets the next live tick claim it. */
-async function releaseSimulation(
-  db: NotificationDb,
-  path: string,
-  generation: number,
-  now: Date,
-  dueAt: Date,
-): Promise<void> {
-  await finishWork(db, path, generation, now, { status: 'pending', dueAt });
 }
 
 /**
@@ -156,7 +183,7 @@ export async function deliverPrepared(input: {
   notice: Notice;
   pushOptIn: boolean;
   lease: DeliveryLease;
-}): Promise<{ outcome: DeliveryOutcome; retry: boolean }> {
+}): Promise<{ outcome: Exclude<DeliveryOutcome, 'rescheduled'>; retry: boolean }> {
   if (blockedCopy(input.notice.title, input.notice.body)) {
     await recordTerminal(input.db, input.notice, input.now, 'suppressed', 'election_policy', input.dryRun);
     return { outcome: 'suppressed', retry: false };
@@ -265,24 +292,26 @@ async function sendPushes(
       retry = true;
       continue;
     }
+    const held = { owner: lease.owner, attempts: claim.attempts };
     try {
       await fcm.send({ token, title: notice.title, body: notice.body, href: notice.href });
-      await completePush(db, deliveryPath, notice, device.id, now, claim.attempts, 'sent', null);
+      await completePush(db, deliveryPath, notice, device.id, now, held, 'sent', null);
     } catch (error) {
       const code = errorCode(error);
       if (isInvalidTokenError(error)) {
         await db.delete(device.path);
-        await completePush(db, deliveryPath, notice, device.id, now, claim.attempts, 'failed', code);
+        await completePush(db, deliveryPath, notice, device.id, now, held, 'failed', code);
         continue;
       }
-      await completePush(db, deliveryPath, notice, device.id, now, claim.attempts, 'failed', code);
-      if (claim.attempts < MAX_PUSH_ATTEMPTS) retry = true;
+      const recorded = await completePush(db, deliveryPath, notice, device.id, now, held, 'failed', code);
+      if (recorded && claim.attempts < MAX_PUSH_ATTEMPTS) retry = true;
     }
   }
   return retry;
 }
 
 type PushClaim = { action: 'send'; attempts: number } | { action: 'skip' } | { action: 'busy' };
+type HeldPush = { owner: string; attempts: number };
 
 /** Claim a push row before FCM. A live lease held by anyone blocks a second send. */
 async function claimPush(
@@ -313,24 +342,37 @@ async function claimPush(
   });
 }
 
+/**
+ * Record the FCM result only while this worker still holds the claim it sent under:
+ * same lease owner and same attempt. After a lease expires another worker may have
+ * reclaimed the row (attempt + 1); a late result from the first worker must not
+ * overwrite that claim or its outcome.
+ */
 async function completePush(
   db: NotificationDb,
   path: string,
   notice: Notice,
   deviceId: string,
   now: Date,
-  attempts: number,
+  held: HeldPush,
   status: 'sent' | 'failed',
   lastError: string | null,
-): Promise<void> {
-  await db.runTransaction(async (tx) => {
+): Promise<boolean> {
+  return db.runTransaction(async (tx) => {
     const existing = await tx.get(path);
-    if (existing?.data.status === 'sent' || existing?.data.status === 'suppressed') return;
+    if (
+      existing?.data.status !== 'claimed' ||
+      existing.data.leaseOwner !== held.owner ||
+      existing.data.attemptCount !== held.attempts
+    ) {
+      return false;
+    }
     tx.set(path, {
-      ...deliveryRow(notice, 'push', status, deviceId, now, attempts, lastError),
+      ...deliveryRow(notice, 'push', status, deviceId, now, held.attempts, lastError),
       leaseOwner: null,
       leaseExpiresAt: null,
     });
+    return true;
   });
 }
 
@@ -378,10 +420,11 @@ function deliveryRow(
   };
 }
 
+/** `start` is the current start of the occurrence for reminders and schedule changes, otherwise null. */
 type Live =
-  | { action: 'send'; notice: Notice }
+  | { action: 'send'; notice: Notice; start: Date | null }
   | { action: 'cancel' }
-  | { action: 'suppress'; notice: Notice };
+  | { action: 'suppress'; notice: Notice; start: Date | null };
 
 async function liveNotice(
   db: NotificationDb,
@@ -426,8 +469,8 @@ async function liveNotice(
       body,
       href: announcementHref(input.sourceId),
     };
-    if (blockedCopy(title, body)) return { action: 'suppress', notice };
-    return { action: 'send', notice };
+    if (blockedCopy(title, body)) return { action: 'suppress', notice, start: null };
+    return { action: 'send', notice, start: null };
   }
 
   if (input.sourceType === 'volunteer' || input.type === 'volunteer_reminder' || input.type === 'volunteer_cancellation') {
@@ -444,6 +487,8 @@ async function liveVolunteer(
   const opportunity = await db.get(`volunteerOpportunities/${input.sourceId}`);
   const registration = await db.get(`volunteerOpportunities/${input.sourceId}/registrations/${input.uid}`);
   if (!opportunity || opportunity.data.demonstration === true) return { action: 'cancel' };
+  // Every volunteer notice, including a cancellation, is only for a member who is still confirmed.
+  if (registration?.data.status !== 'confirmed') return { action: 'cancel' };
   const title = publicTitle(opportunity.data.title) || 'Volunteer opportunity';
   const noticeText = publicTitle(opportunity.data.cancellationNotice);
   const href = volunteerHref(input.sourceId);
@@ -451,10 +496,9 @@ async function liveVolunteer(
     if (opportunity.data.status !== 'cancelled') return { action: 'cancel' };
     const copy = cancellationCopy('volunteer', title, noticeText);
     const notice = { ...base, sourceType: 'volunteer' as const, title: copy.title, body: copy.body, href };
-    if (blockedCopy(title, noticeText, copy.body)) return { action: 'suppress', notice };
-    return { action: 'send', notice };
+    if (blockedCopy(title, noticeText, copy.body)) return { action: 'suppress', notice, start: null };
+    return { action: 'send', notice, start: null };
   }
-  if (registration?.data.status !== 'confirmed') return { action: 'cancel' };
   if (opportunity.data.status !== 'open' && opportunity.data.status !== 'filled') return { action: 'cancel' };
   const timeKnown = opportunity.data.timeKnown === true;
   const start = eventStartUtc(str(opportunity.data.startDate) ?? '', str(opportunity.data.startTime), timeKnown);
@@ -465,8 +509,8 @@ async function liveVolunteer(
       ? scheduleChangeCopy(title, start, timeKnown)
       : reminderCopy('volunteer', title, start, timeKnown);
   const notice = { ...base, sourceType: 'volunteer' as const, title: copy.title, body: copy.body, href };
-  if (blockedCopy(title, noticeText, copy.body)) return { action: 'suppress', notice };
-  return { action: 'send', notice };
+  if (blockedCopy(title, noticeText, copy.body)) return { action: 'suppress', notice, start };
+  return { action: 'send', notice, start };
 }
 
 async function liveEvent(
@@ -485,8 +529,8 @@ async function liveEvent(
     if (event.data.status !== 'cancelled') return { action: 'cancel' };
     const copy = cancellationCopy('event', title, noticeText);
     const notice = { ...base, sourceType: 'calendar' as const, title: copy.title, body: copy.body, href };
-    if (blockedCopy(title, noticeText, str(event.data.description), copy.body)) return { action: 'suppress', notice };
-    return { action: 'send', notice };
+    if (blockedCopy(title, noticeText, str(event.data.description), copy.body)) return { action: 'suppress', notice, start: null };
+    return { action: 'send', notice, start: null };
   }
   if (event.data.status !== 'published') return { action: 'cancel' };
   const date = occurrenceDateForReminder(
@@ -510,6 +554,6 @@ async function liveEvent(
   const copy =
     input.type === 'schedule_change' ? scheduleChangeCopy(title, start, timeKnown) : reminderCopy('event', title, start, timeKnown);
   const notice = { ...base, sourceType: 'calendar' as const, title: copy.title, body: clampText(copy.body, 320), href };
-  if (blockedCopy(title, noticeText, str(event.data.description), copy.body)) return { action: 'suppress', notice };
-  return { action: 'send', notice };
+  if (blockedCopy(title, noticeText, str(event.data.description), copy.body)) return { action: 'suppress', notice, start };
+  return { action: 'send', notice, start };
 }

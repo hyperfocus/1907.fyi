@@ -1,52 +1,49 @@
 import { announcementHref, blockedCopy, eventHref, publicTitle, volunteerHref } from './copy.js';
-import type { NotificationDb, StoredDoc } from './db.js';
+import { cursorAt, cursorBound, cursorFrom, type Cursor, type Cursors } from './cursor.js';
+import type { NotificationDb, QuerySpec, StoredDoc } from './db.js';
 import type { EffectiveControl } from './firestore.js';
 import { eventStartUtc, occurrenceDateForReminder } from './schedule.js';
 import { REMINDER_OFFSETS, reminderOffsetMinutes, reminderWorkDocumentId, type ReminderOffset } from './shared/types.js';
-import { toDate, toMillis } from './time.js';
+import { toDate } from './time.js';
 import { allows, cancelOpen, cancelReminderOffsets, loadPrefs, upsertPending, type WorkDraft } from './work.js';
 
 const START_MOVE_MS = 60_000;
+/** Fresh-row tail, change-source page, and repair batch are this fraction of `maxReconcileBatch`. */
+const SMALL_BATCH_DIVISOR = 8;
 
 /**
- * Required Firestore composite indexes:
- * - collection group `registrations`: updatedAt ASC, __name__ ASC
- * - collection group `savedItems`: type ASC, savedAt ASC, __name__ ASC
- * - collection `announcements`: pinned ASC, publishAt ASC, __name__ ASC
+ * Required Firestore indexes (see firestore.indexes.json):
+ * - `registrations` collection group, single field `updatedAt` ASC and DESC (field override)
+ * - `registrations` collection group, single field `uid` ASC (field override)
+ * - `notificationPreferences` collection group, single field `updatedAt` ASC (field override)
+ * - `savedItems` collection group composites: type + savedAt ASC (+ __name__), type + savedAt DESC, type + sourceId
+ * - `calendarEvents`, `volunteerOpportunities`: automatic single-field `updatedAt` (collection scope)
+ * - `announcements`: pinned ASC, publishAt ASC, __name__ ASC
  */
 
-/**
- * Cursor is `${millis}|${name}`. Collection groups store the full document path
- * so two rows with the same timestamp both get visited. A short page returns
- * null and the next tick starts again.
- */
-function parseCursor(value: string | null): { ms: number; name: string } | null {
-  if (!value) return null;
-  const splitAt = value.indexOf('|');
-  if (splitAt <= 0) return null;
-  const ms = Number(value.slice(0, splitAt));
-  const name = value.slice(splitAt + 1);
-  if (!Number.isFinite(ms) || !name) return null;
-  return { ms, name };
-}
+export type ReconcileStats = {
+  registrations: number;
+  savedItems: number;
+  fresh: number;
+  sourceChanges: number;
+  preferenceChanges: number;
+  repaired: number;
+  announcementsEnqueued: number;
+};
 
-function cursorStart(value: string | null): [Date, string] | undefined {
-  const parsed = parseCursor(value);
-  if (!parsed) return undefined;
-  return [new Date(parsed.ms), parsed.name];
-}
-
-function nextCursor(page: StoredDoc[], limit: number, field: string, group: boolean): string | null {
-  if (page.length < limit) return null;
-  const last = page[page.length - 1];
-  if (!last) return null;
-  const ms = toMillis(last.data[field]) ?? 0;
-  const name = group ? last.path : last.id;
-  return `${ms}|${name}`;
-}
+type Visit = (row: StoredDoc) => Promise<void>;
+type Budget = { remaining: number };
 
 function str(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function idOf(path: string): string {
+  return path.split('/').pop() ?? path;
+}
+
+function smallBatch(control: EffectiveControl): number {
+  return Math.max(1, Math.ceil(control.maxReconcileBatch / SMALL_BATCH_DIVISOR));
 }
 
 function dueFor(start: Date, offset: ReminderOffset, now: Date): Date | null {
@@ -55,56 +52,283 @@ function dueFor(start: Date, offset: ReminderOffset, now: Date): Date | null {
   return due.getTime() < now.getTime() ? now : due;
 }
 
-async function previousStartMs(
-  db: NotificationDb,
-  uid: string,
-  type: 'volunteer_reminder' | 'event_reminder',
-  sourceId: string,
-  occurrenceId: string | null,
-): Promise<number | null> {
-  const prefs = await loadPrefs(db, uid);
-  const category = type === 'volunteer_reminder' ? 'volunteerCommitments' : 'savedCalendarEvents';
-  const offsets = prefs.categories[category].offsets ?? [];
-  for (const offset of offsets) {
-    const id = reminderWorkDocumentId({ uid, type, sourceId, occurrenceId, offset });
-    const existing = await db.get(`reminderWork/${id}`);
-    const ms = toMillis(existing?.data.eventStartAt);
-    if (ms != null) return ms;
-  }
-  return null;
+function ascending(base: QuerySpec, field: string, cursor: Cursor | null, limit: number): QuerySpec {
+  return {
+    ...base,
+    orderBy: { field, direction: 'asc' },
+    orderBySecondary: { field: '__name__', direction: 'asc' },
+    limit,
+    ...(cursor ? { startAfter: cursorBound(cursor, base.group === true) } : {}),
+  };
 }
 
+const registrationScan: QuerySpec = { collection: 'registrations', group: true };
+const savedCalendarScan: QuerySpec = {
+  collection: 'savedItems',
+  group: true,
+  filters: [{ field: 'type', op: '==', value: 'calendar' }],
+};
+
 /**
- * Page confirmed and recently updated volunteer registrations.
- * Each tick reads at most maxReconcileBatch rows, then stores an updatedAt cursor.
- * A short page resets the cursor so the next tick starts again. Upserts are skipped
- * when the pending row is already current.
+ * Run every reconcile pass for one tick and return the next cursors.
+ *
+ * 1. High-water marks over registrations (`updatedAt`) and calendar bookmarks
+ *    (`savedAt`). The cursor only moves forward. A short or empty page keeps it where
+ *    it is, so after catch-up a tick reads only rows written since the last tick.
+ *    While a backlog remains (full page), the newest few rows are also read so a new
+ *    registration or bookmark is scheduled on the next tick, not after the backlog.
+ * 2. Change watermarks over `calendarEvents`, `volunteerOpportunities`, and
+ *    `notificationPreferences` (`updatedAt`). A changed source or preference document
+ *    re-reconciles only its dependents, bounded by one shared budget per tick, with a
+ *    sub-cursor when one document has more dependents than the budget.
+ * 3. A slow repair sweep over registrations and bookmarks, a few rows per tick,
+ *    that wraps to the start. It rolls series bookmarks to their next occurrence and
+ *    repairs anything the watermarks missed.
  */
-export async function reconcileRegistrations(
+export async function reconcile(
   db: NotificationDb,
   control: EffectiveControl,
   now: Date,
-): Promise<{ count: number; cursor: string | null }> {
-  // Index: collection group registrations, updatedAt ASC + __name__ ASC.
-  const start = cursorStart(control.registrationsCursor);
-  const page = await db.query({
-    collection: 'registrations',
-    group: true,
-    orderBy: { field: 'updatedAt', direction: 'asc' },
-    orderBySecondary: { field: '__name__', direction: 'asc' },
-    limit: control.maxReconcileBatch,
-    ...(start ? { startAfter: start } : {}),
+): Promise<{ cursors: Cursors; stats: ReconcileStats }> {
+  const small = smallBatch(control);
+  const batch = control.maxReconcileBatch;
+  const cursors: Cursors = { ...control.cursors };
+  const stats: ReconcileStats = {
+    registrations: 0,
+    savedItems: 0,
+    fresh: 0,
+    sourceChanges: 0,
+    preferenceChanges: 0,
+    repaired: 0,
+    announcementsEnqueued: 0,
+  };
+  const visitRegistration: Visit = (row) => reconcileRegistration(db, row, now);
+  const visitSaved: Visit = (row) => reconcileSavedItem(db, row, now);
+
+  const registrations = await highWater(db, registrationScan, 'updatedAt', cursors.registrationsCursor, batch, small, visitRegistration);
+  cursors.registrationsCursor = registrations.cursor;
+  stats.registrations = registrations.count;
+  stats.fresh += registrations.fresh;
+
+  const saved = await highWater(db, savedCalendarScan, 'savedAt', cursors.savedItemsCursor, batch, small, visitSaved);
+  cursors.savedItemsCursor = saved.cursor;
+  stats.savedItems = saved.count;
+  stats.fresh += saved.fresh;
+
+  const budget: Budget = { remaining: batch };
+  const calendar = await changedSources(db, {
+    cursor: cursors.calendarEventsCursor ?? cursorFrom(now),
+    scan: { collection: 'calendarEvents' },
+    limit: small,
+    budget,
+    dependents: (source, after, limit) =>
+      db.query({
+        collection: 'savedItems',
+        group: true,
+        filters: [
+          { field: 'type', op: '==', value: 'calendar' },
+          { field: 'sourceId', op: '==', value: source.id },
+        ],
+        orderBy: { field: '__name__', direction: 'asc' },
+        limit,
+        ...(after ? { startAfter: after } : {}),
+      }),
+    visit: visitSaved,
   });
-  let count = 0;
-  for (const row of page) {
-    if (!row.path.includes('volunteerOpportunities/')) continue;
-    await reconcileRegistration(db, row, now);
-    count += 1;
-  }
-  return { count, cursor: nextCursor(page, control.maxReconcileBatch, 'updatedAt', true) };
+  cursors.calendarEventsCursor = calendar.cursor;
+
+  const volunteer = await changedSources(db, {
+    cursor: cursors.volunteerOpportunitiesCursor ?? cursorFrom(now),
+    scan: { collection: 'volunteerOpportunities' },
+    limit: small,
+    budget,
+    dependents: (source, after, limit) =>
+      db.query({
+        collection: `${source.path}/registrations`,
+        orderBy: { field: '__name__', direction: 'asc' },
+        limit,
+        ...(after ? { startAfter: idOf(after) } : {}),
+      }),
+    visit: visitRegistration,
+  });
+  cursors.volunteerOpportunitiesCursor = volunteer.cursor;
+  stats.sourceChanges = calendar.count + volunteer.count;
+
+  const preferences = await changedSources(db, {
+    cursor: cursors.preferencesCursor ?? cursorFrom(now),
+    scan: { collection: 'notificationPreferences', group: true },
+    limit: small,
+    budget,
+    dependents: (source, after, limit) => preferenceDependents(db, source, after, limit),
+    visit: (row) => (row.path.includes('/savedItems/') ? visitSaved(row) : visitRegistration(row)),
+  });
+  cursors.preferencesCursor = preferences.cursor;
+  stats.preferenceChanges = preferences.count;
+
+  const repairRegistrations = await repair(db, registrationScan, 'updatedAt', cursors.registrationsRepairCursor, small, visitRegistration);
+  cursors.registrationsRepairCursor = repairRegistrations.cursor;
+  const repairSaved = await repair(db, savedCalendarScan, 'savedAt', cursors.savedItemsRepairCursor, small, visitSaved);
+  cursors.savedItemsRepairCursor = repairSaved.cursor;
+  stats.repaired = repairRegistrations.count + repairSaved.count;
+
+  const announcements = await enqueueAnnouncements(db, control, cursors.announcementEnqueueCursor, now);
+  cursors.announcementEnqueueCursor = announcements.cursor;
+  stats.announcementsEnqueued = announcements.enqueued;
+
+  return { cursors, stats };
 }
 
-async function reconcileRegistration(db: NotificationDb, row: StoredDoc, now: Date): Promise<void> {
+/** Forward-only scan. The cursor never resets; an empty page leaves it in place. */
+async function highWater(
+  db: NotificationDb,
+  scan: QuerySpec,
+  field: string,
+  cursor: Cursor | null,
+  limit: number,
+  freshLimit: number,
+  visit: Visit,
+): Promise<{ cursor: Cursor | null; count: number; fresh: number }> {
+  const page = await db.query(ascending(scan, field, cursor, limit));
+  const seen = new Set<string>();
+  let next = cursor;
+  for (const row of page) {
+    await visit(row);
+    seen.add(row.path);
+    next = cursorAt(row, field) ?? next;
+  }
+  let fresh = 0;
+  if (page.length === limit) {
+    // Backlog: the newest rows are read too, so recent saves do not wait behind history.
+    const newest = await db.query({ ...scan, orderBy: { field, direction: 'desc' }, limit: freshLimit });
+    for (const row of newest) {
+      if (seen.has(row.path)) continue;
+      await visit(row);
+      fresh += 1;
+    }
+  }
+  return { cursor: next, count: page.length, fresh };
+}
+
+/** Slow sweep that wraps to the start after a short page. Only repair cursors reset. */
+async function repair(
+  db: NotificationDb,
+  scan: QuerySpec,
+  field: string,
+  cursor: Cursor | null,
+  limit: number,
+  visit: Visit,
+): Promise<{ cursor: Cursor | null; count: number }> {
+  const page = await db.query(ascending(scan, field, cursor, limit));
+  for (const row of page) await visit(row);
+  const last = page[page.length - 1];
+  if (page.length < limit || !last) return { cursor: null, count: page.length };
+  return { cursor: cursorAt(last, field) ?? null, count: page.length };
+}
+
+type Dependents = (source: StoredDoc, after: string | null, limit: number) => Promise<StoredDoc[]>;
+
+async function drain(
+  source: StoredDoc,
+  after: string | null,
+  budget: Budget,
+  dependents: Dependents,
+  visit: Visit,
+): Promise<{ done: boolean; last: string | null; visited: number }> {
+  let last = after;
+  let visited = 0;
+  while (budget.remaining > 0) {
+    const want = budget.remaining;
+    const rows = await dependents(source, last, want);
+    for (const row of rows) {
+      await visit(row);
+      last = row.path;
+    }
+    visited += rows.length;
+    budget.remaining -= rows.length;
+    if (rows.length < want) return { done: true, last, visited };
+  }
+  return { done: false, last, visited };
+}
+
+/**
+ * Walk documents changed since the cursor and re-reconcile their dependents.
+ * The source cursor advances past a document only after all of its dependents are
+ * visited. Until then `child` holds the last dependent path and the next tick resumes there.
+ */
+async function changedSources(
+  db: NotificationDb,
+  input: {
+    cursor: Cursor;
+    scan: QuerySpec;
+    limit: number;
+    budget: Budget;
+    dependents: Dependents;
+    visit: Visit;
+  },
+): Promise<{ cursor: Cursor; count: number }> {
+  let cursor = input.cursor;
+  let count = 0;
+  if (input.budget.remaining <= 0) return { cursor, count };
+  if (cursor.child) {
+    const source = await db.get(cursor.path);
+    if (source) {
+      const result = await drain(source, cursor.child, input.budget, input.dependents, input.visit);
+      count += result.visited;
+      if (!result.done) return { cursor: { ...cursor, child: result.last }, count };
+    }
+    cursor = { ...cursor, child: null };
+  }
+  if (input.budget.remaining <= 0) return { cursor, count };
+  const page = await db.query(ascending(input.scan, 'updatedAt', cursor, input.limit));
+  for (const source of page) {
+    if (input.budget.remaining <= 0) break;
+    const at = cursorAt(source, 'updatedAt');
+    if (!at) continue;
+    const result = await drain(source, null, input.budget, input.dependents, input.visit);
+    count += result.visited;
+    if (!result.done) return { cursor: { ...at, child: result.last }, count };
+    cursor = at;
+  }
+  return { cursor, count };
+}
+
+/** A member's calendar bookmarks (by id), then their registrations (by path). */
+async function preferenceDependents(
+  db: NotificationDb,
+  source: StoredDoc,
+  after: string | null,
+  limit: number,
+): Promise<StoredDoc[]> {
+  const uid = source.path.split('/')[1] ?? '';
+  if (!uid) return [];
+  const rows: StoredDoc[] = [];
+  if (!after || after.startsWith('users/')) {
+    const saved = await db.query({
+      collection: `users/${uid}/savedItems`,
+      filters: [{ field: 'type', op: '==', value: 'calendar' }],
+      orderBy: { field: '__name__', direction: 'asc' },
+      limit,
+      ...(after ? { startAfter: idOf(after) } : {}),
+    });
+    rows.push(...saved);
+    if (rows.length >= limit) return rows;
+  }
+  const registrationAfter = after && !after.startsWith('users/') ? after : null;
+  const registrations = await db.query({
+    collection: 'registrations',
+    group: true,
+    filters: [{ field: 'uid', op: '==', value: uid }],
+    orderBy: { field: '__name__', direction: 'asc' },
+    limit: limit - rows.length,
+    ...(registrationAfter ? { startAfter: registrationAfter } : {}),
+  });
+  rows.push(...registrations);
+  return rows;
+}
+
+/** Reconcile one volunteer registration. Exported for the change and repair passes. */
+export async function reconcileRegistration(db: NotificationDb, row: StoredDoc, now: Date): Promise<void> {
+  if (!row.path.startsWith('volunteerOpportunities/')) return;
   const parts = row.path.split('/');
   const uid = str(row.data.uid) ?? parts[3] ?? row.id;
   const opportunityId = str(row.data.opportunityId) ?? parts[1] ?? '';
@@ -154,54 +378,25 @@ async function reconcileRegistration(db: NotificationDb, row: StoredDoc, now: Da
     return;
   }
 
-  const previous = await previousStartMs(db, uid, reminderType, opportunityId, null);
   const offsets = allows(prefs, 'volunteerCommitments') ? (prefs.categories.volunteerCommitments.offsets ?? []) : [];
+  let previous: number | null = null;
   if (offsets.length === 0) {
     await cancelReminderOffsets(db, uid, reminderType, opportunityId, null, now);
   } else {
-    await syncOffsets(db, uid, reminderType, 'volunteer', opportunityId, null, offsets, start, title, volunteerHref(opportunityId), now);
+    previous = await syncOffsets(db, uid, reminderType, 'volunteer', opportunityId, null, offsets, start, title, volunteerHref(opportunityId), now);
   }
   if (
     previous != null &&
     Math.abs(previous - start.getTime()) >= START_MOVE_MS &&
     allows(prefs, 'materialScheduleChanges')
   ) {
-    await upsertPending(
-      db,
-      scheduleDraft(uid, 'volunteer', opportunityId, null, start, title, volunteerHref(opportunityId), now),
-      now,
-      { reopenIfStartMoved: true },
-    );
+    await upsertPending(db, scheduleDraft(uid, 'volunteer', opportunityId, null, start, title, volunteerHref(opportunityId), now), now);
   }
 }
 
-export async function reconcileSavedCalendar(
-  db: NotificationDb,
-  control: EffectiveControl,
-  now: Date,
-): Promise<{ count: number; cursor: string | null }> {
-  // Index: collection group savedItems, type ASC + savedAt ASC + __name__ ASC.
-  const start = cursorStart(control.savedItemsCursor);
-  const page = await db.query({
-    collection: 'savedItems',
-    group: true,
-    filters: [{ field: 'type', op: '==', value: 'calendar' }],
-    orderBy: { field: 'savedAt', direction: 'asc' },
-    orderBySecondary: { field: '__name__', direction: 'asc' },
-    limit: control.maxReconcileBatch,
-    ...(start ? { startAfter: start } : {}),
-  });
-  for (const row of page) {
-    if (!row.path.includes('/savedItems/')) continue;
-    await reconcileSavedItem(db, row, now);
-  }
-  return {
-    count: page.length,
-    cursor: nextCursor(page, control.maxReconcileBatch, 'savedAt', true),
-  };
-}
-
-async function reconcileSavedItem(db: NotificationDb, row: StoredDoc, now: Date): Promise<void> {
+/** Reconcile one calendar bookmark. Exported for the change and repair passes. */
+export async function reconcileSavedItem(db: NotificationDb, row: StoredDoc, now: Date): Promise<void> {
+  if (!row.path.includes('/savedItems/') || row.data.type !== 'calendar') return;
   const parts = row.path.split('/');
   const uid = parts[1] ?? '';
   const sourceId = str(row.data.sourceId);
@@ -258,21 +453,37 @@ async function reconcileSavedItem(db: NotificationDb, row: StoredDoc, now: Date)
     await cancelReminderOffsets(db, uid, reminderType, sourceId, occurrenceId, now);
     return;
   }
-  const previous = await previousStartMs(db, uid, reminderType, sourceId, occurrenceId);
   const offsets = allows(prefs, 'savedCalendarEvents') ? (prefs.categories.savedCalendarEvents.offsets ?? []) : [];
   const href = eventHref(sourceId, occurrenceId ?? date);
+  let previous: number | null = null;
   if (offsets.length === 0) {
     await cancelReminderOffsets(db, uid, reminderType, sourceId, occurrenceId, now);
   } else {
-    await syncOffsets(db, uid, reminderType, 'calendar', sourceId, occurrenceId, offsets, start, title, href, now);
+    previous = await syncOffsets(db, uid, reminderType, 'calendar', sourceId, occurrenceId, offsets, start, title, href, now);
   }
-  if (previous != null && Math.abs(previous - start.getTime()) >= START_MOVE_MS && allows(prefs, 'materialScheduleChanges')) {
-    await upsertPending(db, scheduleDraft(uid, 'calendar', sourceId, occurrenceId, start, title, href, now), now, {
-      reopenIfStartMoved: true,
-    });
+  // A series bookmark rolling to its next date is not a schedule change.
+  const sameOccurrence = Boolean(occurrenceId) || (previous != null && sameEasternDate(previous, start));
+  if (
+    previous != null &&
+    sameOccurrence &&
+    Math.abs(previous - start.getTime()) >= START_MOVE_MS &&
+    allows(prefs, 'materialScheduleChanges')
+  ) {
+    await upsertPending(db, scheduleDraft(uid, 'calendar', sourceId, occurrenceId, start, title, href, now), now);
   }
 }
 
+function sameEasternDate(previousMs: number, start: Date): boolean {
+  const day = (instant: Date) =>
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(instant);
+  return day(new Date(previousMs)) === day(start);
+}
+
+/**
+ * Bring the per-offset rows in line with the member's offsets. Returns the start
+ * stored on the first selected offset row before this call, which is how a moved
+ * start is detected without a second round of reads.
+ */
 async function syncOffsets(
   db: NotificationDb,
   uid: string,
@@ -285,8 +496,9 @@ async function syncOffsets(
   title: string,
   href: string | null,
   now: Date,
-): Promise<void> {
+): Promise<number | null> {
   const wanted = new Set(offsets);
+  let previous: number | null = null;
   for (const offset of REMINDER_OFFSETS) {
     const id = reminderWorkDocumentId({ uid, type, sourceId, occurrenceId, offset });
     if (!wanted.has(offset)) {
@@ -298,7 +510,7 @@ async function syncOffsets(
       await cancelOpen(db, id, now);
       continue;
     }
-    await upsertPending(db, {
+    const result = await upsertPending(db, {
       uid,
       type,
       sourceType,
@@ -310,7 +522,9 @@ async function syncOffsets(
       titleHint: title,
       href,
     }, now);
+    previous ??= result.previousStartMs;
   }
+  return previous;
 }
 
 function scheduleDraft(
@@ -347,25 +561,27 @@ export function visiblePinnedAnnouncement(data: Record<string, unknown>, now: Da
 
 /**
  * Enqueue one announcementDispatch document per visible pinned announcement.
- * Pages by publishAt then document id, past `announcementEnqueueCursor`, and
- * filters the publish window in code. A full page keeps the cursor so later
- * ticks reach announcements beyond the first batch. A short page clears it.
+ * Pages by publishAt then document id and filters the publish window in code. A
+ * full page keeps the cursor so later ticks reach announcements beyond the first
+ * batch. A short page clears it: the pinned set is small, and an announcement that
+ * is pinned later or scheduled ahead must still be found. Creation is a transaction
+ * so two ticks cannot both create (and reset) the same dispatch row.
  */
-export async function enqueueAnnouncements(
+async function enqueueAnnouncements(
   db: NotificationDb,
   control: EffectiveControl,
+  cursor: Cursor | null,
   now: Date,
-): Promise<{ enqueued: number; cursor: string | null }> {
+): Promise<{ enqueued: number; cursor: Cursor | null }> {
   // Index: announcements, pinned ASC + publishAt ASC + __name__ ASC.
-  const start = cursorStart(control.announcementEnqueueCursor);
-  const page = await db.query({
-    collection: 'announcements',
-    filters: [{ field: 'pinned', op: '==', value: true }],
-    orderBy: { field: 'publishAt', direction: 'asc' },
-    orderBySecondary: { field: '__name__', direction: 'asc' },
-    limit: control.maxReconcileBatch,
-    ...(start ? { startAfter: start } : {}),
-  });
+  const page = await db.query(
+    ascending(
+      { collection: 'announcements', filters: [{ field: 'pinned', op: '==', value: true }] },
+      'publishAt',
+      cursor,
+      control.maxReconcileBatch,
+    ),
+  );
   let enqueued = 0;
   for (const row of page) {
     const path = `announcementDispatch/${row.id}`;
@@ -378,27 +594,29 @@ export async function enqueueAnnouncements(
       });
       continue;
     }
-    const existing = await db.get(path);
-    if (existing) continue;
     const title = publicTitle(row.data.title);
     const summary = publicTitle(row.data.summary);
     const suppressed = blockedCopy(title, summary);
-    await db.set(path, {
-      announcementId: row.id,
-      title,
-      body: summary || 'A pinned announcement was published.',
-      href: announcementHref(row.id),
-      publishAt: toDate(row.data.publishAt) ?? now,
-      status: suppressed ? 'suppressed' : 'paging',
-      cursor: null,
-      dryRunCursor: null,
-      dryRunStatus: null,
-      leaseOwner: null,
-      leaseExpiresAt: null,
-      claimGeneration: 0,
-      updatedAt: now,
+    const created = await db.runTransaction(async (tx) => {
+      if (await tx.get(path)) return false;
+      tx.set(path, {
+        announcementId: row.id,
+        title,
+        body: summary || 'A pinned announcement was published.',
+        href: announcementHref(row.id),
+        publishAt: toDate(row.data.publishAt) ?? now,
+        status: suppressed ? 'suppressed' : 'paging',
+        cursor: null,
+        leaseOwner: null,
+        leaseExpiresAt: null,
+        claimGeneration: 0,
+        updatedAt: now,
+      });
+      return true;
     });
-    enqueued += 1;
+    if (created) enqueued += 1;
   }
-  return { enqueued, cursor: nextCursor(page, control.maxReconcileBatch, 'publishAt', false) };
+  const last = page[page.length - 1];
+  const next = page.length < control.maxReconcileBatch || !last ? null : cursorAt(last, 'publishAt');
+  return { enqueued, cursor: next };
 }

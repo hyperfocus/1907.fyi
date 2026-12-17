@@ -170,11 +170,11 @@ Cloud Scheduler calls `POST /v1/tick` with an OIDC token for `notifications-sche
 1. Returns immediately when the kill switch is on (`NOTIFICATIONS_KILL_SWITCH` or `notificationOps/control.killSwitch`).
 2. Pages volunteer registrations and saved calendar items. The reconciler writes `reminderWork` with a deterministic id. Clients cannot create those jobs (`allow read, write: if false`).
 3. Fans out visible pinned announcements through `announcementDispatch`. That path does not change announcement `status`.
-4. Claims due work and writes an inbox row. When `pushOptIn` is true and dry run is off, it sends an FCM payload of title, body, and a same-origin href.
+4. Claims due work and writes an inbox row. When `pushOptIn` is true, it sends an FCM payload of title, body, and a same-origin href. A dry run does neither (see below).
 
 Quiet hours use `America/New_York`. A notice inside the window waits until the window ends. It is not dropped. Election-pattern title or body is suppressed and is never written to an inbox.
 
-Dry run (`NOTIFICATIONS_DRY_RUN` or `notificationOps/control.dryRun`) records `notificationDeliveries` as `dry_run`, skips inbox writes, and does not call FCM. Due work is still completed. Production deploys stay in dry run until Scott sets `NOTIFICATIONS_DRY_RUN` to `false`.
+Dry run (`NOTIFICATIONS_DRY_RUN` or `notificationOps/control.dryRun`) runs the same steps against an in-memory copy-on-write overlay of Firestore. It reads live preferences, sources, devices, and queue state. It writes only `notificationDryRuns/*`, which holds simulated deliveries, simulated `reminderWork` and `announcementDispatch` changes, and dry-run cursors. It does not reconcile into, claim, finish, or recover leases on live `reminderWork`. It does not touch `announcementDispatch`, `notificationDeliveries`, inbox rows, or the cursors on `notificationOps/control`. FCM is not called. Production deploys stay in dry run until Scott sets `NOTIFICATIONS_DRY_RUN` to `false`. Details are in `services/notifications/README.md`.
 
 Preview and pull-request workflows do not deploy this service and do not send real notifications. The deploy workflow is `workflow_dispatch` plus an optional main-branch push, and Cloud Run deploy runs only when `NOTIFICATIONS_PRODUCTION_DEPLOY` is `true` and the WIF variables are present. A main-branch push also requires `NOTIFICATIONS_DEPLOY_ENABLED=true`.
 

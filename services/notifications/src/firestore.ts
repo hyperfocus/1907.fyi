@@ -2,6 +2,7 @@ import { applicationDefault, getApps, initializeApp } from 'firebase-admin/app';
 import {
   FieldPath,
   getFirestore,
+  Timestamp,
   type DocumentData,
   type Firestore,
   type Query,
@@ -9,6 +10,7 @@ import {
   type UpdateData,
 } from 'firebase-admin/firestore';
 import { OPS_CONTROL_PATH, type NotificationsConfig } from './config.js';
+import { readCursors, type Cursors } from './cursor.js';
 import type { DocData, DocTransaction, NotificationDb, QuerySpec, StoredDoc } from './db.js';
 
 /**
@@ -74,10 +76,19 @@ export function createAdminNotificationDb(config: NotificationsConfig): Notifica
   };
 }
 
+/** Cursors store `{ seconds, nanoseconds }` maps. Turn them back into Timestamps so bounds keep nanosecond precision. */
+function queryValue(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || value instanceof Timestamp || value instanceof Date) return value;
+  const keys = Object.keys(value);
+  const raw = value as { seconds?: unknown; nanoseconds?: unknown };
+  if (keys.length !== 2 || !Number.isInteger(raw.seconds) || !Number.isInteger(raw.nanoseconds)) return value;
+  return new Timestamp(raw.seconds as number, raw.nanoseconds as number);
+}
+
 async function runQuery(fs: Firestore, spec: QuerySpec): Promise<StoredDoc[]> {
   let query: Query = spec.group ? fs.collectionGroup(spec.collection) : fs.collection(spec.collection);
   for (const filter of spec.filters ?? []) {
-    query = query.where(filter.field, filter.op, filter.value);
+    query = query.where(filter.field, filter.op, queryValue(filter.value));
   }
   const orders: Array<{ field: string; direction: 'asc' | 'desc' }> = [];
   if (spec.orderBy) orders.push(spec.orderBy);
@@ -89,7 +100,7 @@ async function runQuery(fs: Firestore, spec: QuerySpec): Promise<StoredDoc[]> {
   if (spec.startAfter !== undefined && spec.startAfter !== null) {
     const raw = Array.isArray(spec.startAfter) ? spec.startAfter : [spec.startAfter];
     const bound = raw.map((value, index) => {
-      if (orders[index]?.field !== '__name__' || typeof value !== 'string' || !spec.group) return value;
+      if (orders[index]?.field !== '__name__' || typeof value !== 'string' || !spec.group) return queryValue(value);
       return fs.doc(value);
     });
     query = query.startAfter(...bound);
@@ -108,32 +119,12 @@ export type EffectiveControl = {
   dryRun: boolean;
   maxDeliveriesPerTick: number;
   maxReconcileBatch: number;
-  /**
-   * `${millis}|${documentPath}` cursor for the registrations collection group.
-   * Replaces numeric `registrationsCursorMs`, which skipped rows that shared a timestamp.
-   */
-  registrationsCursor: string | null;
-  /** `${millis}|${documentPath}` cursor for the savedItems collection group. Replaces `savedItemsCursorMs`. */
-  savedItemsCursor: string | null;
-  /**
-   * `${millis}|${documentId}` cursor for pinned announcement enqueue.
-   * Replaces `announcementWatermarkMs`.
-   */
-  announcementEnqueueCursor: string | null;
+  /** Reconcile positions (`{ seconds, nanoseconds, path, child }`). See `cursor.ts`. */
+  cursors: Cursors;
 };
 
 function bounded(value: unknown, fallback: number): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 500) return fallback;
-  return value;
-}
-
-function cursorString(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const splitAt = value.indexOf('|');
-  if (splitAt <= 0) return null;
-  const ms = Number(value.slice(0, splitAt));
-  const name = value.slice(splitAt + 1);
-  if (!Number.isFinite(ms) || !name) return null;
   return value;
 }
 
@@ -149,9 +140,7 @@ export async function readOpsControl(db: NotificationDb, env: NotificationsConfi
     dryRun: env.dryRun || data.dryRun === true,
     maxDeliveriesPerTick: bounded(data.maxDeliveriesPerTick, env.maxDeliveriesPerTick),
     maxReconcileBatch: bounded(data.maxReconcileBatch, env.maxReconcileBatch),
-    registrationsCursor: cursorString(data.registrationsCursor),
-    savedItemsCursor: cursorString(data.savedItemsCursor),
-    announcementEnqueueCursor: cursorString(data.announcementEnqueueCursor),
+    cursors: readCursors(data),
   };
 }
 

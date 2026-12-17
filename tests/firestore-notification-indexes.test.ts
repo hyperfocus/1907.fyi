@@ -8,12 +8,18 @@ type CompositeIndex = {
   queryScope: string;
   fields: IndexField[];
 };
+type FieldOverride = {
+  collectionGroup: string;
+  fieldPath: string;
+  indexes: Array<{ order?: string; arrayConfig?: string; queryScope: string }>;
+};
 
-function loadIndexes(): CompositeIndex[] {
+function loadIndexFile(): { indexes: CompositeIndex[]; fieldOverrides: FieldOverride[] } {
   const raw = JSON.parse(readFileSync(resolve(process.cwd(), 'firestore.indexes.json'), 'utf8')) as {
     indexes: CompositeIndex[];
+    fieldOverrides?: FieldOverride[];
   };
-  return raw.indexes;
+  return { indexes: raw.indexes, fieldOverrides: raw.fieldOverrides ?? [] };
 }
 
 function hasIndex(
@@ -32,19 +38,43 @@ function hasIndex(
   });
 }
 
-describe('notification processor Firestore indexes', () => {
-  const indexes = loadIndexes();
+function override(overrides: FieldOverride[], collectionGroup: string, fieldPath: string): FieldOverride | undefined {
+  return overrides.find((entry) => entry.collectionGroup === collectionGroup && entry.fieldPath === fieldPath);
+}
 
-  it('covers registration reconcile (updatedAt ASC + __name__ ASC, collection group)', () => {
-    expect(
-      hasIndex(indexes, 'registrations', 'COLLECTION_GROUP', [
-        ['updatedAt', 'ASCENDING'],
-        ['__name__', 'ASCENDING'],
-      ]),
-    ).toBe(true);
+function hasSingleField(
+  overrides: FieldOverride[],
+  collectionGroup: string,
+  fieldPath: string,
+  queryScope: string,
+  order: string,
+): boolean {
+  return Boolean(
+    override(overrides, collectionGroup, fieldPath)?.indexes.some(
+      (index) => index.queryScope === queryScope && index.order === order,
+    ),
+  );
+}
+
+describe('notification processor Firestore indexes', () => {
+  const { indexes, fieldOverrides } = loadIndexFile();
+
+  it('serves the registrations high-water, fresh-row, and repair scans from collection-group single-field indexes', () => {
+    // orderBy(updatedAt).orderBy(__name__) over the collection group, ascending; newest rows descending.
+    expect(hasSingleField(fieldOverrides, 'registrations', 'updatedAt', 'COLLECTION_GROUP', 'ASCENDING')).toBe(true);
+    expect(hasSingleField(fieldOverrides, 'registrations', 'updatedAt', 'COLLECTION_GROUP', 'DESCENDING')).toBe(true);
+    // An override replaces the automatic indexes, so collection scope must stay listed.
+    expect(hasSingleField(fieldOverrides, 'registrations', 'updatedAt', 'COLLECTION', 'ASCENDING')).toBe(true);
+    expect(hasSingleField(fieldOverrides, 'registrations', 'updatedAt', 'COLLECTION', 'DESCENDING')).toBe(true);
   });
 
-  it('covers saved calendar reconcile (type + savedAt ASC + __name__ ASC, collection group)', () => {
+  it('serves the preference-change watermark and per-member registration lookup', () => {
+    expect(hasSingleField(fieldOverrides, 'notificationPreferences', 'updatedAt', 'COLLECTION_GROUP', 'ASCENDING')).toBe(true);
+    expect(hasSingleField(fieldOverrides, 'registrations', 'uid', 'COLLECTION_GROUP', 'ASCENDING')).toBe(true);
+    expect(hasSingleField(fieldOverrides, 'registrations', 'uid', 'COLLECTION', 'ASCENDING')).toBe(true);
+  });
+
+  it('covers saved calendar high-water, fresh-row, and source fan-out queries (collection group)', () => {
     expect(
       hasIndex(indexes, 'savedItems', 'COLLECTION_GROUP', [
         ['type', 'ASCENDING'],
@@ -52,6 +82,24 @@ describe('notification processor Firestore indexes', () => {
         ['__name__', 'ASCENDING'],
       ]),
     ).toBe(true);
+    expect(
+      hasIndex(indexes, 'savedItems', 'COLLECTION_GROUP', [
+        ['type', 'ASCENDING'],
+        ['savedAt', 'DESCENDING'],
+      ]),
+    ).toBe(true);
+    expect(
+      hasIndex(indexes, 'savedItems', 'COLLECTION_GROUP', [
+        ['type', 'ASCENDING'],
+        ['sourceId', 'ASCENDING'],
+      ]),
+    ).toBe(true);
+  });
+
+  it('leaves automatic single-field updatedAt indexes on calendarEvents and volunteerOpportunities', () => {
+    // The source-change watermarks order these collections by updatedAt with collection scope.
+    expect(override(fieldOverrides, 'calendarEvents', 'updatedAt')).toBeUndefined();
+    expect(override(fieldOverrides, 'volunteerOpportunities', 'updatedAt')).toBeUndefined();
   });
 
   it('covers due reminder work and lease recovery', () => {
@@ -69,7 +117,7 @@ describe('notification processor Firestore indexes', () => {
     ).toBe(true);
   });
 
-  it('covers pinned announcement enqueue and dispatch paging / lease recovery', () => {
+  it('covers pinned announcement enqueue and dispatch lease recovery', () => {
     expect(
       hasIndex(indexes, 'announcements', 'COLLECTION', [
         ['pinned', 'ASCENDING'],
@@ -77,18 +125,21 @@ describe('notification processor Firestore indexes', () => {
         ['__name__', 'ASCENDING'],
       ]),
     ).toBe(true);
-    expect(
-      hasIndex(indexes, 'announcementDispatch', 'COLLECTION', [
-        ['status', 'ASCENDING'],
-        ['__name__', 'ASCENDING'],
-      ]),
-    ).toBe(true);
+    // status == paging ordered by __name__ uses the automatic single-field index on status.
+    expect(override(fieldOverrides, 'announcementDispatch', 'status')).toBeUndefined();
     expect(
       hasIndex(indexes, 'announcementDispatch', 'COLLECTION', [
         ['status', 'ASCENDING'],
         ['leaseExpiresAt', 'ASCENDING'],
       ]),
     ).toBe(true);
+  });
+
+  it('has no composite that is one field plus __name__ (Firestore rejects those as single-field indexes)', () => {
+    const singleField = indexes.filter(
+      (index) => index.fields.filter((field) => field.fieldPath !== '__name__').length < 2,
+    );
+    expect(singleField).toEqual([]);
   });
 
   it('preserves existing application indexes for member-facing savedItems DESC', () => {

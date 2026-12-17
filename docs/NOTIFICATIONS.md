@@ -38,10 +38,10 @@ Firebase Cloud Messaging --> the member's existing service worker
 
 1. Read `notificationOps/control`. If the kill switch is on, return before lease recovery, reconcile, or delivery.
 2. Return expired `reminderWork` leases to `pending`.
-3. Page volunteer `registrations` (collection group) and calendar `savedItems` (collection group, `type == calendar`) with cursors stored on the control document.
-4. Create or refresh `reminderWork` from those rows. Skip the write when the pending row is already current.
-5. Ensure each visible pinned announcement has one `announcementDispatch/{id}` row. Each tick pages at most one announcement and at most one batch of users.
-6. Claim due `pending` work and deliver an inbox row plus, when `pushOptIn` is set, an FCM notification. The FCM payload is title, body, and a same-origin `href` only.
+3. Reconcile with the cursors stored on the control document (see [Reconcile cursors](#reconcile-cursors)): rows past the high-water marks on volunteer `registrations` and calendar `savedItems`, dependents of changed `calendarEvents`, `volunteerOpportunities`, and `notificationPreferences`, and a few rows of the repair sweep.
+4. Create or refresh `reminderWork` from those rows in transactions. Skip the write when the pending row is already current, and never overwrite a row another worker holds a live lease on.
+5. Ensure each visible pinned announcement has one `announcementDispatch/{id}` row (created in a transaction). Each tick pages at most one announcement and at most one batch of users.
+6. Claim due `pending` work, recheck the source and the current start, and deliver an inbox row plus, when `pushOptIn` is set, an FCM notification. The FCM payload is title, body, and a same-origin `href` only.
 
 ## Data model
 
@@ -55,7 +55,7 @@ Browser security rules are in `firestore.rules`. The Cloud Run service uses the 
 | `reminderWork/{id}` | **All client read/write denied.** | Delivery jobs. |
 | `notificationDeliveries/{id}` | **All client read/write denied.** | Live per-channel attempt log (`inbox` or `push`: `sent`, `failed`, `suppressed`, `claimed`). |
 | `notificationDryRuns/{id}` | **All client read/write denied.** | Simulation-only rows from dry-run ticks. Never blocks a later live send. |
-| `notificationOps/control` | **All client read/write denied.** | Kill switch, dry run, batch caps, reconcile cursors (`${millis}\|${path}`). |
+| `notificationOps/control` | **All client read/write denied.** | Kill switch, dry run, batch caps, reconcile cursors (`{ seconds, nanoseconds, path, child }` maps). |
 | `announcementDispatch/{announcementId}` | **All client read/write denied.** | Pinned-announcement fan-out cursor, dry-run cursor, and short-lived claim lease. |
 
 `reminderWork` document id (deterministic, from `reminderWorkDocumentId`):
@@ -76,13 +76,42 @@ Clients cannot create jobs. `match /reminderWork/{workId}` is `allow read, write
 
 The Cloud Run reconciler creates jobs:
 
-- **Volunteer commitments.** Each tick reads up to `maxReconcileBatch` registration documents ordered by `updatedAt`. A confirmed registration on an `open` or `filled` opportunity with a known future start becomes one pending row per enabled offset. Cancelled registrations, demonstrations, drafts, and past starts cancel open reminder rows. A cancelled opportunity can enqueue one `volunteer_cancellation` row when that category is enabled.
-- **Saved calendar events.** The same tick reads up to `maxReconcileBatch` `savedItems` with `type == calendar`, ordered by `savedAt`. Published future events become `event_reminder` rows. Cancellations and material start moves (one minute or more) follow the member's category switches.
+- **Volunteer commitments.** Each tick reads up to `maxReconcileBatch` registration documents past the `updatedAt` high-water mark. A confirmed registration on an `open` or `filled` opportunity with a known future start becomes one pending row per enabled offset. Cancelled registrations, demonstrations, drafts, and past starts cancel open reminder rows. A cancelled opportunity can enqueue one `volunteer_cancellation` row for a member who is still confirmed, when that category is enabled.
+- **Saved calendar events.** The same tick reads up to `maxReconcileBatch` `savedItems` with `type == calendar` past the `savedAt` high-water mark. Published future events become `event_reminder` rows. Cancellations and material start moves (one minute or more) follow the member's category switches. A series bookmark moving on to its next date is not a schedule change.
+- **Source and preference changes.** An edit to a calendar event or volunteer opportunity, or to a member's preferences, re-reconciles only the bookmarks and registrations that depend on it, on the next tick.
 - **Pinned announcements.** Reconcile writes `announcementDispatch/{id}` once, when the announcement is pinned, `published`, and inside its visibility window. Fan-out then reads users in document-id order. Members inside quiet hours get one `important_announcement` `reminderWork` row due at the end of quiet hours. Everyone else is delivered on that pass. The dispatch row is marked `done` when the page is short, and it is not walked again.
 - **Preferences.** Missing preferences mean the defaults (master on, push off, quiet hours off, timed categories on). `masterEnabled: false` or a disabled category cancels open work for that category instead of enqueueing it.
 - **Election filter.** Title, body, and source text that match the site's election-content check are suppressed. The processor does not write an inbox row and does not call FCM for that item. This is the permanent election editorial policy. It does not publish candidate, campaign, nomination, schedule, open-position, or result material.
 
-A short page resets the cursor so the next tick starts again. Upserts do not rewrite a pending row whose due time, title hint, and href are unchanged.
+Upserts do not rewrite a pending row whose due time, title hint, and href are unchanged.
+
+### Reconcile cursors
+
+Cursors live on `notificationOps/control` (dry runs keep their own copy in `notificationDryRuns/control`). Each one is a map:
+
+```text
+{ seconds, nanoseconds, path, child }
+```
+
+`seconds` and `nanoseconds` are the raw Firestore timestamp of the last row read. They are never rounded through milliseconds, so two rows that differ below a millisecond are neither revisited nor skipped at a page boundary. `path` is the full document path, which breaks ties between rows with the same timestamp. `child` is the last dependent path while one changed document fans out over more than one tick. Pre-release `${millis}|${path}` strings are still read, as a lower bound.
+
+| Field | Scan | Resets? |
+| --- | --- | --- |
+| `registrationsCursor` | `registrations` (collection group) by `updatedAt`, path | Never. A short or empty page leaves it in place. |
+| `savedItemsCursor` | `savedItems` (collection group, `type == calendar`) by `savedAt`, path | Never. |
+| `calendarEventsCursor` | `calendarEvents` by `updatedAt`, id; `child` pages that event's bookmarks | Never. Starts at the first tick's time. |
+| `volunteerOpportunitiesCursor` | `volunteerOpportunities` by `updatedAt`, id; `child` pages that opportunity's registrations | Never. Starts at the first tick's time. |
+| `preferencesCursor` | `notificationPreferences` (collection group) by `updatedAt`, path; `child` pages that member's bookmarks, then registrations | Never. Starts at the first tick's time. |
+| `registrationsRepairCursor`, `savedItemsRepairCursor` | Same order as the high-water scans | Yes. A short page wraps to the start. |
+| `announcementEnqueueCursor` | Pinned `announcements` by `publishAt`, id | Yes. The pinned set is small, and an announcement pinned later or scheduled ahead must still be found. |
+
+Per tick, with `maxReconcileBatch` = B (default 40) and a small batch S = ceil(B / 8) (default 5):
+
+- **High-water marks.** Up to B rows per collection group. After catch-up, a tick reads only rows written since the last tick. While a backlog remains (a full page), the newest S rows are read too, so a registration or bookmark saved during catch-up is scheduled on the next tick rather than after the backlog.
+- **Change watermarks.** Up to S changed documents per source, and at most B dependent rows in total across calendar events, volunteer opportunities, and preferences. A member registering bumps the opportunity's `updatedAt`, so that opportunity's registrations are rechecked once.
+- **Repair sweep.** S registrations and S bookmarks. It rolls series bookmarks on to their next occurrence and repairs anything the watermarks missed (for example, a write whose server timestamp became visible after a later one).
+
+`firestore.rules` requires `request.time` for `updatedAt` on registrations, opportunities, and preferences, and for `savedAt` on bookmarks. The calendar editor writes `serverTimestamp()` for `calendarEvents.updatedAt`, but rules only require a timestamp there, so an out-of-order edit made outside the site is picked up by the repair sweep rather than the watermark.
 
 ## Quiet hours
 
@@ -160,13 +189,12 @@ Either source turns dry run on. They also combine with OR.
 - Environment `NOTIFICATIONS_DRY_RUN=true`
 - `notificationOps/control` field `dryRun: true`
 
-Dry run still reconciles so work is discovered. It does **not** consume live delivery state:
+Dry run runs the same pipeline against an in-memory copy-on-write overlay. It reads live preferences, sources, devices, and queue state. It does **not** create, modify, or delete any live operational records:
 
-- Simulation rows go only to `notificationDryRuns/{id}`.
-- Due `reminderWork` is claimed for the simulation, then released back to `pending` with the same `dueAt` (not marked `done`).
-- Announcement fan-out records progress on `dryRunCursor` / `dryRunStatus` and leaves the live dispatch `cursor` alone.
-- Live delivery treats only `sent` and `suppressed` on `notificationDeliveries` as duplicates. Dry-run rows never suppress a later real send.
-- Inbox rows are not written. FCM is not called.
+- Writes only `notificationDryRuns/*` (simulated deliveries, simulated `reminderWork` / `announcementDispatch` changes, and dry-run cursors).
+- Does not touch live `reminderWork`, `announcementDispatch`, `notificationDeliveries`, inbox rows, or `notificationOps/control` cursors.
+- FCM is never called (the dry path never receives a real FCM adapter).
+- Live delivery after dry run is unaffected; dry-run rows never suppress a later real send.
 
 Dry run is not the kill switch. Use the kill switch to stop processing. Use dry run to exercise the pipeline without member-visible delivery. The emergency kill switch and default dry-run deploy stay in place.
 
@@ -185,32 +213,56 @@ Planning estimate for a 30-day month. Recheck the Cloud Billing report after the
 - FCM HTTP v1 standard messages: no per-message fee
 - Artifact Registry: $0.10 / GB-month after 0.5 GB
 
-Assumptions that keep the estimate near $5:
+Assumptions:
 
-- Scheduler every 5 minutes (8,640 ticks)
-- Both collection groups stay at or above one page (40 documents), so each tick reads 40 registrations and 40 saved calendar items
-- About 12 document reads per reconciled row (the row, preferences, the source record, and existing `reminderWork` lookups). Unchanged pending rows are not rewritten
-- A few extra reads per tick for the control document, due-work query, lease query, and pinned announcements
-- Average tick about 5 seconds at 1 vCPU and 512Mi, then the instance scales to zero
-- Delivery writes: a few hundred to a few thousand per month (inbox, delivery log, job status). A pinned announcement adds about two reads per user once, not every tick
+- Scheduler every 5 minutes (8,640 ticks a month, 288 a day)
+- About one volunteer registration and two calendar bookmarks per member: 200 registrations and 400 bookmarks at 200 users, 2,000 and 4,000 at 2,000 users
+- About 10 document reads per reconciled row: the row, preferences, the source record, and the seven per-offset `reminderWork` rows. Unchanged rows are not rewritten and do not open a transaction
+- A Firestore query that returns nothing still bills one read
+- Default batch caps (B = 40, S = 5)
 
-At that rate the worker reads on the order of **8.4 million documents per month**. After the daily free reads (about 1.5 million per month) the billable remainder is about **6.9 million reads, about $4.13**. Cursor writes and delivery writes stay inside the daily free write tier at these volumes. Cloud Run, Scheduler, and FCM stay at **$0** inside the free allotments. Ten kept container images are about **$0.15**.
+**Steady state, every tick, regardless of headcount** (after the one-time catch-up below):
+
+| Read | Per tick |
+| --- | --- |
+| Control document, lease-recovery query, due-work query | 3 |
+| Empty high-water queries (registrations, bookmarks) | 2 |
+| Empty change queries (calendar events, opportunities, preferences) | 3 |
+| Pinned announcements and their dispatch rows (about 3 pinned) | ~6 |
+| Dispatch lease-recovery and paging queries | 2 |
+| Repair sweep: 5 registrations + 5 bookmarks, about 10 reads each | ~100 |
+| **Total** | **~116** |
+
+That is about **33,000 reads a day (1.0 million a month)**, inside the 50,000-a-day free tier. The old design re-read 40 registrations and 40 bookmarks of history on every tick (about 970 reads a tick, 8.4 million a month, about $4.13).
+
+**Event-driven reads, per month:**
+
+| Source | 200 users | 2,000 users |
+| --- | --- | --- |
+| New or changed registrations, bookmarks, and preferences (10 reads each) | ~600 changes, 6,000 | ~6,000 changes, 60,000 |
+| Registrations recheck the opportunity's other registrations (~10 × 10 reads) | ~150, 15,000 | ~1,500, 150,000 |
+| Calendar event edits (~40 a month) recheck that event's bookmarks | ~10 bookmarks each, 4,000 | ~100 bookmarks each, 40,000 |
+| Delivered notices (~10 reads each) | ~1,500, 15,000 | ~15,000, 150,000 |
+| Pinned-announcement fan-out (~4 reads per member, 4 a month) | 3,200 | 32,000 |
+| **Total event-driven** | **~43,000** | **~430,000** |
 
 | | 200 users | 2,000 users |
 | --- | --- | --- |
-| Firestore reads | ~$4.13 after the free tier | ~$4.13 for reconcile. Fan-out adds a few thousand reads per pinned announcement |
-| Firestore writes | Inside the free tier | Inside the free tier at a few thousand deliveries per month |
-| Cloud Run | $0 at ~5 s/tick | $0 (tick rate does not grow with headcount) |
+| Firestore reads | ~1.04 million/month, about 35,000/day: **$0** | ~1.43 million/month, about 48,000/day on average: **$0–$0.26** (busy days spill past the daily free tier; $0.26 if every event-driven read were billable) |
+| Firestore writes | Cursor writes (about 288/day) plus ~9,000 delivery writes a month: inside the free tier | Cursor writes plus ~90,000 delivery writes a month (about 3,000/day): inside the 20,000/day free tier |
+| Cloud Run | $0 at ~1–2 s/tick (~17,000 vCPU-s of the 180,000 free) | $0 |
 | Cloud Scheduler | $0 | $0 |
 | FCM | $0 | $0 |
 | Artifact Registry | ~$0.15 | ~$0.15 |
-| **Planning total** | **about $4.30 / month** | **about $4.30–$4.60 / month** |
+| **Planning total** | **about $0.15 / month** | **about $0.15–$0.45 / month** |
 
-Once each collection group has at least 40 rows, reconcile **read cost follows the tick rate, not the headcount**. Two thousand users do not cost ten times two hundred users. They are visited less often because the cursor moves 40 rows per tick.
+**One-time catch-up** when the live processor first runs: the high-water scans read every existing row once, 40 rows per collection per tick. At 2,000 users that is about 50 ticks (4 hours) for registrations and 100 ticks (8 hours) for bookmarks, about 60,000 reads in total (about $0.03 if it lands on one day). The newest 5 rows per collection are read on every tick during catch-up, so new saves are not delayed behind history.
+
+**Timeliness:** after catch-up, a new or changed registration, bookmark, event, opportunity, or preference is reconciled on the next tick (within 5 minutes). One changed document with more than 40 dependents takes one extra tick per 40. The repair sweep covers every row in about 40 ticks (3.3 hours) for 200 registrations, 80 ticks (6.7 hours) for 400 bookmarks, 33 hours for 2,000 registrations, and 67 hours for 4,000 bookmarks. That sweep is what moves a series bookmark on to its next occurrence, so a `1w` reminder for the following week's date can be late at 2,000 users; `1d` and shorter offsets are not affected.
 
 Two ways to leave the $5 target:
 
-- A 1-minute schedule multiplies reconcile reads by about five (on the order of $20 in reads).
+- A 1-minute schedule multiplies the steady-state reads by five (about 5 million a month, about $2.10 in reads after the free tier) and shortens the repair cycle by the same factor. Redo this estimate before changing the schedule.
 - Ticks that run the full 60 seconds: about 518,000 vCPU-seconds per month. After the free allotment that is roughly $8 in CPU before Firestore. Keep the batch caps, and treat a timeout in the logs as a budget incident.
 
 Network egress between `us-central1` and `nam5` is inside the United States. At this volume it should stay small. Confirm it on the first billing report rather than treating this paragraph as an invoice.
@@ -309,13 +361,22 @@ The setup script can set the identity variables. It does **not** set the gate va
 
 ## Firestore indexes (production readiness)
 
-`firestore.indexes.json` must stay aligned with processor queries:
+`firestore.indexes.json` must stay aligned with processor queries.
 
-- Collection group `registrations`: `updatedAt` ASC, `__name__` ASC
-- Collection group `savedItems`: `type` ASC, `savedAt` ASC, `__name__` ASC (plus the existing member-facing `savedAt` DESC index)
+Single-field collection-group indexes (`fieldOverrides`). Collection-group single-field indexes are not automatic, and an override replaces the automatic collection-scope indexes for that field, so each override lists both scopes:
+
+- `registrations.updatedAt`: ASC and DESC, collection and collection group. Serves the high-water scan, the repair sweep (`orderBy(updatedAt).orderBy(__name__)`), and the newest-rows read during catch-up.
+- `registrations.uid`: ASC, collection and collection group. Serves a member's registrations after a preference change.
+- `notificationPreferences.updatedAt`: ASC and DESC collection, ASC collection group. Serves the preference watermark.
+
+Composite indexes:
+
+- Collection group `savedItems`: `type` ASC, `savedAt` ASC, `__name__` ASC (high-water scan and repair sweep); `type` ASC, `savedAt` DESC (newest rows during catch-up, and the member-facing list); `type` ASC, `sourceId` ASC (bookmarks of one changed event)
 - `reminderWork`: `status` + `dueAt`; `status` + `leaseExpiresAt`
 - `announcements`: `pinned` + `publishAt` + `__name__`
-- `announcementDispatch`: `status` + `__name__`; `status` + `leaseExpiresAt`
+- `announcementDispatch`: `status` + `leaseExpiresAt`
+
+Served by automatic single-field indexes, with no entry in the file: `calendarEvents.updatedAt` and `volunteerOpportunities.updatedAt` (change watermarks), `volunteerOpportunities/{id}/registrations` and `users/{uid}/savedItems` by document id, and `announcementDispatch` `status == paging` ordered by document id. A composite made of one field plus `__name__` is rejected as unnecessary, so those are not listed as composites.
 
 Unit coverage lives in `tests/firestore-notification-indexes.test.ts`.
 
@@ -328,7 +389,11 @@ Unavoidable limitations (document, do not “fix” with wider scope):
 - At-least-once delivery under lease expiry: a worker that dies after FCM accept but before writing `sent` can retry; clients may see a duplicate system notification with the same tag.
 - Quiet-hour deferrals and retry backoff on `reminderWork.dueAt` / `attemptCount` are preserved across reconcile refreshes of an unchanged schedule; a real schedule or offset change replaces the pending row.
 - Shared-device isolation rotates and revokes the browser FCM token and deletes the prior account’s device doc when online. Offline logout records a pending detach and revokes the token when possible; a previous account cannot keep receiving after revoke, but the old Firestore device row may linger until that uid signs in again or an admin cleans it up.
-- Announcement fan-out and per-device push use transactional claims with expiring leases so overlapping scheduler ticks cannot independently send the same channel. Successfully `sent` channels are not overwritten.
+- Announcement fan-out and per-device push use transactional claims with expiring leases so overlapping scheduler ticks cannot independently send the same channel. Successfully `sent` channels are not overwritten. Each tick uses its own lease owner (`{revision}-{pid}/{random}`), because one Cloud Run process serves several requests at once.
+- A push result is recorded only while the worker still holds the claim it sent under: same lease owner and same attempt number. If the lease expired and another worker reclaimed the row, the late result is dropped and the second worker's outcome stands.
+- Reconcile writes to `reminderWork` (create, refresh, cancel) and `announcementDispatch` creation are transactions. A row another worker holds a live lease on is never overwritten; once the lease expires, the next tick returns it to `pending` and reconcile can update it.
+- Reminder and schedule-change delivery keys include the occurrence's start minute (`{workId}_{yyyyMMddTHHmm}Z`). A reminder already sent for one start does not block the reminder for a later, different start. Cancellation and announcement keys stay one per source.
+- Immediately before sending, delivery rereads the source. A volunteer notice of any kind, including a cancellation, goes only to a member whose registration is still `confirmed`. A reminder whose current start puts its offset in the future is put back to `pending` at the correct time instead of being sent early.
 
 ## Preview isolation
 

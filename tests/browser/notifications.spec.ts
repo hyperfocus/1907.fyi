@@ -215,4 +215,94 @@ test.describe('Notifications center and preferences', () => {
       timeout: 15_000,
     });
   });
+
+  test('direct account switch clears previous inbox UI immediately', async ({ page }) => {
+    await signInAs(page, 'notify-switch-a@example.com', 'Notify Switch A');
+    const credA = await emulatorSignIn('notify-switch-a@example.com', 'Notify Switch A');
+    await seedInbox(credA.user.uid, 'switch-a1', {
+      type: 'important_announcement',
+      category: 'importantAnnouncements',
+      title: 'Account A only notice',
+      body: 'Should disappear on switch.',
+      href: '/updates/',
+      sourceType: 'announcement',
+      sourceId: 'ann-a',
+      occurrenceId: null,
+      deliveryKey: 'switch-a1',
+    });
+    await page.goto('/account/notifications/');
+    await expect(page.locator('[data-notification-list] li')).toContainText('Account A only notice', {
+      timeout: 15_000,
+    });
+
+    await page.evaluate(async () => {
+      const api = window.__1907TestAuth;
+      if (!api) throw new Error('__1907TestAuth missing');
+      await api.signOutCurrentUser();
+      await api.signInWithEmulatorGoogle('notify-switch-b@example.com', 'Notify Switch B');
+    });
+
+    await expect(page.locator('[data-notification-list] li')).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.locator('[data-notification-empty]')).toBeVisible();
+    await expect(page.locator('#main')).not.toContainText('Account A only notice');
+  });
+
+  test('offline logout completes without waiting for push cleanup network', async ({ page, context }) => {
+    await signInAs(page, 'notify-offline@example.com', 'Notify Offline');
+    await page.goto('/account/');
+    await expect(page.locator('#main [data-account-signed-in]')).toBeVisible();
+
+    await context.setOffline(true);
+    const started = Date.now();
+    await page.evaluate(async () => {
+      const api = window.__1907TestAuth;
+      if (!api) throw new Error('__1907TestAuth missing');
+      await api.signOutCurrentUser();
+    });
+    const elapsed = Date.now() - started;
+    await expect(page.locator('#main [data-account-signed-out]')).toBeVisible({ timeout: 10_000 });
+    // Offline logout must not hang on Firestore/FCM cleanup.
+    expect(elapsed).toBeLessThan(5_000);
+    await context.setOffline(false);
+  });
+
+  test('delayed mark-read after account switch does not paint previous account state', async ({ page }) => {
+    await signInAs(page, 'notify-delay-a@example.com', 'Notify Delay A');
+    const credA = await emulatorSignIn('notify-delay-a@example.com', 'Notify Delay A');
+    await seedInbox(credA.user.uid, 'delay-a1', {
+      type: 'important_announcement',
+      category: 'importantAnnouncements',
+      title: 'Delayed mutation item',
+      body: 'Should not reappear for B.',
+      href: '/updates/',
+      sourceType: 'announcement',
+      sourceId: 'ann-delay',
+      occurrenceId: null,
+      deliveryKey: 'delay-a1',
+    });
+    await page.goto('/account/notifications/');
+    await expect(page.locator('[data-notification-list] li')).toContainText('Delayed mutation item', {
+      timeout: 15_000,
+    });
+
+    await page.route('**/users/*/notifications/**', async (route) => {
+      if (route.request().method() === 'PATCH') {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+      await route.continue();
+    });
+
+    const markRead = page.getByRole('button', { name: 'Mark read' });
+    await markRead.click();
+    await page.evaluate(async () => {
+      const api = window.__1907TestAuth;
+      if (!api) throw new Error('__1907TestAuth missing');
+      await api.signOutCurrentUser();
+      await api.signInWithEmulatorGoogle('notify-delay-b@example.com', 'Notify Delay B');
+    });
+
+    await expect(page.locator('#main')).not.toContainText('Delayed mutation item', { timeout: 15_000 });
+    await expect(page.locator('[data-notification-list] li')).toHaveCount(0);
+  });
 });
+

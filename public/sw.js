@@ -23,6 +23,28 @@ const PRECACHE_URLS = [
   '/icons/icon-maskable-512.png',
 ];
 
+/**
+ * Import Firebase compat scripts synchronously during worker evaluation.
+ * importScripts after install/activate is unreliable for cold-started workers.
+ */
+let firebaseScriptsLoaded = false;
+try {
+  if (typeof importScripts === 'function') {
+    importScripts(
+      'https://www.gstatic.com/firebasejs/12.16.0/firebase-app-compat.js',
+      'https://www.gstatic.com/firebasejs/12.16.0/firebase-messaging-compat.js',
+    );
+    firebaseScriptsLoaded = Boolean(self.firebase);
+  }
+} catch {
+  firebaseScriptsLoaded = false;
+}
+
+let messagingInitialized = false;
+let messagingConfigPromise = null;
+/** Prevents duplicate system notifications when both push and onBackgroundMessage fire. */
+const handledPushIds = new Set();
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
@@ -81,24 +103,26 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(staleWhileRevalidate(request));
 });
 
+/**
+ * Single push display path. Firebase onBackgroundMessage also calls showPushNotification;
+ * handledPushIds dedupes so only one notification is shown per payload.
+ */
 self.addEventListener('push', (event) => {
   event.waitUntil(
-    ensureFirebaseMessagingReady().then(() => {
-      // Compat messaging may already display via onBackgroundMessage.
-      // When the payload arrives as a raw push without that path, show it here.
-      if (!event.data) return undefined;
+    (async () => {
+      await ensureFirebaseMessagingReady();
+      if (!event.data) return;
       let payload;
       try {
         payload = event.data.json();
       } catch {
-        return undefined;
+        return;
       }
-      const data = payload.data || {};
-      if (!data.title && !payload.notification?.title) return undefined;
-      // Prefer the Firebase messaging handler when it is already active.
-      if (messagingInitialized) return undefined;
-      return showPushNotification(payload);
-    }),
+      // When messaging is initialized, onBackgroundMessage owns display for FCM payloads.
+      // Still show here for raw/data-only pushes that did not go through that handler.
+      if (messagingInitialized && payload.from) return;
+      await showPushNotification(payload);
+    })(),
   );
 });
 
@@ -136,9 +160,6 @@ function sanitizeNotificationHref(value) {
   return trimmed;
 }
 
-let messagingInitialized = false;
-let messagingInitPromise = null;
-
 function isValidFirebaseConfig(config) {
   return Boolean(
     config &&
@@ -167,18 +188,40 @@ async function loadBuildFirebaseConfig() {
 
 async function ensureFirebaseMessagingReady() {
   if (messagingInitialized) return true;
-  if (messagingInitPromise) return messagingInitPromise;
-  messagingInitPromise = (async () => {
+  if (messagingConfigPromise) return messagingConfigPromise;
+  messagingConfigPromise = (async () => {
     const config = await loadBuildFirebaseConfig();
     if (config) initFirebaseMessaging(config);
     return messagingInitialized;
   })().finally(() => {
-    messagingInitPromise = null;
+    messagingConfigPromise = null;
   });
-  return messagingInitPromise;
+  return messagingConfigPromise;
+}
+
+function pushDedupeKey(payload) {
+  const data = payload?.data || {};
+  return (
+    data.deliveryKey ||
+    data.messageId ||
+    payload?.messageId ||
+    payload?.fcmMessageId ||
+    `${data.title || ''}|${data.body || ''}|${data.href || ''}`
+  );
 }
 
 function showPushNotification(payload) {
+  const key = pushDedupeKey(payload);
+  if (key && handledPushIds.has(key)) return Promise.resolve();
+  if (key) {
+    handledPushIds.add(key);
+    // Bound memory for long-lived workers.
+    if (handledPushIds.size > 200) {
+      const first = handledPushIds.values().next().value;
+      handledPushIds.delete(first);
+    }
+  }
+
   const data = payload.data || {};
   const title = data.title || payload.notification?.title || '1907.fyi';
   const body = data.body || payload.notification?.body || '';
@@ -196,19 +239,14 @@ function showPushNotification(payload) {
 function initFirebaseMessaging(config) {
   if (messagingInitialized) return;
   if (!isValidFirebaseConfig(config)) return;
-  if (typeof importScripts !== 'function') return;
+  if (!firebaseScriptsLoaded || !self.firebase) return;
   try {
-    importScripts(
-      'https://www.gstatic.com/firebasejs/12.16.0/firebase-app-compat.js',
-      'https://www.gstatic.com/firebasejs/12.16.0/firebase-messaging-compat.js',
-    );
-    if (!self.firebase) return;
     if (!self.firebase.apps.length) self.firebase.initializeApp(config);
     const messaging = self.firebase.messaging();
     messaging.onBackgroundMessage((payload) => showPushNotification(payload));
     messagingInitialized = true;
   } catch {
-    // Raw push listener remains as a cold-start fallback.
+    // Push listener remains as the sole display path when messaging init fails.
   }
 }
 
@@ -295,3 +333,22 @@ async function fetchWithTimeout(request, timeoutMs) {
     clearTimeout(timer);
   }
 }
+
+// Expose internals for behavioral unit tests (Node / jsdom harness).
+self.__1907SwTest = {
+  isValidFirebaseConfig,
+  sanitizeNotificationHref,
+  isPrivatePath,
+  pushDedupeKey,
+  showPushNotification,
+  initFirebaseMessaging,
+  get messagingInitialized() {
+    return messagingInitialized;
+  },
+  get firebaseScriptsLoaded() {
+    return firebaseScriptsLoaded;
+  },
+  resetDedupe() {
+    handledPushIds.clear();
+  },
+};
