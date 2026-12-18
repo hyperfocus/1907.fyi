@@ -1,7 +1,18 @@
 name: Verify
 
-# Shared verification for CI and Hosting deploy workflows.
-# Builds dist/ and uploads it so deploy jobs can reuse the same artifact.
+# Reusable verification definition. Callers: ci.yml (pushes to develop and pull requests into
+# branches other than main) and firebase-hosting.yml (pull requests into main, pushes to main,
+# and manual runs on main). Each event calls this workflow once, so no event runs verification twice.
+#
+# Jobs run in parallel:
+#   static   type check, lint, unit tests, notification processor tests, container build without push,
+#            configured and unconfigured production builds, deploy-artifact assertions, link and header checks.
+#            Uploads dist/ as the site-dist artifact that deploy jobs reuse.
+#   rules    Firebase Emulator Suite rules tests.
+#   browser  Playwright browser suite against Auth/Firestore emulators (the long pole).
+#   verify   aggregate. Fails unless every job above succeeded. It keeps the check name "verify / verify"
+#            that existing callers report, so renaming the inner jobs does not rename the required check.
+#
 # Public Firebase web config is passed as workflow_call inputs from repository variables
 # (not secrets). Callers must forward vars.PUBLIC_FIREBASE_*.
 
@@ -44,8 +55,11 @@ on:
         required: false
         default: ''
 
+permissions: {}
+
 jobs:
-  verify:
+  static:
+    name: Static checks and builds
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -66,18 +80,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            services/notifications/package-lock.json
 
       - name: Install dependencies
         run: npm ci
-
-      - name: Set up Java for Firestore emulator
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
 
       - name: Type check
         run: npm run check
@@ -94,25 +102,8 @@ jobs:
         run: npm ci && npm test
 
       - name: Build notification container without pushing
-        # Proves the Dockerfile still builds on every PR. No Artifact Registry auth, no push, no deploy.
+        # Proves the Dockerfile still builds on every verified commit. No Artifact Registry auth, no push, no deploy.
         run: docker build -t "notifications-pr-verify:${GITHUB_SHA}" services/notifications
-
-      - name: Emulator rules tests
-        run: npm run test:rules
-
-      - name: Browser integration tests (Auth/Firestore emulators)
-        # run-browser-tests.mjs forces demo-1907-fyi and ignores repository production vars.
-        run: npm run test:browser
-        env:
-          # Deliberately set production-like values to prove the browser runner overwrites them.
-          PUBLIC_FIREBASE_API_KEY: ${{ inputs.firebase_api_key || 'should-be-overwritten-prod-key' }}
-          PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ inputs.firebase_auth_domain || 'fyi-7fa4a.firebaseapp.com' }}
-          PUBLIC_FIREBASE_PROJECT_ID: ${{ inputs.firebase_project_id || 'fyi-7fa4a' }}
-          PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ inputs.firebase_storage_bucket || 'fyi-7fa4a.appspot.com' }}
-          PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ inputs.firebase_messaging_sender_id || '999' }}
-          PUBLIC_FIREBASE_APP_ID: ${{ inputs.firebase_app_id || '1:999:web:prod' }}
-          PUBLIC_FIREBASE_VAPID_KEY: ${{ inputs.firebase_vapid_key || 'ci-placeholder-vapid-public-key' }}
-          PUBLIC_FIREBASE_USE_EMULATORS: 'false'
 
       - name: Build and assert unconfigured production output
         run: |
@@ -162,3 +153,124 @@ jobs:
           name: site-dist
           path: dist/
           retention-days: 1
+
+  rules:
+    name: Emulator rules tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Set up Java for Firestore emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Firebase emulator binaries
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Emulator rules tests
+        run: npm run test:rules
+
+  browser:
+    name: Browser integration tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      PUBLIC_FIREBASE_API_KEY: ${{ inputs.firebase_api_key }}
+      PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ inputs.firebase_auth_domain }}
+      PUBLIC_FIREBASE_PROJECT_ID: ${{ inputs.firebase_project_id }}
+      PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ inputs.firebase_storage_bucket }}
+      PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ inputs.firebase_messaging_sender_id }}
+      PUBLIC_FIREBASE_APP_ID: ${{ inputs.firebase_app_id }}
+      PUBLIC_FIREBASE_VAPID_KEY: ${{ inputs.firebase_vapid_key }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Set up Java for Firestore emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Playwright Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright system dependencies
+        # Always runs: OS packages are not restored from the browser cache.
+        run: npx playwright install-deps chromium
+
+      - name: Install Playwright Chromium
+        # No-op when the browser cache hit.
+        run: npx playwright install chromium
+
+      - name: Cache Firebase emulator binaries
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Browser integration tests (Auth/Firestore emulators)
+        # run-browser-tests.mjs forces demo-1907-fyi and ignores repository production vars.
+        run: npm run test:browser
+        env:
+          # Deliberately set production-like values to prove the browser runner overwrites them.
+          PUBLIC_FIREBASE_API_KEY: ${{ inputs.firebase_api_key || 'should-be-overwritten-prod-key' }}
+          PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ inputs.firebase_auth_domain || 'fyi-7fa4a.firebaseapp.com' }}
+          PUBLIC_FIREBASE_PROJECT_ID: ${{ inputs.firebase_project_id || 'fyi-7fa4a' }}
+          PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ inputs.firebase_storage_bucket || 'fyi-7fa4a.appspot.com' }}
+          PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ inputs.firebase_messaging_sender_id || '999' }}
+          PUBLIC_FIREBASE_APP_ID: ${{ inputs.firebase_app_id || '1:999:web:prod' }}
+          PUBLIC_FIREBASE_VAPID_KEY: ${{ inputs.firebase_vapid_key || 'ci-placeholder-vapid-public-key' }}
+          PUBLIC_FIREBASE_USE_EMULATORS: 'false'
+
+  verify:
+    # Keeps the check name "verify / verify" for callers. See the header comment.
+    name: verify
+    needs: [static, rules, browser]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    env:
+      STATIC_RESULT: ${{ needs.static.result }}
+      RULES_RESULT: ${{ needs.rules.result }}
+      BROWSER_RESULT: ${{ needs.browser.result }}
+    steps:
+      - name: Require every verification job to pass
+        run: |
+          echo "static=${STATIC_RESULT} rules=${RULES_RESULT} browser=${BROWSER_RESULT}"
+          if [ "${STATIC_RESULT}" = "success" ] && [ "${RULES_RESULT}" = "success" ] && [ "${BROWSER_RESULT}" = "success" ]; then
+            echo "All verification jobs passed."
+          else
+            echo "Verification failed or was cancelled."
+            exit 1
+          fi

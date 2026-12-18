@@ -27,19 +27,26 @@ The production domain is `https://1907.fyi`. The Firebase project ID and Hosting
 
 ### CI (shared verify)
 
-`.github/workflows/verify.yml` is the single verification workflow: typecheck, lint, unit tests, Firebase Emulator Suite rules tests, Playwright browser tests against Auth/Firestore emulators, configured and unconfigured production builds (plus a deploy-artifact assertion that rejects emulator hooks), and `npm run test:links` (including service-worker precache checks and Hosting-equivalent header checks for search and `sw.js`). Callers pass `PUBLIC_FIREBASE_*` repository **variables** as `workflow_call` inputs. Browser tests always force project `demo-1907-fyi` via `scripts/emulator-browser-env.mjs` and ignore production variables so emulator config cannot leak into the Hosting artifact. It uploads `dist/` as the `site-dist` artifact.
+`.github/workflows/verify.yml` is the single reusable verification definition. Its jobs run in parallel:
 
-`.github/workflows/ci.yml` calls that reusable workflow on pull requests and on pushes to `main` and `develop`. It does not deploy.
+- `static`: typecheck, lint, unit tests, notification processor tests, notification container build with no push, configured and unconfigured production builds (plus a deploy-artifact assertion that rejects emulator hooks), and `npm run test:links` (including service-worker precache checks and Hosting-equivalent header checks for search and `sw.js`). It uploads `dist/` as the `site-dist` artifact.
+- `rules`: Firebase Emulator Suite rules tests.
+- `browser`: Playwright browser tests against Auth/Firestore emulators. This is the longest job.
+- `verify` (aggregate): fails unless `static`, `rules`, and `browser` all succeed. It keeps the check name `verify / verify` that callers report, so the inner job names can change without renaming the required check. Callers pass `PUBLIC_FIREBASE_*` repository **variables** as `workflow_call` inputs. Browser tests always force project `demo-1907-fyi` via `scripts/emulator-browser-env.mjs` and ignore production variables so emulator config cannot leak into the Hosting artifact. It uploads `dist/` as the `site-dist` artifact.
+
+`.github/workflows/ci.yml` calls that reusable workflow for pushes to `develop` and for pull requests into branches other than `main` (`pull_request: branches-ignore: [main]`). It does not deploy.
 
 ### Hosting deploy workflow
 
-`.github/workflows/firebase-hosting.yml` calls the same `verify.yml` reusable workflow, then deploys only after verification succeeds.
+`.github/workflows/firebase-hosting.yml` calls the same `verify.yml` once per event, then deploys from that verified artifact. It is the only workflow that verifies pull requests into `main` and pushes to `main`. `ci.yml` does not run for those events, so each event runs verification once.
 
 | Trigger | What runs |
 | --- | --- |
 | Pull request into `main` from `hyperfocus/1907.fyi` | Verify → temporary Hosting preview channel `pr-<number>` → PR comment (Hosting only; never Firestore) |
-| Push to `main` | Verify → production Firestore (`deploy-firestore.yml`) → live Hosting |
-| Manual `workflow_dispatch` on `main` | Verify → production Firestore → live Hosting |
+| Push to `main` | Verify → `firestore-gate` → production Firestore only if the gate requires it (`deploy-firestore.yml`) → live Hosting |
+| Manual `workflow_dispatch` on `main` | Same as push. Set `force_firestore` to deploy Firestore even when the gate finds no change |
+
+`firestore-gate` (`scripts/firestore-deploy-gate.mjs`) compares `HEAD` with the commit of the last successful production Firestore deploy. It is not a comparison with the previous push. Files that trigger a Firestore deploy: `firestore.rules`, `firestore.indexes.json`, `firebase.json`, `.firebaserc`, `package.json`, `package-lock.json`, `scripts/`, and the three workflows that deploy Firestore. If no baseline can be established, the gate deploys Firestore. See [Firestore gate and baseline](#firestore-gate-and-baseline).
 
 Authentication uses [google-github-actions/auth@v3](https://github.com/google-github-actions/auth) with Workload Identity Federation and service-account impersonation (`create_credentials_file` / ADC). The credentials-file path does **not** use a `token_lifetime` input (that input is not supported on auth@v3; access-token lifetime only applies when `token_format: access_token`). Deploys use **firebase-tools@14.12.0**. Channel deploy flags validated for that version: `hosting:channel:deploy <id> --expires --project --non-interactive --json` (site comes from `firebase.json`; there is no `--site` flag on channel deploy). Live Hosting: `firebase deploy --only hosting --project --non-interactive`. Production Firestore (before Hosting): reusable `.github/workflows/deploy-firestore.yml` runs `firebase deploy --only firestore`.
 
@@ -56,13 +63,80 @@ Security controls:
 
 The workflow does not merge pull requests.
 
+### Firestore gate and baseline
+
+Production Firestore deploys are skipped when nothing Firestore-relevant changed. The gate needs a reliable record of what is already live, so it uses the last successful deploy, not the previous push:
+
+1. `deploy-firestore.yml` writes the commit SHA to `${RUNNER_TEMP}/firestore-baseline/deployed-sha.txt` and saves it as an Actions cache (`firestore-deployed-<sha>-<run>-<attempt>`) **only after `firebase deploy --only firestore` succeeds**.
+2. `firestore-gate` restores the most recently created `firestore-deployed-*` cache (`restore-keys`).
+3. It runs `git diff --name-only <baseline> HEAD -- <Firestore paths>`. Any output means Firestore deploys.
+
+Because the diff starts at the last successful deploy, a failed earlier Firestore deploy stays pending. A later editorial-only merge still compares against the older baseline and deploys the failed change.
+
+The gate deploys Firestore whenever it cannot be sure:
+
+- no baseline cache (first run, or the cache was evicted after 7 days without access)
+- the baseline is not a full SHA, is not in the checkout, or is not an ancestor of `HEAD`
+- the diff cannot be computed
+- `force_firestore` is set on a manual Hosting run
+
+Hosting runs after `firestore` succeeds, or after `firestore` is skipped because the gate found no change. Hosting never runs after a failed or cancelled verification, or a failed required Firestore deploy.
+
+Limitations: a Firestore change made outside GitHub Actions (for example, a local `firebase deploy`) does not update the baseline. The next main run then deploys Firestore again. That is safe but unnecessary.
+
 ### Dedicated Firestore rules workflow
 
-Automatic production Firestore deploys run only from `firebase-hosting.yml` (before Hosting) via reusable `.github/workflows/deploy-firestore.yml`. `.github/workflows/firebase-firestore.yml` is `workflow_dispatch` only (manual rules/indexes deploy with emulator tests). It never runs on `push` or pull requests.
+Automatic production Firestore deploys run only from `firebase-hosting.yml` (before Hosting) via reusable `.github/workflows/deploy-firestore.yml`, and only when the gate requires it. `.github/workflows/firebase-firestore.yml` is `workflow_dispatch` only (manual rules/indexes deploy with emulator tests). It never runs on `push` or pull requests. A manual Firestore deploy also records the baseline on success.
+
+The deploy command is `firebase deploy --only firestore` with no `--force`. Indexes that are missing from `firestore.indexes.json` are not deleted automatically. Index deletion stays a manual decision.
+
+### Workflow execution matrix
+
+| Event | Verification | Browser suite | Deploys | Notes |
+| --- | --- | --- | --- | --- |
+| Push to `develop` | `ci.yml` → `verify.yml`, once | once | none | Standalone verification. |
+| Pull request into `main` (same repository) | `firebase-hosting.yml` → `verify.yml`, once | once | Hosting preview channel only | Never Firestore, production Hosting, or notifications. |
+| Pull request into `main` (fork) | `firebase-hosting.yml` → `verify.yml`, once | once | none | Forks get verification only. The preview job is skipped and no deploy credentials are used. |
+| Pull request into another branch | `ci.yml` → `verify.yml`, once | once | none | |
+| Push to `main`, editorial-only change | `firebase-hosting.yml` → `verify.yml`, once | once | production Hosting | Gate skips Firestore. `firebase-notifications.yml` does not start (path filter). |
+| Push to `main`, Firestore change | `firebase-hosting.yml` → `verify.yml`, once | once | Firestore, then production Hosting | Gate requires Firestore because a Firestore-relevant file changed since the last successful deploy. |
+| Push to `main`, notification service change | `verify.yml` once (Hosting), plus notification unit tests in `firebase-notifications.yml` | once (Hosting only) | Cloud Run only when the notification production gates are set | Notification workflow runs its own tests as its deploy gate. |
+| Manual Hosting run on `main` | `verify.yml`, once | once | Firestore only if the gate requires it or `force_firestore` is set; then production Hosting | Recovery path for Hosting. |
+| Manual Firestore run on `main` | `firebase-firestore.yml` runs the rules tests (`run_emulator_tests: true`) | none | Firestore rules and indexes, always | Ignores the gate. Records the baseline on success. |
+| Manual notifications run on `main` | notification unit tests | none | Cloud Run only when the notification gates are set | Unchanged gates. Dry-run defaults are unchanged. |
+| Failed verification | Fails | none | Preview, Firestore, and production are all skipped | Nothing deploys from a failed verification. |
+| Failed Firestore deploy | Passes | once | Production Hosting skipped | Baseline is not advanced. The next main run deploys the same Firestore change again. |
+| Unknown deployment baseline | Passes | once | Firestore deploys, then production Hosting | Conservative default when the cache is missing, evicted, or not in history. |
+
+### Caching
+
+| Cache | Path | Key |
+| --- | --- | --- |
+| npm (root and `services/notifications`) | setup-node npm cache | lockfiles (`package-lock.json`, `services/notifications/package-lock.json`) |
+| Playwright Chromium | `~/.cache/ms-playwright` | `playwright-chromium-<os>-<hash of package-lock.json>` |
+| Firebase emulators | `~/.cache/firebase/emulators` | `firebase-emulators-<os>-<hash of package-lock.json>` |
+| Pinned Firebase CLI | `${RUNNER_TEMP}/firebase-cli` | `firebase-tools-<version>-<os>` |
+| Firestore deploy baseline | `${RUNNER_TEMP}/firestore-baseline` | `firestore-deployed-<sha>-<run>-<attempt>`, restored by prefix |
+
+OS packages for Chromium (`playwright install-deps`) are installed on every run because the browser cache does not include them. A cold cache still works. Each cache is a speed-up, not a dependency.
+
+### Concurrency and recovery
+
+- `ci.yml` and the verify job in `firebase-hosting.yml` use one group per PR number or branch with `cancel-in-progress: true`. Superseded verification is cancelled. Verification only, so cancelling is safe.
+- The preview deploy uses one group per PR with `cancel-in-progress: true`. A newer preview replaces it.
+- Production Hosting (`firebase-hosting-live`), production Firestore (`firebase-firestore-live`), and notifications (`firebase-notifications-live`) all use `cancel-in-progress: false`. A running deploy is never cancelled midway. A queued run in the same group replaces an older pending run, so an older commit cannot deploy after a newer one.
+- Recovery: re-run the failed job, dispatch **Firebase Hosting** on `main` (optionally with `force_firestore`), or dispatch **Firebase Firestore** on `main` for a rules-only deploy. Never add `--force`.
+
+### Remaining duplication (intentional)
+
+- The notification processor's unit tests run in `verify.yml` and again in `firebase-notifications.yml` when notification files change. The notification workflow keeps its own test gate. It is independently authorized and does not depend on the Hosting workflow's result.
+- The browser suite builds its own dist with emulator config. The deploy artifact must not contain emulator hooks, so the two cannot share one build.
+- Each verify job runs `npm ci`. Rules and browser tests need their own dependencies. The npm cache keeps the cost low.
+- The notification container is verified without a push in `verify.yml` and built again for pushing in the deploy job. Passing an image between workflows would need an artifact, which costs more than the build.
 
 ### Notification deploy workflow
 
-`.github/workflows/firebase-notifications.yml` is separate from Hosting. It has no `pull_request` trigger. A pull request preview must not deploy Cloud Run or send real notifications. Cloud Run deploy runs only on `main`, only when `NOTIFICATIONS_PRODUCTION_DEPLOY` is the string `true`, and only when the notifications Workload Identity variables are set. A push to `main` also requires `NOTIFICATIONS_DEPLOY_ENABLED=true`. Scott sets those gates. The procedure is in [NOTIFICATIONS.md](NOTIFICATIONS.md).
+`.github/workflows/firebase-notifications.yml` is separate from Hosting. It has no `pull_request` trigger. Automatic runs on `main` happen only when `services/notifications/**` or the workflow file changes. Editorial and website-only merges do not start it. Manual `workflow_dispatch` always runs. A pull request preview must not deploy Cloud Run or send real notifications. Cloud Run deploy runs only on `main`, only when `NOTIFICATIONS_PRODUCTION_DEPLOY` is the string `true`, and only when the notifications Workload Identity variables are set. A push to `main` also requires `NOTIFICATIONS_DEPLOY_ENABLED=true`. Scott sets those gates. The procedure is in [NOTIFICATIONS.md](NOTIFICATIONS.md).
 
 ### Separate Hosting and Firestore deploy identities (trust boundary)
 

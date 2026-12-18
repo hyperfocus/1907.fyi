@@ -15,10 +15,16 @@ name: Firebase Notifications
 #
 # See docs/NOTIFICATIONS.md. Do not run scripts/setup-notifications-wif.ps1 from CI.
 
+# Automatic runs on main happen only when notification service code, its container, its dependencies,
+# or this workflow change. Editorial and website-only merges do not start this workflow.
+# workflow_dispatch always runs (manual redeploy or dry-run revision).
 on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths:
+      - 'services/notifications/**'
+      - '.github/workflows/firebase-notifications.yml'
 
 # Deny all scopes by default; each job grants the minimum it needs.
 permissions: {}
@@ -51,22 +57,10 @@ jobs:
         working-directory: services/notifications
         run: npm ci && npm test
 
-  # Proves the container builds. Does not authenticate and does not push.
-  image:
-    needs: test
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Build container without pushing
-        run: docker build -t "${IMAGE_REPOSITORY}:${GITHUB_SHA}" services/notifications
-
+  # The separate build-without-push job was removed. The deploy job builds the same image once and pushes it.
+  # verify.yml already proves on every PR and main verification that the container builds.
   deploy:
-    needs: image
+    needs: test
     if: >
       github.event_name != 'pull_request' &&
       github.ref == 'refs/heads/main' &&

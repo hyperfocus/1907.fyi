@@ -339,15 +339,16 @@ The setup script can set the identity variables. It does **not** set the gate va
 
 ## CI
 
-`.github/workflows/verify.yml` (pull requests and `main` via CI / Hosting):
+`.github/workflows/verify.yml` (pull requests and pushes via CI or Hosting, one run per event):
 
 - `npm ci` and `npm test` in `services/notifications`
 - `docker build` of `services/notifications` with **no push**, **no Artifact Registry auth**, and **no deploy**
 
 `.github/workflows/firebase-notifications.yml`:
 
-- Triggers: `workflow_dispatch`, and `push` to `main`. **No `pull_request`.**
-- Always (those triggers): `npm ci` and `npm test` in `services/notifications`, then `docker build` with **no push**.
+- Triggers: `workflow_dispatch`, and `push` to `main` **only when** `services/notifications/**` or `.github/workflows/firebase-notifications.yml` changed. Editorial and website-only merges do not start it. **No `pull_request`.**
+- Always (on those triggers): `npm ci` and `npm test` in `services/notifications`. This is the notification deploy's own gate, so it does not depend on the Hosting workflow.
+- The container is built once, in the deploy job, and pushed only when the deploy conditions below hold. The separate build-only job was removed because the deploy job builds the same image.
 - Push and Cloud Run deploy run only when all of the following are true:
   - the ref is `refs/heads/main`
   - the event is not `pull_request`
@@ -357,7 +358,7 @@ The setup script can set the identity variables. It does **not** set the gate va
 - Deploy uses `google-github-actions/auth@v3` to impersonate the deploy service account, pushes `processor:$GITHUB_SHA`, and deploys the limits in `cloudrun.yaml`.
 - Concurrency group `firebase-notifications-live` with `cancel-in-progress: false`.
 
-**Scott must set `NOTIFICATIONS_PRODUCTION_DEPLOY` to `true` before a deploy can happen.** Until that variable is set, main pushes and manual runs only build and test.
+**Scott must set `NOTIFICATIONS_PRODUCTION_DEPLOY` to `true` before a deploy can happen.** Until that variable is set, main pushes and manual runs only test. Build and push happen only in the deploy job.
 
 ## Firestore indexes (production readiness)
 

@@ -4,9 +4,18 @@ name: Firebase Hosting
 # Authenticates with google-github-actions/auth@v3 (Workload Identity Federation +
 # service-account impersonation). Deploys with firebase-tools@14.12.0.
 # No permanent service-account JSON key.
-# Preview deploys run only for pull requests from this repository into main.
+#
+# Execution per event (see docs/DEPLOYMENT.md, "Workflow execution matrix"):
+#   verify           once, via verify.yml; produces the site-dist artifact
+#   preview          pull requests into main from this repository only; uses that artifact
+#   firestore-gate   main only; decides whether production Firestore must deploy
+#   firestore        main only, and only when the gate requires it (deploy-firestore.yml)
+#   production       main only; after verify succeeds and Firestore succeeded or was intentionally skipped
+#
 # Fork / untrusted PRs never reach the auth or deploy steps.
 # See docs/DEPLOYMENT.md and scripts/setup-firebase-hosting-wif.ps1.
+# The WIF attribute conditions match this file name and these events. Do not rename the file or change the triggers
+# without updating scripts/wif-attribute-condition.mjs and the provider setup.
 
 on:
   pull_request:
@@ -14,6 +23,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      force_firestore:
+        description: Deploy production Firestore even if no Firestore-relevant file changed since the last successful deploy
+        type: boolean
+        default: false
 
 # Deny all scopes by default; each job grants the minimum it needs.
 permissions: {}
@@ -23,12 +37,17 @@ env:
   FIREBASE_HOSTING_SITE: fyi-7fa4a
   # Pinned; validate flags against this version before changing.
   FIREBASE_TOOLS_VERSION: 14.12.0
+
 jobs:
   verify:
     if: >
       (github.event_name == 'pull_request' && github.base_ref == 'main') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    # Superseded verification for the same PR or branch is cancelled. Deploy jobs are separate and never cancelled.
+    concurrency:
+      group: hosting-verify-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
     permissions:
       contents: read
     uses: ./.github/workflows/verify.yml
@@ -50,6 +69,9 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
       vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT != ''
+    concurrency:
+      group: firebase-hosting-preview-${{ github.event.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -65,11 +87,6 @@ jobs:
           name: site-dist
           path: dist
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
         with:
@@ -79,8 +96,24 @@ jobs:
           create_credentials_file: true
           export_environment_variables: true
 
-      - name: Install Firebase CLI
-        run: npm install --global firebase-tools@${{ env.FIREBASE_TOOLS_VERSION }}
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Restore pinned Firebase CLI
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/firebase-cli
+          key: firebase-tools-${{ env.FIREBASE_TOOLS_VERSION }}-${{ runner.os }}
+
+      - name: Install pinned Firebase CLI
+        run: |
+          set -euo pipefail
+          if [ ! -x "${RUNNER_TEMP}/firebase-cli/node_modules/.bin/firebase" ]; then
+            npm install --prefix "${RUNNER_TEMP}/firebase-cli" --no-audit --no-fund "firebase-tools@${FIREBASE_TOOLS_VERSION}"
+          fi
+          echo "${RUNNER_TEMP}/firebase-cli/node_modules/.bin" >> "${GITHUB_PATH}"
 
       - name: Deploy preview channel
         id: deploy
@@ -148,15 +181,50 @@ jobs:
               });
             }
 
+  # Decides whether production Firestore must deploy. Compares HEAD with the commit of the last
+  # successful production Firestore deploy (cache written by deploy-firestore.yml), not with the previous push.
+  # Any uncertainty (no baseline, cache evicted, diff failure) requires a deploy.
+  firestore-gate:
+    name: Firestore change gate
+    needs: verify
+    if: >
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      vars.GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER != '' &&
+      vars.FIREBASE_FIRESTORE_DEPLOY_SERVICE_ACCOUNT != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      firestore_required: ${{ steps.decide.outputs.firestore_required }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          # Full history so the baseline commit is present for the diff.
+          fetch-depth: 0
+
+      - name: Restore last successful Firestore deploy baseline
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/firestore-baseline
+          # The exact key never exists. restore-keys returns the most recently created baseline.
+          key: firestore-deployed-none-${{ github.run_id }}
+          restore-keys: |
+            firestore-deployed-
+
+      - name: Decide whether Firestore must deploy
+        id: decide
+        env:
+          FORCE_FIRESTORE: ${{ inputs.force_firestore == true && 'true' || 'false' }}
+          FIRESTORE_BASELINE_FILE: ${{ runner.temp }}/firestore-baseline/deployed-sha.txt
+        run: node scripts/firestore-deploy-gate.mjs
+
   # Production Firestore before Hosting. Uses the Firestore-only identity — never the
   # Hosting preview service account. Shared path: deploy-firestore.yml
   firestore:
-    needs: verify
-    if: >
-      vars.GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER != '' &&
-      vars.FIREBASE_FIRESTORE_DEPLOY_SERVICE_ACCOUNT != '' &&
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: [verify, firestore-gate]
+    if: needs.firestore-gate.result == 'success' && needs.firestore-gate.outputs.firestore_required == 'true'
     permissions:
       contents: read
       id-token: write
@@ -169,8 +237,16 @@ jobs:
       run_emulator_tests: false
 
   production:
-    needs: [verify, firestore]
+    needs: [verify, firestore-gate, firestore]
+    # Runs only after verify succeeded and Firestore either succeeded or was intentionally skipped because the gate
+    # found no Firestore-relevant change. A failed or cancelled Firestore deploy blocks Hosting. `always()` is needed
+    # so a skipped Firestore job does not skip this job. The explicit result checks keep it from running on failure.
     if: >
+      always() &&
+      needs.verify.result == 'success' &&
+      needs.firestore-gate.result == 'success' &&
+      (needs.firestore.result == 'success' ||
+        (needs.firestore.result == 'skipped' && needs.firestore-gate.outputs.firestore_required == 'false')) &&
       vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
       vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT != '' &&
       vars.GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER != '' &&
@@ -178,6 +254,8 @@ jobs:
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
+    # Live deploys queue and are never cancelled midway. A newer queued run replaces an older pending one,
+    # so an older commit cannot deploy after a newer one.
     concurrency:
       group: firebase-hosting-live
       cancel-in-progress: false
@@ -194,11 +272,6 @@ jobs:
           name: site-dist
           path: dist
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
         with:
@@ -208,8 +281,24 @@ jobs:
           create_credentials_file: true
           export_environment_variables: true
 
-      - name: Install Firebase CLI
-        run: npm install --global firebase-tools@${{ env.FIREBASE_TOOLS_VERSION }}
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Restore pinned Firebase CLI
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/firebase-cli
+          key: firebase-tools-${{ env.FIREBASE_TOOLS_VERSION }}-${{ runner.os }}
+
+      - name: Install pinned Firebase CLI
+        run: |
+          set -euo pipefail
+          if [ ! -x "${RUNNER_TEMP}/firebase-cli/node_modules/.bin/firebase" ]; then
+            npm install --prefix "${RUNNER_TEMP}/firebase-cli" --no-audit --no-fund "firebase-tools@${FIREBASE_TOOLS_VERSION}"
+          fi
+          echo "${RUNNER_TEMP}/firebase-cli/node_modules/.bin" >> "${GITHUB_PATH}"
 
       - name: Deploy live Hosting
         run: |

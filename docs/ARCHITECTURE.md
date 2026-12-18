@@ -17,7 +17,7 @@ Notification delivery is a separate worker. After Scott provisions the remaining
 - `services/notifications` is the Cloud Run processor for inbox rows and FCM. Browser clients cannot create `reminderWork`.
 - Version-controlled `firestore.rules` and `firestore.indexes.json`, exercised by the Firebase Emulator Suite.
 - Vitest covers rules that do not need a browser. `scripts/validate-links.mjs` checks the built HTML.
-- GitHub Actions runs those checks. Classic Firebase Hosting is configured for project and site `fyi-7fa4a`. Deploys use Workload Identity Federation plus the Firebase CLI; setup stays documented in [DEPLOYMENT.md](DEPLOYMENT.md) until an owner runs `scripts/setup-firebase-hosting-wif.ps1`.
+- GitHub Actions runs those checks once per event: `ci.yml` for develop and non-main pull requests, and `firebase-hosting.yml` for main. See the workflow execution matrix in [DEPLOYMENT.md](DEPLOYMENT.md). Classic Firebase Hosting is configured for project and site `fyi-7fa4a`. Deploys use Workload Identity Federation plus the Firebase CLI; setup stays documented in [DEPLOYMENT.md](DEPLOYMENT.md) until an owner runs `scripts/setup-firebase-hosting-wif.ps1`.
 
 Typography uses Source Sans 3 only, self-hosted through Fontsource so the public site does not depend on a third-party font host. Do not introduce a second display face without an explicit design decision. The approved logos live in `public/brand/`: `logo-light.svg` for light backgrounds, `logo-dark.svg` for dark backgrounds, and `logo-navy.svg` for a navy plate. Matching PNG files sit beside them. The header and footer use `logo-dark.svg` because those bars stay navy in both themes. Do not redraw these files. They are not a Moose emblem.
 
@@ -176,7 +176,7 @@ Quiet hours use `America/New_York`. A notice inside the window waits until the w
 
 Dry run (`NOTIFICATIONS_DRY_RUN` or `notificationOps/control.dryRun`) runs the same steps against an in-memory copy-on-write overlay of Firestore. It reads live preferences, sources, devices, and queue state. It writes only `notificationDryRuns/*`, which holds simulated deliveries, simulated `reminderWork` and `announcementDispatch` changes, and dry-run cursors. It does not reconcile into, claim, finish, or recover leases on live `reminderWork`. It does not touch `announcementDispatch`, `notificationDeliveries`, inbox rows, or the cursors on `notificationOps/control`. FCM is not called. Production deploys stay in dry run until Scott sets `NOTIFICATIONS_DRY_RUN` to `false`. Details are in `services/notifications/README.md`.
 
-Preview and pull-request workflows do not deploy this service and do not send real notifications. The deploy workflow is `workflow_dispatch` plus an optional main-branch push, and Cloud Run deploy runs only when `NOTIFICATIONS_PRODUCTION_DEPLOY` is `true` and the WIF variables are present. A main-branch push also requires `NOTIFICATIONS_DEPLOY_ENABLED=true`.
+Preview and pull-request workflows do not deploy this service and do not send real notifications. The deploy workflow is `workflow_dispatch` plus a main-branch push that changes `services/notifications/**` or the workflow file. Editorial-only merges do not run it. Cloud Run deploy runs only when `NOTIFICATIONS_PRODUCTION_DEPLOY` is `true` and the WIF variables are present. A main-branch push also requires `NOTIFICATIONS_DEPLOY_ENABLED=true`.
 
 ## Security rules posture
 
