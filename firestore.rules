@@ -2069,8 +2069,23 @@ service cloud.firestore {
       return position.status == 'active'
         && position.groupId == data.groupId
         && position.trusteeDependent == data.trusteeDependent
-        && (data.selectionMethod == position.selectionMethod || data.selectionMethod == 'other-documented')
+        && assignmentSelectionFits(position, data.selectionMethod)
         && data.seatId == (position.capacity == 'single' ? data.positionId : data.positionId + '__' + data.personRef);
+    }
+
+    // An assignment uses its position's selection method. `other-documented` may replace it only where
+    // the General Laws prescribe no method: local groups and initiatives, and standing committee roles
+    // other than chairs and the Financial Review member (§35.5, §35.7). Loss Prevention members are
+    // appointed by the President under one Trustee and not prescribed under three (§40.3); activation
+    // checks the Trustee structure.
+    function assignmentSelectionFits(position, method) {
+      return position.positionId == 'loss-prevention--member'
+        ? method in ['appointed-by-president', 'other-documented']
+        : (method == position.selectionMethod
+          || (method == 'other-documented'
+            && position.groupId is string
+            && (position.groupId.matches('^local-.*')
+              || !(position.roleKey == 'chair' || position.positionId == 'financial-review--member'))));
     }
 
     function assignmentIdentityFields() {
@@ -2104,7 +2119,10 @@ service cloud.firestore {
           && orgLodgeAfter().verificationStatus == 'verified'
           && orgLodgeAfter().trusteeModel != 'unknown'
           && (get(orgPositionPath(data.positionId)).data.trusteeModel == null
-            || get(orgPositionPath(data.positionId)).data.trusteeModel == orgLodgeAfter().trusteeModel));
+            || get(orgPositionPath(data.positionId)).data.trusteeModel == orgLodgeAfter().trusteeModel)
+          && (data.positionId != 'loss-prevention--member'
+            || orgLodgeAfter().trusteeModel == 'three-trustees'
+            || data.selectionMethod == 'appointed-by-president'));
     }
 
     function dependentCounterMoved(assignmentId, data, action) {
@@ -2168,7 +2186,10 @@ service cloud.firestore {
     }
 
     match /organizationAssignments/{assignmentId} {
-      allow get, list: if isAdministrator() || hasOrgCapability(resource.data.groupId, 'read-assignments');
+      // Delegated reads see proposed and current terms only. Ended and voided history stays with
+      // administrators, so delegated queries must filter on status as well as group.
+      allow get, list: if isAdministrator()
+        || (resource.data.status in ['proposed', 'current'] && hasOrgCapability(resource.data.groupId, 'read-assignments'));
 
       allow create: if orgOperationsEnabled()
         && request.resource.data.keys().hasOnly(orgAssignmentKeys())

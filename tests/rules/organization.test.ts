@@ -405,6 +405,7 @@ describe('organization operations security rules', () => {
     const db = as(ADMIN);
     const before = await read<Record<string, unknown>>(`${C.assignments}/${id}`);
     const position = await read<OrganizationPositionRecord>(`${C.positions}/${String(before.positionId)}`);
+    const lodge = before.trusteeDependent ? await read<LodgeSettingsRecord>('organizationSettings/lodge') : null;
     return rawUpdate(db, ADMIN, {
       targetType: 'assignment', collectionName: C.assignments, id, statusKey: 'status', patch: { status: 'current' },
       extra: (batch) => {
@@ -418,6 +419,14 @@ describe('organization operations security rules', () => {
         batch.update(doc(db, C.positions, position.positionId), {
           currentHolders: position.currentHolders + 1, lastSeatChangeId: id, lastSeatChange: 'activate', updatedAt: serverTimestamp(),
         });
+        if (lodge) {
+          batch.update(doc(db, C.settings, 'lodge'), {
+            activeDependentAssignments: lodge.activeDependentAssignments + 1,
+            lastDependentAssignmentId: id,
+            lastDependentAction: 'activate',
+            updatedAt: serverTimestamp(),
+          });
+        }
       },
     });
   }
@@ -557,6 +566,39 @@ describe('organization operations security rules', () => {
       await assertFails(getDoc(doc(evidence, C.groups, 'activities')));
       await assertFails(listGroupAssignments(evidence, 'activities', 'proposed'));
       await assertFails(getDoc(doc(evidence, C.positions, 'activities--chair')));
+    });
+
+    it('limits delegated assignment reads to proposed and current terms; history stays with administrators', async () => {
+      const proposed = (await listGroupAssignments(as(ADMIN), 'activities', 'proposed')).items[0]!.id;
+      await createPosition(as(ADMIN), A, groupPosition('activities', 'member'));
+      const current = await currentAssignment('activities--member', PERSON_A);
+      const ended = await currentAssignment('activities--member', PERSON_B);
+      await releaseAssignment(as(ADMIN), A, ended, 3, { status: 'ended', effectiveTo: '2027-04-30', endReason: 'resigned' });
+      const voided = await proposeAssignment(as(ADMIN), A, proposal('activities--member', PERSON_C));
+      await voidProposedAssignment(as(ADMIN), A, voided, 1, 'not-confirmed');
+
+      for (const uid of [ASSIGNMENT_READER, COORDINATOR]) {
+        const db = as(uid);
+        await assertSucceeds(getDoc(doc(db, C.assignments, proposed)));
+        await assertSucceeds(getDoc(doc(db, C.assignments, current)));
+        await assertFails(getDoc(doc(db, C.assignments, ended)));
+        await assertFails(getDoc(doc(db, C.assignments, voided)));
+        await assertSucceeds(listGroupAssignments(db, 'activities', 'proposed'));
+        await assertSucceeds(listGroupAssignments(db, 'activities', 'current'));
+        await assertFails(listGroupAssignments(db, 'activities', 'ended'));
+        await assertFails(listGroupAssignments(db, 'activities', 'voided'));
+        await assertSucceeds(getDocs(query(collection(db, C.assignments),
+          where('groupId', '==', 'activities'), where('status', 'in', ['proposed', 'current']))));
+        await assertFails(getDocs(query(collection(db, C.assignments), where('groupId', '==', 'activities'))));
+        await assertFails(listPositionHistory(db, 'activities--member'));
+        await assertFails(listPersonAssignments(db, PERSON_B));
+      }
+
+      const admin = as(ADMIN);
+      await assertSucceeds(getDoc(doc(admin, C.assignments, ended)));
+      await assertSucceeds(getDoc(doc(admin, C.assignments, voided)));
+      expect((await listGroupAssignments(admin, 'activities', 'ended')).items.map((row) => row.id)).toEqual([ended]);
+      expect((await listPositionHistory(admin, 'activities--member')).items).toHaveLength(3);
     });
 
     it('keeps audits, vacancies, seats and lodge settings with administrators, even for a full grant', async () => {
@@ -1170,16 +1212,44 @@ describe('organization operations security rules', () => {
       await assertSucceeds(rawPosition(groupPosition('local-technology', 'chair'), { selectionMethod: 'other-documented' }));
     });
 
-    it('requires an assignment to use its position’s selection method or a documented exception', async () => {
-      await createPosition(as(ADMIN), A, groupPosition('activities', 'chair'));
-      await assertFails(rawCreate(as(ADMIN), ADMIN, {
-        targetType: 'assignment', collectionName: C.assignments, id: 'as_elected', groupId: 'activities', afterStatus: 'proposed',
-        data: assignmentDoc('activities--chair', PERSON_A, 'activities', { selectionMethod: 'elected' }),
-      }));
-      await assertSucceeds(rawCreate(as(ADMIN), ADMIN, {
-        targetType: 'assignment', collectionName: C.assignments, id: 'as_documented', groupId: 'activities', afterStatus: 'proposed',
-        data: assignmentDoc('activities--chair', PERSON_A, 'activities', { selectionMethod: 'other-documented' }),
-      }));
+    it('allows a documented selection only where the General Laws prescribe no method', async () => {
+      for (const input of [
+        groupPosition('activities', 'chair'),
+        groupPosition('activities', 'member'),
+        groupPosition('financial-review', 'chair'),
+        groupPosition('financial-review', 'member'),
+        groupPosition('local-helpers', 'coordinator', { selectionMethod: 'member-led' }),
+        groupPosition('local-technology', 'chair'),
+        officePosition('sergeant-at-arms'),
+      ]) {
+        await createPosition(as(ADMIN), A, input);
+      }
+      let n = 0;
+      const rawProposal = (positionId: string, method: string) => {
+        const position = positionId.startsWith('office--') ? null : positionId.slice(0, positionId.indexOf('--'));
+        const multiple = /--(member|coordinator)$/.test(positionId);
+        n += 1;
+        return rawCreate(as(ADMIN), ADMIN, {
+          targetType: 'assignment', collectionName: C.assignments, id: `as_method${n}`, groupId: position, afterStatus: 'proposed',
+          data: assignmentDoc(positionId, PERSON_A, position, {
+            selectionMethod: method, seatId: multiple ? `${positionId}__${PERSON_A}` : positionId,
+          }),
+        });
+      };
+
+      for (const positionId of ['activities--chair', 'financial-review--chair', 'financial-review--member', 'office--sergeant-at-arms']) {
+        await assertFails(rawProposal(positionId, 'other-documented'));
+      }
+      await assertFails(rawProposal('activities--chair', 'elected'));
+      await expect(proposeAssignment(as(ADMIN), A, proposal('activities--chair', PERSON_B, { selectionMethod: 'other-documented' })))
+        .rejects.toThrow(OrganizationValidationError);
+
+      await assertSucceeds(rawProposal('activities--chair', 'appointed-by-president'));
+      await assertSucceeds(rawProposal('financial-review--member', 'appointed-by-president'));
+      await assertSucceeds(rawProposal('activities--member', 'other-documented'));
+      await assertSucceeds(rawProposal('local-helpers--coordinator', 'other-documented'));
+      await assertSucceeds(rawProposal('local-helpers--coordinator', 'member-led'));
+      await assertSucceeds(rawProposal('local-technology--chair', 'other-documented'));
     });
 
     it('reserves account linking for a later phase', async () => {
@@ -1511,6 +1581,32 @@ describe('organization operations security rules', () => {
       });
       expect((await read<LodgeSettingsRecord>('organizationSettings/lodge')).activeDependentAssignments).toBe(0);
       expect((await read<OrganizationPositionRecord>(`${C.positions}/office--trustee-1`)).currentHolders).toBe(0);
+    });
+
+    it('requires the President’s appointment for the other Loss Prevention members under one Trustee (§40.3)', async () => {
+      await createPosition(as(ADMIN), A, groupPosition('loss-prevention', 'member'));
+      await verifiedTrustees('one-trustee');
+      const documented = await verifiedProposal('loss-prevention--member', PERSON_A, { selectionMethod: 'other-documented' });
+      const appointed = await verifiedProposal('loss-prevention--member', PERSON_B);
+      await expect(activateAssignment(as(ADMIN), A, documented, 2)).rejects.toThrow(OrganizationValidationError);
+      await assertFails(rawActivate(documented));
+      await assertSucceeds(rawActivate(appointed));
+      await assertFails(rawCreate(as(ADMIN), ADMIN, {
+        targetType: 'assignment', collectionName: C.assignments, id: 'as_lpelected', groupId: 'loss-prevention', afterStatus: 'proposed',
+        data: assignmentDoc('loss-prevention--member', PERSON_C, 'loss-prevention', {
+          selectionMethod: 'elected', seatId: `loss-prevention--member__${PERSON_C}`, trusteeDependent: true,
+        }),
+      }));
+    });
+
+    it('allows a documented selection for the other Loss Prevention members under three Trustees (§40.3)', async () => {
+      await createPosition(as(ADMIN), A, groupPosition('loss-prevention', 'member'));
+      await verifiedTrustees('three-trustees');
+      const documented = await verifiedProposal('loss-prevention--member', PERSON_A, { selectionMethod: 'other-documented' });
+      const appointed = await verifiedProposal('loss-prevention--member', PERSON_B);
+      await assertSucceeds(activateAssignment(as(ADMIN), A, documented, 2));
+      await assertSucceeds(activateAssignment(as(ADMIN), A, appointed, 2));
+      expect((await read<LodgeSettingsRecord>('organizationSettings/lodge')).activeDependentAssignments).toBe(2);
     });
 
     it('refuses a structure verified with evidence for something else', async () => {

@@ -472,16 +472,52 @@ export function positionRetirementProblems(position: Pick<OrganizationPositionRe
 // ---------------------------------------------------------------------------------------------
 // Assignments
 
+const LOSS_PREVENTION_MEMBER = 'loss-prevention--member';
+
+/**
+ * Whether an assignment may use `method` on this position. It uses the position's method;
+ * `other-documented` replaces it only where the General Laws prescribe none: local groups and
+ * initiatives, and standing committee roles other than chairs and the Financial Review member (§35.5,
+ * §35.7). Loss Prevention members may be appointed or documented here; under one Trustee they must be
+ * appointed (§40.3), which `lossPreventionSelectionMet` checks at activation.
+ */
+export function assignmentSelectionAllowed(
+  position: Pick<OrganizationPositionRecord, 'positionId' | 'groupId' | 'roleKey' | 'selectionMethod'>,
+  method: SelectionMethod,
+): boolean {
+  if (position.positionId === LOSS_PREVENTION_MEMBER) {
+    return method === 'appointed-by-president' || method === 'other-documented';
+  }
+  if (method === position.selectionMethod) return true;
+  if (method !== 'other-documented' || position.groupId === null) return false;
+  return isLocalGroupId(position.groupId) || !(position.roleKey === 'chair' || position.positionId === 'financial-review--member');
+}
+
+/** Under one Trustee, the two other Loss Prevention members are appointed by the President (§40.3, p. 70). */
+export function lossPreventionSelectionMet(
+  assignment: Pick<OrganizationAssignmentRecord, 'positionId' | 'selectionMethod'>,
+  settings: Pick<LodgeSettingsRecord, 'trusteeModel'> | null,
+): boolean {
+  return (
+    assignment.positionId !== LOSS_PREVENTION_MEMBER ||
+    settings?.trusteeModel === 'three-trustees' ||
+    assignment.selectionMethod === 'appointed-by-president'
+  );
+}
+
 export function assignmentProblems(
   assignment: OrganizationAssignmentRecord,
-  position: Pick<OrganizationPositionRecord, 'positionId' | 'groupId' | 'capacity' | 'trusteeDependent' | 'status' | 'selectionMethod'>,
+  position: Pick<
+    OrganizationPositionRecord,
+    'positionId' | 'groupId' | 'roleKey' | 'capacity' | 'trusteeDependent' | 'status' | 'selectionMethod'
+  >,
 ): string[] {
   const problems: string[] = [];
   if (assignment.positionId !== position.positionId) problems.push('Assignment and position do not match.');
   if (assignment.groupId !== position.groupId) problems.push('Assignment group must match the position.');
   if (assignment.trusteeDependent !== position.trusteeDependent) problems.push('Trustee dependency must match the position.');
-  if (assignment.selectionMethod !== position.selectionMethod && assignment.selectionMethod !== 'other-documented') {
-    problems.push('Use the position’s selection method, or other-documented with evidence.');
+  if (!assignmentSelectionAllowed(position, assignment.selectionMethod)) {
+    problems.push('Use the position’s selection method. A documented exception applies only where the General Laws prescribe none.');
   }
   if (assignment.accountUid !== null) problems.push('Account linking is reserved for a later phase.');
   if (!PERSON_REF_PATTERN.test(assignment.personRef)) problems.push('Person reference must be an opaque p_ id.');

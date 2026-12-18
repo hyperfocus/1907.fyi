@@ -36,6 +36,7 @@ import {
   positionRetirementProblems,
   trusteeConfigurationProblems,
   trusteeModelChangeAllowed,
+  lossPreventionSelectionMet,
   trusteeRequirementMet,
   vacancyProblems,
   vacancyVerificationFields,
@@ -655,6 +656,11 @@ export async function activateAssignment(
         'This seat depends on the Trustee structure. Record a verified structure that matches it first.',
       ]);
     }
+    if (!lossPreventionSelectionMet(assignment, lodge)) {
+      throw new OrganizationValidationError([
+        'Under one Trustee, the other Loss Prevention members are appointed by the President (§40.3).',
+      ]);
+    }
     const next = merged(assignment, { status: 'current' as const });
     fail(assignmentUpdateProblems(assignment, next as OrganizationAssignmentRecord));
     fail(assignmentProblems(next as OrganizationAssignmentRecord, position));
@@ -1034,6 +1040,10 @@ export async function getOrganizationRecord<T>(db: Firestore, collectionName: st
   return snap.exists() ? { id: snap.id, ...(snap.data() as T) } : null;
 }
 
+/**
+ * One group's assignments in one status, newest first. Grant holders with `read-assignments` may list
+ * `proposed` and `current` only; `ended` and `voided` history is administrator-only.
+ */
 export function listGroupAssignments(
   db: Firestore,
   groupId: string,

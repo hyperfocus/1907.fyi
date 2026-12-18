@@ -129,7 +129,7 @@ All names are new. Ids are stable lowercase keys that survive renames.
 | `organizationSettings/lodge` | Trustee structure (`unknown`, `three-trustees`, `one-trustee`), its verification stamp and evidence, and a counter of current Trustee-dependent assignments | Administrators | Administrators |
 | `organizationGroups/{groupId}` | Classification, recognition, operating status, recruitment configuration, local summary (500 characters, plain text, no contact details), verification stamp, review date, one evidence id, publication stamp | Administrators; `read-group-config` | Administrators; `manage-group-config` (summary, recruitment, review date and evidence only, and only by lowering the review state) |
 | `organizationPositions/{positionId}` | Seat identity separate from the holder: scope, role key, capacity, seat limit (`maxHolders`), Trustee model, selection method, term rule, status, and counters of current holders and open vacancies | Administrators; `read-group-config` or `read-assignments` | Administrators |
-| `organizationAssignments/{assignmentId}` | Position, opaque persistent `personRef`, holder name, `accountUid` (null until B6), selection method, decision and effective dates, expected end, status, end reason, verification stamp, one evidence id, publication stamp, `supersedesId` | Administrators; `read-assignments` | Administrators; `propose-assignments` may propose, edit and void proposals only |
+| `organizationAssignments/{assignmentId}` | Position, opaque persistent `personRef`, holder name, `accountUid` (null until B6), selection method, decision and effective dates, expected end, status, end reason, verification stamp, one evidence id, publication stamp, `supersedesId` | Administrators; `read-assignments` for proposed and current terms only | Administrators; `propose-assignments` may propose, edit and void proposals only |
 | `organizationSeats/{seatId}` | Transaction lock: `currentAssignmentId` and `openVacancyId` for one seat | Administrators | Administrators, only together with the matching assignment or vacancy change |
 | `organizationVacancies/{vacancyId}` | An explicitly recorded vacancy on a single-holder seat, its verification stamp, evidence and review date | Administrators | Administrators |
 | `organizationEvidence/{evidenceId}` | A locator for where one record’s facts can be checked: the target record (`targetType`, `targetId`, `groupId`), kind, 200-character locator, observed date, review date. Never minutes, scans or document contents. Append-only; corrections supersede within the same target | Administrators; `read-evidence` | Administrators; `record-evidence` (group and assignment targets in the grant’s group) |
@@ -177,7 +177,8 @@ A capability applies only through an active, unexpired grant for that one group,
 | Read group configuration | – | Own group | (needs read) | – | – | – | – | All |
 | Edit summary, recruitment, review date, evidence reference | – | – | Own group, lowering review state only | – | – | – | – | Yes |
 | Read positions | – | Own group | – | Own group | – | – | – | All |
-| Read assignments | – | – | – | Own group | (needs read) | – | – | All |
+| Read proposed and current assignments | – | – | – | Own group | (needs read) | – | – | All |
+| Read ended and voided assignments, position history | – | – | – | – | – | – | – | All |
 | Propose, edit or void a proposal | – | – | – | – | Own group | – | – | Yes |
 | Read evidence | – | – | – | – | – | Own group | (needs read) | All |
 | Record evidence for the group or its assignments | – | – | – | – | – | – | Own group | Yes, any target |
@@ -190,7 +191,7 @@ A capability applies only through an active, unexpired grant for that one group,
 | Set the Trustee structure | – | – | – | – | – | – | – | Yes |
 | Grant, renew, change or revoke access | – | – | – | – | – | – | – | Yes, to other non-administrator accounts only |
 
-Audit history stays administrator-only: delegated work does not need it, and it reveals activity across every capability. Grants cannot be self-issued, edited by their holder, or issued to an administrator. They default to 365 days, cannot exceed 400, and lapse at `expiresAt` without any job running. Reactivating a revoked grant is an explicit renewal that must set a new expiry. A coordinator can never verify, so a proposal always needs an administrator’s review.
+Audit history stays administrator-only: delegated work does not need it, and it reveals activity across every capability. Ended and voided assignments stay administrator-only for the same reason: a coordinator needs the people in the group now and the proposals in progress, not who served before or which records were withdrawn. The rules check `status` on every document read, so a delegated query must filter on both `groupId` and a `status` of `proposed` or `current` (`listGroupAssignments` does); a query that could return history is refused. Grants cannot be self-issued, edited by their holder, or issued to an administrator. They default to 365 days, cannot exceed 400, and lapse at `expiresAt` without any job running. Reactivating a revoked grant is an explicit renewal that must set a new expiry. A coordinator can never verify, so a proposal always needs an administrator’s review.
 
 ### Lifecycle transitions
 
@@ -215,9 +216,9 @@ The rules enforce qualifications that follow from the record itself, without jud
 - Office selection methods follow the sections cited in `roles.yaml` (for example, the Administrator is nominated and elected under §36.1, and appointed officers are appointed by the President under §35.4).
 - Standing committee chairs are appointed by the President (§35.5, p. 59), except Loss Prevention, which a Trustee chairs by virtue of office (§40.3, p. 70).
 - The Financial Review chair and member are President’s appointees, and the member position holds one person, the second appointee (§35.7, p. 60). The Chaplain serves by virtue of that office and is not recorded as a Financial Review member assignment.
-- The Loss Prevention member position holds at most two people under either Trustee structure (§40.3, p. 70). How they are chosen under three Trustees is not stated there, so `other-documented` is allowed.
+- The Loss Prevention member position holds at most two people under either Trustee structure (§40.3, p. 70). Under one Trustee they are appointed by the President, so activation refuses any other method. Under three Trustees the section does not say how they are chosen, so `other-documented` is also allowed. Because the Trustee structure cannot change while a Loss Prevention member is current, a current member’s method always matches the structure.
 - Member-led initiatives use `member-led` or `other-documented`; local and special committees use a lodge decision (`appointed-by-president` or `other-documented`), never `member-led`.
-- An assignment uses its position’s selection method, or `other-documented` with evidence.
+- An assignment uses its position’s selection method. `other-documented` may replace it only where the General Laws prescribe no method: positions in local committees, special committees and member-led initiatives, and standing committee roles other than chairs and the Financial Review member. It never overrides an office, a standing committee chair, the Loss Prevention chair or the Financial Review appointments. No other exception is modeled; one would need its own reviewed design.
 
 These need human verification by the administrator who verifies the assignment, and are listed in the review checklist rather than enforced:
 

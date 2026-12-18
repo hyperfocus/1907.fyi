@@ -9,6 +9,7 @@ import {
   assignmentIdentityFields,
   assignmentProblems,
   assignmentPublicationFields,
+  assignmentSelectionAllowed,
   assignmentTransitionAllowed,
   assignmentUpdateProblems,
   assignmentVerificationFields,
@@ -21,6 +22,7 @@ import {
   groupSelectionAllowed,
   groupVerificationFields,
   lodgeVerificationFields,
+  lossPreventionSelectionMet,
   positionProblems,
   positionRetirementProblems,
   recognitionTransitionAllowed,
@@ -243,6 +245,36 @@ describe('organization operations: lifecycle', () => {
     expect(groupSelectionAllowed('local-technology', 'chair', 'local-committee', 'member-led')).toBe(false);
   });
 
+  it('lets a documented selection replace a position’s method only where the General Laws prescribe none', () => {
+    const chair = position();
+    const member = position({ positionId: 'activities--member', roleKey: 'member', capacity: 'multiple', maxHolders: null });
+    const frMember = position({ positionId: 'financial-review--member', groupId: 'financial-review', roleKey: 'member', capacity: 'multiple' });
+    const office = position({ positionId: 'office--sergeant-at-arms', scope: 'appointed-office', roleKey: 'sergeant-at-arms', groupId: null });
+    const initiative = position({ positionId: 'local-helpers--coordinator', groupId: 'local-helpers', roleKey: 'coordinator', selectionMethod: 'member-led' });
+    const localChair = position({ positionId: 'local-technology--chair', groupId: 'local-technology' });
+    expect(assignmentSelectionAllowed(chair, 'appointed-by-president')).toBe(true);
+    expect(assignmentSelectionAllowed(chair, 'other-documented')).toBe(false);
+    expect(assignmentSelectionAllowed(chair, 'elected')).toBe(false);
+    expect(assignmentSelectionAllowed(frMember, 'other-documented')).toBe(false);
+    expect(assignmentSelectionAllowed(office, 'other-documented')).toBe(false);
+    expect(assignmentSelectionAllowed(member, 'other-documented')).toBe(true);
+    expect(assignmentSelectionAllowed(initiative, 'other-documented')).toBe(true);
+    expect(assignmentSelectionAllowed(localChair, 'other-documented')).toBe(true);
+  });
+
+  it('requires the President’s appointment for Loss Prevention members under one Trustee only (§40.3)', () => {
+    const lpMember = position({ positionId: 'loss-prevention--member', groupId: 'loss-prevention', roleKey: 'member', capacity: 'multiple', maxHolders: 2, trusteeDependent: true });
+    expect(assignmentSelectionAllowed(lpMember, 'other-documented')).toBe(true);
+    expect(assignmentSelectionAllowed(lpMember, 'appointed-by-president')).toBe(true);
+    expect(assignmentSelectionAllowed(lpMember, 'elected')).toBe(false);
+    const documented = { positionId: 'loss-prevention--member', selectionMethod: 'other-documented' as const };
+    const appointed = { positionId: 'loss-prevention--member', selectionMethod: 'appointed-by-president' as const };
+    expect(lossPreventionSelectionMet(documented, { trusteeModel: 'one-trustee' })).toBe(false);
+    expect(lossPreventionSelectionMet(appointed, { trusteeModel: 'one-trustee' })).toBe(true);
+    expect(lossPreventionSelectionMet(documented, { trusteeModel: 'three-trustees' })).toBe(true);
+    expect(lossPreventionSelectionMet({ positionId: 'activities--member', selectionMethod: 'other-documented' }, { trusteeModel: 'one-trustee' })).toBe(true);
+  });
+
   it('fixes the General Laws seat limits and blocks retirement while seats are in use', () => {
     expect(seatLimitAllowed('activities--chair', 'single', 1)).toBe(true);
     expect(seatLimitAllowed('activities--chair', 'single', 2)).toBe(false);
@@ -282,7 +314,7 @@ describe('organization operations: lifecycle', () => {
     expect(assignmentProblems(assignment({ publication: 'approved', approvedVersion: 1 }), seat)).not.toEqual([]);
     expect(assignmentProblems(assignment({ status: 'voided', endReason: 'not-confirmed', publication: 'approved' }), seat)).not.toEqual([]);
     expect(assignmentProblems(assignment({ selectionMethod: 'elected' }), seat)).not.toEqual([]);
-    expect(assignmentProblems(assignment({ selectionMethod: 'other-documented' }), seat)).toEqual([]);
+    expect(assignmentProblems(assignment({ selectionMethod: 'other-documented' }), seat)).not.toEqual([]);
     expect(assignmentProblems(assignment({ accountUid: 'some-uid' as never }), seat)).not.toEqual([]);
     const member = position({ positionId: 'activities--member', roleKey: 'member', capacity: 'multiple', maxHolders: null });
     expect(seatIdFor(member.positionId, 'multiple', 'p_AAAAAAAAAA')).toBe('activities--member__p_AAAAAAAAAA');
