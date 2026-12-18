@@ -9,8 +9,8 @@ tags:
   - mooseheart
   - moosehaven
 pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
-verifiedDate: "2026-12-16"
+updatedDate: "2026-12-18"
+verifiedDate: "2026-12-18"
 author: 1907.fyi Editors
 draft: false
 authority: moose-international
@@ -18,7 +18,7 @@ authorityNotes:
   - level: moose-international
     summary: The cited General Laws and Moose New Member Orientation Program describe enrollment expectations and the recommended orientation topics summarized here.
   - level: recommended-practice
-    summary: The first-steps checklist and independent guidance about exploring lodge life are recommendations from this website, not mandatory membership requirements.
+    summary: The first-steps suggestions, the meeting walkthrough, and the questions to ask your lodge are independent editorial guidance, not mandatory membership requirements.
   - level: site-editorial
     summary: This page does not replace official enrollment or certify completion of any Moose International orientation requirement.
   - level: lodge-bylaws
@@ -28,7 +28,7 @@ sources:
   - title: Moose New Member Orientation Program, May 2022
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2023/04/Moose-Orientation-Guide-2022.pdf
-    note: PDF pages 2, 9, and 11.
+    note: PDF pages 2, 7, 9, and 11.
   - title: New Member Orientation Program
     publisher: Moose International
     url: https://www.mooseintl.org/new-member-orientation-program/
@@ -41,17 +41,36 @@ related:
   - how-to-use-this-site
   - membership-rights-and-responsibilities
   - general-membership-meetings
+  - written-new-business
   - motions-and-voting
   - officer-responsibilities
   - officer-training
   - committees
+  - committee-leadership
 ---
 
-Joining the Moose is about more than gaining access to a lodge. It is an opportunity to become part of a larger community built around friendship, service and caring for others.
+Welcome to Lacey Moose Lodge #1907.
 
-Whether you joined yesterday or have been a member for years, understanding how your lodge operates can help you get more from your membership.
+Joining a lodge can feel a little unfamiliar at first. You may recognize a few faces, have questions about how things work or simply wonder where to begin.
+
+You don’t have to learn everything at once. Start with something that interests you and build from there.
+
+## Where should I start?
+
+<aside class="callout" aria-label="Practical starting points">
+  <ul>
+    <li><a href="/meetings/">Find my next meeting</a></li>
+    <li><a href="/learn/membership-rights-and-responsibilities/">Understand my membership</a></li>
+    <li><a href="/calendar/">See what’s happening</a></li>
+    <li><a href="/volunteer/">Find a volunteer opportunity</a></li>
+    <li><a href="/get-involved/committees/">Explore committees</a></li>
+    <li><a href="/learn/officer-responsibilities/">Understand lodge officers</a></li>
+  </ul>
+</aside>
 
 ## Understanding the Moose mission
+
+Joining the Moose is about more than gaining access to a lodge. It is an opportunity to become part of a larger community built around friendship, service and caring for others.
 
 The Moose supports children, senior members and local communities through charitable programs, volunteer service and fellowship.
 
@@ -74,7 +93,34 @@ This independent educational guide does not replace official enrollment or certi
 
 **Source:** General Laws, August 1, 2025, §28.6, printed page 48.
 
-## What orientation should cover
+## What should I expect at my first meeting?
+
+A general membership meeting is an opportunity to learn what is happening in your lodge, hear reports and participate in lodge business.
+
+It’s perfectly reasonable to spend your first meeting listening and becoming familiar with the process.
+
+If you hear a term you don’t understand, make a note of it and explore the related guides in the Learning Center:
+
+- [Your first general membership meeting](/meetings/general-membership-meetings/) covers the order of business, how to be recognized, and what a motion or point of order means.
+- [Motions and voting](/meetings/motions-and-voting/) explains how a proposal reaches a vote and how a vote is taken.
+- [Written New Business](/meetings/written-new-business/) explains how to submit a new item in writing.
+
+## Get to know your lodge
+
+Every lodge has its own activities, traditions and local procedures. Here are a few useful questions to ask.
+
+- When is the lodge open?
+- When are meals and activities scheduled?
+- What are the current guest policies?
+- How can I find out about upcoming events?
+- Who can help with membership questions?
+- Which committees could use additional help?
+
+Social Quarters follow the lodge’s guest policies and conduct expectations. Confirm current local information directly with the lodge.
+
+**Source:** Moose New Member Orientation Program, May 2022, PDF page 7, question 3. The questions above adapt the basics listed in that answer.
+
+### Topics in Moose International’s sample agenda
 
 Moose International’s sample orientation agenda includes the following subjects:
 
@@ -95,69 +141,27 @@ These are topics from the recommended orientation program. Individual lodge pres
 
 **Source:** Moose New Member Orientation Program, May 2022, PDF page 9.
 
-## Understanding your lodge
+## Try one thing in your first month
 
-Your lodge has several distinct areas of activity.
+You don’t need to take on a major responsibility to become involved. Consider trying one or two of these:
 
-### Lodge meetings
+- Attend a general membership meeting.
+- Introduce yourself to another member.
+- Attend a lodge activity.
+- Ask the lodge whether it holds an orientation program for new members.
+- Volunteer for a small task.
+- Learn about a community service project.
+- Ask about a committee that interests you.
 
-General membership meetings provide members with opportunities to learn about lodge business, ask questions and participate in decisions under the applicable rules.
+These are suggestions. Choose what works for you. This is independent guidance from 1907.fyi, not a list of mandatory membership requirements, and this page does not claim that Lacey Lodge currently schedules a separate orientation class.
 
-Related reading:
+## Make 1907.fyi work for you
 
-- [Your first general membership meeting](/meetings/general-membership-meetings/)
-- [What can I do as a lodge member?](/learn/membership-rights-and-responsibilities/)
-- [What exactly are we voting on?](/meetings/motions-and-voting/)
+You can explore this website without creating an account.
 
-### Lodge officers
+Signing in lets you save useful guides, manage volunteer commitments and choose available notification preferences.
 
-Officers have defined responsibilities for leadership, administration, financial oversight and lodge operations.
-
-Understanding those responsibilities can help you identify where to direct questions.
-
-Related reading:
-
-- [Understanding Lodge Officers](/learn/officer-responsibilities/)
-- [Understanding Officer Training](/learn/officer-training/)
-
-### Committees and volunteering
-
-Committees help organize activities, support lodge operations and contribute to community service.
-
-Members can ask about opportunities that match their interests, skills and available time.
-
-Related reading:
-
-- [Which committee fits my interests?](/get-involved/committees/)
-- [Get Involved](/get-involved/)
-- [Volunteer opportunities](/volunteer/)
-
-### Social Quarters
-
-Social Quarters provide opportunities for fellowship and recreational activities.
-
-Members should familiarize themselves with applicable guest policies, conduct expectations and local rules.
-
-Consult the lodge for current policies.
-
-## Your first steps as a member
-
-<aside class="callout callout-verify" aria-labelledby="first-steps-heading">
-  <p id="first-steps-heading"><strong>Recommended first steps</strong></p>
-  <p>This checklist is independent guidance from 1907.fyi. It is not a list of mandatory membership requirements, and it does not claim that Lacey Lodge currently schedules a separate orientation class.</p>
-  <ol>
-    <li>Learn about the Moose mission.</li>
-    <li>Meet your lodge officers.</li>
-    <li>Ask about the lodge’s orientation program.</li>
-    <li>Attend a general membership meeting.</li>
-    <li>Learn how to raise a question or make a motion.</li>
-    <li>Explore committees and volunteer opportunities.</li>
-    <li>Review upcoming lodge activities.</li>
-    <li>Familiarize yourself with lodge policies.</li>
-    <li>Learn where to find official information.</li>
-    <li>Introduce yourself to another member.</li>
-  </ol>
-</aside>
+Your website account is separate from your Moose membership and does not verify your membership status. You can manage it on [My 1907](/account/).
 
 ## Official orientation resources
 

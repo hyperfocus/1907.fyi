@@ -3,6 +3,7 @@ import Disclaimer from '../components/Disclaimer.astro';
 import Icon from '../components/Icon.astro';
 import MembershipMeetingSchedule from '../components/MembershipMeetingSchedule.astro';
 import MooseMark from '../components/MooseMark.astro';
+import NewMemberEntry from '../components/NewMemberEntry.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { getAnnouncements, getArticles, getEvents } from '../lib/content';
 import { formatDate, isUpcoming } from '../lib/dates';
@@ -16,21 +17,44 @@ const events = (await getEvents())
 ---
 
 <BaseLayout title={`${site.name} — ${site.tagline}`} description={site.description} fullTitle>
-  <section class="max-w-3xl">
-    <p class="text-sm font-bold tracking-[0.16em] text-copper uppercase">{site.lodge}</p>
-    <div class="mt-3 flex items-start gap-4 sm:gap-6">
-      <h1 class="min-w-0 flex-1 font-sans text-5xl leading-none text-navy-900 sm:text-6xl dark:text-fog">
-        Your Lodge.<br />Your Membership.
-      </h1>
-      <MooseMark class="mt-1 aspect-[982/897] h-24 w-auto shrink-0 text-navy-900 sm:h-28 lg:h-36 dark:text-fog" />
-    </div>
-    <p class="mt-5 text-xl leading-relaxed">
+  <section class="home-hero max-w-3xl" aria-labelledby="home-title">
+    <p class="home-hero-kicker text-sm font-bold tracking-[0.16em] text-copper uppercase">{site.lodge}</p>
+    <MooseMark class="home-hero-moose text-navy-900 dark:text-fog" />
+    <h1 id="home-title" class="home-title">
+      <span class="block">Your Lodge.</span>
+      <span class="block">Your Membership.</span>
+    </h1>
+    <p class="home-intro">
       Find your next meeting, bring an idea to the lodge, or lend a hand in Lacey.
     </p>
+    <svg
+      class="home-landscape"
+      viewBox="0 0 1200 96"
+      preserveAspectRatio="xMidYMax meet"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <g style="fill: var(--pine)" opacity="0.55">
+        <polygon points="58,84 74,52 90,84" />
+        <polygon points="76,84 96,44 116,84" />
+        <polygon points="104,84 118,60 132,84" />
+        <polygon points="1072,84 1090,48 1108,84" />
+        <polygon points="1098,84 1118,36 1138,84" />
+        <polygon points="1132,84 1146,58 1160,84" />
+      </g>
+      <g style="fill: none; stroke: var(--river); stroke-width: 2.5" opacity="0.7">
+        <path d="M0 88 Q 75 80 150 88 T 300 88 T 450 88 T 600 88 T 750 88 T 900 88 T 1050 88 T 1200 88" />
+        <path d="M0 94 Q 75 88 150 94 T 300 94 T 450 94 T 600 94 T 750 94 T 900 94 T 1050 94 T 1200 94" opacity="0.5" />
+      </g>
+    </svg>
   </section>
 
   <div class="mt-6 max-w-3xl">
     <MembershipMeetingSchedule emphasizeGuideLink />
+  </div>
+
+  <div class="mt-5 max-w-3xl">
+    <NewMemberEntry />
   </div>
 
   <div class="mt-5 flex max-w-3xl flex-col gap-3 sm:flex-row">
