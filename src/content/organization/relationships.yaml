@@ -179,9 +179,7 @@
   label: Appoints standing committee chairs at the first regular meeting after installation, except where the General Laws name the chair
   inverse: Chairs appointed by the President, except where the General Laws name the chair
   basis: general-laws
-  cite:
-    - { source: general-laws-2025, section: '35.5', pages: '59' }
-    - { source: handbook-2023, pages: '25' }
+  cite: [{ source: general-laws-2025, section: '35.5', pages: '59' }]
 - id: president-serves-on-committees
   from: president
   to: standing-committees
@@ -194,8 +192,8 @@
   from: president
   to: standing-committees
   type: requires-reports
-  label: May require reports from committees, activity units and officers
-  inverse: Report to the President when required
+  label: May require reports from all committees except the Fellowship Committee, and from activity units and officers
+  inverse: Report to the President when required. The Fellowship Committee exception does not apply to any standing committee
   basis: general-laws
   cite: [{ source: general-laws-2025, section: '35.5', pages: '59' }]
 - id: committees-report-to-board

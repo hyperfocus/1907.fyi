@@ -125,6 +125,11 @@ export const citationSchema = z
     if (problem) ctx.addIssue({ code: 'custom', message: problem, path: ['pages'] });
   });
 
+const basisSource: Partial<Record<(typeof statementBases)[number], (typeof citationSourceIds)[number]>> = {
+  'general-laws': 'general-laws-2025',
+  handbook: 'handbook-2023',
+};
+
 export const statementSchema = z
   .object({
     text: z.string().min(12).max(420),
@@ -138,6 +143,14 @@ export const statementSchema = z
     }
     if (statement.basis === 'handbook' && !statement.cite.some((c) => c.source === 'handbook-2023')) {
       ctx.addIssue({ code: 'custom', message: 'A handbook statement must cite handbook pages.', path: ['cite'] });
+    }
+    const expected = basisSource[statement.basis];
+    if (expected && statement.cite.some((c) => c.source !== expected)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Cite only the source that matches the label. Split a General Laws rule and handbook guidance into separate statements.',
+        path: ['cite'],
+      });
     }
   });
 
@@ -237,8 +250,8 @@ export const organizationRelationshipSchema = z
   .strict()
   .superRefine((relation, ctx) => {
     const expected = relation.basis === 'general-laws' ? 'general-laws-2025' : 'handbook-2023';
-    if (!relation.cite.some((c) => c.source === expected)) {
-      ctx.addIssue({ code: 'custom', message: `A ${relation.basis} relationship must cite that source.`, path: ['cite'] });
+    if (relation.cite.length === 0 || relation.cite.some((c) => c.source !== expected)) {
+      ctx.addIssue({ code: 'custom', message: `A ${relation.basis} relationship must cite only that source.`, path: ['cite'] });
     }
   });
 

@@ -144,6 +144,52 @@ describe('citations', () => {
     expect(citationHref({ source: 'handbook-2023', pages: '29–30' })).toMatch(/Handbook\.pdf#page=29$/);
   });
 
+  it('rejects a statement that combines General Laws and handbook citations under one label', () => {
+    const data = matter(readFileSync(path.join(committeeDir, 'loss-prevention.md'), 'utf8')).data;
+    data.qualifications.members = [
+      {
+        text: 'Trustees serve by virtue of office, and members should know the CAP Reference Manual.',
+        basis: 'handbook',
+        cite: [
+          { source: 'general-laws-2025', section: '40.3', pages: '70' },
+          { source: 'handbook-2023', pages: '37' },
+        ],
+      },
+    ];
+    expect(committeeSchema.safeParse(data).success).toBe(false);
+  });
+
+  it('keeps every statement to the single source its label names', () => {
+    for (const item of committees) {
+      const data = item.data;
+      const statements = [
+        data.chairSelection,
+        data.composition.summary,
+        ...data.qualifications.chair,
+        ...data.qualifications.members,
+        ...data.responsibilities,
+        ...data.activities,
+        ...data.requirements,
+        ...data.reporting,
+      ];
+      for (const statement of statements) {
+        if (statement.basis === 'editorial') continue;
+        const expected = statement.basis === 'general-laws' ? 'general-laws-2025' : 'handbook-2023';
+        expect(statement.cite.every((cite) => cite.source === expected), `${item.id}: ${statement.text}`).toBe(true);
+      }
+    }
+  });
+
+  it('separates the Loss Prevention Trustee rule from the CAP manual guidance', () => {
+    const members = committee('loss-prevention').qualifications.members;
+    const trustees = members.find((statement) => statement.text.includes('Trustees serve'));
+    const cap = members.find((statement) => statement.text.includes('CAP'));
+    expect(trustees?.basis).toBe('general-laws');
+    expect(trustees?.cite).toEqual([{ source: 'general-laws-2025', section: '40.3', pages: '70' }]);
+    expect(cap?.basis).toBe('handbook');
+    expect(cap?.cite).toEqual([{ source: 'handbook-2023', pages: '37' }]);
+  });
+
   it('rejects a handbook statement presented as a General Laws requirement', () => {
     const data = matter(readFileSync(path.join(committeeDir, 'membership.md'), 'utf8')).data;
     data.requirements = [{ text: 'The handbook suggests greeting members.', basis: 'handbook', cite: [{ source: 'handbook-2023', pages: '27' }] }];
@@ -196,6 +242,17 @@ describe('organization relationships', () => {
       expect(drawn.has(relation.id) || chipped.has(relation.id), relation.id).toBe(true);
     }
     for (const id of drawn) expect(relationships.some((relation) => relation.id === id), id).toBe(true);
+  });
+
+  it('keeps the Fellowship Committee exception to the President’s report authority', () => {
+    const reports = relationships.find((relation) => relation.id === 'president-requires-committee-reports')!;
+    expect(reports.label).toContain('except the Fellowship Committee');
+    expect(standingCommitteeIds as readonly string[]).not.toContain('fellowship');
+    for (const file of ['committees.md', 'organization.md']) {
+      const body = matter(readFileSync(path.join(root, 'src', 'content', 'articles', file), 'utf8')).content;
+      expect(body, file).toContain('except the Fellowship Committee');
+      expect(body, file).toContain('The Fellowship Committee is not one of the eleven standing committees');
+    }
   });
 
   it('lists no local groups until their authorization is documented', () => {

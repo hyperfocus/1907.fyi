@@ -26,7 +26,7 @@ related: [officer-responsibilities, committees, committee-leadership, board-of-o
 
 ## Where reports go
 
-The President may require reports from the committees (§35.5, p. 59). Two committees have reporting duties written into the General Laws:
+The President may require reports from all committees except the Fellowship Committee, and from activity units and officers (§35.5, p. 59). The Fellowship Committee is not one of the eleven standing committees. Two standing committees have reporting duties written into the General Laws:
 
 - **Application Review** files a written report on each applicant with the Board. The Board receives it but does not vote on the application (§28.3, p. 47 and §42.2, p. 72).
 - **Financial Review** reports at the next general membership meeting (§35.7, p. 60).

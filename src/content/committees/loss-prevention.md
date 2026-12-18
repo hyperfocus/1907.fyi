@@ -27,11 +27,12 @@ qualifications:
       basis: general-laws
       cite: [{ source: general-laws-2025, section: '40.3', pages: '70' }]
   members:
-    - text: Trustees serve by virtue of their office. The handbook asks members to know the Continuous Accident Prevention (CAP) Reference Manual.
+    - text: The Trustees serve on the committee by virtue of their office — all three in a lodge with three Trustees, or the single Trustee in a lodge with one.
+      basis: general-laws
+      cite: [{ source: general-laws-2025, section: '40.3', pages: '70' }]
+    - text: The handbook asks committee members to be familiar with the Continuous Accident Prevention (CAP) Reference Manual.
       basis: handbook
-      cite:
-        - { source: general-laws-2025, section: '40.3', pages: '70' }
-        - { source: handbook-2023, pages: '37' }
+      cite: [{ source: handbook-2023, pages: '37' }]
 responsibilities:
   - text: Perform monthly inspections of the facility and property following guidelines from Moose International.
     basis: general-laws

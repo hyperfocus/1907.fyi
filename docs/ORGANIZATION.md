@@ -53,6 +53,7 @@ A unit test fails if a relationship has none of the three. A browser test checks
 
 - Open the cited page in the official PDF before adding or changing a statement. General Laws PDF page = printed page + 5. Handbook PDF page = printed page.
 - To cite a General Laws section that is not yet in `generalLawsSectionPages`, add it with the printed page range you checked. Do not widen a range to make a citation pass.
+- One statement, one authority. A statement labeled `general-laws` may cite only the General Laws, and one labeled `handbook` only the handbook; the schema rejects anything else. When a General Laws rule and handbook guidance cover the same point, write two statements.
 - Use `general-laws` only for text the General Laws state. Use `handbook` for the 2023 handbook. Use `editorial` for ideas from this site; those need no citation.
 - Add a relationship only when a source states it, and cite that source. Use `model` when the rule depends on the Trustee structure.
 - Never add names, current assignments, vacancies, recruitment status, local groups, nominations or election material. `local-groups` stays “None are listed” until a local committee or initiative has documented authorization and Scott approves publishing it.
@@ -90,7 +91,7 @@ The General Laws control. Each difference is shown on the affected profile.
 | Rejecting an applicant | The committee “has exclusive power to reject” and rejects by majority vote (pp. 28–29). | The President or presiding officer declares the rejection after an unfavorable report. The Board receives the report without voting (§28.3 p. 47, §42.2 p. 72). | General Laws rule, with the difference noted. |
 | Financial Review timing | Documents in time to finish before the first monthly membership meeting (p. 29). | Within ten days of the close of the prior month’s business, reported at the next general membership meeting (§35.7 p. 60). | General Laws rule, with the difference noted. |
 | Loss Prevention inspections | Regular inspections and an annual form (p. 37). | Monthly inspections (§40.3 p. 70). | Monthly requirement, with the difference noted. |
-| Committee reports | Every committee reports regularly to the Board and lodge (p. 26). | The President *may* require reports (§35.5 p. 59). | Both shown, each with its own label. The handbook statement is not presented as a requirement. |
+| Committee reports | Every committee reports regularly to the Board and lodge (p. 26). | The President *may* require reports from all committees except the Fellowship Committee, which is not a standing committee (§35.5 p. 59). | Both shown, each with its own label. The handbook statement is not presented as a requirement. |
 | Heart of the Community reporting | Quarterly reports filed with Moose International and graded (p. 34, 2023). | Not addressed in the cited sections. | Handbook guidance, with a note to confirm current instructions with the lodge. |
 | Moose Legion committee officers | Assistant Secretary and Vice-Chairman (p. 36). | Not addressed in the cited sections. | Handbook guidance, with a note to confirm the current Moose Legion Code of Rules. |
 

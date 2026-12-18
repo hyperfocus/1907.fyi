@@ -56,7 +56,7 @@ requirements:
   - text: Membership is one of the eleven regular standing committees every lodge maintains.
     basis: general-laws
     cite: [{ source: general-laws-2025, section: '35.5', pages: '59' }]
-  - text: The President is a member of the committee and may require reports from it.
+  - text: Unless disqualified, the President is a member of the committee, and the President may require reports from it.
     basis: general-laws
     cite: [{ source: general-laws-2025, section: '35.5', pages: '59' }]
 reporting:
