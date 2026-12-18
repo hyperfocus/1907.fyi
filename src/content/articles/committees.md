@@ -1,29 +1,34 @@
 ---
 title: Which committee fits my interests?
-description: Match your interests to standing committees and learn what to ask before volunteering.
+description: Search the eleven standing committees by interest, see what each one does, and learn what to ask before volunteering.
 section: get-involved
 category: participation
 tags:
   - participation
   - committees
 pubDate: '2026-12-16'
-updatedDate: '2026-12-17'
-verifiedDate: '2026-12-17'
+updatedDate: '2026-12-18'
+verifiedDate: '2026-12-18'
 author: 1907.fyi Editors
 draft: false
 authority: moose-international
 authorityNotes:
   - level: moose-international
-    summary: The cited General Laws govern standing committee chair appointments and Moose Legion Committee qualifications.
+    summary: The General Laws govern appointments, qualifications and required reports. The handbook describes typical work. Each profile labels which is which.
   - level: recommended-practice
-    summary: Interest pairings, the illustrative food drive example, and suggested offers to help are independent editorial guidance.
+    summary: Ways to help are suggestions from the editors, not lodge assignments.
 featured: false
 sources:
   - title: The General Laws, effective August 1, 2025
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
-    note: §35.5, p. 59 (printed pages).
+    note: §35.5, p. 59 lists the eleven standing committees. Each profile cites the other sections it relies on.
+  - title: Officers’ & Committeemen’s Handbook (2023 file)
+    publisher: Moose International
+    url: https://www.mooseintl.org/wp-content/uploads/2021/06/2023-Officer-Committeemen-Handbook.pdf
+    note: Committees and Activities, printed pages 25–39. Each profile cites its pages.
 related:
+  - organization
   - committee-leadership
   - community-service
   - written-new-business
@@ -31,42 +36,24 @@ related:
   - board-of-officers-meetings
 ---
 
-Want to help with an event, welcome members or support a community project? A standing committee is a continuing group with an area of responsibility. You can start by asking about one specific task.
+## How chairs are chosen
 
-## Where to start
+At the first regular meeting after installation, the President appoints active lodge members to chair the standing committees (General Laws §35.5, p. 59). A few committees follow different rules. A Trustee chairs Loss Prevention (§40.3, p. 70). Financial Review is the Chaplain plus two members the President appoints (§35.7, p. 60). Every Moose Legion Committee member must be an active Legionnaire (§35.5, p. 59).
 
-These are suggested introductions based on committee names in the General Laws.
+Unless disqualified, the President is a member of every committee except Financial Review. The President may require reports from all committees except the Fellowship Committee, and from activity units and officers (§35.5, p. 59). The Fellowship Committee is not one of the eleven standing committees, so the President may require reports from any of them.
 
-| If you enjoy… | Ask about… |
-| --- | --- |
-| Planning a family event | Activities |
-| Welcoming people | Membership |
-| Helping a local charity | Heart of the Community |
-| Sharing event information | Communications |
+## How to offer help
 
-## Can I help without leading a committee?
+Try something like, “I can give two hours on Saturday. Does anyone need help setting up?” For a longer commitment, ask the lodge about serving on a committee or chairing one where you are eligible. Offering to help does not appoint you.
 
-Start by offering to help with a specific task. You might help set up an event, collect supplies, welcome new members or coordinate a community project.
+[What does a committee chair do?](/learn/committee-leadership/) · [Find a one-time task](/volunteer/) · [How to submit written New Business](/meetings/written-new-business/)
 
-As an example, if you would like to organize a food drive, ask whether an existing committee is already working with a local food bank. Offer to help collect donations or coordinate a delivery.
+## How to read a profile
 
-You can contribute without taking responsibility for the entire project. Ask the lodge what opportunities are available and whether any qualifications apply.
+Each statement in a profile carries one of three labels:
 
-- [Find volunteer opportunities](/volunteer/)
-- [See how Lacey members have helped the community](/get-involved/community-service/)
-- [What does a committee chair do?](/learn/committee-leadership/)
-- [How to submit written New Business](/meetings/written-new-business/)
+- **General Laws requirement** — a rule from the August 2025 General Laws that applies to every lodge.
+- **Handbook guidance** — how the 2023 Officers’ & Committeemen’s Handbook describes the work.
+- **Suggestion from the editors** — an idea from this site, not a lodge rule.
 
-## How are chairs selected?
-
-The President appoints active lodge members as standing committee chairs at the first regular meeting after installation. Some committees have additional qualifications. For example, the Moose Legion Committee chair and members must be active Moose Legion members.
-
-## Make a small offer
-
-“I can help for two hours on Saturday. Is there a setup or cleanup task I could take?”
-
-Ask who coordinates the work and whether any qualifications apply. The examples above do not confirm current openings or local assignments.
-
-## Check the source
-
-[Moose International General Laws, August 2025](https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf), §35.5, p. 59 (printed pages).
+The General Laws control where the handbook differs, and profiles point out those differences. For example, the handbook describes the Application Review Committee rejecting an applicant by its own vote (pp. 28–29). Under §28.3, p. 47, the President or presiding officer declares the rejection after an unfavorable report.

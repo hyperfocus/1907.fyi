@@ -65,6 +65,7 @@ Pages and components should depend on plain TypeScript contracts, not on a stora
 | `src/lib/firebase/*` | Public config, client init, session helpers, profile helpers, `calendar-events`, `volunteer-opportunities`, `announcements`, and `users` adapters, the shared `resolveAfterCommit` helper, and preview write-env guards |
 | `src/lib/ui/*` | Reusable form validation feedback, async-action loading/dedupe, and accessible notifications |
 | `src/lib/schemas.ts` / content collections | Front-matter validation for Markdown educational and demonstration operational files |
+| `src/lib/organization/*` | Educational organization model: standing committees, offices, relationships, verified citations, and the chart graph. See [ORGANIZATION.md](ORGANIZATION.md) |
 
 `src/lib/firebase/calendar-events.ts` and `src/lib/firebase/volunteer-opportunities.ts` map Firestore documents into calendar and board shapes so boards, cards, and ICS downloads reuse existing UI. Markdown-backed educational routes continue to use Astro content collections and never go through those adapters.
 
@@ -77,6 +78,8 @@ Components do not contain lodge rules. Rules, lasting notices, and resource desc
 `isVisible()` in `src/lib/publish.ts` drops drafts when `import.meta.env.PROD` is true. Dynamic routes call that helper, so draft URLs are not generated, not listed, and not indexed by Pagefind. In development, drafts render with a banner so editors can read them.
 
 Schemas reject a published entry that has no `verifiedDate`. They also reject a published external-authority article, official announcement, event, or resource that has no source URL. Tests repeat that check on disk so a schema bypass is still caught.
+
+Committee profiles (`src/content/committees/`) and the organization roles and relationships (`src/content/organization/*.yaml`) are educational collections too. Each statement is labeled as a General Laws requirement, handbook guidance, or an editorial suggestion, and its citations are validated against a verified page map. They hold no names, assignments, or local groups. [ORGANIZATION.md](ORGANIZATION.md) records the decision, the source review, and the seams reserved for later operational data.
 
 Dates are `YYYY-MM-DD` strings. They are formatted in local calendar arithmetic so a date does not slip backward by a day in United States time zones.
 

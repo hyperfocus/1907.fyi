@@ -1,0 +1,125 @@
+---
+import type { CommitteeItem } from '../../lib/organization/model';
+import { organizationHref } from '../../lib/organization/model';
+import { committeeInterestLabels, committeeInterests } from '../../lib/organization/types';
+import CommitteeCard from './CommitteeCard.astro';
+
+interface Props {
+  committees: CommitteeItem[];
+}
+
+const { committees } = Astro.props;
+const interests = committeeInterests.filter((interest) => committees.some((committee) => committee.data.interests.includes(interest)));
+const pill =
+  'inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-line bg-cream px-4 text-sm font-bold has-[:checked]:border-navy-900 has-[:checked]:bg-navy-900 has-[:checked]:text-fog has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-copper dark:border-line-dark dark:bg-night-2 dark:has-[:checked]:border-fog dark:has-[:checked]:bg-fog dark:has-[:checked]:text-navy-950';
+---
+
+<section aria-labelledby="committee-directory-title" data-committee-directory>
+  <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+    <h2 id="committee-directory-title" class="font-sans text-2xl text-navy-900 dark:text-fog">
+      The eleven standing committees
+    </h2>
+    <a class="text-sm font-bold text-navy-800 underline underline-offset-4 dark:text-sand" href={organizationHref}>
+      See how committees fit the lodge
+    </a>
+  </div>
+  <p class="mt-2 text-muted dark:text-mist">
+    Every lodge has these committees under General Laws §35.5. This site does not list who serves on them at Lacey.
+  </p>
+
+  <div class="mt-5 grid gap-4" hidden data-committee-controls>
+    <div class="field">
+      <label class="field-label" for="committee-search">Search committees</label>
+      <input
+        id="committee-search"
+        class="field-control"
+        type="search"
+        autocomplete="off"
+        placeholder="Try “newsletter” or “safety”"
+        data-committee-search
+      />
+    </div>
+    <fieldset>
+      <legend class="field-label">What would you like to do?</legend>
+      <div class="mt-2 flex flex-wrap gap-2">
+        <label class={pill}>
+          <input type="radio" name="committee-interest" value="" checked data-committee-interest />
+          Show all
+        </label>
+        {
+          interests.map((interest) => (
+            <label class={pill}>
+              <input type="radio" name="committee-interest" value={interest} data-committee-interest />
+              {committeeInterestLabels[interest]}
+            </label>
+          ))
+        }
+      </div>
+    </fieldset>
+    <p class="text-sm font-bold" role="status" data-committee-status></p>
+  </div>
+
+  <ul class="mt-5 grid gap-4 md:grid-cols-2" role="list" data-committee-list>
+    {committees.map((committee) => <CommitteeCard committee={committee} />)}
+  </ul>
+  <div class="callout mt-5" hidden data-committee-empty>
+    <p>No committee matches those choices.</p>
+    <button type="button" class="btn btn-secondary mt-3" data-committee-reset>Show all committees</button>
+  </div>
+</section>
+
+<script>
+  function setupCommitteeDirectory(root: HTMLElement) {
+    const controls = root.querySelector<HTMLElement>('[data-committee-controls]');
+    const search = root.querySelector<HTMLInputElement>('[data-committee-search]');
+    const status = root.querySelector<HTMLElement>('[data-committee-status]');
+    const empty = root.querySelector<HTMLElement>('[data-committee-empty]');
+    const reset = root.querySelector<HTMLButtonElement>('[data-committee-reset]');
+    const radios = [...root.querySelectorAll<HTMLInputElement>('[data-committee-interest]')];
+    const cards = [...root.querySelectorAll<HTMLElement>('[data-committee-card]')];
+    if (!controls || !search || !status || !empty || !reset) return;
+
+    const params = new URLSearchParams(window.location.search);
+    search.value = params.get('q') ?? '';
+    const initialInterest = params.get('interest') ?? '';
+    const initialRadio = radios.find((radio) => radio.value === initialInterest) ?? radios[0];
+    if (initialRadio) initialRadio.checked = true;
+
+    const apply = () => {
+      const terms = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const interest = radios.find((radio) => radio.checked)?.value ?? '';
+      let shown = 0;
+      for (const card of cards) {
+        const text = card.dataset.search ?? '';
+        const interests = (card.dataset.interests ?? '').split(' ');
+        const match = terms.every((term) => text.includes(term)) && (!interest || interests.includes(interest));
+        card.hidden = !match;
+        if (match) shown += 1;
+      }
+      status.textContent =
+        shown === cards.length ? `Showing all ${cards.length} committees` : `Showing ${shown} of ${cards.length} committees`;
+      empty.hidden = shown > 0;
+
+      const next = new URLSearchParams(window.location.search);
+      if (search.value.trim()) next.set('q', search.value.trim());
+      else next.delete('q');
+      if (interest) next.set('interest', interest);
+      else next.delete('interest');
+      const query = next.toString();
+      history.replaceState(history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+    };
+
+    search.addEventListener('input', apply);
+    radios.forEach((radio) => radio.addEventListener('change', apply));
+    reset.addEventListener('click', () => {
+      search.value = '';
+      if (radios[0]) radios[0].checked = true;
+      apply();
+      search.focus();
+    });
+    controls.hidden = false;
+    apply();
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-committee-directory]').forEach(setupCommitteeDirectory);
+</script>

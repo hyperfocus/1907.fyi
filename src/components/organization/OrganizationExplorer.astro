@@ -1,0 +1,186 @@
+---
+import type { OrganizationModel } from '../../lib/organization/model';
+import { trusteeModelLabels, trusteeModels } from '../../lib/organization/types';
+import OrganizationChart from './OrganizationChart.astro';
+import OrganizationDirectory from './OrganizationDirectory.astro';
+
+interface Props {
+  model: OrganizationModel;
+}
+
+const { model } = Astro.props;
+const traceData = JSON.stringify({
+  nodes: model.nodes.map((node) => ({ id: node.id, name: node.name })),
+  relationships: model.relationships.map(({ id, from, to, label, inverse, model: trustee }) => ({ id, from, to, label, inverse, model: trustee ?? null })),
+}).replace(/</g, '\\u003c');
+const traceGroups = [
+  { label: 'Membership and Board', ids: model.nodes.filter((node) => node.group === 'membership' || node.group === 'board').map((node) => node.id) },
+  { label: 'Appointed officers', ids: model.nodes.filter((node) => node.group === 'appointed').map((node) => node.id) },
+  { label: 'Committees', ids: model.nodes.filter((node) => node.group === 'committees' || node.group === 'special').map((node) => node.id) },
+];
+const nameOf = (id: string) => model.nodes.find((node) => node.id === id)?.name ?? id;
+const pill =
+  'inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-line bg-cream px-4 text-sm font-bold has-[:checked]:border-navy-900 has-[:checked]:bg-navy-900 has-[:checked]:text-fog has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-copper dark:border-line-dark dark:bg-night-2 dark:has-[:checked]:border-fog dark:has-[:checked]:bg-fog dark:has-[:checked]:text-navy-950';
+const h2 = 'scroll-mt-28 font-sans text-2xl text-navy-900 dark:text-fog';
+---
+
+<div class="org-explorer" data-org-explorer>
+  <p class="callout">
+    This guide shows the structure the General Laws set for every lodge. It does not name current Lacey officers, chairs, assignments or vacancies.
+  </p>
+
+  <div class="mt-6 grid gap-4 rounded-2xl border border-line bg-paper-2 p-4 dark:border-line-dark dark:bg-night-3" hidden data-org-controls>
+    <fieldset>
+      <legend class="field-label">Trustee structure</legend>
+      <p class="field-hint">A lodge has three Trustees or one (General Laws §33.1). Choose one to see only its rules.</p>
+      <div class="mt-2 flex flex-wrap gap-2">
+        <label class={pill}>
+          <input type="radio" name="org-trustee-model" value="" checked data-trustee-choice />
+          Show both
+        </label>
+        {
+          trusteeModels.map((trustee) => (
+            <label class={pill}>
+              <input type="radio" name="org-trustee-model" value={trustee} data-trustee-choice />
+              {trusteeModelLabels[trustee]}
+            </label>
+          ))
+        }
+      </div>
+    </fieldset>
+    <div class="field">
+      <label class="field-label" for="org-trace">Trace a role</label>
+      <p class="field-hint" id="org-trace-hint">Highlights everything a role is connected to and lists each connection below.</p>
+      <select id="org-trace" class="field-control" aria-describedby="org-trace-hint" data-trace-select>
+        <option value="">Choose a role</option>
+        {
+          traceGroups.map((group) => (
+            <optgroup label={group.label}>
+              {group.ids.map((id) => (
+                <option value={id}>{nameOf(id)}</option>
+              ))}
+            </optgroup>
+          ))
+        }
+      </select>
+    </div>
+    <div aria-live="polite" data-trace-summary></div>
+  </div>
+
+  <section class="mt-8" aria-labelledby="organization-chart">
+    <h2 id="organization-chart" class={h2}>Organization chart</h2>
+    <p class="mt-2 text-muted dark:text-mist">
+      Lines show who elects, appoints and reports to whom. Smaller notes inside a box show connections a line cannot reach. Every connection
+      is also listed in the <a class="underline underline-offset-4" href="#organization-directory">directory</a>.
+    </p>
+    <div class="mt-4">
+      <OrganizationChart model={model} />
+    </div>
+  </section>
+
+  <section class="mt-12" aria-labelledby="organization-directory">
+    <h2 id="organization-directory" class={h2}>Directory of roles</h2>
+    <p class="mt-2 text-muted dark:text-mist">The same structure as a list, with how each role is chosen, its term, its duties and its connections.</p>
+    <div class="mt-4">
+      <OrganizationDirectory model={model} />
+    </div>
+  </section>
+
+  <script type="application/json" data-org-data set:html={traceData} />
+</div>
+
+<style>
+  .org-explorer[data-trustee-model='three-trustees'] :global([data-model='one-trustee']),
+  .org-explorer[data-trustee-model='one-trustee'] :global([data-model='three-trustees']) {
+    display: none;
+  }
+</style>
+
+<script>
+  interface TraceRelationship {
+    id: string;
+    from: string;
+    to: string;
+    label: string;
+    inverse: string;
+    model: string | null;
+  }
+  interface TraceData {
+    nodes: { id: string; name: string }[];
+    relationships: TraceRelationship[];
+  }
+
+  function setupExplorer(root: HTMLElement) {
+    const dataNode = root.querySelector('[data-org-data]');
+    const controls = root.querySelector<HTMLElement>('[data-org-controls]');
+    const select = root.querySelector<HTMLSelectElement>('[data-trace-select]');
+    const summary = root.querySelector<HTMLElement>('[data-trace-summary]');
+    const chart = root.querySelector<HTMLElement>('[data-org-chart]');
+    if (!dataNode?.textContent || !controls || !select || !summary || !chart) return;
+    const data = JSON.parse(dataNode.textContent) as TraceData;
+    const names = new Map(data.nodes.map((node) => [node.id, node.name]));
+    const radios = [...root.querySelectorAll<HTMLInputElement>('[data-trustee-choice]')];
+
+    const currentModel = () => radios.find((radio) => radio.checked)?.value ?? '';
+
+    const trace = () => {
+      const id = select.value;
+      const model = currentModel();
+      chart.querySelectorAll<HTMLElement>('[data-trace]').forEach((element) => element.removeAttribute('data-trace'));
+      summary.replaceChildren();
+      if (!id) {
+        chart.removeAttribute('data-tracing');
+        return;
+      }
+      const links = data.relationships.filter(
+        (relation) => (relation.from === id || relation.to === id) && (!model || !relation.model || relation.model === model),
+      );
+      const related = new Set(links.map((relation) => (relation.from === id ? relation.to : relation.from)));
+      const linkIds = new Set(links.map((relation) => relation.id));
+      chart.setAttribute('data-tracing', '');
+      chart.querySelectorAll<HTMLElement>('[data-node]').forEach((element) => {
+        const nodeId = element.dataset.node ?? '';
+        element.dataset.trace = nodeId === id ? 'self' : related.has(nodeId) ? 'related' : 'dim';
+      });
+      chart.querySelectorAll<HTMLElement>('[data-relationship], [data-relationships]').forEach((element) => {
+        const ids = (element.dataset.relationship ?? element.dataset.relationships ?? '').split(' ');
+        if (ids.some((relationId) => linkIds.has(relationId))) element.dataset.trace = 'on';
+      });
+
+      const heading = document.createElement('p');
+      heading.className = 'font-bold';
+      const name = names.get(id) ?? id;
+      heading.textContent =
+        links.length === 0 ? `${name} has no connections listed.` : `${name}: ${links.length} connection${links.length === 1 ? '' : 's'}`;
+      summary.append(heading);
+      if (links.length === 0) return;
+      const list = document.createElement('ul');
+      list.className = 'mt-2 grid gap-1 text-sm';
+      for (const relation of links) {
+        const item = document.createElement('li');
+        const otherId = relation.from === id ? relation.to : relation.from;
+        const link = document.createElement('a');
+        link.href = `#org-${otherId}`;
+        link.className = 'font-bold underline underline-offset-4';
+        link.textContent = names.get(otherId) ?? otherId;
+        item.append(`${relation.from === id ? relation.label : relation.inverse} — `, link);
+        list.append(item);
+      }
+      summary.append(list);
+    };
+
+    const applyModel = () => {
+      const model = currentModel();
+      if (model) root.dataset.trusteeModel = model;
+      else delete root.dataset.trusteeModel;
+      trace();
+    };
+
+    select.addEventListener('change', trace);
+    radios.forEach((radio) => radio.addEventListener('change', applyModel));
+    controls.hidden = false;
+    applyModel();
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-org-explorer]').forEach(setupExplorer);
+</script>

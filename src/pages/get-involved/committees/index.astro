@@ -1,0 +1,14 @@
+---
+import ArticlePage from '../../../components/ArticlePage.astro';
+import CommitteeDirectory from '../../../components/organization/CommitteeDirectory.astro';
+import { getArticle } from '../../../lib/content';
+import { getCommittees } from '../../../lib/organization/model';
+
+const article = await getArticle('get-involved', 'committees');
+if (!article) throw new Error('Missing get-involved article: committees');
+const committees = await getCommittees();
+---
+
+<ArticlePage article={article} leadHeadings={[{ depth: 2, slug: 'committee-directory-title', text: 'The eleven standing committees' }]}>
+  <CommitteeDirectory slot="lead" committees={committees} />
+</ArticlePage>

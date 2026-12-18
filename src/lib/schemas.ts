@@ -1,4 +1,13 @@
 import { z } from 'astro/zod';
+import { citationProblem, citationSourceIds } from './organization/sources';
+import {
+  committeeInterests,
+  organizationGroups,
+  relationshipTypes,
+  standingCommitteeIds,
+  statementBases,
+  trusteeModels,
+} from './organization/types';
 
 export const authorityLevels = [
   'moose-international',
@@ -103,6 +112,148 @@ function datesInOrder(
     });
   }
 }
+
+export const citationSchema = z
+  .object({
+    source: z.enum(citationSourceIds),
+    section: z.string().regex(/^\d+\.\d+$/).optional(),
+    pages: z.string(),
+  })
+  .strict()
+  .superRefine((citation, ctx) => {
+    const problem = citationProblem(citation);
+    if (problem) ctx.addIssue({ code: 'custom', message: problem, path: ['pages'] });
+  });
+
+const basisSource: Partial<Record<(typeof statementBases)[number], (typeof citationSourceIds)[number]>> = {
+  'general-laws': 'general-laws-2025',
+  handbook: 'handbook-2023',
+};
+
+export const statementSchema = z
+  .object({
+    text: z.string().min(12).max(420),
+    basis: z.enum(statementBases),
+    cite: z.array(citationSchema).default([]),
+  })
+  .strict()
+  .superRefine((statement, ctx) => {
+    if (statement.basis === 'general-laws' && !statement.cite.some((c) => c.source === 'general-laws-2025')) {
+      ctx.addIssue({ code: 'custom', message: 'A General Laws statement must cite a General Laws section.', path: ['cite'] });
+    }
+    if (statement.basis === 'handbook' && !statement.cite.some((c) => c.source === 'handbook-2023')) {
+      ctx.addIssue({ code: 'custom', message: 'A handbook statement must cite handbook pages.', path: ['cite'] });
+    }
+    const expected = basisSource[statement.basis];
+    if (expected && statement.cite.some((c) => c.source !== expected)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Cite only the source that matches the label. Split a General Laws rule and handbook guidance into separate statements.',
+        path: ['cite'],
+      });
+    }
+  });
+
+const trusteeVariantSchema = z
+  .object({
+    model: z.enum(trusteeModels),
+    text: z.string().min(12).max(420),
+    cite: z.array(citationSchema).min(1),
+  })
+  .strict();
+
+const slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+
+/** One standing committee profile: src/content/committees/<committee-id>.md */
+export const committeeSchema = z
+  .object({
+    name: z.string().min(3),
+    order: z.number().int().min(1).max(11),
+    summary: z.string().min(40).max(200),
+    interests: z.array(z.enum(committeeInterests)).min(1),
+    keywords: z.array(z.string().min(3)).min(2),
+    specialRules: z.boolean().default(false),
+    chairSelection: statementSchema,
+    composition: z
+      .object({
+        summary: statementSchema,
+        variants: z.array(trusteeVariantSchema).default([]),
+      })
+      .strict(),
+    qualifications: z
+      .object({
+        chair: z.array(statementSchema).min(1),
+        members: z.array(statementSchema).min(1),
+      })
+      .strict(),
+    responsibilities: z.array(statementSchema).min(2),
+    activities: z.array(statementSchema).min(2),
+    participation: z.array(z.string().min(12).max(300)).min(2),
+    requirements: z.array(statementSchema).min(1),
+    reporting: z.array(statementSchema).min(1),
+    differences: z
+      .array(z.object({ text: z.string().min(20).max(500), cite: z.array(citationSchema).min(2) }).strict())
+      .default([]),
+    safeguards: z.array(z.string().min(12).max(300)).default([]),
+    relatedArticles: z.array(slug).default([]),
+    relatedCommittees: z.array(z.enum(standingCommitteeIds)).default([]),
+    pubDate: calendarDate,
+    updatedDate: calendarDate,
+    verifiedDate: calendarDate.optional(),
+    author: z.string().min(2).default('1907.fyi Editors'),
+    draft: z.boolean().default(true),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    datesInOrder(data, ctx);
+    data.requirements.forEach((statement, index) => {
+      if (statement.basis !== 'general-laws') {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Governing requirements must come from the General Laws. Use responsibilities for handbook guidance.',
+          path: ['requirements', String(index), 'basis'],
+        });
+      }
+    });
+  });
+
+/** Board bodies, offices, and special committees: src/content/organization/roles.yaml */
+export const organizationRoleSchema = z
+  .object({
+    id: slug,
+    name: z.string().min(3),
+    group: z.enum(organizationGroups),
+    summary: z.string().min(20).max(300),
+    selection: statementSchema.optional(),
+    term: statementSchema.optional(),
+    termVariants: z.array(trusteeVariantSchema).default([]),
+    duties: z.array(statementSchema).default([]),
+    boardMember: z.boolean().default(false),
+    optional: z.boolean().default(false),
+    guideHref: z.string().startsWith('/').optional(),
+  })
+  .strict();
+
+/** Authority and reporting links between roles: src/content/organization/relationships.yaml */
+export const organizationRelationshipSchema = z
+  .object({
+    id: slug,
+    from: slug,
+    to: slug,
+    type: z.enum(relationshipTypes),
+    label: z.string().min(8).max(200),
+    inverse: z.string().min(8).max(200),
+    basis: z.enum(['general-laws', 'handbook']),
+    cite: z.array(citationSchema).min(1),
+    model: z.enum(trusteeModels).optional(),
+  })
+  .strict()
+  .superRefine((relation, ctx) => {
+    const expected = relation.basis === 'general-laws' ? 'general-laws-2025' : 'handbook-2023';
+    if (relation.cite.length === 0 || relation.cite.some((c) => c.source !== expected)) {
+      ctx.addIssue({ code: 'custom', message: `A ${relation.basis} relationship must cite only that source.`, path: ['cite'] });
+    }
+  });
 
 export const articleSchema = z
   .object({
@@ -320,3 +471,7 @@ export type AnnouncementData = z.infer<typeof announcementSchema>;
 export type EventData = z.infer<typeof eventSchema>;
 export type VolunteerData = z.infer<typeof volunteerSchema>;
 export type ResourceData = z.infer<typeof resourceSchema>;
+export type CommitteeData = z.infer<typeof committeeSchema>;
+export type Statement = z.infer<typeof statementSchema>;
+export type OrganizationRole = z.infer<typeof organizationRoleSchema>;
+export type OrganizationRelationship = z.infer<typeof organizationRelationshipSchema>;

@@ -11,9 +11,11 @@ import { sectionMeta } from '../lib/site';
 
 interface Props {
   article: ArticleItem;
+  /** Extra "On this page" entries for content rendered in the lead slot. */
+  leadHeadings?: { depth: number; slug: string; text: string }[];
 }
 
-const { article } = Astro.props;
+const { article, leadHeadings = [] } = Astro.props;
 const data = article.entry.data;
 const section = sectionMeta[data.section];
 const { Content, headings } = await render(article.entry);
@@ -24,6 +26,7 @@ const related = data.related.flatMap((slug) => {
   return [{ href: match.href, title: match.entry.data.title, description: match.entry.data.description }];
 });
 const showLocalMeetingSchedule = article.slug === 'general-membership-meetings';
+const hasLead = Astro.slots.has('lead');
 ---
 
 <DocumentLayout
@@ -42,11 +45,12 @@ const showLocalMeetingSchedule = article.slug === 'general-membership-meetings';
   updatedDate={data.updatedDate}
   verifiedDate={data.verifiedDate}
   notice={freshnessNotice(data.authority, data.verifiedDate)}
-  headings={headings}
+  headings={[...leadHeadings, ...headings]}
   hasSources={data.sources.length > 0}
   saveType="article"
   saveSourceId={article.slug}
 >
+  {hasLead && <slot name="lead" slot="lead" />}
   {
     showLocalMeetingSchedule && (
       <div class="mb-8">

@@ -3,17 +3,26 @@ import GoogleSignInNotice from '../../components/GoogleSignInNotice.astro';
 import SectionLayout from '../../layouts/SectionLayout.astro';
 import { getArticles } from '../../lib/content';
 import { isFirebaseConfigured } from '../../lib/firebase/config';
+import { committeeSaveId, getCommittees } from '../../lib/organization/model';
 import { sectionMeta } from '../../lib/site';
 import type { ArticleCatalogEntry } from '../../lib/saved/types';
 
 const configured = isFirebaseConfigured();
-const articles = await getArticles();
-const articleCatalog: ArticleCatalogEntry[] = articles.map((article) => ({
-  slug: article.slug,
-  title: article.entry.data.title,
-  href: article.href,
-  section: sectionMeta[article.entry.data.section].label,
-}));
+const [articles, committees] = await Promise.all([getArticles(), getCommittees()]);
+const articleCatalog: ArticleCatalogEntry[] = [
+  ...articles.map((article) => ({
+    slug: article.slug,
+    title: article.entry.data.title,
+    href: article.href,
+    section: sectionMeta[article.entry.data.section].label,
+  })),
+  ...committees.map((committee) => ({
+    slug: committeeSaveId(committee.id),
+    title: `${committee.data.name} Committee`,
+    href: committee.href,
+    section: 'Standing committee',
+  })),
+];
 const catalogJson = JSON.stringify(articleCatalog).replace(/</g, '\\u003c');
 ---
 

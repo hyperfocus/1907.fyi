@@ -1,0 +1,18 @@
+---
+import { statementBasisLabels, type StatementBasis } from '../../lib/organization/types';
+
+interface Props {
+  basis: StatementBasis;
+}
+
+const { basis } = Astro.props;
+const tone: Record<StatementBasis, string> = {
+  'general-laws': 'border-navy-900 bg-navy-900 text-fog dark:border-fog dark:bg-fog dark:text-navy-950',
+  handbook: 'border-line bg-paper-2 text-navy-900 dark:border-line-dark dark:bg-night-3 dark:text-fog',
+  editorial: 'border-dashed border-copper text-copper dark:border-sand dark:text-sand',
+};
+---
+
+<span class={`inline-flex min-h-7 items-center rounded-full border px-2.5 text-xs font-bold ${tone[basis]}`} data-basis={basis}>
+  {statementBasisLabels[basis]}
+</span>

@@ -111,6 +111,11 @@ export const learningTopics: Topic[] = [
     summary: 'Learn how to participate in meetings, bring forward an idea, vote on lodge business, volunteer and support your community.',
   },
   {
+    slug: 'organization',
+    title: 'How the lodge is organized',
+    summary: 'An organization chart and directory showing who elects, who appoints and where reports go.',
+  },
+  {
     slug: 'officer-responsibilities',
     title: 'Understanding Lodge Officers',
     summary: 'What each lodge officer is responsible for, taken from the General Laws.',
@@ -204,7 +209,7 @@ export const involvementTopics: Topic[] = [
   {
     slug: 'committees',
     title: 'Committees',
-    summary: 'Committees a member can join, listed when the roster and charge are verified.',
+    summary: 'Search the eleven standing committees by interest and read a sourced profile of each.',
   },
   {
     slug: 'volunteer-opportunities',

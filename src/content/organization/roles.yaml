@@ -1,0 +1,309 @@
+# Offices, bodies, and special committees on /learn/organization/.
+# Structural definitions from the General Laws (August 2025) and the 2023 handbook only.
+# Never add names, current assignments, vacancies, or local groups without documented authorization.
+# Standing committees are nodes too; their profiles live in src/content/committees/.
+
+- id: lodge-membership
+  name: Lodge membership
+  group: membership
+  summary: Active members of the lodge. They vote on matters properly before the lodge at its meetings and elect the officers.
+  duties:
+    - text: Only active members in actual attendance may vote on lodge business. Absentee and proxy votes are not allowed.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '42.1', pages: '71' }
+
+- id: board-of-officers
+  name: Board of Officers
+  group: board
+  summary: The elected officers and the Junior Past President. The Board meets at least twice a month and reports each meeting to the membership.
+  duties:
+    - text: The elected officers and the Junior Past President meet as a board at least twice a month, at a stated date and time.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '42.2', pages: '71' }
+    - text: Officers report each officers’ meeting to the membership at the next regular meeting. No Board decision binds the lodge until the lodge concurs.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '42.2', pages: '72' }
+  guideHref: /meetings/board-of-officers-meetings/
+
+- id: president
+  name: President
+  group: board
+  boardMember: true
+  summary: Fraternal leader of the lodge. Presides at meetings and appoints officers and committee chairs.
+  selection:
+    text: Elected by the lodge membership.
+    basis: general-laws
+    cite:
+      - { source: general-laws-2025, section: '33.1', pages: '51–52' }
+  term:
+    text: One year. Each officer serves until a successor is elected and installed.
+    basis: general-laws
+    cite:
+      - { source: general-laws-2025, section: '33.1', pages: '52' }
+  duties:
+    - text: Presides at lodge meetings, preserves order, and applies and enforces the laws of the Moose.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '35.2', pages: '58' }
+    - text: Appoints officers and committee chairs, and establishes the committees required by §35.5.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '35.1', pages: '58' }
+  guideHref: /learn/officer-responsibilities/#president
+
+- id: vice-president
+  name: Vice President
+  group: board
+  boardMember: true
+  summary: Presides when the President is absent and acts as President if that office becomes vacant.
+  selection:
+    text: Elected by the lodge membership.
+    basis: general-laws
+    cite:
+      - { source: general-laws-2025, section: '33.1', pages: '51–52' }
+  term:
+    text: One year. Each officer serves until a successor is elected and installed.
+    basis: general-laws
+    cite:
+      - { source: general-laws-2025, section: '33.1', pages: '52' }
+  duties:
+    - text: Presides over the deliberations of the lodge when the President is absent.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '37.1', pages: '67' }
+  guideHref: /learn/officer-responsibilities/#vice-president
+
+- id: chaplain
+  name: Chaplain
+  group: board
+  boardMember: true
+  summary: Visits sick, disabled and distressed members and reports at each lodge meeting. Serves on the Financial Review Committee.
+  selection:
+    text: Elected by the lodge membership.
+    basis: general-laws
+    cite:
+      - { source: general-laws-2025, section: '33.1', pages: '51–52' }
+  term:
+    text: One year. Each officer serves until a successor is elected and installed.
+    basis: general-laws
+    cite:
+      - { source: general-laws-2025, section: '33.1', pages: '52' }
+  duties:
+    - text: Visits the sick, disabled and distressed whenever possible and makes a full report at each lodge meeting.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '39.2', pages: '69' }
+    - text: Serves as a member of the Financial Review Committee, but not as its chair.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '39.1', pages: '68–69' }
+  guideHref: /learn/officer-responsibilities/#chaplain
+
+- id: administrator
+  name: Administrator
+  group: board
+  boardMember: true
+  summary: Keeps the lodge’s financial accounts, membership records and minutes. Nominated by the Board and elected by the membership.
+  selection:
+    text: Nominated by the Board of Officers and elected by a majority vote of the membership at a regular lodge meeting. A nominee must have been an active lodge member for at least six months.
+    basis: general-laws
+    cite:
+      - { source: general-laws-2025, section: '36.1', pages: '63' }
+  term:
+    text: Serves a term of satisfactory service as determined by the Board of Officers and the lodge, subject to approval by the Chief Compliance Officer.
+    basis: general-laws
+    cite:
+      - { source: general-laws-2025, section: '36.1', pages: '63' }
+  duties:
+    - text: Keeps the lodge’s financial accounts.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '36.3', pages: '64' }
+    - text: Records and maintains the minutes of lodge meetings, Board of Officers meetings, and other meetings and hearings.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '36.10', pages: '66' }
+  guideHref: /learn/officer-responsibilities/#administrator
+
+- id: treasurer
+  name: Treasurer
+  group: board
+  boardMember: true
+  summary: Inspects the lodge’s financial records every week to confirm that entries are current and match receipts and expenditures.
+  selection:
+    text: Elected by the lodge membership.
+    basis: general-laws
+    cite:
+      - { source: general-laws-2025, section: '33.1', pages: '51–52' }
+  term:
+    text: One year. Each officer serves until a successor is elected and installed.
+    basis: general-laws
+    cite:
+      - { source: general-laws-2025, section: '33.1', pages: '52' }
+  duties:
+    - text: Conducts a weekly inspection of all lodge financial records to verify that entries are current and consistent with receipts and expenditures.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '38.1', pages: '68' }
+  guideHref: /learn/officer-responsibilities/#treasurer
+
+- id: trustees
+  name: Trustees
+  group: board
+  boardMember: true
+  summary: Take the annual property inventory, examine bills, and lead the Loss Prevention Committee. A lodge has three Trustees or one.
+  selection:
+    text: Elected by the lodge membership.
+    basis: general-laws
+    cite:
+      - { source: general-laws-2025, section: '33.1', pages: '51–52' }
+  termVariants:
+    - model: three-trustees
+      text: Three Trustees serve three-year terms, arranged so that one term expires each year.
+      cite:
+        - { source: general-laws-2025, section: '33.1', pages: '52' }
+    - model: one-trustee
+      text: A single Trustee serves a one-year term.
+      cite:
+        - { source: general-laws-2025, section: '33.1', pages: '52' }
+  duties:
+    - text: Take an inventory of the lodge’s furniture, fixtures and other physical property at least once a year and deliver it to the President.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '40.1', pages: '69' }
+    - text: Examine all bills and report recommendations on payment to the lodge.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '40.2', pages: '69' }
+    - text: Serve on the Loss Prevention Committee, which performs monthly inspections of the facility and property.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '40.3', pages: '70' }
+  guideHref: /learn/officer-responsibilities/#trustees
+
+- id: junior-past-president
+  name: Junior Past President
+  group: board
+  boardMember: true
+  summary: Serves on the Board because of past service as President. Past presidency is a condition, not an office.
+  selection:
+    text: The retiring President serves if their term began before November 1 of the preceding year and they completed it. Otherwise the next Past President of the lodge, in order of juniority by service, serves.
+    basis: general-laws
+    cite:
+      - { source: general-laws-2025, section: '34.1', pages: '57–58' }
+  duties:
+    - text: Serves as the installing officer of the lodge.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '34.2', pages: '58' }
+    - text: Presides if the President, Vice President and Chaplain are all absent, and chairs the Moose of the Year Committee.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '34.3', pages: '58' }
+
+- id: sergeant-at-arms
+  name: Sergeant-at-Arms
+  group: appointed
+  summary: Introduces visitors and has charge of the lodge’s properties and paraphernalia. A non-voting appointed officer.
+  selection:
+    text: Appointed by the President and serves at the President’s pleasure. Every lodge has one.
+    basis: general-laws
+    cite:
+      - { source: general-laws-2025, section: '35.4', pages: '59' }
+  duties:
+    - text: Introduces all visitors, conducts them to seats, and has charge of lodge properties and paraphernalia not otherwise provided for.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '41.1', pages: '70' }
+    - text: Takes charge of the inner door, outer door and anteroom when the lodge has no Inner Guard or Outer Guard.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '41.1', pages: '70' }
+    - text: Appointed officers are non-voting officers and are not part of executive sessions or Board of Officers meetings.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '41.4', pages: '70' }
+        - { source: general-laws-2025, section: '41.5', pages: '70' }
+
+- id: inner-guard
+  name: Inner Guard
+  group: appointed
+  optional: true
+  summary: Has charge of the inner door of the lodge room. The President may appoint one.
+  selection:
+    text: The President may appoint an Inner Guard, who serves at the President’s pleasure.
+    basis: general-laws
+    cite:
+      - { source: general-laws-2025, section: '35.4', pages: '59' }
+  duties:
+    - text: Has charge of the inner door of the lodge room.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '41.2', pages: '70' }
+    - text: Appointed officers are non-voting officers and are not part of executive sessions or Board of Officers meetings.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '41.4', pages: '70' }
+        - { source: general-laws-2025, section: '41.5', pages: '70' }
+
+- id: outer-guard
+  name: Outer Guard
+  group: appointed
+  optional: true
+  summary: Has charge of the outer door and the anteroom. The President may appoint one.
+  selection:
+    text: The President may appoint an Outer Guard, who serves at the President’s pleasure.
+    basis: general-laws
+    cite:
+      - { source: general-laws-2025, section: '35.4', pages: '59' }
+  duties:
+    - text: Has charge of the outer door and the anteroom.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '41.3', pages: '70' }
+    - text: Appointed officers are non-voting officers and are not part of executive sessions or Board of Officers meetings.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '41.4', pages: '70' }
+        - { source: general-laws-2025, section: '41.5', pages: '70' }
+
+- id: standing-committees
+  name: Standing committees
+  group: committees
+  summary: The eleven committees every lodge maintains. The President appoints their chairs at the first regular meeting after installation.
+  duties:
+    - text: General Laws §35.5 lists eleven regular standing committees. Some have composition or qualification rules set elsewhere in the General Laws.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '35.5', pages: '59' }
+    - text: Committees develop a plan, gain approval from the officers and the lodge, and act only within the authority the General Laws, the Board and the membership grant them.
+      basis: handbook
+      cite:
+        - { source: handbook-2023, pages: '25' }
+
+- id: moose-of-the-year-committee
+  name: Moose of the Year Committee
+  group: special
+  summary: A committee the General Laws assign to the Junior Past President to chair. The handbook describes the chair meeting with the lodge’s active Past Presidents to select the lodge’s Moose of the Year.
+  duties:
+    - text: The Junior Past President chairs the Moose of the Year Committee.
+      basis: general-laws
+      cite:
+        - { source: general-laws-2025, section: '34.3', pages: '58' }
+    - text: The handbook describes the chair calling a meeting of all active Past Presidents of the lodge to select the most deserving member.
+      basis: handbook
+      cite:
+        - { source: handbook-2023, pages: '39' }
+
+- id: local-groups
+  name: Special committees and local initiatives
+  group: special
+  summary: Special committees are appointed for a specific task and end when they present a final report. This site lists a local committee or initiative only after its authorization is documented. None are listed.
+  duties:
+    - text: A special committee is appointed as the need arises to carry out a specified task, and ceases to exist on presenting its final report to the body that authorized it.
+      basis: handbook
+      cite:
+        - { source: handbook-2023, pages: '39' }

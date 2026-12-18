@@ -1,5 +1,6 @@
 import { getCollection } from 'astro:content';
 import { occurrencesFor, sortOccurrences, type CalendarOccurrence, type Schedulable } from './calendar';
+import { getCommittees } from './organization/model';
 import { isVisible } from './publish';
 import type { AnnouncementData, ArticleData, ArticleSection, EventData, ResourceData, VolunteerData } from './schemas';
 import { sectionMeta } from './site';
@@ -46,6 +47,18 @@ export async function getArticles(): Promise<ArticleItem[]> {
 export async function getArticlesBySection(section: ArticleSection) {
   const articles = await getArticles();
   return articles.filter((article) => article.entry.data.section === section);
+}
+
+/** Articles whose URL is owned by a dedicated route instead of src/pages/<section>/[slug].astro. */
+export const dedicatedArticleRoutes: Partial<Record<ArticleSection, readonly string[]>> = {
+  'get-involved': ['committees'],
+  learning: ['organization'],
+};
+
+/** Articles rendered by the generic section route. */
+export async function getGenericArticles(section: ArticleSection) {
+  const reserved = dedicatedArticleRoutes[section] ?? [];
+  return (await getArticlesBySection(section)).filter((article) => !reserved.includes(article.slug));
 }
 
 export async function getArticle(section: ArticleSection, slug: string | undefined) {
@@ -179,12 +192,13 @@ export async function getResource(slug: string | undefined) {
 }
 
 export async function getSearchDocuments() {
-  const [articles, announcements, events, resources, volunteers] = await Promise.all([
+  const [articles, announcements, events, resources, volunteers, committees] = await Promise.all([
     getArticles(),
     getAnnouncements(),
     getEvents(),
     getResources(),
     getVolunteers(),
+    getCommittees(),
   ]);
 
   return [
@@ -217,6 +231,12 @@ export async function getSearchDocuments() {
       description: item.entry.data.description,
       href: item.href,
       kind: 'Resource',
+    })),
+    ...committees.map((item) => ({
+      title: `${item.data.name} Committee`,
+      description: `${item.data.summary} Topics: ${item.data.keywords.join(', ')}.`,
+      href: item.href,
+      kind: 'Committee',
     })),
     { title: 'Calendar', description: 'Official lodge business, social events, volunteer opportunities, and committee activities.', href: '/calendar/', kind: 'Section' },
     { title: 'Volunteer opportunities', description: 'Requests for help that do not require a committee seat. Demonstration sign-ups are not commitments.', href: '/volunteer/', kind: 'Section' },

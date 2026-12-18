@@ -1,0 +1,152 @@
+---
+import { nodeById, type OrganizationModel, type OrganizationNode } from '../../lib/organization/model';
+import { trusteeModelLabels, type OrganizationGroup } from '../../lib/organization/types';
+import type { OrganizationRelationship } from '../../lib/schemas';
+import BasisLabel from './BasisLabel.astro';
+import Citations from './Citations.astro';
+import StatementList from './StatementList.astro';
+
+interface Props {
+  model: OrganizationModel;
+}
+
+const { model } = Astro.props;
+const groups: { id: string; title: string; groups: OrganizationGroup[] }[] = [
+  { id: 'directory-board', title: 'Lodge membership and the Board of Officers', groups: ['membership', 'board'] },
+  { id: 'directory-appointed', title: 'Appointed officers', groups: ['appointed'] },
+  { id: 'directory-committees', title: 'Standing committees', groups: ['committees'] },
+  { id: 'directory-special', title: 'Special committees and local initiatives', groups: ['special'] },
+];
+
+interface Connection {
+  relation: OrganizationRelationship;
+  text: string;
+  other: OrganizationNode;
+}
+
+function connections(node: OrganizationNode): Connection[] {
+  return model.relationships.flatMap((relation): Connection[] => {
+    if (relation.from === node.id) return [{ relation, text: relation.label, other: nodeById(model, relation.to) }];
+    if (relation.to === node.id) return [{ relation, text: relation.inverse, other: nodeById(model, relation.from) }];
+    return [];
+  });
+}
+const otherHref = (other: OrganizationNode) => `#org-${other.id}`;
+const h4 = 'font-sans text-lg font-bold text-navy-900 dark:text-fog';
+---
+
+<div class="grid gap-8" data-org-directory>
+  {
+    groups.map((group) => (
+      <section aria-labelledby={group.id}>
+        <h3 id={group.id} class="font-sans text-xl text-navy-900 dark:text-fog">
+          {group.title}
+        </h3>
+        <ul class="mt-3 grid gap-3" role="list">
+          {model.nodes
+            .filter((node) => group.groups.includes(node.group))
+            .map((node) => {
+              const role = node.role;
+              const links = connections(node);
+              const duties = role?.duties ?? [];
+              return (
+                <li>
+                  <article
+                    id={`org-${node.id}`}
+                    class="scroll-mt-28 rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2"
+                    data-directory-node={node.id}
+                    tabindex="-1"
+                  >
+                    <h4 class={h4}>{node.name}</h4>
+                    <p class="mt-1 flex flex-wrap gap-2 text-xs font-bold">
+                      {role?.boardMember && <span class="rounded-full bg-paper-2 px-2.5 py-1 dark:bg-night-3">Board member</span>}
+                      {role?.optional && <span class="rounded-full bg-paper-2 px-2.5 py-1 dark:bg-night-3">Optional</span>}
+                      {node.committee?.data.specialRules && (
+                        <span class="rounded-full bg-copper-soft px-2.5 py-1 text-ink">Membership set by the General Laws</span>
+                      )}
+                    </p>
+                    <p class="mt-2">{node.summary}</p>
+                    {(role?.selection || role?.term || (role?.termVariants.length ?? 0) > 0) && (
+                      <dl class="mt-3 grid gap-2 text-sm">
+                        {role?.selection && (
+                          <div>
+                            <dt class="font-bold">How chosen</dt>
+                            <dd>
+                              {role.selection.text} <Citations cite={role.selection.cite} />
+                            </dd>
+                          </div>
+                        )}
+                        {role?.term && (
+                          <div>
+                            <dt class="font-bold">Term</dt>
+                            <dd>
+                              {role.term.text} <Citations cite={role.term.cite} />
+                            </dd>
+                          </div>
+                        )}
+                        {role?.termVariants.map((variant) => (
+                          <div data-model={variant.model}>
+                            <dt class="font-bold">Term with {trusteeModelLabels[variant.model].toLowerCase()}</dt>
+                            <dd>
+                              {variant.text} <Citations cite={variant.cite} />
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                    )}
+                    {(duties.length > 0 || links.length > 0) && (
+                      <details class="mt-3" data-directory-details>
+                        <summary class="min-h-11 cursor-pointer py-2 font-bold text-navy-800 dark:text-sand">
+                          {[duties.length > 0 ? 'Duties' : '', links.length > 0 ? `${links.length} connection${links.length === 1 ? '' : 's'}` : '']
+                            .filter(Boolean)
+                            .join(' and ')}
+                        </summary>
+                        {duties.length > 0 && (
+                          <div class="mt-2">
+                            <StatementList statements={duties} />
+                          </div>
+                        )}
+                        {links.length > 0 && (
+                          <ul class="mt-3 grid gap-2" role="list" aria-label={`Connections for ${node.name}`}>
+                            {links.map(({ relation, text, other }) => (
+                              <li
+                                class="rounded-xl border border-line p-3 text-sm dark:border-line-dark"
+                                data-relationship={relation.id}
+                                data-model={relation.model}
+                              >
+                                <p>
+                                  {text}
+                                  {relation.model && <strong> ({trusteeModelLabels[relation.model]})</strong>}
+                                </p>
+                                <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                                  <a class="font-bold text-navy-800 underline underline-offset-4 dark:text-sand" href={otherHref(other)}>
+                                    {other.name}
+                                  </a>
+                                  {relation.basis === 'handbook' && <BasisLabel basis="handbook" />}
+                                  <Citations cite={relation.cite} />
+                                </p>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </details>
+                    )}
+                    {(node.committee || role?.guideHref) && (
+                      <p class="mt-3">
+                        <a
+                          class="font-bold text-navy-800 underline underline-offset-4 dark:text-sand"
+                          href={node.committee ? node.committee.href : role?.guideHref}
+                        >
+                          {node.committee ? `Read the ${node.name} profile` : `More about the ${node.name}`}
+                        </a>
+                      </p>
+                    )}
+                  </article>
+                </li>
+              );
+            })}
+        </ul>
+      </section>
+    ))
+  }
+</div>
