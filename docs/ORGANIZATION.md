@@ -1,13 +1,13 @@
 # Organization and committee guides
 
-This document covers the educational organization model behind `/get-involved/committees/`, the eleven committee profiles, and `/learn/organization/`. It is Phase A of the organization plan. Phases B–D (assignments, intake, service records, notifications) are not implemented. See [Integration points reserved for later phases](#integration-points-reserved-for-later-phases).
+This document covers the educational organization model behind `/get-involved/committees/`, the eleven committee profiles, and `/learn/organization/` (Phase A), and the private operational data foundation for positions, assignments and local groups (Phase B4, [below](#phase-b4-operational-data-foundation)). Phases B5–D (administrative screens, publication, associations, intake, service records) are not implemented. See [Integration points reserved for later phases](#integration-points-reserved-for-later-phases).
 
 ## Decision
 
-**Educational definitions live in git. Local facts do not live anywhere yet.**
+**Educational definitions live in git. Local facts live in private Firestore records that nothing publishes yet.**
 
 - What the General Laws and the handbook say about committees, offices and their relationships is static, reviewed content. It is the same for every lodge, so it ships in the build and works signed out and offline.
-- Local facts (who chairs a committee at Lacey, recruitment, recognized local groups, assignments) are operational data with privacy and authority questions that Phase B has to answer first. The site stores none of them. Pages render a fixed “this site does not publish rosters” state instead.
+- Local facts (who chairs a committee at Lacey, recruitment, recognized local groups, assignments) are operational data. Phase B4 adds private, audited Firestore collections for them, switched off by default. No page reads them, nothing is public, and the repository seeds no records. Pages still render the fixed “this site does not publish rosters” state.
 - Every statement carries a **basis** (`general-laws`, `handbook`, `editorial`) and its own **citations**. The basis decides the visible label, so handbook guidance and editorial ideas can never render as requirements. The `requirements` field of a committee accepts only General Laws statements.
 - Citations are checked at build time against a page map built from the official PDFs (`src/lib/organization/sources.ts`). A wrong page, an unknown section, or a handbook page outside the reviewed chapter fails the build.
 - Both Trustee structures in General Laws §33.1 are first-class variants (`three-trustees`, `one-trustee`). Nothing assumes which one Lacey uses.
@@ -56,7 +56,7 @@ A unit test fails if a relationship has none of the three. A browser test checks
 - One statement, one authority. A statement labeled `general-laws` may cite only the General Laws, and one labeled `handbook` only the handbook; the schema rejects anything else. When a General Laws rule and handbook guidance cover the same point, write two statements.
 - Use `general-laws` only for text the General Laws state. Use `handbook` for the 2023 handbook. Use `editorial` for ideas from this site; those need no citation.
 - Add a relationship only when a source states it, and cite that source. Use `model` when the rule depends on the Trustee structure.
-- Never add names, current assignments, vacancies, recruitment status, local groups, nominations or election material. `local-groups` stays “None are listed” until a local committee or initiative has documented authorization and Scott approves publishing it.
+- Never add names, current assignments, vacancies, recruitment status, local groups, nominations or election material to git. Those are operational records (Phase B4) and stay private. `local-groups` stays “None are listed” until a local committee or initiative has documented authorization and Scott approves publishing it.
 - Related articles must be published. Do not link drafts such as `committee-meetings`.
 
 ## Source review
@@ -105,16 +105,182 @@ The preliminary commits (172beda, b95305f) described Government Relations as coo
 - **Nominating and election committees** (handbook p. 39) are not described, under the permanent election editorial policy.
 - **Lacey bylaws, Trustee structure and local groups** are not stated anywhere.
 
+## Phase B4: operational data foundation
+
+Phase B4 adds the private data layer for organizational management: contracts, rules, indexes, an adapter and tests. It has no screens, publishes nothing, sends nothing and creates no production data. Scott explicitly authorized it as the next increment after Phase A. A corrective review (evidence integrity, least privilege, position retirement, verification integrity, release controls) revised it before merge; the corrections are folded into this section.
+
+### Principles
+
+- **Website permission is not lodge authority.** A role or grant says who may operate this website. It never appoints anyone, never verifies Moose membership, and never makes a record official. Google sign-in identifies a website account only.
+- **Nothing is inferred.** No rule or function creates an appointment, vacancy, committee membership or recognition from silence, a name match, a missing record or a recruitment setting. Every state change is an explicit, audited action by a named website account.
+- **Least privilege.** Administrators see everything. Anyone else sees only what a named capability on an active grant for one group allows. Anonymous visitors, members, volunteer organizers and event publishers read nothing. Audit history, vacancies, seat locks and lodge settings stay with administrators.
+- **Private by default.** Assignments start `publication: private` and unverified. Account linking (`accountUid`) must stay null until B6.
+- **No second copy of governing text.** The eleven standing committee definitions stay in `src/content/committees/`. A Firestore group document for a standing committee holds only local operational configuration keyed to the same id. It cannot carry a name, and its recognition is fixed at `established-by-general-laws`.
+- **History is never overwritten.** Deletes are refused on every collection. Terms end; mistakes are voided and superseded by a new record. An ended term may change only its review state, evidence, publication and review date.
+- **Approved content never changes silently.** Verification and publication approval are stamped with the record version they apply to. A material change without a fresh administrator review lowers the record to `needs-review` and withdraws the approval.
+
+### Collections
+
+All names are new. Ids are stable lowercase keys that survive renames.
+
+| Path | Holds | Who reads | Who writes |
+| --- | --- | --- | --- |
+| `organizationSettings/control` | `enabled` flag for all organization writes and delegated reads | Administrators | Admin SDK only |
+| `organizationSettings/lodge` | Trustee structure (`unknown`, `three-trustees`, `one-trustee`), its verification stamp and evidence, and a counter of current Trustee-dependent assignments | Administrators | Administrators |
+| `organizationGroups/{groupId}` | Classification, recognition, operating status, recruitment configuration, local summary (500 characters, plain text, no contact details), verification stamp, review date, one evidence id, publication stamp | Administrators; `read-group-config` | Administrators; `manage-group-config` (summary, recruitment, review date and evidence only, and only by lowering the review state) |
+| `organizationPositions/{positionId}` | Seat identity separate from the holder: scope, role key, capacity, seat limit (`maxHolders`), Trustee model, selection method, term rule, status, and counters of current holders and open vacancies | Administrators; `read-group-config` or `read-assignments` | Administrators |
+| `organizationAssignments/{assignmentId}` | Position, opaque persistent `personRef`, holder name, `accountUid` (null until B6), selection method, decision and effective dates, expected end, status, end reason, verification stamp, one evidence id, publication stamp, `supersedesId` | Administrators; `read-assignments` for proposed and current terms only | Administrators; `propose-assignments` may propose, edit and void proposals only |
+| `organizationSeats/{seatId}` | Transaction lock: `currentAssignmentId` and `openVacancyId` for one seat | Administrators | Administrators, only together with the matching assignment or vacancy change |
+| `organizationVacancies/{vacancyId}` | An explicitly recorded vacancy on a single-holder seat, its verification stamp, evidence and review date | Administrators | Administrators |
+| `organizationEvidence/{evidenceId}` | A locator for where one record’s facts can be checked: the target record (`targetType`, `targetId`, `groupId`), kind, 200-character locator, observed date, review date. Never minutes, scans or document contents. Append-only; corrections supersede within the same target | Administrators; `read-evidence` for group evidence only | Administrators; `record-evidence` (group and assignment targets in the grant’s group) |
+| `organizationGrants/{uid}__{groupId}` | Capabilities for one account and one group, expiry (365 days by default, at most 400), status | Administrators; the grant holder (own grants only) | Administrators |
+| `organizationAudits/{auditId}` | Append-only: action, target, group, actor uid, server time, versions, statuses, changed field names, reason code. No names, contacts, narrative or values | Administrators | Created only in the same write as the change it describes |
+
+Position ids are deterministic: `office--{roleKey}` for Board and appointed offices, `{groupId}--{chair|member|coordinator}` for group roles. Single seats use the position id as the seat id; multi-member seats use `{positionId}__{personRef}`, which blocks the same person from holding two current records in one role. Local group ids start with `local-`, so a proposal can never take a standing committee id.
+
+Code: `src/lib/organization/operations/types.ts` (contracts and ids), `lifecycle.ts` (validation, material fields and review stamps mirrored by the rules), `permissions.ts` (capability evaluation), and `src/lib/firebase/organization.ts` (transactional adapter). Every adapter write re-reads the record in a transaction, rejects a stale `version`, and writes the record and its audit together. Activation, release and vacancy changes also move the seat lock, the position counters and, for Trustee-dependent seats, the lodge counter in the same transaction.
+
+### Evidence model
+
+A record references at most one evidence record through `evidenceId`. The original design allowed a list of up to five ids, but Firestore rules cannot iterate a list and are limited to 10 document reads per request (20 in a batch or transaction), so a list could not be checked reliably. One reference can be checked completely.
+
+- An evidence record names its target: `settings/lodge`, a group, an assignment or a vacancy, plus the target’s group. Creating it checks that the target, if it exists yet, belongs to that group; group evidence must name its own group, and settings evidence has no group.
+- Whenever a record sets or changes `evidenceId` or `verifiedDate`, the rules read the evidence and require that it exists, targets this exact record, belongs to the same group, and was observed on or before the verified date. A missing, unrelated, cross-group or later-dated record is refused, verified or not.
+- Evidence is immutable, so an unchanged reference does not need rechecking. A correction is a new evidence record that supersedes the old one for the same target.
+- Coordinators with `record-evidence` may record evidence only for their group and its assignments. Settings and vacancy evidence is administrator-only.
+- Coordinators with `read-evidence` read group evidence only. Assignment evidence follows the historical-assignment boundary, but a rule can apply that boundary only by reading each assignment’s status, which a collection query cannot prove. Until a delegated model exists, all assignment evidence is administrator-only, as are settings and vacancy evidence. A coordinator can still record evidence for a proposal in their group but cannot read it back.
+
+### Verification and publication stamps
+
+`verifiedVersion` (settings, groups, assignments, vacancies) and `approvedVersion` (groups and assignments) hold the record version the review applied to. Verified means a stamp, a verified date and an evidence id; approved needs verified.
+
+- Only an administrator writes a fresh stamp, equal to the record’s new version.
+- A stamp carries forward unchanged only when none of the record’s material fields change.
+- Without a fresh stamp, a material change lowers the record: verification becomes `needs-review` with no date or stamp, and an approval becomes `withdrawn`. The adapter does this automatically (`applyReviewStamps`); the rules refuse any write that carries a stamp across a material change.
+- A coordinator edit can only keep or lower `verificationStatus` and `publication`; it can never raise them.
+- A current assignment must stay verified, so a material edit to it requires a fresh administrator verification. Ending a term withdraws its approval; an administrator may re-verify the ended term against evidence for the ending and approve it again.
+
+| Record | Material for verification | Material for publication |
+| --- | --- | --- |
+| Lodge settings | `trusteeModel`, `evidenceId`, `verifiedDate` | – |
+| Group | `name`, `localSummary`, `recognition`, `operatingStatus`, `evidenceId`, `verifiedDate` | `name`, `localSummary`, `recognition`, `operatingStatus`, `recruitment`, `evidenceId` |
+| Assignment | `holderName`, `selectionMethod`, `decisionDate`, `effectiveFrom`, `effectiveTo`, `expectedEndDate`, `endReason`, `evidenceId`, `verifiedDate` | The same without `verifiedDate` |
+| Vacancy | `observedDate`, `closedReason`, `evidenceId`, `verifiedDate` | – |
+
+Recruitment is operational, so changing it keeps a group’s verification but withdraws its publication approval, because recruitment would appear in published content. Review dates are not material.
+
+### Permission matrix
+
+A capability applies only through an active, unexpired grant for that one group, and only while operations are enabled. One capability never implies another. Each write capability requires its read capability on the same grant. Site roles are unchanged: event publishers and volunteer organizers inherit nothing here.
+
+| Action | Anonymous, member, organizer, publisher | `read-group-config` | `manage-group-config` | `read-assignments` | `propose-assignments` | `read-evidence` | `record-evidence` | Administrator |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Read group configuration | – | Own group | (needs read) | – | – | – | – | All |
+| Edit summary, recruitment, review date, evidence reference | – | – | Own group, lowering review state only | – | – | – | – | Yes |
+| Read positions | – | Own group | – | Own group | – | – | – | All |
+| Read proposed and current assignments | – | – | – | Own group | (needs read) | – | – | All |
+| Read ended and voided assignments, position history | – | – | – | – | – | – | – | All |
+| Propose, edit or void a proposal | – | – | – | – | Own group | – | – | Yes |
+| Read group evidence | – | – | – | – | – | Own group | (needs read) | All |
+| Read assignment, vacancy and settings evidence | – | – | – | – | – | – | – | All |
+| Record evidence for the group or its assignments | – | – | – | – | – | – | Own group | Yes, any target |
+| Read audit history | – | – | – | – | – | – | – | Yes |
+| Read vacancies, seats, lodge settings, person history | – | – | – | – | – | – | – | Yes |
+| Change recognition, operating status, verification, publication | – | – | – | – | – | – | – | Yes |
+| Create, edit or retire positions | – | – | – | – | – | – | – | Yes |
+| Verify, activate, end or void a current assignment | – | – | – | – | – | – | – | Yes |
+| Record, open or close vacancies | – | – | – | – | – | – | – | Yes |
+| Set the Trustee structure | – | – | – | – | – | – | – | Yes |
+| Grant, renew, change or revoke access | – | – | – | – | – | – | – | Yes, to other non-administrator accounts only |
+
+Audit history stays administrator-only: delegated work does not need it, and it reveals activity across every capability. Ended and voided assignments stay administrator-only for the same reason: a coordinator needs the people in the group now and the proposals in progress, not who served before or which records were withdrawn. The rules check `status` on every document read, so a delegated query must filter on both `groupId` and a `status` of `proposed` or `current` (`listGroupAssignments` does); a query that could return history is refused. Grants cannot be self-issued, edited by their holder, or issued to an administrator. They default to 365 days, cannot exceed 400, and lapse at `expiresAt` without any job running. Reactivating a revoked grant is an explicit renewal that must set a new expiry. A coordinator can never verify, so a proposal always needs an administrator’s review.
+
+### Lifecycle transitions
+
+| Record | Transitions | Guards |
+| --- | --- | --- |
+| Group recognition | `not-sought → proposed → under-review → recognized / declined / deferred`; `deferred → under-review / not-sought`; `declined → proposed / not-sought`; `recognized → ended` | Standing committees stay `established-by-general-laws`. `recognized` needs verified evidence. A local or special committee is `active` only when recognized; an ended one is inactive or archived. A member-led initiative may be active with any recognition, including `not-sought` or `declined`. Classification never changes. |
+| Group operation | `active`, `paused`, `inactive`, `archived` (terminal) | Standing committees stay `active`. Recruitment opens only for an active group with at least one mode. Loss Prevention never recruits a general chair. |
+| Position | `active → retired` (terminal) | Structure and selection method never change. Retirement needs `currentHolders == 0` and `openVacancies == 0`. |
+| Assignment | `proposed → current / voided`; `current → ended / voided`; `ended` changes review and publication only; `voided` terminal | Proposals are created unverified and private. `current` needs a current verification stamp, the seat lock, a holder slot within `maxHolders`, no open vacancy, an active position and the Trustee check. `ended` needs an end date and a documented reason. Holder, dates and selection are fixed once current. A voided record is private and no longer verified. |
+| Vacancy | `recorded → open / withdrawn`; `open → closed / withdrawn`; terminal after | Single-holder seats only. A vacancy is created `recorded`; `open` needs a fresh administrator verification against evidence for that vacancy, a review date, an active position and an empty seat. Never publishable. |
+| Trustee structure | `unknown ↔ three-trustees ↔ one-trustee` | A known structure needs verification against settings evidence. It can change only when no current Trustee-dependent assignment exists. |
+| Grant | `active ↔ revoked` | Renewal sets a new expiry within 400 days. Revocation is immediate. |
+
+**Position retirement.** Every activation, release, vacancy opening and vacancy closing updates the position’s `currentHolders` or `openVacancies` in the same transaction, and the rules accept a counter change only alongside the matching transition. Retirement reads those counters, so it fails while a single seat is held, while any member of a multi-member role is current, or while a verified vacancy is open. Because every one of these writes touches the position document, concurrent activation and retirement are serialized: one succeeds and the other is rejected.
+
+**Trustee-dependent seats** are the Trustee offices (`trustee-1` to `trustee-3` under three Trustees, `trustee` under one) and every Loss Prevention position (General Laws §33.1, pp. 51–52; §40.3, p. 70). While the structure is unknown or unverified, none of them can become current. A seat for the other structure cannot become current either.
+
+### Structural qualifications
+
+The rules enforce qualifications that follow from the record itself, without judgment:
+
+- Office selection methods follow the sections cited in `roles.yaml` (for example, the Administrator is nominated and elected under §36.1, and appointed officers are appointed by the President under §35.4).
+- Standing committee chairs are appointed by the President (§35.5, p. 59), except Loss Prevention, which a Trustee chairs by virtue of office (§40.3, p. 70).
+- The Financial Review chair and member are President’s appointees, and the member position holds one person, the second appointee (§35.7, p. 60). The Chaplain serves by virtue of that office and is not recorded as a Financial Review member assignment.
+- The Application Review chair and members are appointed by the President (§28.3, p. 47). Neither `other-documented` nor `by-virtue-of-office` is accepted for those positions or their assignments. The President’s own membership of committees other than Financial Review (§35.5, p. 59) follows from the office and is not recorded as an Application Review member assignment.
+- The Loss Prevention member position holds at most two people under either Trustee structure (§40.3, p. 70). Under one Trustee they are appointed by the President, so activation refuses any other method. Under three Trustees the section does not say how they are chosen, so `other-documented` is also allowed. Because the Trustee structure cannot change while a Loss Prevention member is current, a current member’s method always matches the structure.
+- Member-led initiatives use `member-led` or `other-documented`; local and special committees use a lodge decision (`appointed-by-president` or `other-documented`), never `member-led`.
+- An assignment uses its position’s selection method. `other-documented` may replace it only where the General Laws prescribe no method: positions in local committees, special committees and member-led initiatives, and standing committee roles other than chairs and the Financial Review and Application Review members. It never overrides an office, a standing committee chair, the Loss Prevention chair, or the Financial Review and Application Review appointments. No other exception is modeled; one would need its own reviewed design.
+
+These need human verification by the administrator who verifies the assignment, and are listed in the review checklist rather than enforced:
+
+- No elected officer other than the Chaplain serves on Financial Review, and the Chaplain does not chair it (§35.7, p. 60). Checking this needs the holder’s other offices, which depends on consistent `personRef` reuse.
+- Every Moose Legion Committee member is an active Legionnaire (§35.5, p. 59). The website cannot know Legion status.
+- Anything else that depends on facts outside these records, such as eligibility, good standing or local bylaws.
+
+### Release controls
+
+There are two independent controls. Only one of them is security.
+
+| Control | What it is | What it does | What it does not do |
+| --- | --- | --- | --- |
+| `PUBLIC_ORGANIZATION_OPERATIONS` | A public build flag (`organizationPersistenceAvailable()`) | Lets a build show organization screens and call the adapter. Preview domains cannot write either way (`assertOperationalMutationsAllowed`). | Anyone can change a browser build or call Firestore directly, so this flag protects nothing. |
+| `organizationSettings/control` `enabled` | A Firestore document only the Admin SDK can write | When absent or `false`, rules refuse every organization write, for administrators too, and refuse every delegated read. Administrators keep read access to records and audits. | Does not revoke grants or sign anyone out; it suspends them. |
+
+The rules tests confirm that with the control off, group, position, assignment, evidence, vacancy, lodge settings and grant writes are all refused, delegated reads are refused, and administrator reads still work.
+
+**Emergency access revocation**, in order:
+
+1. Set `organizationSettings/control` to `{ enabled: false }` with the Admin SDK. This immediately stops every organization write and every delegated read; no deploy is needed.
+2. If one account is the concern, revoke its grants (`revokeGroupAccess`) once operations are re-enabled, or set its grant documents to `status: 'revoked'` and `revokedAt` to the current time with the Admin SDK while they are off.
+3. If an administrator account is the concern, change its `users/{uid}.role` with the Admin SDK and disable the account in Firebase Authentication.
+4. Review `organizationAudits` (administrators only) for what changed, then re-enable by setting `enabled: true`.
+
+### Enabling it later
+
+1. Merge only after review. Merging to `main` deploys these additive rules and indexes with the next release (see [DEPLOYMENT.md](DEPLOYMENT.md)). With no control document, every organization write and delegated read is refused, and there is no data to read.
+2. Scott creates `organizationSettings/control` with `enabled: true` using the Admin SDK, only after B5 exists and the release-gate decisions below are made.
+3. A build sets `PUBLIC_ORGANIZATION_OPERATIONS=true`.
+
+### Design decisions
+
+Settled during the corrective review:
+
+- **Person identity.** Assignments keep a persistent opaque `personRef` (`newPersonRef()`), reused for the same person across terms. There is no people collection. `listPersonAssignments` gives administrators a private history query for a future assignment-history picker in B5; delegated grants cannot run it.
+- **Terminations and vacancies** stay with administrators. Coordinators propose; they never activate, end or record vacancies.
+- **Grants** default to 365 days, never exceed 400, and need explicit renewal.
+- **Account linking and member self-view** are reserved for B6. `accountUid` must be null until then.
+- **Structural qualifications** are enforced where they are deterministic; the rest are listed above for human verification.
+
+### Remaining limitations
+
+- **Rules evaluation limits.** Activating or ending a Trustee-dependent assignment writes five documents in one transaction and evaluates close to Firestore’s 1000-expression limit. To stay inside it, assignment updates check each field format only when that field changes, and counter updates skip the full shape check. The heaviest case (ending a Trustee-dependent term with fresh verification) has a rules test; any later rule added to that path must keep it passing.
+- **Cross-person qualifications** listed above depend on administrators reusing `personRef` consistently. Nothing enforces that two references are not the same person.
+- **Retention.** How long voided proposals, revoked grants and superseded evidence are kept, and who approves redaction, is undecided.
+- **Release gates from the plan** still apply before any local claim: which bylaws and Trustee structure apply, who can authenticate them, and who owns each review queue.
+
 ## Integration points reserved for later phases
 
-None of these exist yet. Each is a seam the Phase A design leaves open.
+Each is a seam the Phase A and B4 designs leave open.
 
 | Later need | Where it attaches |
 | --- | --- |
-| A sanitized local summary per committee (“chair information not published,” approved notes) | `LocalCommitteeInformation` in `types.ts`. The profile’s “At Lacey Moose Lodge #1907” section is where it renders. Without it, that section shows the no-roster text. |
-| Recognized local committees and initiatives | The `local-groups` node and the special-committees tier on the chart. A future operational group would render there only after documented authorization. |
-| Group links on calendar events, volunteer opportunities and announcements | Committee ids from `standingCommitteeIds` are the stable keys. The profile’s “Related” section already reserves the spot (“Committee-specific dates and tasks are not linked on this site yet”). |
-| Private expressions of interest | The directory card and the profile’s “How you can help” section. Today they link only to `/volunteer/` and `/calendar/`. |
-| Assignments, positions and grants | The plan’s proposed Firestore paths (`organizationGroups`, `organizationPositions`, `organizationAssignments`, `organizationDirectory`, `organizationGrants`, `organizationAudits`, and others) would key on the same committee and role ids. Firestore rules still deny all of them. |
+| Administrative screens (B5) | `src/lib/firebase/organization.ts` already provides the transactional writes, stale-version checks and paged reads. Add an `adminRoutes` entry and a scoped navigation for grant holders. |
+| A sanitized local summary per committee (B6) | `LocalCommitteeInformation` in `types.ts`, built only from records with `publication: approved` and a current review date, through a separate public projection. The profile’s “At Lacey Moose Lodge #1907” section is where it renders. Without it, that section shows the no-roster text. |
+| Recognized local committees and initiatives (B6) | `organizationGroups` with `local-` ids, rendered on the `local-groups` node only after recognition evidence and publication approval. |
+| Group links on calendar events, volunteer opportunities and announcements (C7) | Group ids from `standingCommitteeIds` and `local-` ids are the stable keys. The profile’s “Related” section already reserves the spot. |
+| Private expressions of interest (C8) | `recruitment` on each group (status, modes, dates) is the configuration intake would read. Today profiles link only to `/volunteer/` and `/calendar/`. |
+| Service outcomes and summaries (D9) | Would key on group ids and existing volunteer opportunities. Not modeled in B4. |
 
-Phase B also depends on decisions the plan lists as release gates: who can authenticate local claims, which Trustee structure and bylaws apply, who owns each review queue, and what retention and publication approvals exist.
+Later phases also depend on decisions the plan lists as release gates: who can authenticate local claims, which Trustee structure and bylaws apply, who owns each review queue, and what retention and publication approvals exist.

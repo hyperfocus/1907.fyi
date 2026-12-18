@@ -4,6 +4,6 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],
-    exclude: ['tests/firestore.rules.test.ts', 'tests/browser/**'],
+    exclude: ['tests/firestore.rules.test.ts', 'tests/rules/**', 'tests/browser/**'],
   },
 });
