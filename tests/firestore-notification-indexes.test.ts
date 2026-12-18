@@ -22,6 +22,31 @@ function loadIndexFile(): { indexes: CompositeIndex[]; fieldOverrides: FieldOver
   return { indexes: raw.indexes, fieldOverrides: raw.fieldOverrides ?? [] };
 }
 
+/**
+ * Mirrors firebase-tools@14.12.0 `FirestoreApi.processIndexes`: strip a trailing
+ * `__name__` only when its order matches the previous field (implicit default).
+ * Keep an explicit DESCENDING `__name__` that differs from that default.
+ */
+function canonicalFields(fields: IndexField[]): IndexField[] {
+  if (fields.length === 0) return fields;
+  const last = fields[fields.length - 1];
+  if (last?.fieldPath !== '__name__') return fields;
+  const previous = fields[fields.length - 2];
+  if (last.order && previous?.order && last.order === previous.order) {
+    return fields.slice(0, -1);
+  }
+  return fields;
+}
+
+function fieldsMatch(actual: IndexField[], expected: Array<[string, string]>): boolean {
+  const canonical = canonicalFields(actual);
+  if (canonical.length !== expected.length) return false;
+  return expected.every(([path, order], i) => {
+    const field = canonical[i];
+    return field?.fieldPath === path && field.order === order;
+  });
+}
+
 function hasIndex(
   indexes: CompositeIndex[],
   collectionGroup: string,
@@ -30,11 +55,7 @@ function hasIndex(
 ): boolean {
   return indexes.some((index) => {
     if (index.collectionGroup !== collectionGroup || index.queryScope !== queryScope) return false;
-    if (index.fields.length !== fields.length) return false;
-    return fields.every(([path, order], i) => {
-      const field = index.fields[i];
-      return field?.fieldPath === path && field.order === order;
-    });
+    return fieldsMatch(index.fields, fields);
   });
 }
 
@@ -75,11 +96,11 @@ describe('notification processor Firestore indexes', () => {
   });
 
   it('covers saved calendar high-water, fresh-row, and source fan-out queries (collection group)', () => {
+    // Effective coverage: type + savedAt ASC implies default document-name ASC ordering.
     expect(
       hasIndex(indexes, 'savedItems', 'COLLECTION_GROUP', [
         ['type', 'ASCENDING'],
         ['savedAt', 'ASCENDING'],
-        ['__name__', 'ASCENDING'],
       ]),
     ).toBe(true);
     expect(
@@ -118,11 +139,11 @@ describe('notification processor Firestore indexes', () => {
   });
 
   it('covers pinned announcement enqueue and dispatch lease recovery', () => {
+    // Effective coverage: pinned + publishAt ASC implies default document-name ASC ordering.
     expect(
       hasIndex(indexes, 'announcements', 'COLLECTION', [
         ['pinned', 'ASCENDING'],
         ['publishAt', 'ASCENDING'],
-        ['__name__', 'ASCENDING'],
       ]),
     ).toBe(true);
     // status == paging ordered by __name__ uses the automatic single-field index on status.
@@ -148,6 +169,78 @@ describe('notification processor Firestore indexes', () => {
         ['type', 'ASCENDING'],
         ['savedAt', 'DESCENDING'],
       ]),
+    ).toBe(true);
+  });
+
+  it('uses canonical CLI index shapes (no redundant trailing ASC __name__)', () => {
+    // firebase-tools@14.12.0 strips these when listing existing indexes; leaving them in the
+    // file makes deploy treat them as new creates and hit HTTP 409 on repeat deploy.
+    const redundant = indexes.filter((index) => {
+      const last = index.fields[index.fields.length - 1];
+      const previous = index.fields[index.fields.length - 2];
+      return (
+        last?.fieldPath === '__name__' &&
+        Boolean(last.order) &&
+        Boolean(previous?.order) &&
+        last.order === previous.order
+      );
+    });
+    expect(redundant).toEqual([]);
+  });
+
+  it('treats trailing ASC __name__ as deploy-equivalent to the canonical form (repeat-deploy safe)', () => {
+    const withName: IndexField[] = [
+      { fieldPath: 'type', order: 'ASCENDING' },
+      { fieldPath: 'savedAt', order: 'ASCENDING' },
+      { fieldPath: '__name__', order: 'ASCENDING' },
+    ];
+    const withoutName: IndexField[] = [
+      { fieldPath: 'type', order: 'ASCENDING' },
+      { fieldPath: 'savedAt', order: 'ASCENDING' },
+    ];
+    expect(canonicalFields(withName)).toEqual(withoutName);
+    expect(canonicalFields(withoutName)).toEqual(withoutName);
+
+    // Explicit DESC __name__ that differs from the prior field is meaningful and kept.
+    const descName: IndexField[] = [
+      { fieldPath: 'type', order: 'ASCENDING' },
+      { fieldPath: 'savedAt', order: 'ASCENDING' },
+      { fieldPath: '__name__', order: 'DESCENDING' },
+    ];
+    expect(canonicalFields(descName)).toEqual(descName);
+
+    // File entries for the PR #15 409 indexes must already be canonical so a second
+    // firebase-tools@14.12.0 deploy matches existing project indexes instead of recreating them.
+    expect(
+      fieldsMatch(
+        indexes.find(
+          (index) =>
+            index.collectionGroup === 'savedItems' &&
+            index.queryScope === 'COLLECTION_GROUP' &&
+            index.fields[0]?.fieldPath === 'type' &&
+            index.fields[1]?.fieldPath === 'savedAt' &&
+            index.fields[1]?.order === 'ASCENDING',
+        )?.fields ?? [],
+        [
+          ['type', 'ASCENDING'],
+          ['savedAt', 'ASCENDING'],
+        ],
+      ),
+    ).toBe(true);
+    expect(
+      fieldsMatch(
+        indexes.find(
+          (index) =>
+            index.collectionGroup === 'announcements' &&
+            index.queryScope === 'COLLECTION' &&
+            index.fields.length === 2 &&
+            index.fields[0]?.fieldPath === 'pinned',
+        )?.fields ?? [],
+        [
+          ['pinned', 'ASCENDING'],
+          ['publishAt', 'ASCENDING'],
+        ],
+      ),
     ).toBe(true);
   });
 });

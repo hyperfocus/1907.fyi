@@ -16,9 +16,9 @@ const SMALL_BATCH_DIVISOR = 8;
  * - `registrations` collection group, single field `updatedAt` ASC and DESC (field override)
  * - `registrations` collection group, single field `uid` ASC (field override)
  * - `notificationPreferences` collection group, single field `updatedAt` ASC (field override)
- * - `savedItems` collection group composites: type + savedAt ASC (+ __name__), type + savedAt DESC, type + sourceId
+ * - `savedItems` collection group composites: type + savedAt ASC (implicit __name__ ASC), type + savedAt DESC, type + sourceId
  * - `calendarEvents`, `volunteerOpportunities`: automatic single-field `updatedAt` (collection scope)
- * - `announcements`: pinned ASC, publishAt ASC, __name__ ASC
+ * - `announcements`: pinned ASC, publishAt ASC (implicit __name__ ASC)
  */
 
 export type ReconcileStats = {
@@ -573,7 +573,7 @@ async function enqueueAnnouncements(
   cursor: Cursor | null,
   now: Date,
 ): Promise<{ enqueued: number; cursor: Cursor | null }> {
-  // Index: announcements, pinned ASC + publishAt ASC + __name__ ASC.
+  // Index: announcements, pinned ASC + publishAt ASC (implicit __name__ ASC).
   const page = await db.query(
     ascending(
       { collection: 'announcements', filters: [{ field: 'pinned', op: '==', value: true }] },
