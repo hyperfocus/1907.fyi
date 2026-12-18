@@ -1,0 +1,72 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { getCommittees } from '../../../lib/organization/model';
+
+const committees = await getCommittees();
+const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.name }));
+---
+
+<AdminLayout
+  title="Organization administration"
+  description="Configure standing committee overlays, proposed and local groups, evidence, and Trustee settings. Private operational records only. Website permissions are not lodge authority."
+>
+  <script type="application/json" id="organization-standing-labels" set:html={JSON.stringify(standingLabels)} />
+
+  <div class="max-w-5xl" data-admin-organization data-organization-surface="overview">
+    <nav aria-label="Organization sections" class="mb-6 flex flex-wrap gap-2">
+      <a class="btn btn-secondary text-sm" href="/admin/organization/" aria-current="page">Overview</a>
+      <a class="btn btn-secondary text-sm" href="/admin/organization/groups/">Groups</a>
+      <a class="btn btn-secondary text-sm" href="/admin/organization/settings/" data-org-admin-only>Trustee settings</a>
+    </nav>
+
+    <p id="organization-admin-status" class="font-bold" role="status" data-organization-status>
+      Loading organization tools…
+    </p>
+    <div
+      id="organization-control-banner"
+      class="callout mt-4 max-w-3xl"
+      data-organization-control-banner
+      hidden
+    ></div>
+
+    <div class="mt-8 grid gap-4 md:grid-cols-2">
+      <section class="rounded-xl border border-line p-5 dark:border-line-dark">
+        <h2 class="font-sans text-2xl text-navy-900 dark:text-fog">Groups</h2>
+        <p class="mt-2 text-muted dark:text-mist">
+          Standing committee overlays stay keyed to the eleven educational profiles. Proposed local
+          committees, special committees, and independent member initiatives use <code>local-</code> ids.
+        </p>
+        <p class="mt-4">
+          <a class="font-bold text-navy-800 underline underline-offset-4 dark:text-river" href="/admin/organization/groups/">
+            Open group configuration
+          </a>
+        </p>
+      </section>
+      <section class="rounded-xl border border-line p-5 dark:border-line-dark" data-org-admin-only>
+        <h2 class="font-sans text-2xl text-navy-900 dark:text-fog">Trustee settings</h2>
+        <p class="mt-2 text-muted dark:text-mist">
+          Record which Trustee structure applies only with verified evidence. Leave it unknown until then.
+          Dependent seats stay blocked while the model is unknown or unverified (General Laws §40.3).
+        </p>
+        <p class="mt-4">
+          <a class="font-bold text-navy-800 underline underline-offset-4 dark:text-river" href="/admin/organization/settings/">
+            Open Trustee settings
+          </a>
+        </p>
+      </section>
+    </div>
+
+    <section class="mt-8 rounded-xl border border-line p-5 dark:border-line-dark">
+      <h2 class="font-sans text-2xl text-navy-900 dark:text-fog">Access on this account</h2>
+      <p class="mt-2 text-muted dark:text-mist" data-organization-access-summary>
+        Checking permissions…
+      </p>
+      <ul class="mt-3 list-disc space-y-1 pl-5 text-muted dark:text-mist" data-organization-grant-list></ul>
+    </section>
+  </div>
+
+  <script>
+    import { initOrganizationOverviewPage } from '../../../scripts/admin-organization-overview';
+    initOrganizationOverviewPage();
+  </script>
+</AdminLayout>

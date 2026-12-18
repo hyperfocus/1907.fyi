@@ -39,11 +39,12 @@ The public site is a foundation: navigation, publishing rules, search, and an in
 ### Done in the organization plan
 
 1. **Phase A: educational organization model** — the eleven standing committee profiles, the committee directory, and the organization chart, all source-controlled and cited. See [docs/ORGANIZATION.md](docs/ORGANIZATION.md).
-2. **Phase B4: operational data foundation** — explicitly authorized private Firestore collections for officer and group positions, assignments with historical terms, explicitly verified vacancies, standing committee configuration, proposed and recognized local committees, member-led initiatives, recruitment configuration, target-scoped evidence locators, the Trustee structure, capability-scoped group grants, version-stamped verification and publication approval, and append-only audits. Rules, indexes, a transactional adapter and emulator tests only. Writes and delegated reads stay off until Scott sets `organizationSettings/control` with the Admin SDK and a build sets `PUBLIC_ORGANIZATION_OPERATIONS=true`. No screens, no public data, no production records.
+2. **Phase B4: operational data foundation** — explicitly authorized private Firestore collections for officer and group positions, assignments with historical terms, explicitly verified vacancies, standing committee configuration, proposed and recognized local committees, member-led initiatives, recruitment configuration, target-scoped evidence locators, the Trustee structure, capability-scoped group grants, version-stamped verification and publication approval, and append-only audits. Rules, indexes, a transactional adapter and emulator tests only. Writes and delegated reads stay off until Scott sets `organizationSettings/control` with the Admin SDK and a build sets `PUBLIC_ORGANIZATION_OPERATIONS=true`. No public data, no production records.
+3. **Phase B5a: organization administration (groups + Trustee settings)** — private `/admin/organization/` overview, group list/detail, standing overlays (all eleven definitions visible without records), local/special/member-initiative configuration, evidence locators with reserved ids, and administrator-only Trustee settings. Scoped grants are a narrow organization-path exception (not a role promotion). `PUBLIC_ORGANIZATION_OPERATIONS` and `organizationSettings/control.enabled` stay default-off / fail-closed. Preview may show disabled controls; mutations are emulator-only. See [docs/ORGANIZATION.md](docs/ORGANIZATION.md#phase-b5a-organization-administration).
 
 ### Still ahead in the organization plan
 
-These need their own approval, in order: B5 administrative screens, B6 approved public summaries and self-view, C7 group links on events, opportunities and announcements, C8 private expressions of interest, and D9 service records. Assignments never become a membership directory, and website grants never imply lodge authority.
+These need their own approval, in order: B5b positions/assignments/vacancies/history screens, B5c grant editor and audit browser, B6 approved public summaries and verified account linking, C7 group links on events, opportunities and announcements, C8 private expressions of interest, and D9 service records. Assignments never become a membership directory, and website grants never imply lodge authority. Do not mark Phase B5 overall complete until B5b and B5c ship.
 
 ### Still ahead
 
@@ -84,5 +85,5 @@ Verified educational articles, meeting explainers, resource descriptions, and si
 - Self-service privilege elevation
 - Facebook event integration
 - Seeding production calendar events, volunteer opportunities, announcements, or organization records from the repository
-- Public rosters, organization administration screens, interest forms, and inferred appointments or vacancies (organization plan B5 onward)
+- Public rosters, organization position/assignment/vacancy screens, grant editors, interest forms, and inferred appointments or vacancies (organization plan B5b onward)
 - Scheduled jobs that rewrite announcement status (visibility stays a read-time check; the notification scheduler does not publish or expire announcements)

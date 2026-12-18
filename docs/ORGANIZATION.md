@@ -1,6 +1,6 @@
 # Organization and committee guides
 
-This document covers the educational organization model behind `/get-involved/committees/`, the eleven committee profiles, and `/learn/organization/` (Phase A), and the private operational data foundation for positions, assignments and local groups (Phase B4, [below](#phase-b4-operational-data-foundation)). Phases B5–D (administrative screens, publication, associations, intake, service records) are not implemented. See [Integration points reserved for later phases](#integration-points-reserved-for-later-phases).
+This document covers the educational organization model behind `/get-involved/committees/`, the eleven committee profiles, and `/learn/organization/` (Phase A), the private operational data foundation (Phase B4, [below](#phase-b4-operational-data-foundation)), and the first administrative screens for groups and Trustee settings (Phase B5a, [below](#phase-b5a-organization-administration)). Remaining B5b/B5c, B6, C7–C8, and D9–D11 work is not implemented. See [Integration points reserved for later phases](#integration-points-reserved-for-later-phases).
 
 ## Decision
 
@@ -270,13 +270,51 @@ Settled during the corrective review:
 - **Retention.** How long voided proposals, revoked grants and superseded evidence are kept, and who approves redaction, is undecided.
 - **Release gates from the plan** still apply before any local claim: which bylaws and Trustee structure apply, who can authenticate them, and who owns each review queue.
 
+## Phase B5a: organization administration
+
+Scott authorized B5a as the first reviewable slice of Phase B5: private `/admin/organization/` screens for group configuration and Trustee settings. Positions, assignments, vacancies, grant editing, audits UI, and public projections stay deferred (B5b/B5c/B6).
+
+### What shipped
+
+| Surface | Who | Notes |
+| --- | --- | --- |
+| `/admin/organization/` | Administrators; grant holders with `read-group-config` | Overview, control/disabled honesty, grant summary |
+| `/admin/organization/groups/` | Same | Eleven standing definitions always listed for administrators (even with no overlay); scoped delegates see only permitted groups |
+| `/admin/organization/group/?id=` | Same | Standing overlay create/edit; local/special/member-initiative create (admin); evidence; safe recognition/operating transitions; archive confirmation |
+| `/admin/organization/settings/` | Administrators only | Trustee model unknown/verified, settings evidence, dependent-seat warning |
+
+Reuse: `AdminLayout`, `adminRoutes`, admin-gate/session, FormController, OperationLock, async actions, notify, B4 adapter/lifecycle/permissions/rules. Grants are a **path-scoped exception** in the admin gate — they never promote a website role or unlock calendar, volunteers, announcements, or users.
+
+### Adapter additions (still private)
+
+- `organizationClientDb()` for reads when Firebase is configured; `organizationDb()` for mutations (still requires `PUBLIC_ORGANIZATION_OPERATIONS` and refuses preview hosts).
+- `getOrganizationControl`, `getLodgeSettings`, `getOrganizationGroup`, `listOrganizationGroups` (bounded, cursor pagination), `getOrganizationGroupsByIds`.
+- `recordEvidence(..., evidenceId?)` accepts a reserved id so partial-save retries do not invent a second locator.
+- Indexes for group list filters and own-grants queries.
+
+### Release controls (unchanged)
+
+`PUBLIC_ORGANIZATION_OPERATIONS` stays default-off. `organizationSettings/control.enabled` stays absent/false fail-closed. Preview may show disabled controls; it must not enable production or fake working mutations. Emulator fixtures only for mutation demos.
+
+### Acceptance limitations
+
+Hosting preview cannot mutate organization records (`assertOperationalMutationsAllowed`). Administrator reads work when control is off; delegated reads/writes need control enabled. Screenshots and browser coverage use the Auth/Firestore emulators with synthetic Technology (`local-technology`) and Community Volunteer (`local-community-volunteer`) examples — no real people, partners, or local claims.
+
+### Deferred (not B5a)
+
+- **B5b** — positions, assignments, vacancies, history screens
+- **B5c** — grant editor and audit browser
+- **B6a/B6b** — public projections and verified account linking
+- **C7/C8, D9–D11, V1–V4** — associations, interest, service planning, notifications, forwarding
+
 ## Integration points reserved for later phases
 
-Each is a seam the Phase A and B4 designs leave open.
+Each is a seam the Phase A, B4, and B5a designs leave open.
 
 | Later need | Where it attaches |
 | --- | --- |
-| Administrative screens (B5) | `src/lib/firebase/organization.ts` already provides the transactional writes, stale-version checks and paged reads. Add an `adminRoutes` entry and a scoped navigation for grant holders. |
+| Positions, assignments, vacancies (B5b) | Existing B4 adapter methods and seat locks; no screens yet |
+| Grant editor and audits UI (B5c) | `organizationGrants` / `organizationAudits`; administrators only for audits |
 | A sanitized local summary per committee (B6) | `LocalCommitteeInformation` in `types.ts`, built only from records with `publication: approved` and a current review date, through a separate public projection. The profile’s “At Lacey Moose Lodge #1907” section is where it renders. Without it, that section shows the no-roster text. |
 | Recognized local committees and initiatives (B6) | `organizationGroups` with `local-` ids, rendered on the `local-groups` node only after recognition evidence and publication approval. |
 | Group links on calendar events, volunteer opportunities and announcements (C7) | Group ids from `standingCommitteeIds` and `local-` ids are the stable keys. The profile’s “Related” section already reserves the spot. |

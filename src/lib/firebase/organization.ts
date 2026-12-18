@@ -18,7 +18,7 @@ import {
   type QueryDocumentSnapshot,
   type Transaction,
 } from 'firebase/firestore';
-import { organizationPersistenceAvailable } from '../access';
+import { firebaseConfigured, organizationPersistenceAvailable } from '../access';
 import {
   applyReviewStamps,
   assignmentProblems,
@@ -47,6 +47,7 @@ import {
   DEFAULT_GRANT_DAYS,
   MAX_GRANT_DAYS,
   ORGANIZATION_COLLECTIONS as C,
+  ORGANIZATION_CONTROL_DOC,
   ORGANIZATION_LODGE_DOC,
   grantIdFor,
   seatIdFor,
@@ -55,7 +56,9 @@ import {
   type AuditTargetType,
   type EvidenceTargetType,
   type GrantCapability,
+  type GroupClassification,
   type LodgeSettingsRecord,
+  type OperatingStatus,
   type OrganizationAssignmentRecord,
   type OrganizationAuditRecord,
   type OrganizationEvidenceRecord,
@@ -72,10 +75,11 @@ import { getFirestoreDb } from './client';
 import { assertOperationalMutationsAllowed } from './write-env';
 
 /**
- * Typed Firestore adapter for operational organization records (Phase B4). No page uses it yet;
- * B5 adds the administrative interface. Every write runs in a transaction that re-reads the record,
- * rejects a stale version, and writes the record and its `organizationAudits` entry together.
- * Functions take the Firestore instance so the emulator tests exercise the same code paths.
+ * Typed Firestore adapter for operational organization records (Phases B4–B5a). Every write runs in
+ * a transaction that re-reads the record, rejects a stale version, and writes the record and its
+ * `organizationAudits` entry together. Functions take the Firestore instance so the emulator tests
+ * exercise the same code paths. List helpers are bounded and grant-safe; they never download whole
+ * collections for client-side filtering of unauthorized rows.
  */
 
 export const ORGANIZATION_QUERY_LIMIT = 50;
@@ -111,15 +115,31 @@ export interface VerificationInput {
   verifiedDate: string;
 }
 
-/** The client Firestore instance, only when organization operations are switched on for this build. */
+/** Client Firestore when Firebase is configured. Used for administrator reads and grant discovery. */
+export function organizationClientDb(): Firestore {
+  if (!firebaseConfigured()) {
+    throw new Error('Firestore is not configured in this build.');
+  }
+  const instance = getFirestoreDb();
+  if (!instance) throw new Error('Firestore is not configured in this build.');
+  return instance;
+}
+
+/**
+ * Client Firestore for organization mutations. Requires `PUBLIC_ORGANIZATION_OPERATIONS=true` and
+ * refuses Hosting preview domains. Rules still require `organizationSettings/control.enabled`.
+ */
 export function organizationDb(): Firestore {
   if (!organizationPersistenceAvailable()) {
     throw new Error('Organization records are not enabled in this build.');
   }
   assertOperationalMutationsAllowed('Organization');
-  const instance = getFirestoreDb();
-  if (!instance) throw new Error('Firestore is not configured in this build.');
-  return instance;
+  return organizationClientDb();
+}
+
+export function isStaleOrganizationRecordError(error: unknown): boolean {
+  return error instanceof StaleOrganizationRecordError ||
+    Boolean(error && typeof error === 'object' && (error as { code?: string }).code === 'organization-stale');
 }
 
 /** A new record id. Callers may reserve one to record evidence before the record exists. */
@@ -466,28 +486,58 @@ export async function updatePosition(
 
 export type EvidenceInput = Stored<OrganizationEvidenceRecord>;
 
-/** Append a locator for one record. Corrections record a new locator that supersedes the old one. */
-export async function recordEvidence(db: Firestore, actor: OrganizationActor, record: EvidenceInput): Promise<string> {
+/**
+ * Append a locator for one record. Corrections record a new locator that supersedes the old one.
+ * Pass a reserved `evidenceId` when the UI must create evidence before updating the target so a
+ * partial-save retry does not invent a second locator for the same attempt.
+ *
+ * Do not `get` a missing evidence document inside the create transaction: delegated get rules read
+ * `resource.data`, which is null for a new id and fails closed. Idempotent retries catch a failed
+ * create and confirm the reserved id already matches this locator.
+ */
+export async function recordEvidence(
+  db: Firestore,
+  actor: OrganizationActor,
+  record: EvidenceInput,
+  evidenceId: string = newOrganizationId('ev'),
+): Promise<string> {
   fail(evidenceProblems(record as OrganizationEvidenceRecord));
-  const id = newOrganizationId('ev');
-  await runTransaction(db, async (tx) => {
-    writeCreate(
-      tx,
-      db,
-      actor,
-      {
-        targetType: 'evidence',
-        collectionName: C.evidence,
-        id,
-        groupIdOf: () => record.groupId,
-        statusOf: () => null,
-        reasonCode: 'initial-record',
-      },
-      record,
-      { withUpdatedAt: false },
+  try {
+    await runTransaction(db, async (tx) => {
+      writeCreate(
+        tx,
+        db,
+        actor,
+        {
+          targetType: 'evidence',
+          collectionName: C.evidence,
+          id: evidenceId,
+          groupIdOf: () => record.groupId,
+          statusOf: () => null,
+          reasonCode: 'initial-record',
+        },
+        record,
+        { withUpdatedAt: false },
+      );
+    });
+    return evidenceId;
+  } catch (error) {
+    const existing = await getOrganizationRecord<OrganizationEvidenceRecord>(db, C.evidence, evidenceId).catch(
+      () => null,
     );
-  });
-  return id;
+    if (
+      existing &&
+      existing.targetType === record.targetType &&
+      existing.targetId === record.targetId &&
+      existing.groupId === record.groupId &&
+      existing.kind === record.kind &&
+      existing.locator === record.locator &&
+      existing.observedDate === record.observedDate
+    ) {
+      return evidenceId;
+    }
+    throw error;
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1038,6 +1088,59 @@ async function page<T>(
 export async function getOrganizationRecord<T>(db: Firestore, collectionName: string, id: string): Promise<WithId<T> | null> {
   const snap = await getDoc(ref(db, collectionName, id));
   return snap.exists() ? { id: snap.id, ...(snap.data() as T) } : null;
+}
+
+export interface OrganizationControlRecord {
+  enabled: boolean;
+}
+
+/** Absent or unread control means operations are off. Administrators may still read records. */
+export async function getOrganizationControl(db: Firestore): Promise<OrganizationControlRecord | null> {
+  return getOrganizationRecord<OrganizationControlRecord>(db, C.settings, ORGANIZATION_CONTROL_DOC);
+}
+
+export async function getLodgeSettings(db: Firestore): Promise<WithId<LodgeSettingsRecord> | null> {
+  return getOrganizationRecord<LodgeSettingsRecord>(db, C.settings, ORGANIZATION_LODGE_DOC);
+}
+
+export async function getOrganizationGroup(db: Firestore, groupId: string): Promise<WithId<OrganizationGroupRecord> | null> {
+  return getOrganizationRecord<OrganizationGroupRecord>(db, C.groups, groupId);
+}
+
+export interface ListOrganizationGroupsFilter {
+  classification?: GroupClassification;
+  operatingStatus?: OperatingStatus;
+}
+
+/**
+ * Bounded administrator group list, newest updates first. Delegates must not call this for broad
+ * discovery; they load only the group ids on their own active grants via `getOrganizationGroup`.
+ */
+export function listOrganizationGroups(
+  db: Firestore,
+  filter: ListOrganizationGroupsFilter = {},
+  cursor: QueryDocumentSnapshot<DocumentData> | null = null,
+  pageSize = ORGANIZATION_QUERY_LIMIT,
+): Promise<OrganizationPage<OrganizationGroupRecord>> {
+  const constraints: QueryConstraint[] = [];
+  if (filter.classification) constraints.push(where('classification', '==', filter.classification));
+  if (filter.operatingStatus) constraints.push(where('operatingStatus', '==', filter.operatingStatus));
+  constraints.push(orderBy('updatedAt', 'desc'));
+  return page(db, C.groups, constraints, pageSize, cursor);
+}
+
+/**
+ * Load specific group documents by id. Used for grant-scoped views and for merging standing
+ * committee overlays. Unauthorized ids fail at the rules layer; callers should only request
+ * permitted groups.
+ */
+export async function getOrganizationGroupsByIds(
+  db: Firestore,
+  groupIds: readonly string[],
+): Promise<WithId<OrganizationGroupRecord>[]> {
+  const unique = [...new Set(groupIds.filter(Boolean))];
+  const rows = await Promise.all(unique.map((groupId) => getOrganizationGroup(db, groupId)));
+  return rows.filter((row): row is WithId<OrganizationGroupRecord> => row !== null);
 }
 
 /**

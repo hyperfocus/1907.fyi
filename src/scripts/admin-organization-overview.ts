@@ -1,0 +1,78 @@
+import { grantCapabilityLabels } from '../lib/organization/operations/labels';
+import {
+  controlBannerText,
+  readStandingLabels,
+  setOrganizationStatus,
+  subscribeOrganizationPage,
+  type OrganizationRuntimeState,
+} from './admin-organization-shared';
+
+function el<T extends HTMLElement>(id: string): T {
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`Missing #${id}`);
+  return node as T;
+}
+
+function render(state: OrganizationRuntimeState | null, error?: string): void {
+  const status = el<HTMLElement>('organization-admin-status');
+  const banner = el<HTMLElement>('organization-control-banner');
+  const summary = document.querySelector('[data-organization-access-summary]');
+  const grantList = document.querySelector('[data-organization-grant-list]');
+
+  document.querySelectorAll('[data-org-admin-only]').forEach((node) => {
+    if (!(node instanceof HTMLElement)) return;
+    node.hidden = !(state?.role === 'administrator');
+  });
+
+  if (error) {
+    setOrganizationStatus(status, error, 'error');
+    banner.hidden = true;
+    if (summary) summary.textContent = 'Organization access could not be loaded.';
+    if (grantList) grantList.replaceChildren();
+    return;
+  }
+
+  if (!state) {
+    setOrganizationStatus(status, 'Waiting for administrative access…');
+    banner.hidden = true;
+    return;
+  }
+
+  setOrganizationStatus(status, 'Organization administration ready.');
+  banner.hidden = false;
+  banner.textContent = controlBannerText(state);
+
+  if (state.role === 'administrator') {
+    if (summary) {
+      summary.textContent = `Signed in as a website administrator. Standing definitions available: ${readStandingLabels().length}. Website roles do not verify Moose membership or lodge authority.`;
+    }
+    if (grantList) {
+      grantList.replaceChildren();
+      const item = document.createElement('li');
+      item.textContent = 'Administrators may configure every group and Trustee settings when operations are enabled.';
+      grantList.append(item);
+    }
+    return;
+  }
+
+  if (summary) {
+    summary.textContent =
+      state.grants.length === 0
+        ? 'No active organization grants were found for this account.'
+        : `This account has ${state.grants.length} active group grant${state.grants.length === 1 ? '' : 's'}. Capabilities apply only to those groups.`;
+  }
+  if (grantList) {
+    grantList.replaceChildren();
+    for (const grant of state.grants) {
+      const item = document.createElement('li');
+      const caps = grant.capabilities.map((cap) => grantCapabilityLabels[cap] ?? cap).join('; ');
+      item.textContent = `${grant.groupId}: ${caps}`;
+      grantList.append(item);
+    }
+  }
+}
+
+export function initOrganizationOverviewPage(): void {
+  if (!document.querySelector('[data-organization-surface="overview"]')) return;
+  subscribeOrganizationPage(render);
+}
