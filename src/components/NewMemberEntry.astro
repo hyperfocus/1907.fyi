@@ -1,0 +1,32 @@
+---
+import { newMemberEntry } from '../lib/site';
+
+interface Props {
+  class?: string;
+}
+
+const { class: className = '' } = Astro.props;
+---
+
+<section
+  class:list={[
+    'new-member-entry rounded-2xl border border-line border-l-4 border-l-copper bg-cream p-4 sm:p-5 dark:border-line-dark dark:border-l-amber dark:bg-night-2',
+    className,
+  ]}
+  aria-labelledby="new-member-entry-title"
+>
+  <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+    <div class="min-w-0">
+      <h2 id="new-member-entry-title" class="font-sans text-2xl text-navy-900 dark:text-fog">
+        {newMemberEntry.title}
+      </h2>
+      <p class="mt-1 text-muted dark:text-mist">{newMemberEntry.text}</p>
+    </div>
+    <a
+      class="inline-flex min-h-12 shrink-0 items-center justify-center rounded-xl bg-navy-800 px-5 font-bold text-cream no-underline dark:bg-sand dark:text-night"
+      href={newMemberEntry.href}
+    >
+      {newMemberEntry.action}<span class="sr-only"> with New Member Orientation</span>
+    </a>
+  </div>
+</section>

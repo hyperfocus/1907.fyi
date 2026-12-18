@@ -311,6 +311,9 @@ test.describe('My 1907 personal dashboard', () => {
       const uid = window.__1907TestAuth?.getAuthSession()?.user?.uid;
       document.dispatchEvent(new CustomEvent('1907:saved-items-changed', { detail: { uid } }));
     });
+    // A full refresh resets the saved cursor while it loads. Wait for it to finish (status clears)
+    // before using Load more, so the test does not click into an in-flight refresh.
+    await expect(page.locator('[data-my1907-saved-status]')).toHaveText('');
     await expect(page.locator('[data-my1907-saved-list] li')).toHaveCount(SAVED_ITEM_PAGE_SIZE);
     await expect(page.locator('[data-my1907-saved-list] li[data-saved-id="article_privacy"]')).toBeVisible();
 

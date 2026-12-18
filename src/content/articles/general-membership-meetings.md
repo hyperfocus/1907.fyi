@@ -40,6 +40,7 @@ sources:
   url: https://robertsrules.com/frequently-asked-questions/
   note: Companion public FAQ on the official Robert’s Rules site. It does not replace the 12th-edition text.
 related:
+- new-member-orientation
 - written-new-business
 - motions-and-voting
 - parliamentary-procedure

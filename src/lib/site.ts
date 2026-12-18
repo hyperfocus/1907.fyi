@@ -306,6 +306,14 @@ export const volunteerStatusLabels = {
   archived: 'Archived',
 } as const;
 
+/** Compact entry point for new members (homepage and Learning Center). */
+export const newMemberEntry = {
+  title: 'New to the Moose?',
+  text: 'Learn how your lodge works, what to expect at your first meeting and how to get involved.',
+  action: 'Start here',
+  href: '/learn/new-member-orientation/',
+} as const;
+
 export const quickLinks = [
   {
     href: '/meetings/',
