@@ -95,7 +95,7 @@ The deploy command is `firebase deploy --only firestore` with no `--force`. Inde
 | Push to `main`, Firestore change or revert | `firebase-hosting.yml` → `verify.yml`, once | once | Firestore, then production Hosting | The current files deploy. A revert is deployed like any other change. |
 | Push to `main`, notification service change | `verify.yml` once (Hosting), plus notification unit tests in `firebase-notifications.yml` | once (Hosting only) | Cloud Run only when the notification production gates are set | Notification workflow runs its own tests as its deploy gate. |
 | Overlapping merges, older run finishes verification last | Passes | once | none from the older run | `release-gate` sees a newer `main` tip and skips. The newer run deploys. |
-| Re-run of an older workflow run | Passes | once | none | Superseded commit. Skipped with a warning. Re-running the run for the current tip still deploys. |
+| Re-run of an older workflow run | Passes | once | none | Superseded commit. Skipped with a warning. Its verification runs in its own group and cannot cancel a newer release's verification. Re-running the run for the current tip still deploys. |
 | Newer merge lands while an older deploy is running | Passes | once | older deploy finishes, newer release deploys next | Running deploys are never cancelled. Jobs from the older run that have not started yet re-check freshness inside the lock and skip. |
 | Manual Hosting run on `main` | `verify.yml`, once | once | Firestore, then production Hosting | Recovery path. Dispatch checks out the current tip. |
 | Manual Firestore run on `main` | `firebase-firestore.yml` runs the rules tests (`run_emulator_tests: true`) | none | Firestore rules and indexes | Same in-lock freshness check. |
@@ -117,7 +117,8 @@ OS packages for Chromium (`playwright install-deps`) are installed on every run 
 
 ### Concurrency and recovery
 
-- `ci.yml` and the verify job in `firebase-hosting.yml` use one group per PR number or branch with `cancel-in-progress: true`. Superseded verification is cancelled. Verification only, so cancelling is safe.
+- `ci.yml` (develop pushes and non-main pull requests) uses one group per PR number or branch with `cancel-in-progress: true`. Superseded verification is cancelled. Verification only, so cancelling is safe.
+- The verify job in `firebase-hosting.yml` uses one group per PR number with `cancel-in-progress: true` for pull requests into `main`. For `main` pushes and dispatches it uses one group per workflow run (`hosting-verify-release-<run_id>`) and never cancels. A shared group would let an older run, or a rerun of one, cancel a newer release's verification. The older release would then skip as superseded, and the newer release would never deploy. Ordering between releases comes from the freshness checks.
 - The preview deploy uses one group per PR with `cancel-in-progress: true`. A newer preview replaces it.
 - Production Hosting (`firebase-hosting-live`), production Firestore (`firebase-firestore-live`), and notifications (`firebase-notifications-live`) all use `cancel-in-progress: false`. A running deploy is never cancelled midway. The groups serialize deploys but do not order them by commit. The freshness checks do that (see [Release freshness and ordering](#release-freshness-and-ordering)).
 - Recovery: re-run the failed jobs of the latest `main` run, dispatch **Firebase Hosting** on `main` (Firestore and Hosting), or dispatch **Firebase Firestore** on `main` for a rules-only deploy. To restore an earlier release, revert on `main`; a rerun of an older run is skipped as superseded. Never add `--force`.

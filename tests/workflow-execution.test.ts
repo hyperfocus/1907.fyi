@@ -60,6 +60,98 @@ describe('verification runs once per event', () => {
   });
 });
 
+describe('Hosting verify concurrency', () => {
+  type Context = {
+    event_name: string;
+    run_id: number;
+    run_attempt?: number;
+    ref: string;
+    event: { pull_request?: { number: number } };
+  };
+
+  /** Evaluates the small GitHub expression subset used here (==, &&, ||, format, github.*). */
+  function evaluate(expression: string, github: Context): unknown {
+    const body = expression
+      .replace(/^\$\{\{\s*/, '')
+      .replace(/\s*\}\}$/, '')
+      .replace(/==/g, '===');
+    const format = (template: string, ...args: unknown[]) =>
+      template.replace(/\{(\d+)\}/g, (_match, index: string) => String(args[Number(index)]));
+    return new Function('github', 'format', `return (${body});`)(github, format);
+  }
+
+  function verifyConcurrency(github: Context) {
+    const block = jobSlice(hosting, 'verify').match(
+      /concurrency:\n\s+group: >-\n([\s\S]*?)\n\s+cancel-in-progress: (.+)\n/,
+    );
+    if (!block) throw new Error('verify concurrency block not found');
+    const group = String(evaluate(block[1].replace(/\s*\n\s*/g, ' ').trim(), github));
+    const cancel = evaluate(block[2].trim(), github) === true;
+    return { group, cancel };
+  }
+
+  type Run = { name: string; group: string; cancel: boolean; state: 'running' | 'cancelled' };
+
+  /**
+   * GitHub concurrency for runs that are already in progress: a run entering a group with
+   * cancel-in-progress true cancels the in-progress run in that same group. Other groups are untouched.
+   */
+  function start(runs: Run[], name: string, github: Context): Run[] {
+    const { group, cancel } = verifyConcurrency(github);
+    const next = runs.map((run) =>
+      cancel && run.state === 'running' && run.group === group ? { ...run, state: 'cancelled' as const } : run,
+    );
+    return [...next, { name, group, cancel, state: 'running' }];
+  }
+
+  const mainPush = (run_id: number, run_attempt = 1): Context => ({
+    event_name: 'push',
+    run_id,
+    run_attempt,
+    ref: 'refs/heads/main',
+    event: {},
+  });
+  const mainPr = (number: number, run_id: number): Context => ({
+    event_name: 'pull_request',
+    run_id,
+    ref: `refs/pull/${number}/merge`,
+    event: { pull_request: { number } },
+  });
+
+  it('an older main rerun cannot cancel verification of a newer release', () => {
+    // Release N (run 100) finished; release N+1 (run 200) is verifying; someone re-runs run 100.
+    let runs = start([], 'release N+1', mainPush(200));
+    runs = start(runs, 'rerun of release N', mainPush(100, 2));
+    expect(runs.find((run) => run.name === 'release N+1')?.state).toBe('running');
+    expect(verifyConcurrency(mainPush(100, 2)).group).not.toBe(verifyConcurrency(mainPush(200)).group);
+    expect(verifyConcurrency(mainPush(200)).cancel).toBe(false);
+  });
+
+  it('overlapping main merges and manual dispatches verify independently', () => {
+    let runs = start([], 'merge N', mainPush(300));
+    runs = start(runs, 'merge N+1', mainPush(301));
+    runs = start(runs, 'manual dispatch', { ...mainPush(302), event_name: 'workflow_dispatch' });
+    expect(runs.every((run) => run.state === 'running')).toBe(true);
+    expect(new Set(runs.map((run) => run.group)).size).toBe(3);
+  });
+
+  it('still cancels superseded verification for the same pull request only', () => {
+    let runs = start([], 'PR 20 push 1', mainPr(20, 400));
+    runs = start(runs, 'PR 21 push 1', mainPr(21, 401));
+    runs = start(runs, 'PR 20 push 2', mainPr(20, 402));
+    expect(runs.map((run) => [run.name, run.state])).toEqual([
+      ['PR 20 push 1', 'cancelled'],
+      ['PR 21 push 1', 'running'],
+      ['PR 20 push 2', 'running'],
+    ]);
+  });
+
+  it('keeps develop and non-main PR verification cancellable in ci.yml', () => {
+    expect(ci).toContain('group: ci-${{ github.event.pull_request.number || github.ref }}');
+    expect(ci).toMatch(/group: ci-[^\n]+\n\s+cancel-in-progress: true/);
+  });
+});
+
 describe('production Firestore deploys on every current release', () => {
   // Covers missing or stale deployment history, reverted Firestore changes, and failed previous deployments:
   // there is no evictable cache baseline to go missing, point at an older commit, or skip a revert or a retry.
