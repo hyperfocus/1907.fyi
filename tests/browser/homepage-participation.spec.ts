@@ -9,11 +9,18 @@ test.describe('homepage moose cleanup and member participation guide', () => {
       test(`homepage shows exactly one visible hero moose with no overflow (${width}px, ${theme})`, async ({ page }) => {
         await page.setViewportSize({ width, height: 900 });
         await page.addInitScript((mode) => {
-          localStorage.setItem('1907-theme', mode);
-          document.documentElement.classList.toggle('dark', mode === 'dark');
+          localStorage.setItem('theme', mode);
         }, theme);
 
         await page.goto('/');
+
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        const resolved = await page.evaluate(() => ({
+          hasDarkClass: document.documentElement.classList.contains('dark'),
+          colorScheme: document.documentElement.style.colorScheme,
+        }));
+        expect(resolved.hasDarkClass).toBe(theme === 'dark');
+        expect(resolved.colorScheme).toBe(theme);
 
         const marks = page.locator('main .moose-mark');
         await expect(marks).toHaveCount(1);
@@ -45,11 +52,18 @@ test.describe('homepage moose cleanup and member participation guide', () => {
       test(`member participation article is readable with no overflow (${width}px, ${theme})`, async ({ page }) => {
         await page.setViewportSize({ width, height: 900 });
         await page.addInitScript((mode) => {
-          localStorage.setItem('1907-theme', mode);
-          document.documentElement.classList.toggle('dark', mode === 'dark');
+          localStorage.setItem('theme', mode);
         }, theme);
 
         await page.goto('/learn/membership-rights-and-responsibilities/');
+
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        const resolved = await page.evaluate(() => ({
+          hasDarkClass: document.documentElement.classList.contains('dark'),
+          colorScheme: document.documentElement.style.colorScheme,
+        }));
+        expect(resolved.hasDarkClass).toBe(theme === 'dark');
+        expect(resolved.colorScheme).toBe(theme);
 
         await expect(page.locator('h1')).toHaveText('What can I do as a lodge member?');
 
