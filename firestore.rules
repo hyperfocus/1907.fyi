@@ -1353,6 +1353,968 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // ---------------------------------------------------------------------------------------
+    // Organization operations (Phase B4). Private to website administrators and to holders of an
+    // active, unexpired grant for one group. Website permissions never confer lodge authority, and
+    // Google sign-in never establishes Moose membership. Nothing is public. Every write is off until
+    // organizationSettings/control.enabled is true, which only the Admin SDK can set.
+    // Each mutable record carries version + lastAuditId and is paired with a new organizationAudits
+    // entry in the same write. Deletes are refused everywhere; history is ended, voided or superseded.
+
+    function orgControlPath() {
+      return /databases/$(database)/documents/organizationSettings/control;
+    }
+
+    function orgLodgePath() {
+      return /databases/$(database)/documents/organizationSettings/lodge;
+    }
+
+    function orgGroupPath(id) {
+      return /databases/$(database)/documents/organizationGroups/$(id);
+    }
+
+    function orgPositionPath(id) {
+      return /databases/$(database)/documents/organizationPositions/$(id);
+    }
+
+    function orgAssignmentPath(id) {
+      return /databases/$(database)/documents/organizationAssignments/$(id);
+    }
+
+    function orgSeatPath(id) {
+      return /databases/$(database)/documents/organizationSeats/$(id);
+    }
+
+    function orgVacancyPath(id) {
+      return /databases/$(database)/documents/organizationVacancies/$(id);
+    }
+
+    function orgEvidencePath(id) {
+      return /databases/$(database)/documents/organizationEvidence/$(id);
+    }
+
+    function orgGrantPath(id) {
+      return /databases/$(database)/documents/organizationGrants/$(id);
+    }
+
+    function orgAuditPath(id) {
+      return /databases/$(database)/documents/organizationAudits/$(id);
+    }
+
+    function orgWritesEnabled() {
+      return exists(orgControlPath()) && get(orgControlPath()).data.enabled == true;
+    }
+
+    function orgOwnGrantPath(groupId) {
+      return orgGrantPath(request.auth.uid + '__' + groupId);
+    }
+
+    // Any active grant lets the holder read that one group's private records.
+    function hasOrgGrant(groupId) {
+      return signedIn()
+        && groupId is string
+        && exists(orgOwnGrantPath(groupId))
+        && get(orgOwnGrantPath(groupId)).data.status == 'active'
+        && get(orgOwnGrantPath(groupId)).data.expiresAt > request.time;
+    }
+
+    function hasOrgCapability(groupId, capability) {
+      return hasOrgGrant(groupId)
+        && capability in get(orgOwnGrantPath(groupId)).data.capabilities;
+    }
+
+    function canReadOrgGroup(groupId) {
+      return isAdministrator() || hasOrgGrant(groupId);
+    }
+
+    function optionalIsoDate(value) {
+      return value == null || isIsoDate(value);
+    }
+
+    function orgVerificationStatus(value) {
+      return value in ['unverified', 'needs-review', 'verified'];
+    }
+
+    function orgPublicationStatus(value) {
+      return value in ['private', 'approved', 'withdrawn'];
+    }
+
+    function orgEvidenceRefs(value) {
+      return value is list && value.size() <= 10;
+    }
+
+    function orgNoContactDetails(value) {
+      return !value.matches('.*@.*') && !value.matches('.*[0-9]{3}.*[0-9]{4}.*');
+    }
+
+    function orgPlainText(value, min, max) {
+      return value is string
+        && value.size() >= min
+        && value.size() <= max
+        && !value.matches('.*[<>].*');
+    }
+
+    function orgVerifiedComplete(data) {
+      return data.verificationStatus != 'verified'
+        || (isIsoDate(data.verifiedDate) && data.evidenceIds.size() > 0);
+    }
+
+    function orgCreateBasics(data) {
+      return data.version == 1
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function orgUpdateBasics(data) {
+      return data.version == resource.data.version + 1
+        && data.lastAuditId != resource.data.lastAuditId
+        && data.createdAt == resource.data.createdAt
+        && data.updatedAt == request.time;
+    }
+
+    function orgAuditAfter(auditId) {
+      return getAfter(orgAuditPath(auditId)).data;
+    }
+
+    // The record's lastAuditId must name an audit created in this same write that describes it.
+    function orgAuditDescribes(targetType, targetId, data, beforeVersion, beforeStatus, afterStatus) {
+      return data.lastAuditId is string
+        && !exists(orgAuditPath(data.lastAuditId))
+        && existsAfter(orgAuditPath(data.lastAuditId))
+        && orgAuditMatches(orgAuditAfter(data.lastAuditId), targetType, targetId, data.version,
+          beforeVersion, beforeStatus, afterStatus);
+    }
+
+    function orgAuditMatches(audit, targetType, targetId, afterVersion, beforeVersion, beforeStatus, afterStatus) {
+      return audit.targetType == targetType
+        && audit.targetId == targetId
+        && audit.byUid == request.auth.uid
+        && audit.afterVersion == afterVersion
+        && audit.beforeVersion == beforeVersion
+        && audit.beforeStatus == beforeStatus
+        && audit.afterStatus == afterStatus;
+    }
+
+    // The audit lists exactly the fields that changed (names only, never values).
+    function orgChangedFieldsMatch(data) {
+      let changed = data.diff(resource.data).affectedKeys();
+      let listed = orgAuditAfter(data.lastAuditId).changedFields;
+      return changed.hasOnly(listed.concat(['version', 'lastAuditId', 'updatedAt']))
+        && changed.hasAll(listed);
+    }
+
+    // --- Lodge settings: Trustee structure -----------------------------------------------------
+
+    function lodgeSettingsKeys() {
+      return [
+        'trusteeModel', 'verificationStatus', 'verifiedDate', 'reviewBy', 'evidenceIds',
+        'activeDependentAssignments', 'lastDependentAssignmentId', 'lastDependentAction',
+        'version', 'lastAuditId', 'createdAt', 'updatedAt'
+      ];
+    }
+
+    function validLodgeSettingsShape(data) {
+      return data.keys().hasOnly(lodgeSettingsKeys())
+        && data.keys().size() == 12
+        && data.trusteeModel in ['unknown', 'three-trustees', 'one-trustee']
+        && orgVerificationStatus(data.verificationStatus)
+        && optionalIsoDate(data.verifiedDate)
+        && optionalIsoDate(data.reviewBy)
+        && orgEvidenceRefs(data.evidenceIds)
+        && data.activeDependentAssignments is int
+        && data.activeDependentAssignments >= 0
+        && (data.lastDependentAssignmentId == null || data.lastDependentAssignmentId is string)
+        && (data.lastDependentAction == null || data.lastDependentAction in ['activate', 'release'])
+        && data.version is int
+        && data.lastAuditId is string
+        && orgVerifiedComplete(data)
+        && (data.trusteeModel == 'unknown' || data.verificationStatus == 'verified');
+    }
+
+    // Configuration edits. A recorded structure changes only when no current assignment depends on it.
+    function lodgeConfigurationUpdate(data) {
+      return orgUpdateBasics(data)
+        && data.activeDependentAssignments == resource.data.activeDependentAssignments
+        && data.lastDependentAssignmentId == resource.data.lastDependentAssignmentId
+        && data.lastDependentAction == resource.data.lastDependentAction
+        && (data.trusteeModel == resource.data.trusteeModel || resource.data.activeDependentAssignments == 0)
+        && orgAuditDescribes('settings', 'lodge', data, resource.data.version, resource.data.trusteeModel, data.trusteeModel)
+        && orgChangedFieldsMatch(data);
+    }
+
+    // Counter moves only with the matching Trustee-dependent assignment transition in the same write.
+    function lodgeDependentCounterUpdate(data) {
+      return data.diff(resource.data).affectedKeys()
+          .hasOnly(['activeDependentAssignments', 'lastDependentAssignmentId', 'lastDependentAction', 'updatedAt'])
+        && data.updatedAt == request.time
+        && data.lastDependentAssignmentId is string
+        && (data.lastDependentAssignmentId != resource.data.lastDependentAssignmentId
+          || data.lastDependentAction != resource.data.lastDependentAction)
+        && exists(orgAssignmentPath(data.lastDependentAssignmentId))
+        && getAfter(orgAssignmentPath(data.lastDependentAssignmentId)).data.trusteeDependent == true
+        && (
+          (data.lastDependentAction == 'activate'
+            && data.activeDependentAssignments == resource.data.activeDependentAssignments + 1
+            && get(orgAssignmentPath(data.lastDependentAssignmentId)).data.status == 'proposed'
+            && getAfter(orgAssignmentPath(data.lastDependentAssignmentId)).data.status == 'current')
+          || (data.lastDependentAction == 'release'
+            && data.activeDependentAssignments == resource.data.activeDependentAssignments - 1
+            && get(orgAssignmentPath(data.lastDependentAssignmentId)).data.status == 'current'
+            && getAfter(orgAssignmentPath(data.lastDependentAssignmentId)).data.status in ['ended', 'voided'])
+        );
+    }
+
+    match /organizationSettings/{docId} {
+      allow get: if isAdministrator() && docId in ['control', 'lodge'];
+      allow list: if false;
+      allow create: if docId == 'lodge'
+        && isAdministrator()
+        && orgWritesEnabled()
+        && validLodgeSettingsShape(request.resource.data)
+        && orgCreateBasics(request.resource.data)
+        && request.resource.data.activeDependentAssignments == 0
+        && request.resource.data.lastDependentAssignmentId == null
+        && request.resource.data.lastDependentAction == null
+        && orgAuditDescribes('settings', 'lodge', request.resource.data, null, null, request.resource.data.trusteeModel);
+      allow update: if docId == 'lodge'
+        && isAdministrator()
+        && orgWritesEnabled()
+        && validLodgeSettingsShape(request.resource.data)
+        && (lodgeConfigurationUpdate(request.resource.data) || lodgeDependentCounterUpdate(request.resource.data));
+      allow delete: if false;
+    }
+
+    // --- Groups: standing committee configuration, local committees, member-led initiatives ------
+
+    function standingCommitteeId(id) {
+      return id in [
+        'moose-charities', 'financial-review', 'membership', 'application-review',
+        'heart-of-the-community', 'loss-prevention', 'communications', 'government-relations',
+        'activities', 'moose-legion', 'ritual'
+      ];
+    }
+
+    function orgGroupKeys() {
+      return [
+        'groupId', 'classification', 'name', 'localSummary', 'recognition', 'operatingStatus',
+        'recruitment', 'verificationStatus', 'verifiedDate', 'reviewBy', 'evidenceIds', 'publication',
+        'version', 'lastAuditId', 'createdAt', 'updatedAt'
+      ];
+    }
+
+    function validRecruitment(groupId, r) {
+      return r is map
+        && r.keys().hasOnly(['status', 'modes', 'opensOn', 'closesOn'])
+        && r.keys().size() == 4
+        && r.status in ['not-configured', 'closed', 'open', 'paused']
+        && r.modes is list
+        && r.modes.size() <= 3
+        && r.modes.hasOnly(['serve', 'chair', 'help-occasionally'])
+        && optionalIsoDate(r.opensOn)
+        && optionalIsoDate(r.closesOn)
+        && (r.opensOn == null || r.closesOn == null || r.closesOn >= r.opensOn)
+        && (groupId != 'loss-prevention' || !('chair' in r.modes));
+    }
+
+    function validGroupShape(groupId, data) {
+      return data.keys().hasOnly(orgGroupKeys())
+        && data.keys().size() == 16
+        && data.groupId == groupId
+        && data.classification in ['standing-committee', 'local-committee', 'special-committee', 'member-initiative']
+        && data.recognition in [
+          'established-by-general-laws', 'not-sought', 'proposed', 'under-review',
+          'recognized', 'declined', 'deferred', 'ended'
+        ]
+        && data.operatingStatus in ['active', 'paused', 'inactive', 'archived']
+        && validRecruitment(groupId, data.recruitment)
+        && orgVerificationStatus(data.verificationStatus)
+        && optionalIsoDate(data.verifiedDate)
+        && optionalIsoDate(data.reviewBy)
+        && orgEvidenceRefs(data.evidenceIds)
+        && orgPublicationStatus(data.publication)
+        && data.version is int
+        && data.lastAuditId is string
+        && (data.localSummary == null
+          || (orgPlainText(data.localSummary, 1, 500) && orgNoContactDetails(data.localSummary)))
+        && orgVerifiedComplete(data)
+        && (data.recognition != 'recognized' || data.verificationStatus == 'verified')
+        && (data.publication != 'approved' || data.verificationStatus == 'verified')
+        && (data.recruitment.status != 'open'
+          || (data.operatingStatus == 'active' && data.recruitment.modes.size() > 0))
+        && (
+          (data.classification == 'standing-committee'
+            && standingCommitteeId(groupId)
+            && data.recognition == 'established-by-general-laws'
+            && data.name == null
+            && data.operatingStatus == 'active')
+          || (data.classification in ['local-committee', 'special-committee', 'member-initiative']
+            && groupId.size() <= 64
+            && groupId.matches('^local-[a-z0-9]+(-[a-z0-9]+)*$')
+            && orgPlainText(data.name, 3, 80)
+            && data.recognition != 'established-by-general-laws'
+            && (data.classification == 'member-initiative'
+              || (data.recognition != 'not-sought'
+                && (data.operatingStatus != 'active' || data.recognition == 'recognized')
+                && (data.recognition != 'ended' || data.operatingStatus in ['inactive', 'archived']))))
+        );
+    }
+
+    function recognitionTransition(from, to) {
+      return from == to
+        || (from == 'not-sought' && to == 'proposed')
+        || (from == 'proposed' && to in ['under-review', 'not-sought'])
+        || (from == 'under-review' && to in ['recognized', 'declined', 'deferred'])
+        || (from == 'deferred' && to in ['under-review', 'not-sought'])
+        || (from == 'declined' && to in ['proposed', 'not-sought'])
+        || (from == 'recognized' && to == 'ended');
+    }
+
+    match /organizationGroups/{groupId} {
+      allow get: if canReadOrgGroup(groupId);
+      allow list: if isAdministrator() || hasOrgGrant(resource.data.groupId);
+
+      allow create: if isAdministrator()
+        && orgWritesEnabled()
+        && validGroupShape(groupId, request.resource.data)
+        && orgCreateBasics(request.resource.data)
+        && orgAuditDescribes('group', groupId, request.resource.data, null, null, request.resource.data.recognition);
+
+      // Coordinators with manage-group-config may change only the local summary, recruitment,
+      // review date and evidence list. Recognition, verification and publication stay with administrators.
+      allow update: if orgWritesEnabled()
+        && validGroupShape(groupId, request.resource.data)
+        && orgUpdateBasics(request.resource.data)
+        && request.resource.data.classification == resource.data.classification
+        && recognitionTransition(resource.data.recognition, request.resource.data.recognition)
+        && (resource.data.operatingStatus != 'archived' || request.resource.data.operatingStatus == 'archived')
+        && orgAuditDescribes('group', groupId, request.resource.data, resource.data.version,
+          resource.data.recognition, request.resource.data.recognition)
+        && orgChangedFieldsMatch(request.resource.data)
+        && (isAdministrator()
+          || (hasOrgCapability(groupId, 'manage-group-config')
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['localSummary', 'recruitment', 'reviewBy', 'evidenceIds', 'version', 'lastAuditId', 'updatedAt'])));
+      allow delete: if false;
+    }
+
+    // --- Positions: seat identity, separate from whoever holds it ------------------------------
+
+    function orgPositionKeys() {
+      return [
+        'positionId', 'scope', 'roleKey', 'groupId', 'capacity', 'trusteeModel', 'trusteeDependent',
+        'selectionMethod', 'termRule', 'status', 'reviewBy', 'version', 'lastAuditId', 'createdAt', 'updatedAt'
+      ];
+    }
+
+    function trusteeSeatKey(roleKey) {
+      return roleKey in ['trustee-1', 'trustee-2', 'trustee-3', 'trustee'];
+    }
+
+    function expectedTrusteeSeatModel(roleKey, model) {
+      return (roleKey in ['trustee-1', 'trustee-2', 'trustee-3'] && model == 'three-trustees')
+        || (roleKey == 'trustee' && model == 'one-trustee')
+        || (!trusteeSeatKey(roleKey) && model == null);
+    }
+
+    // Office selection follows the General Laws sections cited in src/content/organization/roles.yaml.
+    function expectedOfficeSelection(roleKey, method) {
+      return (roleKey in ['president', 'vice-president', 'chaplain', 'treasurer', 'trustee-1', 'trustee-2', 'trustee-3', 'trustee']
+          && method == 'elected')
+        || (roleKey == 'administrator' && method == 'nominated-and-elected')
+        || (roleKey == 'junior-past-president' && method == 'condition-of-service')
+        || (roleKey in ['sergeant-at-arms', 'inner-guard', 'outer-guard'] && method == 'appointed-by-president');
+    }
+
+    function validPositionShape(positionId, data) {
+      return data.keys().hasOnly(orgPositionKeys())
+        && data.keys().size() == 15
+        && data.positionId == positionId
+        && data.selectionMethod in [
+          'elected', 'nominated-and-elected', 'appointed-by-president', 'by-virtue-of-office',
+          'condition-of-service', 'member-led', 'other-documented'
+        ]
+        && data.termRule in [
+          'one-year', 'three-year-staggered', 'presidents-pleasure', 'board-determined',
+          'until-final-report', 'member-led', 'not-specified'
+        ]
+        && data.status in ['active', 'retired']
+        && optionalIsoDate(data.reviewBy)
+        && data.version is int
+        && data.lastAuditId is string
+        && data.capacity == (data.roleKey in ['member', 'coordinator'] ? 'multiple' : 'single')
+        && expectedTrusteeSeatModel(data.roleKey, data.trusteeModel)
+        && data.trusteeDependent == (data.trusteeModel != null || data.groupId == 'loss-prevention')
+        && (
+          (data.scope == 'board'
+            && data.roleKey in [
+              'president', 'vice-president', 'chaplain', 'administrator', 'treasurer',
+              'trustee-1', 'trustee-2', 'trustee-3', 'trustee', 'junior-past-president'
+            ]
+            && data.groupId == null
+            && positionId == 'office--' + data.roleKey
+            && expectedOfficeSelection(data.roleKey, data.selectionMethod))
+          || (data.scope == 'appointed-office'
+            && data.roleKey in ['sergeant-at-arms', 'inner-guard', 'outer-guard']
+            && data.groupId == null
+            && positionId == 'office--' + data.roleKey
+            && expectedOfficeSelection(data.roleKey, data.selectionMethod))
+          || (data.scope == 'group'
+            && data.roleKey in ['chair', 'member', 'coordinator']
+            && data.groupId is string
+            && positionId == data.groupId + '--' + data.roleKey
+            && (data.groupId != 'loss-prevention' || data.roleKey != 'chair'
+              || data.selectionMethod == 'by-virtue-of-office'))
+        );
+    }
+
+    function positionStructureUnchanged(data) {
+      return data.scope == resource.data.scope
+        && data.roleKey == resource.data.roleKey
+        && data.groupId == resource.data.groupId
+        && data.capacity == resource.data.capacity
+        && data.trusteeModel == resource.data.trusteeModel
+        && data.trusteeDependent == resource.data.trusteeDependent;
+    }
+
+    match /organizationPositions/{positionId} {
+      allow get: if isAdministrator() || hasOrgGrant(resource.data.groupId);
+      allow list: if isAdministrator() || hasOrgGrant(resource.data.groupId);
+
+      allow create: if isAdministrator()
+        && orgWritesEnabled()
+        && validPositionShape(positionId, request.resource.data)
+        && orgCreateBasics(request.resource.data)
+        && request.resource.data.status == 'active'
+        && (request.resource.data.groupId == null
+          || (exists(orgGroupPath(request.resource.data.groupId))
+            && get(orgGroupPath(request.resource.data.groupId)).data.operatingStatus != 'archived'))
+        && orgAuditDescribes('position', positionId, request.resource.data, null, null, 'active');
+
+      allow update: if isAdministrator()
+        && orgWritesEnabled()
+        && validPositionShape(positionId, request.resource.data)
+        && orgUpdateBasics(request.resource.data)
+        && positionStructureUnchanged(request.resource.data)
+        && (resource.data.status == 'active' || request.resource.data.status == 'retired')
+        && (request.resource.data.status == 'active'
+          || resource.data.capacity == 'multiple'
+          || !exists(orgSeatPath(positionId))
+          || getAfter(orgSeatPath(positionId)).data.currentAssignmentId == null)
+        && orgAuditDescribes('position', positionId, request.resource.data, resource.data.version,
+          resource.data.status, request.resource.data.status)
+        && orgChangedFieldsMatch(request.resource.data);
+      allow delete: if false;
+    }
+
+    // --- Assignments: who holds a seat, when, on what evidence ---------------------------------
+
+    function orgAssignmentKeys() {
+      return [
+        'positionId', 'groupId', 'seatId', 'personRef', 'holderName', 'accountUid', 'trusteeDependent',
+        'selectionMethod', 'decisionDate', 'effectiveFrom', 'effectiveTo', 'expectedEndDate', 'status',
+        'endReason', 'verificationStatus', 'verifiedDate', 'reviewBy', 'evidenceIds', 'publication',
+        'supersedesId', 'version', 'lastAuditId', 'createdAt', 'updatedAt'
+      ];
+    }
+
+    function validAssignmentShape(data) {
+      return data.keys().hasOnly(orgAssignmentKeys())
+        && data.keys().size() == 24
+        && data.positionId is string
+        && (data.groupId == null || data.groupId is string)
+        && data.seatId is string
+        && data.personRef is string
+        && data.personRef.matches('^p_[A-Za-z0-9]{8,40}$')
+        && orgPlainText(data.holderName, 1, 120)
+        && orgNoContactDetails(data.holderName)
+        && (data.accountUid == null || data.accountUid is string)
+        && data.trusteeDependent is bool
+        && data.selectionMethod in [
+          'elected', 'nominated-and-elected', 'appointed-by-president', 'by-virtue-of-office',
+          'condition-of-service', 'member-led', 'other-documented'
+        ]
+        && optionalIsoDate(data.decisionDate)
+        && isIsoDate(data.effectiveFrom)
+        && optionalIsoDate(data.effectiveTo)
+        && (data.effectiveTo == null || data.effectiveTo >= data.effectiveFrom)
+        && optionalIsoDate(data.expectedEndDate)
+        && data.status in ['proposed', 'current', 'ended', 'voided']
+        && (data.endReason == null || data.endReason in [
+          'term-completed', 'resigned', 'removed', 'superseded', 'position-retired',
+          'other-documented', 'entered-in-error', 'not-confirmed'
+        ])
+        && orgVerificationStatus(data.verificationStatus)
+        && optionalIsoDate(data.verifiedDate)
+        && optionalIsoDate(data.reviewBy)
+        && orgEvidenceRefs(data.evidenceIds)
+        && orgPublicationStatus(data.publication)
+        && (data.supersedesId == null || data.supersedesId is string)
+        && data.version is int
+        && data.lastAuditId is string
+        && orgVerifiedComplete(data)
+        && (!(data.status in ['proposed', 'current']) || (data.effectiveTo == null && data.endReason == null))
+        && (data.status != 'proposed' || data.publication == 'private')
+        && (data.status != 'current' || data.verificationStatus == 'verified')
+        && (data.status != 'ended'
+          || (data.effectiveTo != null && data.endReason != null
+            && !(data.endReason in ['entered-in-error', 'not-confirmed'])))
+        && (data.status != 'voided'
+          || (data.endReason in ['entered-in-error', 'not-confirmed'] && data.publication == 'private'))
+        && (data.publication != 'approved'
+          || (data.verificationStatus == 'verified' && data.status in ['current', 'ended']));
+    }
+
+    function assignmentMatchesPosition(data) {
+      return exists(orgPositionPath(data.positionId))
+        && get(orgPositionPath(data.positionId)).data.status == 'active'
+        && get(orgPositionPath(data.positionId)).data.groupId == data.groupId
+        && get(orgPositionPath(data.positionId)).data.trusteeDependent == data.trusteeDependent
+        && data.seatId == (get(orgPositionPath(data.positionId)).data.capacity == 'single'
+          ? data.positionId
+          : data.positionId + '__' + data.personRef);
+    }
+
+    function assignmentIdentityUnchanged(data) {
+      return data.positionId == resource.data.positionId
+        && data.groupId == resource.data.groupId
+        && data.seatId == resource.data.seatId
+        && data.personRef == resource.data.personRef
+        && data.trusteeDependent == resource.data.trusteeDependent
+        && data.supersedesId == resource.data.supersedesId;
+    }
+
+    function assignmentTermFixed(data) {
+      return assignmentIdentityUnchanged(data)
+        && data.holderName == resource.data.holderName
+        && data.selectionMethod == resource.data.selectionMethod
+        && data.decisionDate == resource.data.decisionDate
+        && data.effectiveFrom == resource.data.effectiveFrom;
+    }
+
+    // Independent verification: nobody verifies an assignment linked to their own website account.
+    function notSelfVerified(data) {
+      return data.verificationStatus != 'verified'
+        || data.accountUid == null
+        || data.accountUid != request.auth.uid;
+    }
+
+    function orgSeatAfter(seatId) {
+      return getAfter(orgSeatPath(seatId)).data;
+    }
+
+    function orgLodgeAfter() {
+      return getAfter(orgLodgePath()).data;
+    }
+
+    // Unknown or unverified Trustee structure blocks every Trustee-dependent assignment.
+    function trusteeDependencyMet(data) {
+      return !data.trusteeDependent
+        || (existsAfter(orgLodgePath())
+          && orgLodgeAfter().verificationStatus == 'verified'
+          && orgLodgeAfter().trusteeModel != 'unknown'
+          && (get(orgPositionPath(data.positionId)).data.trusteeModel == null
+            || get(orgPositionPath(data.positionId)).data.trusteeModel == orgLodgeAfter().trusteeModel));
+    }
+
+    function dependentCounterMoved(assignmentId, data, action) {
+      return !data.trusteeDependent
+        || (existsAfter(orgLodgePath())
+          && orgLodgeAfter().lastDependentAssignmentId == assignmentId
+          && orgLodgeAfter().lastDependentAction == action);
+    }
+
+    function assignmentProposedEdit(data) {
+      return resource.data.status == 'proposed'
+        && data.status == 'proposed'
+        && assignmentIdentityUnchanged(data);
+    }
+
+    function assignmentProposedVoid(data) {
+      return resource.data.status == 'proposed'
+        && data.status == 'voided'
+        && assignmentIdentityUnchanged(data);
+    }
+
+    // proposed -> current takes the seat lock, which fails if anyone else holds the seat or a
+    // verified vacancy is still open on it.
+    function assignmentActivation(assignmentId, data) {
+      return resource.data.status == 'proposed'
+        && data.status == 'current'
+        && assignmentIdentityUnchanged(data)
+        && get(orgPositionPath(data.positionId)).data.status == 'active'
+        && existsAfter(orgSeatPath(data.seatId))
+        && orgSeatAfter(data.seatId).currentAssignmentId == assignmentId
+        && orgSeatAfter(data.seatId).openVacancyId == null
+        && trusteeDependencyMet(data)
+        && dependentCounterMoved(assignmentId, data, 'activate');
+    }
+
+    function assignmentCurrentEdit(data) {
+      return resource.data.status == 'current'
+        && data.status == 'current'
+        && assignmentTermFixed(data);
+    }
+
+    function assignmentRelease(assignmentId, data) {
+      return resource.data.status == 'current'
+        && data.status in ['ended', 'voided']
+        && assignmentTermFixed(data)
+        && existsAfter(orgSeatPath(data.seatId))
+        && orgSeatAfter(data.seatId).currentAssignmentId == null
+        && dependentCounterMoved(assignmentId, data, 'release');
+    }
+
+    // A past term is history. Only its publication may be withdrawn or its review date moved.
+    function assignmentEndedEdit(data) {
+      return resource.data.status == 'ended'
+        && data.status == 'ended'
+        && data.diff(resource.data).affectedKeys()
+          .hasOnly(['publication', 'reviewBy', 'version', 'lastAuditId', 'updatedAt'])
+        && (data.publication != 'approved' || resource.data.publication == 'approved');
+    }
+
+    match /organizationAssignments/{assignmentId} {
+      allow get: if isAdministrator() || hasOrgGrant(resource.data.groupId);
+      allow list: if isAdministrator() || hasOrgGrant(resource.data.groupId);
+
+      allow create: if orgWritesEnabled()
+        && validAssignmentShape(request.resource.data)
+        && orgCreateBasics(request.resource.data)
+        && request.resource.data.status == 'proposed'
+        && request.resource.data.accountUid == null
+        && assignmentMatchesPosition(request.resource.data)
+        && orgAuditDescribes('assignment', assignmentId, request.resource.data, null, null, 'proposed')
+        && (isAdministrator()
+          || (hasOrgCapability(request.resource.data.groupId, 'manage-group-assignments')
+            && request.resource.data.verificationStatus != 'verified'));
+
+      allow update: if orgWritesEnabled()
+        && validAssignmentShape(request.resource.data)
+        && orgUpdateBasics(request.resource.data)
+        && orgAuditDescribes('assignment', assignmentId, request.resource.data, resource.data.version,
+          resource.data.status, request.resource.data.status)
+        && orgChangedFieldsMatch(request.resource.data)
+        && (
+          (isAdministrator()
+            && notSelfVerified(request.resource.data)
+            && (assignmentProposedEdit(request.resource.data)
+              || assignmentProposedVoid(request.resource.data)
+              || assignmentActivation(assignmentId, request.resource.data)
+              || assignmentCurrentEdit(request.resource.data)
+              || assignmentRelease(assignmentId, request.resource.data)
+              || assignmentEndedEdit(request.resource.data)))
+          || (hasOrgCapability(resource.data.groupId, 'manage-group-assignments')
+            && request.resource.data.verificationStatus != 'verified'
+            && request.resource.data.accountUid == resource.data.accountUid
+            && (assignmentProposedEdit(request.resource.data) || assignmentProposedVoid(request.resource.data)))
+        );
+      allow delete: if false;
+    }
+
+    // --- Seats: transaction lock for single-holder seats and per-person multi-member seats -------
+
+    function validSeatShape(seatId, data) {
+      return data.keys().hasOnly(['positionId', 'personRef', 'currentAssignmentId', 'openVacancyId', 'updatedAt'])
+        && data.keys().size() == 5
+        && data.positionId is string
+        && (data.personRef == null
+          ? seatId == data.positionId
+          : (data.personRef is string && seatId == data.positionId + '__' + data.personRef))
+        && (data.currentAssignmentId == null || data.currentAssignmentId is string)
+        && (data.openVacancyId == null || data.openVacancyId is string)
+        && (data.currentAssignmentId == null || data.openVacancyId == null)
+        && data.updatedAt == request.time;
+    }
+
+    // A seat moves from empty to one holder, or from that holder back to empty. Never holder to holder.
+    function seatAssignmentChange(seatId, beforeId, afterId) {
+      return beforeId == afterId
+        || (beforeId == null && afterId is string
+          && getAfter(orgAssignmentPath(afterId)).data.status == 'current'
+          && getAfter(orgAssignmentPath(afterId)).data.seatId == seatId)
+        || (beforeId is string && afterId == null
+          && getAfter(orgAssignmentPath(beforeId)).data.status in ['ended', 'voided']);
+    }
+
+    function seatVacancyChange(seatId, beforeId, afterId) {
+      return beforeId == afterId
+        || (beforeId == null && afterId is string
+          && getAfter(orgVacancyPath(afterId)).data.status == 'open'
+          && getAfter(orgVacancyPath(afterId)).data.seatId == seatId)
+        || (beforeId is string && afterId == null
+          && getAfter(orgVacancyPath(beforeId)).data.status in ['closed', 'withdrawn']);
+    }
+
+    match /organizationSeats/{seatId} {
+      allow get, list: if isAdministrator();
+      allow create: if isAdministrator()
+        && orgWritesEnabled()
+        && validSeatShape(seatId, request.resource.data)
+        && (request.resource.data.currentAssignmentId != null || request.resource.data.openVacancyId != null)
+        && seatAssignmentChange(seatId, null, request.resource.data.currentAssignmentId)
+        && seatVacancyChange(seatId, null, request.resource.data.openVacancyId);
+      allow update: if isAdministrator()
+        && orgWritesEnabled()
+        && validSeatShape(seatId, request.resource.data)
+        && request.resource.data.positionId == resource.data.positionId
+        && request.resource.data.personRef == resource.data.personRef
+        && (request.resource.data.currentAssignmentId != resource.data.currentAssignmentId
+          || request.resource.data.openVacancyId != resource.data.openVacancyId)
+        && seatAssignmentChange(seatId, resource.data.currentAssignmentId, request.resource.data.currentAssignmentId)
+        && seatVacancyChange(seatId, resource.data.openVacancyId, request.resource.data.openVacancyId);
+      allow delete: if false;
+    }
+
+    // --- Vacancies: explicit, verified records only. Never inferred, never public ----------------
+
+    function orgVacancyKeys() {
+      return [
+        'positionId', 'groupId', 'seatId', 'status', 'observedDate', 'closedReason',
+        'verificationStatus', 'verifiedDate', 'reviewBy', 'evidenceIds',
+        'version', 'lastAuditId', 'createdAt', 'updatedAt'
+      ];
+    }
+
+    function validVacancyShape(data) {
+      return data.keys().hasOnly(orgVacancyKeys())
+        && data.keys().size() == 14
+        && data.positionId is string
+        && (data.groupId == null || data.groupId is string)
+        && data.seatId == data.positionId
+        && data.status in ['recorded', 'open', 'closed', 'withdrawn']
+        && isIsoDate(data.observedDate)
+        && (data.closedReason == null
+          || data.closedReason in ['filled', 'position-retired', 'no-longer-required', 'other-documented'])
+        && ((data.status == 'closed') == (data.closedReason != null))
+        && orgVerificationStatus(data.verificationStatus)
+        && optionalIsoDate(data.verifiedDate)
+        && optionalIsoDate(data.reviewBy)
+        && orgEvidenceRefs(data.evidenceIds)
+        && data.version is int
+        && data.lastAuditId is string
+        && orgVerifiedComplete(data)
+        && (data.status != 'open' || (data.verificationStatus == 'verified' && data.reviewBy != null));
+    }
+
+    function vacancyOpensSeat(vacancyId, data) {
+      return existsAfter(orgSeatPath(data.seatId))
+        && orgSeatAfter(data.seatId).openVacancyId == vacancyId
+        && orgSeatAfter(data.seatId).currentAssignmentId == null;
+    }
+
+    function vacancyReleasesSeat(data) {
+      return existsAfter(orgSeatPath(data.seatId))
+        && orgSeatAfter(data.seatId).openVacancyId == null;
+    }
+
+    match /organizationVacancies/{vacancyId} {
+      allow get: if isAdministrator() || hasOrgGrant(resource.data.groupId);
+      allow list: if isAdministrator() || hasOrgGrant(resource.data.groupId);
+
+      allow create: if isAdministrator()
+        && orgWritesEnabled()
+        && validVacancyShape(request.resource.data)
+        && orgCreateBasics(request.resource.data)
+        && request.resource.data.status in ['recorded', 'open']
+        && exists(orgPositionPath(request.resource.data.positionId))
+        && get(orgPositionPath(request.resource.data.positionId)).data.capacity == 'single'
+        && get(orgPositionPath(request.resource.data.positionId)).data.status == 'active'
+        && get(orgPositionPath(request.resource.data.positionId)).data.groupId == request.resource.data.groupId
+        && (request.resource.data.status != 'open' || vacancyOpensSeat(vacancyId, request.resource.data))
+        && orgAuditDescribes('vacancy', vacancyId, request.resource.data, null, null, request.resource.data.status);
+
+      allow update: if isAdministrator()
+        && orgWritesEnabled()
+        && validVacancyShape(request.resource.data)
+        && orgUpdateBasics(request.resource.data)
+        && request.resource.data.positionId == resource.data.positionId
+        && request.resource.data.groupId == resource.data.groupId
+        && request.resource.data.seatId == resource.data.seatId
+        && (
+          (resource.data.status == 'recorded' && request.resource.data.status in ['recorded', 'withdrawn'])
+          || (resource.data.status == 'recorded' && request.resource.data.status == 'open'
+            && vacancyOpensSeat(vacancyId, request.resource.data))
+          || (resource.data.status == 'open' && request.resource.data.status == 'open'
+            && request.resource.data.observedDate == resource.data.observedDate)
+          || (resource.data.status == 'open' && request.resource.data.status in ['closed', 'withdrawn']
+            && vacancyReleasesSeat(request.resource.data))
+        )
+        && orgAuditDescribes('vacancy', vacancyId, request.resource.data, resource.data.version,
+          resource.data.status, request.resource.data.status)
+        && orgChangedFieldsMatch(request.resource.data);
+      allow delete: if false;
+    }
+
+    // --- Evidence: a locator for where a fact can be checked. Append-only ----------------------
+
+    function orgEvidenceKeys() {
+      return [
+        'groupId', 'kind', 'locator', 'observedDate', 'reviewBy', 'supersedesEvidenceId',
+        'version', 'lastAuditId', 'createdAt'
+      ];
+    }
+
+    function validEvidenceShape(data) {
+      return data.keys().hasOnly(orgEvidenceKeys())
+        && data.keys().size() == 9
+        && (data.groupId == null || data.groupId is string)
+        && data.kind in [
+          'general-laws', 'lodge-bylaws', 'lodge-minutes-reference', 'lodge-notice',
+          'officer-confirmation', 'moose-international-notice', 'other'
+        ]
+        && orgPlainText(data.locator, 3, 200)
+        && orgNoContactDetails(data.locator)
+        && isIsoDate(data.observedDate)
+        && optionalIsoDate(data.reviewBy)
+        && (data.supersedesEvidenceId == null || data.supersedesEvidenceId is string)
+        && data.version == 1
+        && data.lastAuditId is string
+        && data.createdAt == request.time;
+    }
+
+    match /organizationEvidence/{evidenceId} {
+      allow get: if isAdministrator() || hasOrgGrant(resource.data.groupId);
+      allow list: if isAdministrator() || hasOrgGrant(resource.data.groupId);
+
+      allow create: if orgWritesEnabled()
+        && validEvidenceShape(request.resource.data)
+        && (request.resource.data.supersedesEvidenceId == null
+          || (exists(orgEvidencePath(request.resource.data.supersedesEvidenceId))
+            && get(orgEvidencePath(request.resource.data.supersedesEvidenceId)).data.groupId
+              == request.resource.data.groupId))
+        && orgAuditDescribes('evidence', evidenceId, request.resource.data, null, null, null)
+        && (isAdministrator() || hasOrgCapability(request.resource.data.groupId, 'record-evidence'));
+      allow update, delete: if false;
+    }
+
+    // --- Grants: scoped website access to one group. Never lodge authority --------------------
+
+    function orgGrantKeys() {
+      return [
+        'uid', 'groupId', 'capabilities', 'status', 'expiresAt', 'revokedAt',
+        'version', 'lastAuditId', 'createdAt', 'updatedAt'
+      ];
+    }
+
+    function validGrantShape(grantId, data) {
+      return data.keys().hasOnly(orgGrantKeys())
+        && data.keys().size() == 10
+        && data.uid is string
+        && data.groupId is string
+        && grantId == data.uid + '__' + data.groupId
+        && data.capabilities is list
+        && data.capabilities.size() <= 3
+        && data.capabilities.hasOnly(['manage-group-config', 'manage-group-assignments', 'record-evidence'])
+        && data.status in ['active', 'revoked']
+        && data.expiresAt is timestamp
+        && ((data.status == 'revoked') == (data.revokedAt != null))
+        && data.version is int
+        && data.lastAuditId is string;
+    }
+
+    function grantWindowValid(data) {
+      return data.expiresAt > request.time
+        && data.expiresAt <= request.time + duration.value(400, 'd');
+    }
+
+    match /organizationGrants/{grantId} {
+      allow get, list: if isAdministrator() || (signedIn() && resource.data.uid == request.auth.uid);
+
+      // Administrators grant access to other non-administrator accounts only. No self-grants.
+      allow create: if isAdministrator()
+        && orgWritesEnabled()
+        && validGrantShape(grantId, request.resource.data)
+        && orgCreateBasics(request.resource.data)
+        && request.resource.data.status == 'active'
+        && grantWindowValid(request.resource.data)
+        && request.resource.data.uid != request.auth.uid
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.uid))
+        && get(/databases/$(database)/documents/users/$(request.resource.data.uid)).data.role != 'administrator'
+        && exists(orgGroupPath(request.resource.data.groupId))
+        && orgAuditDescribes('grant', grantId, request.resource.data, null, null, 'active');
+
+      allow update: if isAdministrator()
+        && orgWritesEnabled()
+        && validGrantShape(grantId, request.resource.data)
+        && orgUpdateBasics(request.resource.data)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.groupId == resource.data.groupId
+        && request.resource.data.uid != request.auth.uid
+        && (
+          (request.resource.data.status == 'active' && grantWindowValid(request.resource.data))
+          || (resource.data.status == 'active' && request.resource.data.status == 'revoked'
+            && request.resource.data.revokedAt == request.time)
+        )
+        && orgAuditDescribes('grant', grantId, request.resource.data, resource.data.version,
+          resource.data.status, request.resource.data.status)
+        && orgChangedFieldsMatch(request.resource.data);
+      allow delete: if false;
+    }
+
+    // --- Audits: append-only, field names only ------------------------------------------------
+
+    function orgAuditTarget(targetType, targetId) {
+      return targetType == 'settings' ? orgLodgePath()
+        : targetType == 'group' ? orgGroupPath(targetId)
+        : targetType == 'position' ? orgPositionPath(targetId)
+        : targetType == 'assignment' ? orgAssignmentPath(targetId)
+        : targetType == 'vacancy' ? orgVacancyPath(targetId)
+        : targetType == 'evidence' ? orgEvidencePath(targetId)
+        : orgGrantPath(targetId);
+    }
+
+    function validOrgAuditShape(data) {
+      return data.keys().hasOnly([
+          'action', 'targetType', 'targetId', 'groupId', 'byUid', 'at', 'beforeVersion', 'afterVersion',
+          'beforeStatus', 'afterStatus', 'changedFields', 'reasonCode'
+        ])
+        && data.keys().hasAll([
+          'action', 'targetType', 'targetId', 'groupId', 'byUid', 'at', 'beforeVersion', 'afterVersion',
+          'beforeStatus', 'afterStatus', 'changedFields', 'reasonCode'
+        ])
+        && data.action in ['create', 'update']
+        && data.targetType in ['settings', 'group', 'position', 'assignment', 'vacancy', 'evidence', 'grant']
+        && data.targetId is string
+        && (data.groupId == null || data.groupId is string)
+        && data.byUid == request.auth.uid
+        && data.at == request.time
+        && (data.beforeVersion == null || data.beforeVersion is int)
+        && data.afterVersion is int
+        && (data.beforeStatus == null || data.beforeStatus is string)
+        && (data.afterStatus == null || data.afterStatus is string)
+        && data.changedFields is list
+        && data.changedFields.size() <= 30
+        && data.reasonCode in [
+          'initial-record', 'correction', 'lodge-decision', 'term-change', 'verification',
+          'publication-review', 'recognition-change', 'recruitment-change', 'trustee-configuration',
+          'access-change', 'routine-review'
+        ]
+        && ((data.action == 'create') == (data.beforeVersion == null))
+        && (data.action != 'create' || data.changedFields.size() == 0)
+        && (data.targetType != 'settings' || (data.targetId == 'lodge' && data.groupId == null));
+    }
+
+    function orgAuditPaired(auditId, data) {
+      let target = orgAuditTarget(data.targetType, data.targetId);
+      return existsAfter(target) && orgAuditTargetMatches(getAfter(target).data, auditId, data);
+    }
+
+    function orgAuditTargetMatches(target, auditId, data) {
+      return target.lastAuditId == auditId
+        && target.version == data.afterVersion
+        && (data.targetType == 'settings' || target.groupId == data.groupId);
+    }
+
+    match /organizationAudits/{auditId} {
+      allow get, list: if isAdministrator() || hasOrgGrant(resource.data.groupId);
+      allow create: if orgWritesEnabled()
+        && (isAdministrator() || hasOrgGrant(request.resource.data.groupId))
+        && validOrgAuditShape(request.resource.data)
+        && !exists(orgAuditPath(auditId))
+        && orgAuditPaired(auditId, request.resource.data);
+      allow update, delete: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

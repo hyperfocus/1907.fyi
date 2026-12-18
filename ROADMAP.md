@@ -36,6 +36,15 @@ The public site is a foundation: navigation, publishing rules, search, and an in
 9. **My 1907 personal dashboard** — `/account/` shows a signed-in dashboard with commitments, upcoming events, pinned updates, role-aware quick actions, and private `users/{uid}/savedItems` bookmarks for articles, events, opportunities, and announcements. Public browsing and Google sign-in remain available without requiring authentication to read the site.
 10. **Notifications** — Optional inbox reminders and browser push. Members set preferences, quiet hours, and push opt-in on My 1907. A Cloud Run reconciler creates `reminderWork` from registrations and saved calendar items; clients cannot create jobs. Cloud Scheduler in `us-central1` ticks the worker. FCM reuses `public/sw.js` at `CACHE_VERSION` v4. Election-pattern copy is suppressed. Blaze is active; Firestore is nam5. Provisioning and production deploy stay behind Scott’s approval and the gates in [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md). Preview must not deploy this stack or send real notifications.
 
+### Done in the organization plan
+
+1. **Phase A: educational organization model** — the eleven standing committee profiles, the committee directory, and the organization chart, all source-controlled and cited. See [docs/ORGANIZATION.md](docs/ORGANIZATION.md).
+2. **Phase B4: operational data foundation** — explicitly authorized private Firestore collections for officer and group positions, assignments with historical terms, explicitly verified vacancies, standing committee configuration, proposed and recognized local committees, member-led initiatives, recruitment configuration, evidence locators, the Trustee structure, scoped group grants, and append-only audits. Rules, indexes, a transactional adapter and emulator tests only. Writes stay off until Scott sets `organizationSettings/control` with the Admin SDK and a build sets `PUBLIC_ORGANIZATION_OPERATIONS=true`. No screens, no public data, no production records.
+
+### Still ahead in the organization plan
+
+These need their own approval, in order: B5 administrative screens, B6 approved public summaries and self-view, C7 group links on events, opportunities and announcements, C8 private expressions of interest, and D9 service records. Assignments never become a membership directory, and website grants never imply lodge authority.
+
 ### Still ahead
 
 #### Database-backed operational data
@@ -64,7 +73,7 @@ Verified educational articles, meeting explainers, resource descriptions, and si
 - Do not cache `/account/`, `/admin/`, credentials, or private records through the service worker.
 - No permanent service-account key files. Prefer Application Default Credentials or Workload Identity Federation.
 - Blaze is approved for the documented notification services (FCM, Cloud Run, Cloud Scheduler, Firestore, Artifact Registry). Do not enable other paid products. Hosting may keep its existing path.
-- Enable calendar, volunteer, and announcement persistence independently of each other.
+- Enable calendar, volunteer, announcement, and organization persistence independently of each other.
 
 ## Out of scope until a dedicated increment says otherwise
 
@@ -74,5 +83,6 @@ Verified educational articles, meeting explainers, resource descriptions, and si
 - Reproducing copyrighted manuals
 - Self-service privilege elevation
 - Facebook event integration
-- Seeding production calendar events, volunteer opportunities, or announcements from the repository
+- Seeding production calendar events, volunteer opportunities, announcements, or organization records from the repository
+- Public rosters, organization administration screens, interest forms, and inferred appointments or vacancies (organization plan B5 onward)
 - Scheduled jobs that rewrite announcement status (visibility stays a read-time check; the notification scheduler does not publish or expire announcements)

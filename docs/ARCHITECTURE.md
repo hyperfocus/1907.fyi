@@ -32,7 +32,7 @@ Keep educational and governance material separate from operational lodge data. C
 | Plane | Source of truth | Examples | Who changes it |
 | --- | --- | --- | --- |
 | Static educational and governance | Markdown in `src/content/`, schemas in `src/lib/schemas.ts`, built into `dist/` | Learning articles, meeting explainers, resource links, site-editorial pages | Editors through git pull requests |
-| Dynamic operational | Firestore | User profiles and roles; calendar events and administrative audits (live); volunteer opportunities, registrations, and audits (live); short-lived operational announcements and audits (live) | Organizers, editors, and administrators through `/admin` and member-facing forms |
+| Dynamic operational | Firestore | User profiles and roles; calendar events and administrative audits (live); volunteer opportunities, registrations, and audits (live); short-lived operational announcements and audits (live); private organizational groups, positions, assignments, vacancies, evidence locators, scoped grants and audits (Phase B4, off by default, no screens yet) | Organizers, editors, and administrators through `/admin` and member-facing forms |
 
 Verified educational and governance Markdown stays source-controlled forever. Operational records that need live capacity, rosters, or frequent edits move to Firestore. Do not rewrite lasting governance text into the database.
 
@@ -48,7 +48,7 @@ Verified educational and governance Markdown stays source-controlled forever. Op
 - **My 1907 (`/account/`).** Signed-in members get a personal dashboard: greeting, commitments (from registration pages ordered by `updatedAt`, then filtered/sorted by schedule with an explicit partial-result note), upcoming calendar occurrences, pinned announcements, role-aware quick links, and private bookmarks in `users/{uid}/savedItems/{itemId}`. Bookmarks store type, source id, optional occurrence date, and `savedAt` only. Owner-only rules; administrators do not inherit another user’s bookmarks. Notification preferences live at `users/{uid}/notificationPreferences/settings`, this browser’s push device at `users/{uid}/notificationDevices/{id}`, and the inbox at `users/{uid}/notifications`. Owners may read the inbox and mark items read or dismissed. Inbox creates are server-only. Signed-out visitors still see the Google sign-in explanation without a forced redirect.
 - **Client config.** Public web config uses `PUBLIC_FIREBASE_*` environment variables (see `.env.example`). Builds without those variables keep public pages working and show “sign-in not configured” states.
 
-`firebaseConfigured()` returns true when the public Firebase web config is present. `calendarPersistenceAvailable()`, `volunteerPersistenceAvailable()`, and `announcementPersistenceAvailable()` each follow that config so calendar, volunteer, and announcement CRUD can ship independently. `persistenceAvailable()` is an alias for `announcementPersistenceAvailable()`. Role checks still gate every write; Firebase Auth alone does not unlock management controls. Demonstration Markdown volunteer listings never write commitments.
+`firebaseConfigured()` returns true when the public Firebase web config is present. `calendarPersistenceAvailable()`, `volunteerPersistenceAvailable()`, and `announcementPersistenceAvailable()` each follow that config so calendar, volunteer, and announcement CRUD can ship independently. `organizationPersistenceAvailable()` also requires `PUBLIC_ORGANIZATION_OPERATIONS=true`, so organization records stay off unless a build opts in. `persistenceAvailable()` is an alias for `announcementPersistenceAvailable()`. Role checks still gate every write; Firebase Auth alone does not unlock management controls. Demonstration Markdown volunteer listings never write commitments.
 
 ## Reusable components and data interfaces
 
@@ -66,6 +66,8 @@ Pages and components should depend on plain TypeScript contracts, not on a stora
 | `src/lib/ui/*` | Reusable form validation feedback, async-action loading/dedupe, and accessible notifications |
 | `src/lib/schemas.ts` / content collections | Front-matter validation for Markdown educational and demonstration operational files |
 | `src/lib/organization/*` | Educational organization model: standing committees, offices, relationships, verified citations, and the chart graph. See [ORGANIZATION.md](ORGANIZATION.md) |
+| `src/lib/organization/operations/*` | Phase B4 operational contracts: collection names, record types, ids, lifecycle transitions, validation mirrored by the rules, and scoped grant evaluation |
+| `src/lib/firebase/organization.ts` | Transactional adapter for organization records: stale-version checks, paired audits, seat locks, the Trustee counter, and paged reads |
 
 `src/lib/firebase/calendar-events.ts` and `src/lib/firebase/volunteer-opportunities.ts` map Firestore documents into calendar and board shapes so boards, cards, and ICS downloads reuse existing UI. Markdown-backed educational routes continue to use Astro content collections and never go through those adapters.
 
@@ -202,9 +204,10 @@ Authorization is enforced in `firestore.rules`:
 - `users/{uid}/notifications/{id}` inbox rows are created by the Cloud Run service. The owner may read them and set `readAt` or `dismissedAt` only.
 - `reminderWork`, `notificationDeliveries`, `notificationOps`, and `announcementDispatch` deny all client access. The runtime service account uses the Admin SDK. Browser clients cannot create reminder jobs.
 - Hosting preview domains cannot mutate calendar, volunteer, announcement, or website-role records in the client; emulator writes remain available for tests. Preview does not deploy notification infrastructure and does not send real notifications.
+- Organization collections (`organizationSettings`, `organizationGroups`, `organizationPositions`, `organizationAssignments`, `organizationSeats`, `organizationVacancies`, `organizationEvidence`, `organizationGrants`, `organizationAudits`) are private. Administrators read everything; an active, unexpired `organizationGrants/{uid}__{groupId}` lets its holder read that group only. Every write requires `organizationSettings/control.enabled == true`, which only the Admin SDK can set. Each write increments `version`, sets `lastAuditId`, and creates the matching append-only `organizationAudits` entry in the same operation; the audit's changed field names must equal the real diff. Deletes are refused everywhere. Seat locks refuse conflicting current holders and vacancies; Trustee-dependent seats need a verified, matching Trustee structure. Grant holders may change only their capabilities' fields, never verify, activate, end, publish or recognize, and nobody verifies an assignment linked to their own account. Details and the permission matrix are in [ORGANIZATION.md](ORGANIZATION.md#phase-b4-operational-data-foundation).
 - Unknown collections deny all access until a later increment adds them deliberately.
 
-Emulator tests in `tests/firestore.rules.test.ts` cover allowed and denied operations. Run `npm run test:rules` (requires Java for the Firestore emulator).
+Emulator tests in `tests/firestore.rules.test.ts` and `tests/rules/` cover allowed and denied operations. Run `npm run test:rules` (requires Java for the Firestore emulator).
 
 ## What this design refuses
 

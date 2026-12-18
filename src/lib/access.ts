@@ -1,4 +1,4 @@
-import { isFirebaseConfigured } from './firebase/config';
+import { ORGANIZATION_OPERATIONS_ENABLED, isFirebaseConfigured } from './firebase/config';
 
 export const siteRoles = ['administrator', 'event-publisher', 'volunteer-organizer', 'member'] as const;
 
@@ -133,6 +133,15 @@ export function calendarPersistenceAvailable(): boolean {
  */
 export function volunteerPersistenceAvailable(): boolean {
   return isFirebaseConfigured();
+}
+
+/**
+ * Organization records (positions, assignments, local groups, grants) are default-off. They need
+ * the Firebase config and an explicit `PUBLIC_ORGANIZATION_OPERATIONS=true` build flag. Site roles
+ * are unchanged by this domain; see `src/lib/organization/operations/permissions.ts`.
+ */
+export function organizationPersistenceAvailable(): boolean {
+  return isFirebaseConfigured() && ORGANIZATION_OPERATIONS_ENABLED;
 }
 
 export function permissionsFor(role: SiteRole): RolePermissions {

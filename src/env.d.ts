@@ -9,6 +9,7 @@ interface ImportMetaEnv {
   readonly PUBLIC_FIREBASE_APP_ID?: string;
   readonly PUBLIC_FIREBASE_VAPID_KEY?: string;
   readonly PUBLIC_FIREBASE_USE_EMULATORS?: string;
+  readonly PUBLIC_ORGANIZATION_OPERATIONS?: string;
 }
 
 interface ImportMeta {

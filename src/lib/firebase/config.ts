@@ -43,6 +43,12 @@ export function isFirebaseConfigured(): boolean {
  */
 export const FIREBASE_USE_EMULATORS = import.meta.env.PUBLIC_FIREBASE_USE_EMULATORS === 'true';
 
+/**
+ * Organization operations (Phase B4) stay off unless a build sets this explicitly. Firestore rules
+ * independently refuse every organization write until `organizationSettings/control.enabled` is true.
+ */
+export const ORGANIZATION_OPERATIONS_ENABLED = import.meta.env.PUBLIC_ORGANIZATION_OPERATIONS === 'true';
+
 export function shouldUseFirebaseEmulators(): boolean {
   return FIREBASE_USE_EMULATORS;
 }
