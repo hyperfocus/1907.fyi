@@ -403,11 +403,16 @@ export function defaultSeatLimit(positionId: string, capacity: PositionCapacity)
   return capacity === 'single' ? 1 : (fixedSeatLimits[positionId] ?? null);
 }
 
+const PRESIDENT_APPOINTED_GROUPS: readonly string[] = ['financial-review', 'application-review'];
+const PRESIDENT_APPOINTED_MEMBERS: readonly string[] = ['financial-review--member', 'application-review--member'];
+
 /**
  * Selection methods that follow without judgment. The President appoints standing committee chairs
  * (§35.5) except Loss Prevention, which a Trustee chairs (§40.3); the Financial Review chair and
- * member are President's appointees (§35.7). Local committees act through a documented lodge
- * decision. Member-led initiatives choose their own people and never claim a lodge method.
+ * member are President's appointees (§35.7), as are Application Review members (§28.3, p. 47). The
+ * President's own membership of committees (§35.5) follows from the office and is not recorded as an
+ * assignment. Local committees act through a documented lodge decision. Member-led initiatives choose
+ * their own people and never claim a lodge method.
  */
 export function groupSelectionAllowed(
   groupId: string,
@@ -420,7 +425,7 @@ export function groupSelectionAllowed(
   if (groupId === DEPENDENT_TRUSTEE_GROUP) {
     return roleKey === 'chair' ? method === 'by-virtue-of-office' : method === 'appointed-by-president' || method === 'other-documented';
   }
-  if (groupId === 'financial-review' && roleKey !== 'coordinator') return method === 'appointed-by-president';
+  if (PRESIDENT_APPOINTED_GROUPS.includes(groupId) && roleKey !== 'coordinator') return method === 'appointed-by-president';
   if (roleKey === 'chair') return method === 'appointed-by-president';
   return ['appointed-by-president', 'by-virtue-of-office', 'other-documented'].includes(method);
 }
@@ -477,8 +482,8 @@ const LOSS_PREVENTION_MEMBER = 'loss-prevention--member';
 /**
  * Whether an assignment may use `method` on this position. It uses the position's method;
  * `other-documented` replaces it only where the General Laws prescribe none: local groups and
- * initiatives, and standing committee roles other than chairs and the Financial Review member (§35.5,
- * §35.7). Loss Prevention members may be appointed or documented here; under one Trustee they must be
+ * initiatives, and standing committee roles other than chairs and the Financial Review and Application
+ * Review members (§35.5, §35.7, §28.3). Loss Prevention members may be appointed or documented here; under one Trustee they must be
  * appointed (§40.3), which `lossPreventionSelectionMet` checks at activation.
  */
 export function assignmentSelectionAllowed(
@@ -490,7 +495,7 @@ export function assignmentSelectionAllowed(
   }
   if (method === position.selectionMethod) return true;
   if (method !== 'other-documented' || position.groupId === null) return false;
-  return isLocalGroupId(position.groupId) || !(position.roleKey === 'chair' || position.positionId === 'financial-review--member');
+  return isLocalGroupId(position.groupId) || !(position.roleKey === 'chair' || PRESIDENT_APPOINTED_MEMBERS.includes(position.positionId));
 }
 
 /** Under one Trustee, the two other Loss Prevention members are appointed by the President (§40.3, p. 70). */

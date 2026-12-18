@@ -240,6 +240,9 @@ describe('organization operations: lifecycle', () => {
     expect(groupSelectionAllowed('loss-prevention', 'chair', 'standing-committee', 'appointed-by-president')).toBe(false);
     expect(groupSelectionAllowed('financial-review', 'member', 'standing-committee', 'appointed-by-president')).toBe(true);
     expect(groupSelectionAllowed('financial-review', 'member', 'standing-committee', 'other-documented')).toBe(false);
+    expect(groupSelectionAllowed('application-review', 'member', 'standing-committee', 'appointed-by-president')).toBe(true);
+    expect(groupSelectionAllowed('application-review', 'member', 'standing-committee', 'other-documented')).toBe(false);
+    expect(groupSelectionAllowed('application-review', 'member', 'standing-committee', 'by-virtue-of-office')).toBe(false);
     expect(groupSelectionAllowed('local-helpers', 'coordinator', 'member-initiative', 'member-led')).toBe(true);
     expect(groupSelectionAllowed('local-helpers', 'coordinator', 'member-initiative', 'appointed-by-president')).toBe(false);
     expect(groupSelectionAllowed('local-technology', 'chair', 'local-committee', 'member-led')).toBe(false);
@@ -256,6 +259,10 @@ describe('organization operations: lifecycle', () => {
     expect(assignmentSelectionAllowed(chair, 'other-documented')).toBe(false);
     expect(assignmentSelectionAllowed(chair, 'elected')).toBe(false);
     expect(assignmentSelectionAllowed(frMember, 'other-documented')).toBe(false);
+    const arMember = position({ positionId: 'application-review--member', groupId: 'application-review', roleKey: 'member', capacity: 'multiple', maxHolders: null });
+    expect(assignmentSelectionAllowed(arMember, 'appointed-by-president')).toBe(true);
+    expect(assignmentSelectionAllowed(arMember, 'other-documented')).toBe(false);
+    expect(assignmentSelectionAllowed(arMember, 'by-virtue-of-office')).toBe(false);
     expect(assignmentSelectionAllowed(office, 'other-documented')).toBe(false);
     expect(assignmentSelectionAllowed(member, 'other-documented')).toBe(true);
     expect(assignmentSelectionAllowed(initiative, 'other-documented')).toBe(true);

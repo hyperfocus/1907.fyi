@@ -1815,14 +1815,16 @@ service cloud.firestore {
 
     // Selection methods that follow without judgment: the President appoints standing committee
     // chairs (§35.5) except Loss Prevention, which a Trustee chairs (§40.3); the Financial Review chair
-    // and member are President's appointees (§35.7). Local committees act through a documented lodge
+    // and member are President's appointees (§35.7), as are Application Review members (§28.3). The
+    // President's own membership of committees (§35.5) follows from the office and is not an assignment
+    // here. Local committees act through a documented lodge
     // decision. Member-led initiatives choose their own people and never claim a lodge method.
     function expectedGroupSelection(groupId, roleKey, classification, method) {
       return classification == 'member-initiative' ? method in ['member-led', 'other-documented']
         : classification != 'standing-committee' ? method in ['appointed-by-president', 'other-documented']
         : groupId == 'loss-prevention'
           ? (roleKey == 'chair' ? method == 'by-virtue-of-office' : method in ['appointed-by-president', 'other-documented'])
-        : groupId == 'financial-review' && roleKey != 'coordinator' ? method == 'appointed-by-president'
+        : groupId in ['financial-review', 'application-review'] && roleKey != 'coordinator' ? method == 'appointed-by-president'
         : roleKey == 'chair' ? method == 'appointed-by-president'
         : method in ['appointed-by-president', 'by-virtue-of-office', 'other-documented'];
     }
@@ -2075,7 +2077,8 @@ service cloud.firestore {
 
     // An assignment uses its position's selection method. `other-documented` may replace it only where
     // the General Laws prescribe no method: local groups and initiatives, and standing committee roles
-    // other than chairs and the Financial Review member (§35.5, §35.7). Loss Prevention members are
+    // other than chairs and the Financial Review and Application Review members (§35.5, §35.7, §28.3).
+    // Loss Prevention members are
     // appointed by the President under one Trustee and not prescribed under three (§40.3); activation
     // checks the Trustee structure.
     function assignmentSelectionFits(position, method) {
@@ -2085,7 +2088,8 @@ service cloud.firestore {
           || (method == 'other-documented'
             && position.groupId is string
             && (position.groupId.matches('^local-.*')
-              || !(position.roleKey == 'chair' || position.positionId == 'financial-review--member'))));
+              || !(position.roleKey == 'chair'
+                || position.positionId in ['financial-review--member', 'application-review--member']))));
     }
 
     function assignmentIdentityFields() {
@@ -2404,7 +2408,11 @@ service cloud.firestore {
     }
 
     match /organizationEvidence/{evidenceId} {
-      allow get, list: if isAdministrator() || hasOrgCapability(resource.data.groupId, 'read-evidence');
+      // Delegated reads cover group evidence only. Assignment evidence would need the assignment's status
+      // to keep ended and voided history private, which a query cannot prove, so it stays with
+      // administrators, as do settings and vacancy evidence.
+      allow get, list: if isAdministrator()
+        || (resource.data.targetType == 'group' && hasOrgCapability(resource.data.groupId, 'read-evidence'));
 
       allow create: if orgOperationsEnabled()
         && validEvidenceShape(request.resource.data)

@@ -132,7 +132,7 @@ All names are new. Ids are stable lowercase keys that survive renames.
 | `organizationAssignments/{assignmentId}` | Position, opaque persistent `personRef`, holder name, `accountUid` (null until B6), selection method, decision and effective dates, expected end, status, end reason, verification stamp, one evidence id, publication stamp, `supersedesId` | Administrators; `read-assignments` for proposed and current terms only | Administrators; `propose-assignments` may propose, edit and void proposals only |
 | `organizationSeats/{seatId}` | Transaction lock: `currentAssignmentId` and `openVacancyId` for one seat | Administrators | Administrators, only together with the matching assignment or vacancy change |
 | `organizationVacancies/{vacancyId}` | An explicitly recorded vacancy on a single-holder seat, its verification stamp, evidence and review date | Administrators | Administrators |
-| `organizationEvidence/{evidenceId}` | A locator for where one record’s facts can be checked: the target record (`targetType`, `targetId`, `groupId`), kind, 200-character locator, observed date, review date. Never minutes, scans or document contents. Append-only; corrections supersede within the same target | Administrators; `read-evidence` | Administrators; `record-evidence` (group and assignment targets in the grant’s group) |
+| `organizationEvidence/{evidenceId}` | A locator for where one record’s facts can be checked: the target record (`targetType`, `targetId`, `groupId`), kind, 200-character locator, observed date, review date. Never minutes, scans or document contents. Append-only; corrections supersede within the same target | Administrators; `read-evidence` for group evidence only | Administrators; `record-evidence` (group and assignment targets in the grant’s group) |
 | `organizationGrants/{uid}__{groupId}` | Capabilities for one account and one group, expiry (365 days by default, at most 400), status | Administrators; the grant holder (own grants only) | Administrators |
 | `organizationAudits/{auditId}` | Append-only: action, target, group, actor uid, server time, versions, statuses, changed field names, reason code. No names, contacts, narrative or values | Administrators | Created only in the same write as the change it describes |
 
@@ -148,6 +148,7 @@ A record references at most one evidence record through `evidenceId`. The origin
 - Whenever a record sets or changes `evidenceId` or `verifiedDate`, the rules read the evidence and require that it exists, targets this exact record, belongs to the same group, and was observed on or before the verified date. A missing, unrelated, cross-group or later-dated record is refused, verified or not.
 - Evidence is immutable, so an unchanged reference does not need rechecking. A correction is a new evidence record that supersedes the old one for the same target.
 - Coordinators with `record-evidence` may record evidence only for their group and its assignments. Settings and vacancy evidence is administrator-only.
+- Coordinators with `read-evidence` read group evidence only. Assignment evidence follows the historical-assignment boundary, but a rule can apply that boundary only by reading each assignment’s status, which a collection query cannot prove. Until a delegated model exists, all assignment evidence is administrator-only, as are settings and vacancy evidence. A coordinator can still record evidence for a proposal in their group but cannot read it back.
 
 ### Verification and publication stamps
 
@@ -180,7 +181,8 @@ A capability applies only through an active, unexpired grant for that one group,
 | Read proposed and current assignments | – | – | – | Own group | (needs read) | – | – | All |
 | Read ended and voided assignments, position history | – | – | – | – | – | – | – | All |
 | Propose, edit or void a proposal | – | – | – | – | Own group | – | – | Yes |
-| Read evidence | – | – | – | – | – | Own group | (needs read) | All |
+| Read group evidence | – | – | – | – | – | Own group | (needs read) | All |
+| Read assignment, vacancy and settings evidence | – | – | – | – | – | – | – | All |
 | Record evidence for the group or its assignments | – | – | – | – | – | – | Own group | Yes, any target |
 | Read audit history | – | – | – | – | – | – | – | Yes |
 | Read vacancies, seats, lodge settings, person history | – | – | – | – | – | – | – | Yes |
@@ -216,9 +218,10 @@ The rules enforce qualifications that follow from the record itself, without jud
 - Office selection methods follow the sections cited in `roles.yaml` (for example, the Administrator is nominated and elected under §36.1, and appointed officers are appointed by the President under §35.4).
 - Standing committee chairs are appointed by the President (§35.5, p. 59), except Loss Prevention, which a Trustee chairs by virtue of office (§40.3, p. 70).
 - The Financial Review chair and member are President’s appointees, and the member position holds one person, the second appointee (§35.7, p. 60). The Chaplain serves by virtue of that office and is not recorded as a Financial Review member assignment.
+- The Application Review chair and members are appointed by the President (§28.3, p. 47). Neither `other-documented` nor `by-virtue-of-office` is accepted for those positions or their assignments. The President’s own membership of committees other than Financial Review (§35.5, p. 59) follows from the office and is not recorded as an Application Review member assignment.
 - The Loss Prevention member position holds at most two people under either Trustee structure (§40.3, p. 70). Under one Trustee they are appointed by the President, so activation refuses any other method. Under three Trustees the section does not say how they are chosen, so `other-documented` is also allowed. Because the Trustee structure cannot change while a Loss Prevention member is current, a current member’s method always matches the structure.
 - Member-led initiatives use `member-led` or `other-documented`; local and special committees use a lodge decision (`appointed-by-president` or `other-documented`), never `member-led`.
-- An assignment uses its position’s selection method. `other-documented` may replace it only where the General Laws prescribe no method: positions in local committees, special committees and member-led initiatives, and standing committee roles other than chairs and the Financial Review member. It never overrides an office, a standing committee chair, the Loss Prevention chair or the Financial Review appointments. No other exception is modeled; one would need its own reviewed design.
+- An assignment uses its position’s selection method. `other-documented` may replace it only where the General Laws prescribe no method: positions in local committees, special committees and member-led initiatives, and standing committee roles other than chairs and the Financial Review and Application Review members. It never overrides an office, a standing committee chair, the Loss Prevention chair, or the Financial Review and Application Review appointments. No other exception is modeled; one would need its own reviewed design.
 
 These need human verification by the administrator who verifies the assignment, and are listed in the review checklist rather than enforced:
 

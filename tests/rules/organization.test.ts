@@ -601,6 +601,47 @@ describe('organization operations security rules', () => {
       expect((await listPositionHistory(admin, 'activities--member')).items).toHaveLength(3);
     });
 
+    it('limits delegated evidence reads to group evidence; assignment, vacancy and settings evidence stay with administrators', async () => {
+      const proposed = (await listGroupAssignments(as(ADMIN), 'activities', 'proposed')).items[0]!.id;
+      await createPosition(as(ADMIN), A, groupPosition('activities', 'member'));
+      const current = await currentAssignment('activities--member', PERSON_A);
+      const ended = await currentAssignment('activities--member', PERSON_B);
+      await releaseAssignment(as(ADMIN), A, ended, 3, { status: 'ended', effectiveTo: '2027-04-30', endReason: 'resigned' });
+      const voided = await proposeAssignment(as(ADMIN), A, proposal('activities--member', PERSON_C));
+      await voidProposedAssignment(as(ADMIN), A, voided, 1, 'not-confirmed');
+      const groupVacancy = await recordVacancy(as(ADMIN), A, { positionId: 'activities--chair', observedDate: '2026-12-01', reviewBy: null });
+
+      const groupEvidence = (await listTargetEvidence(as(ADMIN), 'group', 'activities', 'activities')).items[0]!.id;
+      const assignmentEvidence: [string, string][] = [];
+      for (const id of [proposed, current, ended, voided]) {
+        assignmentEvidence.push([id, await evidenceFor('assignment', id, 'activities')]);
+      }
+      const vacancyEvidence = await evidenceFor('vacancy', groupVacancy, 'activities');
+      const settingsEvidence = await evidenceFor('settings', 'lodge', null);
+
+      for (const uid of [EVIDENCE_READER, COORDINATOR]) {
+        const db = as(uid);
+        await assertSucceeds(getDoc(doc(db, C.evidence, groupEvidence)));
+        await assertSucceeds(listTargetEvidence(db, 'group', 'activities', 'activities'));
+        for (const [id, evidenceId] of assignmentEvidence) {
+          await assertFails(getDoc(doc(db, C.evidence, evidenceId)));
+          await assertFails(listTargetEvidence(db, 'assignment', id, 'activities'));
+        }
+        await assertFails(getDoc(doc(db, C.evidence, vacancyEvidence)));
+        await assertFails(listTargetEvidence(db, 'vacancy', groupVacancy, 'activities'));
+        await assertFails(getDoc(doc(db, C.evidence, settingsEvidence)));
+        await assertFails(getDocs(query(collection(db, C.evidence), where('groupId', '==', 'activities'))));
+      }
+      await assertSucceeds(evidenceFor('assignment', proposed, 'activities', { actor: COORDINATOR }));
+
+      const admin = as(ADMIN);
+      for (const [id, evidenceId] of assignmentEvidence) {
+        await assertSucceeds(getDoc(doc(admin, C.evidence, evidenceId)));
+        await assertSucceeds(listTargetEvidence(admin, 'assignment', id, 'activities'));
+      }
+      await assertSucceeds(getDoc(doc(admin, C.evidence, vacancyEvidence)));
+    });
+
     it('keeps audits, vacancies, seats and lodge settings with administrators, even for a full grant', async () => {
       const db = as(COORDINATOR);
       await assertFails(groupAudits(db, 'activities'));
@@ -1154,7 +1195,9 @@ describe('organization operations security rules', () => {
   describe('structural qualifications', () => {
     beforeEach(async () => {
       await enable();
-      for (const id of ['activities', 'financial-review', 'loss-prevention']) await createGroup(as(ADMIN), A, standingGroup(id));
+      for (const id of ['activities', 'financial-review', 'loss-prevention', 'application-review']) {
+        await createGroup(as(ADMIN), A, standingGroup(id));
+      }
       await createGroup(as(ADMIN), A, localGroup('local-technology'));
       await createGroup(as(ADMIN), A, localGroup('local-helpers', {
         classification: 'member-initiative', name: 'Helping Hands initiative', recognition: 'not-sought', operatingStatus: 'active',
@@ -1181,6 +1224,28 @@ describe('organization operations security rules', () => {
       await assertSucceeds(rawPosition(groupPosition('activities', 'chair')));
       await assertSucceeds(rawPosition(groupPosition('loss-prevention', 'chair')));
       await assertSucceeds(rawPosition(groupPosition('financial-review', 'chair')));
+    });
+
+    it('requires the President’s appointment for Application Review members (§28.3)', async () => {
+      await assertFails(rawPosition(groupPosition('application-review', 'member'), { selectionMethod: 'other-documented' }));
+      await assertFails(rawPosition(groupPosition('application-review', 'member'), { selectionMethod: 'by-virtue-of-office' }));
+      await assertFails(rawPosition(groupPosition('application-review', 'chair'), { selectionMethod: 'other-documented' }));
+      await assertSucceeds(rawPosition(groupPosition('application-review', 'member')));
+      await assertSucceeds(rawPosition(groupPosition('application-review', 'chair')));
+
+      const rawMember = (id: string, method: string) =>
+        rawCreate(as(ADMIN), ADMIN, {
+          targetType: 'assignment', collectionName: C.assignments, id, groupId: 'application-review', afterStatus: 'proposed',
+          data: assignmentDoc('application-review--member', PERSON_A, 'application-review', {
+            selectionMethod: method, seatId: `application-review--member__${PERSON_A}`,
+          }),
+        });
+      await assertFails(rawMember('as_armember1', 'other-documented'));
+      await assertFails(rawMember('as_armember2', 'by-virtue-of-office'));
+      await expect(proposeAssignment(as(ADMIN), A, proposal('application-review--member', PERSON_B, { selectionMethod: 'other-documented' })))
+        .rejects.toThrow(OrganizationValidationError);
+      await assertSucceeds(rawMember('as_armember3', 'appointed-by-president'));
+      await assertSucceeds(currentAssignment('application-review--member', PERSON_C));
     });
 
     it('fixes the General Laws seat limits for Financial Review and Loss Prevention', async () => {

@@ -1083,7 +1083,10 @@ export function listPersonAssignments(
   return page(db, C.assignments, [where('personRef', '==', personRef), orderBy('effectiveFrom', 'desc')], pageSize, cursor);
 }
 
-/** Evidence recorded for one record, newest observation first. */
+/**
+ * Evidence recorded for one record, newest observation first. Grant holders with `read-evidence` may
+ * list group evidence only; assignment, vacancy and settings evidence is administrator-only.
+ */
 export function listTargetEvidence(
   db: Firestore,
   targetType: EvidenceTargetType,
