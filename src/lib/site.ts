@@ -107,8 +107,8 @@ export const learningTopics: Topic[] = [
   },
   {
     slug: 'membership-rights-and-responsibilities',
-    title: 'Membership rights and responsibilities',
-    summary: 'What members can expect, and what is asked of them, once the official text is checked.',
+    title: 'What can I do as a lodge member?',
+    summary: 'Learn how to participate in meetings, bring forward an idea, vote on lodge business, volunteer and support your community.',
   },
   {
     slug: 'officer-responsibilities',
