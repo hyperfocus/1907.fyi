@@ -1,5 +1,7 @@
 ---
 import { render } from 'astro:content';
+import CommitteeDirectory from './CommitteeDirectory.astro';
+import OrganizationChart from './OrganizationChart.astro';
 import DocumentLayout from '../layouts/DocumentLayout.astro';
 import AuthorityBadge from './AuthorityBadge.astro';
 import MembershipMeetingSchedule from './MembershipMeetingSchedule.astro';
@@ -23,6 +25,8 @@ const related = data.related.flatMap((slug) => {
   if (!match) return [];
   return [{ href: match.href, title: match.entry.data.title, description: match.entry.data.description }];
 });
+const organization = article.slug === 'organization' && data.section === 'learning';
+const committees = organization ? all.find((item) => item.slug === 'committees') : undefined;
 const showLocalMeetingSchedule = article.slug === 'general-membership-meetings';
 ---
 
@@ -54,6 +58,8 @@ const showLocalMeetingSchedule = article.slug === 'general-membership-meetings';
       </div>
     )
   }
+  {data.committeeProfiles && <CommitteeDirectory profiles={data.committeeProfiles} />}
+  {organization && <OrganizationChart profiles={committees?.entry.data.committeeProfiles ?? []} />}
   <Content />
   <Fragment slot="after">
     {

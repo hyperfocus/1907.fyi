@@ -104,10 +104,24 @@ function datesInOrder(
   }
 }
 
+export const committeeProfileSchema = z.object({
+  id: z.string().regex(/^[a-z]+(?:-[a-z]+)*$/),
+  name: z.string().min(2),
+  task: z.string().min(2),
+  pages: z.string().regex(/^\d+(?:–\d+)?$/),
+  purpose: z.string().min(20),
+  structure: z.string().min(20),
+  help: z.string().min(12),
+  law: z.string().min(5).optional(),
+}).strict();
+
 export const articleSchema = z
   .object({
     ...sharedShape,
     section: z.enum(articleSections),
+    committeeProfiles: z.array(committeeProfileSchema).length(11)
+      .refine((rows) => new Set(rows.map((row) => row.id)).size === rows.length, 'Duplicate committee ID')
+      .optional(),
     authority: z.enum(authorityLevels),
     authorityNotes: z
       .array(
