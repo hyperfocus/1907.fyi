@@ -4,27 +4,51 @@ import { describe, expect, it } from 'vitest';
 import { organizationPersistenceAvailable, permissionsFor, siteRoles } from '../src/lib/access';
 import { standingCommitteeIds } from '../src/lib/organization/types';
 import {
+  applyReviewStamps,
+  assignmentEndedMutableFields,
+  assignmentIdentityFields,
   assignmentProblems,
+  assignmentPublicationFields,
   assignmentTransitionAllowed,
   assignmentUpdateProblems,
+  assignmentVerificationFields,
   changedFields,
+  defaultSeatLimit,
+  evidenceProblems,
+  evidenceSupports,
   groupProblems,
+  groupPublicationFields,
+  groupSelectionAllowed,
+  groupVerificationFields,
+  lodgeVerificationFields,
   positionProblems,
+  positionRetirementProblems,
   recognitionTransitionAllowed,
+  seatLimitAllowed,
   trusteeModelChangeAllowed,
   trusteeRequirementMet,
   vacancyTransitionAllowed,
+  vacancyVerificationFields,
+  verificationCarried,
 } from '../src/lib/organization/operations/lifecycle';
-import { organizationActionAllowed } from '../src/lib/organization/operations/permissions';
 import {
+  administratorOnlyActions,
+  grantCapabilityProblems,
+  organizationActionAllowed,
+} from '../src/lib/organization/operations/permissions';
+import {
+  DEFAULT_GRANT_DAYS,
+  MAX_GRANT_DAYS,
   assignmentEndReasons,
   auditReasonCodes,
+  evidenceTargetTypes,
   grantCapabilities,
   groupPositionId,
   officePositionId,
   recognitionStates,
   seatIdFor,
   type OrganizationAssignmentRecord,
+  type OrganizationEvidenceRecord,
   type OrganizationGroupRecord,
   type OrganizationPositionRecord,
 } from '../src/lib/organization/operations/types';
@@ -42,9 +66,11 @@ function group(overrides: Partial<OrganizationGroupRecord> = {}): OrganizationGr
     recruitment: { status: 'not-configured', modes: [], opensOn: null, closesOn: null },
     verificationStatus: 'unverified',
     verifiedDate: null,
+    verifiedVersion: null,
     reviewBy: null,
-    evidenceIds: [],
+    evidenceId: null,
     publication: 'private',
+    approvedVersion: null,
     version: 1,
     lastAuditId: 'oa_000001',
     createdAt: null,
@@ -60,6 +86,11 @@ function position(overrides: Partial<OrganizationPositionRecord> = {}): Organiza
     roleKey: 'chair',
     groupId: 'activities',
     capacity: 'single',
+    maxHolders: 1,
+    currentHolders: 0,
+    openVacancies: 0,
+    lastSeatChangeId: null,
+    lastSeatChange: null,
     trusteeModel: null,
     trusteeDependent: false,
     selectionMethod: 'appointed-by-president',
@@ -92,14 +123,33 @@ function assignment(overrides: Partial<OrganizationAssignmentRecord> = {}): Orga
     endReason: null,
     verificationStatus: 'unverified',
     verifiedDate: null,
+    verifiedVersion: null,
     reviewBy: null,
-    evidenceIds: [],
+    evidenceId: null,
     publication: 'private',
+    approvedVersion: null,
     supersedesId: null,
     version: 1,
     lastAuditId: 'oa_000001',
     createdAt: null,
     updatedAt: null,
+    ...overrides,
+  };
+}
+
+function evidence(overrides: Partial<OrganizationEvidenceRecord> = {}): OrganizationEvidenceRecord {
+  return {
+    groupId: 'activities',
+    targetType: 'assignment',
+    targetId: 'as_0000000001',
+    kind: 'lodge-minutes-reference',
+    locator: 'Board minutes binder, November 2026',
+    observedDate: '2026-11-05',
+    reviewBy: null,
+    supersedesEvidenceId: null,
+    version: 1,
+    lastAuditId: 'oa_000001',
+    createdAt: null,
     ...overrides,
   };
 }
@@ -155,8 +205,8 @@ describe('organization operations: lifecycle', () => {
 
   it('keeps recruitment, verification and publication separate but consistent', () => {
     expect(groupProblems(group({ recruitment: { status: 'open', modes: ['serve'], opensOn: null, closesOn: null } }), 'activities')).toEqual([]);
-    expect(groupProblems(group({ publication: 'approved' }), 'activities')).not.toEqual([]);
-    expect(groupProblems(group({ verificationStatus: 'verified', verifiedDate: '2026-12-01', evidenceIds: [] }), 'activities')).not.toEqual([]);
+    expect(groupProblems(group({ publication: 'approved', approvedVersion: 1 }), 'activities')).not.toEqual([]);
+    expect(groupProblems(group({ verificationStatus: 'verified', verifiedDate: '2026-12-01', verifiedVersion: 1 }), 'activities')).not.toEqual([]);
     expect(
       groupProblems(group({ groupId: 'loss-prevention', recruitment: { status: 'open', modes: ['chair'], opensOn: null, closesOn: null } }), 'loss-prevention'),
     ).not.toEqual([]);
@@ -164,34 +214,50 @@ describe('organization operations: lifecycle', () => {
   });
 
   it('follows the General Laws for office selection and Trustee seats', () => {
-    const president = position({
-      positionId: officePositionId('president'),
-      scope: 'board',
-      roleKey: 'president',
-      groupId: null,
-      selectionMethod: 'elected',
-    });
+    const president = position({ positionId: officePositionId('president'), scope: 'board', roleKey: 'president', groupId: null, selectionMethod: 'elected' });
     expect(positionProblems(president, 'office--president')).toEqual([]);
     expect(positionProblems({ ...president, selectionMethod: 'appointed-by-president' }, 'office--president')).not.toEqual([]);
     const trustee = position({
-      positionId: 'office--trustee-1',
-      scope: 'board',
-      roleKey: 'trustee-1',
-      groupId: null,
-      selectionMethod: 'elected',
-      trusteeModel: 'three-trustees',
-      trusteeDependent: true,
+      positionId: 'office--trustee-1', scope: 'board', roleKey: 'trustee-1', groupId: null,
+      selectionMethod: 'elected', trusteeModel: 'three-trustees', trusteeDependent: true,
     });
     expect(positionProblems(trustee, 'office--trustee-1')).toEqual([]);
     expect(positionProblems({ ...trustee, trusteeModel: 'one-trustee' }, 'office--trustee-1')).not.toEqual([]);
     const lpChair = position({
-      positionId: groupPositionId('loss-prevention', 'chair'),
-      groupId: 'loss-prevention',
-      trusteeDependent: true,
-      selectionMethod: 'by-virtue-of-office',
+      positionId: groupPositionId('loss-prevention', 'chair'), groupId: 'loss-prevention', trusteeDependent: true, selectionMethod: 'by-virtue-of-office',
     });
-    expect(positionProblems(lpChair, 'loss-prevention--chair')).toEqual([]);
-    expect(positionProblems({ ...lpChair, selectionMethod: 'appointed-by-president' }, 'loss-prevention--chair')).not.toEqual([]);
+    const standing = { classification: 'standing-committee' as const };
+    expect(positionProblems(lpChair, 'loss-prevention--chair', standing)).toEqual([]);
+    expect(positionProblems({ ...lpChair, selectionMethod: 'appointed-by-president' }, 'loss-prevention--chair', standing)).not.toEqual([]);
+  });
+
+  it('enforces structural selection methods for group roles', () => {
+    expect(groupSelectionAllowed('activities', 'chair', 'standing-committee', 'appointed-by-president')).toBe(true);
+    expect(groupSelectionAllowed('activities', 'chair', 'standing-committee', 'other-documented')).toBe(false);
+    expect(groupSelectionAllowed('loss-prevention', 'chair', 'standing-committee', 'by-virtue-of-office')).toBe(true);
+    expect(groupSelectionAllowed('loss-prevention', 'chair', 'standing-committee', 'appointed-by-president')).toBe(false);
+    expect(groupSelectionAllowed('financial-review', 'member', 'standing-committee', 'appointed-by-president')).toBe(true);
+    expect(groupSelectionAllowed('financial-review', 'member', 'standing-committee', 'other-documented')).toBe(false);
+    expect(groupSelectionAllowed('local-helpers', 'coordinator', 'member-initiative', 'member-led')).toBe(true);
+    expect(groupSelectionAllowed('local-helpers', 'coordinator', 'member-initiative', 'appointed-by-president')).toBe(false);
+    expect(groupSelectionAllowed('local-technology', 'chair', 'local-committee', 'member-led')).toBe(false);
+  });
+
+  it('fixes the General Laws seat limits and blocks retirement while seats are in use', () => {
+    expect(seatLimitAllowed('activities--chair', 'single', 1)).toBe(true);
+    expect(seatLimitAllowed('activities--chair', 'single', 2)).toBe(false);
+    expect(seatLimitAllowed('financial-review--member', 'multiple', 1)).toBe(true);
+    expect(seatLimitAllowed('financial-review--member', 'multiple', 2)).toBe(false);
+    expect(seatLimitAllowed('loss-prevention--member', 'multiple', 2)).toBe(true);
+    expect(seatLimitAllowed('loss-prevention--member', 'multiple', null)).toBe(false);
+    expect(seatLimitAllowed('activities--member', 'multiple', null)).toBe(true);
+    expect(seatLimitAllowed('activities--member', 'multiple', 100)).toBe(false);
+    expect(defaultSeatLimit('loss-prevention--member', 'multiple')).toBe(2);
+    expect(defaultSeatLimit('activities--member', 'multiple')).toBeNull();
+    expect(positionRetirementProblems({ currentHolders: 0, openVacancies: 0 })).toEqual([]);
+    expect(positionRetirementProblems({ currentHolders: 2, openVacancies: 0 })).not.toEqual([]);
+    expect(positionRetirementProblems({ currentHolders: 0, openVacancies: 1 })).not.toEqual([]);
+    expect(positionProblems(position({ capacity: 'multiple', roleKey: 'member', positionId: 'activities--member', maxHolders: 1, currentHolders: 2 }), 'activities--member')).not.toEqual([]);
   });
 
   it('treats an unknown or mismatched Trustee structure as blocking', () => {
@@ -207,33 +273,30 @@ describe('organization operations: lifecycle', () => {
     expect(trusteeModelChangeAllowed({ trusteeModel: 'three-trustees', activeDependentAssignments: 0 }, 'one-trustee')).toBe(true);
   });
 
-  it('validates assignments against seat capacity, privacy and verification', () => {
+  it('validates assignments against seat capacity, selection method, privacy and verification', () => {
     const seat = position();
     expect(assignmentProblems(assignment(), seat)).toEqual([]);
     expect(assignmentProblems(assignment({ holderName: 'name@example.com' }), seat)).not.toEqual([]);
     expect(assignmentProblems(assignment({ personRef: 'member-12345' }), seat)).not.toEqual([]);
     expect(assignmentProblems(assignment({ status: 'current' }), seat)).not.toEqual([]);
-    expect(assignmentProblems(assignment({ publication: 'approved' }), seat)).not.toEqual([]);
+    expect(assignmentProblems(assignment({ publication: 'approved', approvedVersion: 1 }), seat)).not.toEqual([]);
     expect(assignmentProblems(assignment({ status: 'voided', endReason: 'not-confirmed', publication: 'approved' }), seat)).not.toEqual([]);
-    const member = position({ positionId: 'activities--member', roleKey: 'member', capacity: 'multiple' });
+    expect(assignmentProblems(assignment({ selectionMethod: 'elected' }), seat)).not.toEqual([]);
+    expect(assignmentProblems(assignment({ selectionMethod: 'other-documented' }), seat)).toEqual([]);
+    expect(assignmentProblems(assignment({ accountUid: 'some-uid' as never }), seat)).not.toEqual([]);
+    const member = position({ positionId: 'activities--member', roleKey: 'member', capacity: 'multiple', maxHolders: null });
     expect(seatIdFor(member.positionId, 'multiple', 'p_AAAAAAAAAA')).toBe('activities--member__p_AAAAAAAAAA');
     expect(assignmentProblems(assignment({ positionId: 'activities--member', seatId: 'activities--member' }), member)).not.toEqual([]);
   });
 
   it('keeps an ended term historical', () => {
     const ended = assignment({
-      status: 'ended',
-      verificationStatus: 'verified',
-      verifiedDate: '2026-11-06',
-      evidenceIds: ['ev_000001'],
-      effectiveTo: '2027-04-30',
-      endReason: 'term-completed',
-      publication: 'approved',
+      status: 'ended', verificationStatus: 'verified', verifiedDate: '2026-11-06', verifiedVersion: 2, evidenceId: 'ev_000001',
+      effectiveTo: '2027-04-30', endReason: 'term-completed', publication: 'approved', approvedVersion: 3,
     });
-    expect(assignmentUpdateProblems(ended, { ...ended, publication: 'withdrawn' })).toEqual([]);
+    expect(assignmentUpdateProblems(ended, { ...ended, publication: 'withdrawn', approvedVersion: null })).toEqual([]);
     expect(assignmentUpdateProblems(ended, { ...ended, holderName: 'Rewritten' })).not.toEqual([]);
     expect(assignmentUpdateProblems(ended, { ...ended, status: 'current', effectiveTo: null, endReason: null })).not.toEqual([]);
-    expect(assignmentUpdateProblems({ ...ended, publication: 'withdrawn' }, { ...ended, publication: 'approved' })).not.toEqual([]);
   });
 
   it('records field names only, independent of map key order', () => {
@@ -244,44 +307,114 @@ describe('organization operations: lifecycle', () => {
   });
 });
 
+describe('organization operations: evidence and review stamps', () => {
+  const fields = { verification: groupVerificationFields, publication: groupPublicationFields };
+  const approved = group({
+    version: 3, verificationStatus: 'verified', verifiedDate: '2026-12-01', verifiedVersion: 2, evidenceId: 'ev_000001',
+    publication: 'approved', approvedVersion: 3,
+  });
+
+  it('accepts evidence only for the same record and group, observed by the verified date', () => {
+    const target = { targetType: 'assignment' as const, targetId: 'as_0000000001', groupId: 'activities', verifiedDate: '2026-11-06' };
+    expect(evidenceSupports(evidence(), target)).toBe(true);
+    expect(evidenceSupports(evidence({ targetId: 'as_0000000002' }), target)).toBe(false);
+    expect(evidenceSupports(evidence({ groupId: 'membership' }), target)).toBe(false);
+    expect(evidenceSupports(evidence({ targetType: 'group' }), target)).toBe(false);
+    expect(evidenceSupports(evidence({ observedDate: '2026-11-07' }), target)).toBe(false);
+    expect(evidenceProblems(evidence())).toEqual([]);
+    expect(evidenceProblems(evidence({ targetType: 'settings', targetId: 'lodge', groupId: 'activities' }))).not.toEqual([]);
+    expect(evidenceProblems(evidence({ targetType: 'group', targetId: 'membership' }))).not.toEqual([]);
+    expect([...evidenceTargetTypes].sort()).toEqual(['assignment', 'group', 'settings', 'vacancy']);
+  });
+
+  it('lowers a verified record and withdraws approval when material content changes without a fresh review', () => {
+    const next = applyReviewStamps<OrganizationGroupRecord>(approved, { ...approved, evidenceId: 'ev_000002' }, fields);
+    expect(next).toMatchObject({ verificationStatus: 'needs-review', verifiedDate: null, verifiedVersion: null, publication: 'withdrawn', approvedVersion: null });
+  });
+
+  it('withdraws approval for published-only changes while verification carries', () => {
+    const next = applyReviewStamps<OrganizationGroupRecord>(approved, { ...approved, recruitment: { status: 'open', modes: ['serve'], opensOn: null, closesOn: null } }, fields);
+    expect(next).toMatchObject({ verificationStatus: 'verified', verifiedVersion: 2, publication: 'withdrawn', approvedVersion: null });
+  });
+
+  it('carries stamps through immaterial changes and stamps the new version on explicit review', () => {
+    expect(applyReviewStamps<OrganizationGroupRecord>(approved, { ...approved, reviewBy: '2027-06-01' }, fields)).toMatchObject({ verifiedVersion: 2, approvedVersion: 3 });
+    const reviewed = applyReviewStamps<OrganizationGroupRecord>(approved, { ...approved, localSummary: 'New text' }, fields, { verify: true, approve: true });
+    expect(reviewed).toMatchObject({ verificationStatus: 'verified', verifiedVersion: 4, publication: 'approved', approvedVersion: 4 });
+  });
+
+  it('recognises a carried or fresh stamp the way the rules do', () => {
+    const after: OrganizationGroupRecord = { ...approved, version: 4 };
+    const changed: OrganizationGroupRecord = { ...after, localSummary: 'Changed' };
+    expect(verificationCarried(approved, after, groupVerificationFields)).toBe(true);
+    expect(verificationCarried(approved, changed, groupVerificationFields)).toBe(false);
+    expect(verificationCarried(approved, { ...changed, verifiedVersion: 4 }, groupVerificationFields)).toBe(true);
+  });
+});
+
 describe('organization operations: permissions', () => {
   const now = Date.parse('2026-12-18T12:00:00Z');
-  const grant: {
-    uid: string;
-    groupId: string;
-    status: 'active' | 'revoked';
-    expiresAt: Date;
-    capabilities: (typeof grantCapabilities)[number][];
-  } = {
+  type Action = Parameters<typeof organizationActionAllowed>[0]['action'];
+  const grant = {
     uid: 'u1',
     groupId: 'activities',
-    status: 'active',
+    status: 'active' as 'active' | 'revoked',
     expiresAt: new Date(now + 86_400_000),
-    capabilities: ['manage-group-config'],
+    capabilities: ['read-group-config', 'manage-group-config'] as (typeof grantCapabilities)[number][],
   };
+  const allowed = (action: Action, groupId: string | null, g = grant, operationsEnabled = true) =>
+    organizationActionAllowed({ role: 'member', action, groupId, grant: g, nowMs: now, operationsEnabled });
 
   it('preserves existing site roles and adds no organization access to them', () => {
     expect(siteRoles).toEqual(['administrator', 'event-publisher', 'volunteer-organizer', 'member']);
     for (const role of ['member', 'volunteer-organizer', 'event-publisher'] as const) {
-      expect(organizationActionAllowed({ role, action: 'read-group', groupId: 'activities', nowMs: now })).toBe(false);
+      expect(organizationActionAllowed({ role, action: 'read-group-config', groupId: 'activities', nowMs: now, operationsEnabled: true })).toBe(false);
       expect(permissionsFor(role).manageSite).toBe(false);
     }
-    expect(organizationActionAllowed({ role: 'administrator', action: 'verify-assignment', groupId: null, nowMs: now })).toBe(true);
+    expect(organizationActionAllowed({ role: 'administrator', action: 'verify-record', groupId: null, nowMs: now, operationsEnabled: true })).toBe(true);
   });
 
-  it('scopes a grant to one group, its capabilities and its expiry', () => {
-    const allowed = (action: Parameters<typeof organizationActionAllowed>[0]['action'], groupId: string | null, g = grant) =>
-      organizationActionAllowed({ role: 'member', action, groupId, grant: g, nowMs: now });
-    expect(allowed('read-group', 'activities')).toBe(true);
+  it('gives each capability exactly its own action, in one group, until expiry', () => {
+    expect(allowed('read-group-config', 'activities')).toBe(true);
     expect(allowed('configure-group', 'activities')).toBe(true);
+    expect(allowed('read-assignments', 'activities')).toBe(false);
+    expect(allowed('read-evidence', 'activities')).toBe(false);
     expect(allowed('propose-assignment', 'activities')).toBe(false);
-    expect(allowed('read-group', 'membership')).toBe(false);
-    expect(allowed('read-group', null)).toBe(false);
-    expect(allowed('read-group', 'activities', { ...grant, expiresAt: new Date(now - 1) })).toBe(false);
-    expect(allowed('read-group', 'activities', { ...grant, status: 'revoked' })).toBe(false);
-    for (const action of ['change-recognition', 'change-publication', 'verify-assignment', 'manage-grants', 'set-trustee-configuration'] as const) {
-      expect(allowed(action, 'activities', { ...grant, capabilities: [...grantCapabilities] })).toBe(false);
-    }
+    expect(allowed('read-group-config', 'membership')).toBe(false);
+    expect(allowed('read-group-config', null)).toBe(false);
+    expect(allowed('read-group-config', 'activities', { ...grant, expiresAt: new Date(now - 1) })).toBe(false);
+    expect(allowed('read-group-config', 'activities', { ...grant, status: 'revoked' })).toBe(false);
+  });
+
+  it('keeps audits, vacancies and lodge decisions with administrators even for a full grant', () => {
+    const full = { ...grant, capabilities: [...grantCapabilities] };
+    for (const action of administratorOnlyActions) expect(allowed(action, 'activities', full)).toBe(false);
+    expect(administratorOnlyActions).toContain('read-audits');
+    expect(administratorOnlyActions).toContain('read-vacancies');
+  });
+
+  it('stops every write and every delegated read when operations are off; administrators keep reads', () => {
+    const full = { ...grant, capabilities: [...grantCapabilities] };
+    expect(allowed('read-group-config', 'activities', full, false)).toBe(false);
+    expect(allowed('configure-group', 'activities', full, false)).toBe(false);
+    const admin = (action: Action) =>
+      organizationActionAllowed({ role: 'administrator', action, groupId: 'activities', nowMs: now, operationsEnabled: false });
+    expect(admin('read-assignments')).toBe(true);
+    expect(admin('read-audits')).toBe(true);
+    expect(admin('configure-group')).toBe(false);
+    expect(admin('activate-assignment')).toBe(false);
+  });
+
+  it('requires each write capability to carry its read capability', () => {
+    expect(grantCapabilityProblems(['read-group-config', 'manage-group-config'])).toEqual([]);
+    expect(grantCapabilityProblems(['manage-group-config'])).not.toEqual([]);
+    expect(grantCapabilityProblems(['propose-assignments'])).not.toEqual([]);
+    expect(grantCapabilityProblems(['record-evidence'])).not.toEqual([]);
+    expect(grantCapabilityProblems([])).not.toEqual([]);
+    expect(grantCapabilityProblems(['read-audits'])).not.toEqual([]);
+    expect(grantCapabilityProblems(['read-evidence', 'read-evidence'])).not.toEqual([]);
+    expect(DEFAULT_GRANT_DAYS).toBe(365);
+    expect(MAX_GRANT_DAYS).toBe(400);
   });
 
   it('is off by default in builds', () => {
@@ -295,10 +428,28 @@ describe('organization operations: rules parity', () => {
   });
 
   it('uses the same recognition states, end reasons, reason codes and capabilities', () => {
-    expect(rulesList("data.recognition in [").sort()).toEqual([...recognitionStates].sort());
-    expect(rulesList("data.endReason in [").sort()).toEqual([...assignmentEndReasons].sort());
-    expect(rulesList("data.reasonCode in [").sort()).toEqual([...auditReasonCodes].sort());
-    expect(rulesList("data.capabilities.hasOnly(").sort()).toEqual([...grantCapabilities].sort());
+    expect(rulesList('data.recognition in [').sort()).toEqual([...recognitionStates].sort());
+    expect(rulesList('data.endReason in [').sort()).toEqual([...assignmentEndReasons].sort());
+    expect(rulesList('data.reasonCode in [').sort()).toEqual([...auditReasonCodes].sort());
+    expect(rulesList('caps.hasOnly(').sort()).toEqual([...grantCapabilities].sort());
+    expect(rulesList("data.targetType in ['settings'").sort()).toEqual([...evidenceTargetTypes].sort());
+    expect(rules).toContain("duration.value(400, 'd')");
+  });
+
+  it('uses the same material fields for verification and publication stamps', () => {
+    expect(rulesList('function lodgeVerificationFields()')).toEqual([...lodgeVerificationFields]);
+    expect(rulesList('function groupVerificationFields()')).toEqual([...groupVerificationFields]);
+    expect(rulesList('function groupPublicationFields()')).toEqual([...groupPublicationFields]);
+    expect(rulesList('function assignmentVerificationFields()')).toEqual([...assignmentVerificationFields]);
+    expect(rulesList('function assignmentPublicationFields()')).toEqual([...assignmentPublicationFields]);
+    expect(rulesList('function vacancyVerificationFields()')).toEqual([...vacancyVerificationFields]);
+  });
+
+  it('uses the same identity and ended-term fields', () => {
+    expect(rulesList('function assignmentIdentityFields()')).toEqual([...assignmentIdentityFields]);
+    const ended = rulesList("from == 'ended' && to == 'ended' && changed.hasOnly(")
+      .filter((field) => !['version', 'lastAuditId', 'updatedAt'].includes(field));
+    expect(ended.sort()).toEqual([...assignmentEndedMutableFields].sort());
   });
 
   it('denies every organization path by default and refuses deletes', () => {
@@ -307,11 +458,12 @@ describe('organization operations: rules parity', () => {
       'organizationVacancies', 'organizationEvidence', 'organizationGrants', 'organizationAudits',
     ]) {
       const block = rules.slice(rules.indexOf(`match /${path}/`));
-      const end = block.indexOf('\n    }\n');
+      const end = block.search(/\r?\n {4}\}\r?\n/);
       expect(block.slice(0, end), path).toMatch(/allow (update, )?delete: if false;/);
       expect(block.slice(0, end), path).not.toMatch(/allow (read|get|list)[^;]*: if true/);
     }
-    expect(rules).toContain("exists(orgControlPath()) && get(orgControlPath()).data.enabled == true");
+    expect(rules).toContain('exists(orgControlPath()) && get(orgControlPath()).data.enabled == true');
+    expect(rules).toMatch(/allow get, list: if isAdministrator\(\);\s+allow create: if orgOperationsEnabled\(\)\s+&& \(isAdministrator\(\) \|\| orgGrantUsable/);
   });
 });
 
@@ -328,6 +480,8 @@ describe('organization operations: indexes', () => {
   it('covers the adapter queries', () => {
     expect(has('organizationAssignments', ['groupId:ASCENDING', 'status:ASCENDING', 'effectiveFrom:DESCENDING'])).toBe(true);
     expect(has('organizationAssignments', ['positionId:ASCENDING', 'effectiveFrom:DESCENDING'])).toBe(true);
+    expect(has('organizationAssignments', ['personRef:ASCENDING', 'effectiveFrom:DESCENDING'])).toBe(true);
+    expect(has('organizationEvidence', ['groupId:ASCENDING', 'targetType:ASCENDING', 'targetId:ASCENDING', 'observedDate:DESCENDING'])).toBe(true);
     expect(has('organizationAudits', ['groupId:ASCENDING', 'at:DESCENDING'])).toBe(true);
     expect(has('organizationAudits', ['targetType:ASCENDING', 'targetId:ASCENDING', 'at:DESCENDING'])).toBe(true);
   });

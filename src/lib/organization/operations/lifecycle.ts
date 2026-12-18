@@ -3,7 +3,6 @@ import {
   DEPENDENT_TRUSTEE_GROUP,
   ISO_DATE_PATTERN,
   MAX_EVIDENCE_LOCATOR,
-  MAX_EVIDENCE_REFS,
   MAX_GROUP_NAME,
   MAX_HOLDER_NAME,
   MAX_LOCAL_SUMMARY,
@@ -11,6 +10,7 @@ import {
   RECORD_ID_PATTERN,
   appointedRoleKeys,
   boardRoleKeys,
+  fixedSeatLimits,
   groupPositionId,
   groupRoleKeys,
   isLocalGroupId,
@@ -24,6 +24,7 @@ import {
   type AppointedRoleKey,
   type AssignmentStatus,
   type BoardRoleKey,
+  type EvidenceTargetType,
   type GroupClassification,
   type GroupRoleKey,
   type LodgeSettingsRecord,
@@ -35,7 +36,10 @@ import {
   type OrganizationVacancyRecord,
   type PositionCapacity,
   type PositionScope,
+  type PublicationStamps,
   type RecognitionState,
+  type ReviewStamps,
+  type SelectionMethod,
   type TrusteeConfiguration,
   type VacancyStatus,
 } from './types';
@@ -96,6 +100,41 @@ export function isLodgeCommitteeClassification(classification: GroupClassificati
 }
 
 // ---------------------------------------------------------------------------------------------
+// Material fields. A change to any of these lapses a verification or publication stamp unless an
+// administrator stamps the new version in the same write. They match firestore.rules exactly.
+
+export const lodgeVerificationFields = ['trusteeModel', 'evidenceId', 'verifiedDate'] as const;
+export const groupVerificationFields = [
+  'name',
+  'localSummary',
+  'recognition',
+  'operatingStatus',
+  'evidenceId',
+  'verifiedDate',
+] as const;
+/** Recruitment is operational, so it does not lapse verification, but published content includes it. */
+export const groupPublicationFields = [
+  'name',
+  'localSummary',
+  'recognition',
+  'operatingStatus',
+  'recruitment',
+  'evidenceId',
+] as const;
+export const assignmentPublicationFields = [
+  'holderName',
+  'selectionMethod',
+  'decisionDate',
+  'effectiveFrom',
+  'effectiveTo',
+  'expectedEndDate',
+  'endReason',
+  'evidenceId',
+] as const;
+export const assignmentVerificationFields = [...assignmentPublicationFields, 'verifiedDate'] as const;
+export const vacancyVerificationFields = ['observedDate', 'closedReason', 'evidenceId', 'verifiedDate'] as const;
+
+// ---------------------------------------------------------------------------------------------
 // Field helpers
 
 export function isIsoDate(value: unknown): value is string {
@@ -115,34 +154,118 @@ function plainText(value: unknown, min: number, max: number): value is string {
   return typeof value === 'string' && value.trim().length >= min && value.length <= max && !/[<>]/.test(value);
 }
 
-function evidenceRefs(value: unknown): value is string[] {
-  return (
-    Array.isArray(value) &&
-    value.length <= MAX_EVIDENCE_REFS &&
-    value.every((id) => typeof id === 'string' && RECORD_ID_PATTERN.test(id))
-  );
+function reviewProblems(record: ReviewStamps): string[] {
+  const problems: string[] = [];
+  if (record.evidenceId !== null && !RECORD_ID_PATTERN.test(record.evidenceId)) {
+    problems.push('The evidence reference is invalid.');
+  }
+  if (record.verificationStatus === 'verified') {
+    if (!isIsoDate(record.verifiedDate)) problems.push('A verified record needs a verified date.');
+    if (record.evidenceId === null) problems.push('A verified record needs an evidence record.');
+  } else if (record.verifiedDate !== null) {
+    problems.push('Only a verified record carries a verified date.');
+  }
+  return problems;
 }
 
-function verificationProblems(record: {
-  verificationStatus: string;
-  verifiedDate: string | null;
-  evidenceIds: string[];
-}): string[] {
-  if (record.verificationStatus !== 'verified') return [];
-  const problems: string[] = [];
-  if (!isIsoDate(record.verifiedDate)) problems.push('A verified record needs a verified date.');
-  if (record.evidenceIds.length === 0) problems.push('A verified record needs at least one evidence reference.');
-  return problems;
+function publicationProblems(record: ReviewStamps & PublicationStamps): string[] {
+  return record.publication === 'approved' && record.verificationStatus !== 'verified'
+    ? ['Only verified records can be approved for publication.']
+    : [];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Verification and publication stamps
+
+export interface ReviewIntent {
+  /** An administrator re-verifies this version. Without it, a material change lowers the review state. */
+  verify?: boolean;
+  /** An administrator approves this version for publication. */
+  approve?: boolean;
+}
+
+function touches(changed: Set<string> | null, fields: readonly string[]): boolean {
+  return changed !== null && fields.some((field) => changed.has(field));
+}
+
+/**
+ * Sets the verification and publication stamps the rules expect. Setting `verified` or `approved`
+ * where it was not before, or passing an intent, stamps the new version (administrators only).
+ * Otherwise a material change lowers a verified record to `needs-review` and withdraws an approval,
+ * so approved content never changes silently.
+ */
+export function applyReviewStamps<T extends ReviewStamps & Partial<PublicationStamps>>(
+  before: (T & { version: number }) | null,
+  next: T,
+  fields: { verification: readonly string[]; publication?: readonly string[] },
+  intent: ReviewIntent = {},
+): T {
+  const version = (before?.version ?? 0) + 1;
+  const changed = before
+    ? new Set(changedFields(before as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>))
+    : null;
+  const out = { ...next };
+
+  if (out.verificationStatus === 'verified') {
+    const fresh = intent.verify || before?.verificationStatus !== 'verified';
+    if (fresh) out.verifiedVersion = version;
+    else if (touches(changed, fields.verification)) {
+      out.verificationStatus = 'needs-review';
+      out.verifiedDate = null;
+      out.verifiedVersion = null;
+    } else out.verifiedVersion = before?.verifiedVersion ?? null;
+  } else {
+    out.verifiedDate = null;
+    out.verifiedVersion = null;
+  }
+
+  if (fields.publication && out.publication !== undefined) {
+    if (out.publication === 'approved') {
+      const fresh = intent.approve || before?.publication !== 'approved';
+      if (fresh) out.approvedVersion = version;
+      else if (out.verificationStatus !== 'verified' || touches(changed, fields.publication)) {
+        out.publication = 'withdrawn';
+        out.approvedVersion = null;
+      } else out.approvedVersion = before?.approvedVersion ?? null;
+    } else {
+      out.approvedVersion = null;
+    }
+  }
+  return out;
+}
+
+/** Whether a write keeps the record's existing verification without re-verifying it. */
+export function verificationCarried(
+  before: ReviewStamps,
+  after: ReviewStamps & { version: number },
+  material: readonly string[],
+): boolean {
+  if (after.verifiedVersion === null) return true;
+  if (after.verifiedVersion === after.version) return true;
+  const changed = new Set(changedFields(before as unknown as Record<string, unknown>, after as unknown as Record<string, unknown>));
+  return after.verifiedVersion === before.verifiedVersion && !touches(changed, material);
+}
+
+/** Whether evidence can support a record: same target, same group, observed by the verified date. */
+export function evidenceSupports(
+  evidence: Pick<OrganizationEvidenceRecord, 'targetType' | 'targetId' | 'groupId' | 'observedDate'>,
+  target: { targetType: EvidenceTargetType; targetId: string; groupId: string | null; verifiedDate: string | null },
+): boolean {
+  return (
+    evidence.targetType === target.targetType &&
+    evidence.targetId === target.targetId &&
+    evidence.groupId === target.groupId &&
+    (target.verifiedDate === null || evidence.observedDate <= target.verifiedDate)
+  );
 }
 
 // ---------------------------------------------------------------------------------------------
 // Settings
 
 export function trusteeConfigurationProblems(
-  settings: Pick<LodgeSettingsRecord, 'trusteeModel' | 'verificationStatus' | 'verifiedDate' | 'evidenceIds' | 'reviewBy'>,
+  settings: Pick<LodgeSettingsRecord, 'trusteeModel' | 'verificationStatus' | 'verifiedDate' | 'verifiedVersion' | 'evidenceId' | 'reviewBy'>,
 ): string[] {
-  const problems = [...verificationProblems(settings)];
-  if (!evidenceRefs(settings.evidenceIds)) problems.push('Evidence references are invalid.');
+  const problems = reviewProblems(settings);
   if (!optionalIsoDate(settings.reviewBy)) problems.push('Review date must be YYYY-MM-DD.');
   if (settings.trusteeModel !== 'unknown' && settings.verificationStatus !== 'verified') {
     problems.push('A Trustee structure can be recorded only after it is verified. Leave it unknown until then.');
@@ -205,9 +328,6 @@ export function groupProblems(group: OrganizationGroupRecord, groupId: string): 
   if (group.recognition === 'recognized' && group.verificationStatus !== 'verified') {
     problems.push('Recognition needs verified evidence.');
   }
-  if (group.publication === 'approved' && group.verificationStatus !== 'verified') {
-    problems.push('Only verified records can be approved for publication.');
-  }
   const recruitment = group.recruitment;
   if (recruitment.status === 'open') {
     if (group.operatingStatus !== 'active') problems.push('Recruitment can open only for an active group.');
@@ -221,9 +341,8 @@ export function groupProblems(group: OrganizationGroupRecord, groupId: string): 
   } else if (recruitment.opensOn && recruitment.closesOn && recruitment.closesOn < recruitment.opensOn) {
     problems.push('Recruitment cannot close before it opens.');
   }
-  if (!evidenceRefs(group.evidenceIds)) problems.push('Evidence references are invalid.');
   if (!optionalIsoDate(group.reviewBy)) problems.push('Review date must be YYYY-MM-DD.');
-  problems.push(...verificationProblems(group));
+  problems.push(...reviewProblems(group), ...publicationProblems(group));
   return problems;
 }
 
@@ -241,8 +360,11 @@ export function groupUpdateProblems(before: OrganizationGroupRecord, after: Orga
   return problems;
 }
 
-/** Fields a scoped group coordinator may change. Everything else needs a website administrator. */
-export const coordinatorGroupFields = ['localSummary', 'recruitment', 'reviewBy', 'evidenceIds'] as const;
+/**
+ * Fields a scoped coordinator with `manage-group-config` may change. Changing one on a verified or
+ * approved record lowers it to needs-review and withdraws the approval.
+ */
+export const coordinatorGroupFields = ['localSummary', 'recruitment', 'reviewBy', 'evidenceId'] as const;
 
 // ---------------------------------------------------------------------------------------------
 // Positions
@@ -268,7 +390,46 @@ export function expectedTrusteeModel(roleKey: string): TrusteeModel | null {
   return trusteeSeatModels[roleKey as BoardRoleKey] ?? null;
 }
 
-export function positionProblems(position: OrganizationPositionRecord, positionId: string): string[] {
+/** Whether a seat limit fits the position: 1 for single seats, the General Laws limit where fixed. */
+export function seatLimitAllowed(positionId: string, capacity: PositionCapacity, maxHolders: number | null): boolean {
+  if (capacity === 'single') return maxHolders === 1;
+  const fixed = fixedSeatLimits[positionId];
+  if (fixed !== undefined) return maxHolders === fixed;
+  return maxHolders === null || (Number.isInteger(maxHolders) && maxHolders >= 1 && maxHolders <= 99);
+}
+
+/** The default seat limit for a new position. */
+export function defaultSeatLimit(positionId: string, capacity: PositionCapacity): number | null {
+  return capacity === 'single' ? 1 : (fixedSeatLimits[positionId] ?? null);
+}
+
+/**
+ * Selection methods that follow without judgment. The President appoints standing committee chairs
+ * (§35.5) except Loss Prevention, which a Trustee chairs (§40.3); the Financial Review chair and
+ * member are President's appointees (§35.7). Local committees act through a documented lodge
+ * decision. Member-led initiatives choose their own people and never claim a lodge method.
+ */
+export function groupSelectionAllowed(
+  groupId: string,
+  roleKey: GroupRoleKey,
+  classification: GroupClassification,
+  method: SelectionMethod,
+): boolean {
+  if (classification === 'member-initiative') return method === 'member-led' || method === 'other-documented';
+  if (classification !== 'standing-committee') return method === 'appointed-by-president' || method === 'other-documented';
+  if (groupId === DEPENDENT_TRUSTEE_GROUP) {
+    return roleKey === 'chair' ? method === 'by-virtue-of-office' : method === 'appointed-by-president' || method === 'other-documented';
+  }
+  if (groupId === 'financial-review' && roleKey !== 'coordinator') return method === 'appointed-by-president';
+  if (roleKey === 'chair') return method === 'appointed-by-president';
+  return ['appointed-by-president', 'by-virtue-of-office', 'other-documented'].includes(method);
+}
+
+export function positionProblems(
+  position: OrganizationPositionRecord,
+  positionId: string,
+  group: Pick<OrganizationGroupRecord, 'classification'> | null = null,
+): string[] {
   const problems: string[] = [];
   if (position.positionId !== positionId) problems.push('Position id must match the document id.');
   if (positionScopeFor(position.roleKey) !== position.scope) problems.push('Role does not belong to that scope.');
@@ -277,6 +438,12 @@ export function positionProblems(position: OrganizationPositionRecord, positionI
   }
   if (expectedPositionId(position) !== positionId) problems.push(`Use the id ${expectedPositionId(position)}.`);
   if (position.capacity !== expectedCapacity(position.roleKey)) problems.push('Capacity does not match the role.');
+  if (!seatLimitAllowed(positionId, position.capacity, position.maxHolders)) {
+    problems.push('The seat limit does not match this position.');
+  }
+  if (position.maxHolders !== null && position.currentHolders > position.maxHolders) {
+    problems.push('The seat limit cannot be below the current holders.');
+  }
   if (position.trusteeModel !== expectedTrusteeModel(position.roleKey)) {
     problems.push('Trustee seats are tied to the matching Trustee structure.');
   }
@@ -285,13 +452,20 @@ export function positionProblems(position: OrganizationPositionRecord, positionI
   if (position.scope !== 'group') {
     const expected = officeSelectionMethods[position.roleKey as BoardRoleKey | AppointedRoleKey];
     if (position.selectionMethod !== expected) problems.push(`This office is ${expected}.`);
-  }
-  if (position.groupId === DEPENDENT_TRUSTEE_GROUP && position.roleKey === 'chair') {
-    if (position.selectionMethod !== 'by-virtue-of-office') {
-      problems.push('A Trustee chairs Loss Prevention by virtue of office.');
+  } else if (group && position.groupId) {
+    if (!groupSelectionAllowed(position.groupId, position.roleKey as GroupRoleKey, group.classification, position.selectionMethod)) {
+      problems.push('That selection method does not apply to this group role.');
     }
   }
   if (!optionalIsoDate(position.reviewBy)) problems.push('Review date must be YYYY-MM-DD.');
+  return problems;
+}
+
+/** Why a position cannot retire now, if anything blocks it. */
+export function positionRetirementProblems(position: Pick<OrganizationPositionRecord, 'currentHolders' | 'openVacancies'>): string[] {
+  const problems: string[] = [];
+  if (position.currentHolders > 0) problems.push('End every current assignment before retiring this position.');
+  if (position.openVacancies > 0) problems.push('Close the open vacancy before retiring this position.');
   return problems;
 }
 
@@ -300,12 +474,16 @@ export function positionProblems(position: OrganizationPositionRecord, positionI
 
 export function assignmentProblems(
   assignment: OrganizationAssignmentRecord,
-  position: Pick<OrganizationPositionRecord, 'positionId' | 'groupId' | 'capacity' | 'trusteeDependent' | 'status'>,
+  position: Pick<OrganizationPositionRecord, 'positionId' | 'groupId' | 'capacity' | 'trusteeDependent' | 'status' | 'selectionMethod'>,
 ): string[] {
   const problems: string[] = [];
   if (assignment.positionId !== position.positionId) problems.push('Assignment and position do not match.');
   if (assignment.groupId !== position.groupId) problems.push('Assignment group must match the position.');
   if (assignment.trusteeDependent !== position.trusteeDependent) problems.push('Trustee dependency must match the position.');
+  if (assignment.selectionMethod !== position.selectionMethod && assignment.selectionMethod !== 'other-documented') {
+    problems.push('Use the position’s selection method, or other-documented with evidence.');
+  }
+  if (assignment.accountUid !== null) problems.push('Account linking is reserved for a later phase.');
   if (!PERSON_REF_PATTERN.test(assignment.personRef)) problems.push('Person reference must be an opaque p_ id.');
   if (assignment.seatId !== seatIdFor(position.positionId, position.capacity, assignment.personRef)) {
     problems.push('Seat does not match the position capacity.');
@@ -320,8 +498,7 @@ export function assignmentProblems(
   if (assignment.effectiveTo && assignment.effectiveTo < assignment.effectiveFrom) {
     problems.push('A term cannot end before it starts.');
   }
-  if (!evidenceRefs(assignment.evidenceIds)) problems.push('Evidence references are invalid.');
-  problems.push(...verificationProblems(assignment));
+  problems.push(...reviewProblems(assignment), ...publicationProblems(assignment));
   if (assignment.status === 'proposed' || assignment.status === 'current') {
     if (assignment.effectiveTo !== null || assignment.endReason !== null) {
       problems.push('Only an ended or voided assignment has an end date or reason.');
@@ -338,11 +515,10 @@ export function assignmentProblems(
   if (assignment.status === 'voided') {
     if (!voidReason) problems.push('A voided record was entered in error or never confirmed.');
     if (assignment.publication !== 'private') problems.push('A voided record stays private.');
+    if (assignment.verificationStatus === 'verified') problems.push('A voided record is no longer verified.');
   }
-  if (assignment.publication === 'approved') {
-    if (assignment.verificationStatus !== 'verified' || !['current', 'ended'].includes(assignment.status)) {
-      problems.push('Only verified current or past assignments can be approved for publication.');
-    }
+  if (assignment.publication === 'approved' && !['current', 'ended'].includes(assignment.status)) {
+    problems.push('Only current or past assignments can be approved for publication.');
   }
   if (assignment.status === 'proposed' && assignment.publication !== 'private') {
     problems.push('A proposed assignment stays private.');
@@ -357,6 +533,7 @@ export const assignmentIdentityFields = [
   'seatId',
   'personRef',
   'trusteeDependent',
+  'selectionMethod',
   'supersedesId',
 ] as const;
 
@@ -364,13 +541,20 @@ export const assignmentIdentityFields = [
 export const assignmentCurrentFixedFields = [
   ...assignmentIdentityFields,
   'holderName',
-  'selectionMethod',
   'decisionDate',
   'effectiveFrom',
 ] as const;
 
-/** An ended assignment may only change how it is published or when it is next reviewed. */
-export const assignmentEndedMutableFields = ['publication', 'reviewBy'] as const;
+/** An ended assignment may change only its review state, evidence, publication and review date. */
+export const assignmentEndedMutableFields = [
+  'publication',
+  'approvedVersion',
+  'reviewBy',
+  'verificationStatus',
+  'verifiedDate',
+  'verifiedVersion',
+  'evidenceId',
+] as const;
 
 export function assignmentUpdateProblems(
   before: OrganizationAssignmentRecord,
@@ -389,14 +573,11 @@ export function assignmentUpdateProblems(
   if (before.status === 'ended') {
     const allowed: readonly string[] = assignmentEndedMutableFields;
     for (const key of Object.keys(after) as (keyof OrganizationAssignmentRecord)[]) {
-      if (['version', 'lastAuditId', 'updatedAt', ...allowed].includes(key)) continue;
+      if (['version', 'lastAuditId', 'updatedAt', 'createdAt', ...allowed].includes(key)) continue;
       if (!sameValue(before[key], after[key])) {
-        problems.push('An ended assignment is a historical record. Only its publication can change.');
+        problems.push('An ended assignment is a historical record. Only its review and publication can change.');
         break;
       }
-    }
-    if (after.publication === 'approved' && before.publication !== 'approved') {
-      problems.push('A past assignment cannot be newly approved for publication.');
     }
   }
   return problems;
@@ -415,8 +596,7 @@ export function vacancyProblems(vacancy: OrganizationVacancyRecord, position: Pi
   }
   if (!isIsoDate(vacancy.observedDate)) problems.push('Observed date must be YYYY-MM-DD.');
   if (!optionalIsoDate(vacancy.reviewBy)) problems.push('Review date must be YYYY-MM-DD.');
-  if (!evidenceRefs(vacancy.evidenceIds)) problems.push('Evidence references are invalid.');
-  problems.push(...verificationProblems(vacancy));
+  problems.push(...reviewProblems(vacancy));
   if (vacancy.status === 'open' && (vacancy.verificationStatus !== 'verified' || !vacancy.reviewBy)) {
     problems.push('A vacancy is open only when it is explicitly verified and has a review date.');
   }
@@ -435,6 +615,13 @@ export function evidenceProblems(evidence: OrganizationEvidenceRecord): string[]
   }
   if (!isIsoDate(evidence.observedDate)) problems.push('Observed date must be YYYY-MM-DD.');
   if (!optionalIsoDate(evidence.reviewBy)) problems.push('Review date must be YYYY-MM-DD.');
+  if (evidence.targetType === 'settings' && (evidence.targetId !== 'lodge' || evidence.groupId !== null)) {
+    problems.push('Lodge settings evidence targets “lodge” and belongs to no group.');
+  }
+  if (evidence.targetType === 'group' && evidence.targetId !== evidence.groupId) {
+    problems.push('Group evidence must belong to that group.');
+  }
+  if (!evidence.targetId || evidence.targetId.length > 80) problems.push('Name the record this evidence supports.');
   return problems;
 }
 

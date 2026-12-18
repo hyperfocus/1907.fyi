@@ -20,19 +20,30 @@ import {
 } from 'firebase/firestore';
 import { organizationPersistenceAvailable } from '../access';
 import {
+  applyReviewStamps,
   assignmentProblems,
+  assignmentPublicationFields,
   assignmentUpdateProblems,
+  assignmentVerificationFields,
   changedFields,
   evidenceProblems,
   groupProblems,
+  groupPublicationFields,
   groupUpdateProblems,
+  groupVerificationFields,
+  lodgeVerificationFields,
   positionProblems,
+  positionRetirementProblems,
   trusteeConfigurationProblems,
   trusteeModelChangeAllowed,
   trusteeRequirementMet,
   vacancyProblems,
+  vacancyVerificationFields,
+  type ReviewIntent,
 } from '../organization/operations/lifecycle';
+import { grantCapabilityProblems } from '../organization/operations/permissions';
 import {
+  DEFAULT_GRANT_DAYS,
   MAX_GRANT_DAYS,
   ORGANIZATION_COLLECTIONS as C,
   ORGANIZATION_LODGE_DOC,
@@ -41,6 +52,7 @@ import {
   type AssignmentEndReason,
   type AuditReasonCode,
   type AuditTargetType,
+  type EvidenceTargetType,
   type GrantCapability,
   type LodgeSettingsRecord,
   type OrganizationAssignmentRecord,
@@ -52,6 +64,7 @@ import {
   type OrganizationSeatRecord,
   type OrganizationVacancyRecord,
   type PublicationStatus,
+  type SeatChange,
   type VacancyClosedReason,
 } from '../organization/operations/types';
 import { getFirestoreDb } from './client';
@@ -91,6 +104,12 @@ export interface OrganizationActor {
   uid: string;
 }
 
+/** The evidence a verification cites. The evidence record must name the record it supports. */
+export interface VerificationInput {
+  evidenceId: string;
+  verifiedDate: string;
+}
+
 /** The client Firestore instance, only when organization operations are switched on for this build. */
 export function organizationDb(): Firestore {
   if (!organizationPersistenceAvailable()) {
@@ -102,7 +121,8 @@ export function organizationDb(): Firestore {
   return instance;
 }
 
-function newId(prefix: string): string {
+/** A new record id. Callers may reserve one to record evidence before the record exists. */
+export function newOrganizationId(prefix: 'as' | 'vc' | 'ev' | 'oa'): string {
   const random =
     typeof crypto !== 'undefined' && 'randomUUID' in crypto
       ? crypto.randomUUID().replace(/-/g, '')
@@ -110,9 +130,13 @@ function newId(prefix: string): string {
   return `${prefix}_${random}`;
 }
 
-/** Opaque person reference for a new holder. Never derived from a name, email or membership number. */
+/**
+ * Opaque person reference for a new holder. Never derived from a name, email or membership number.
+ * Reuse the same reference for the same person across terms; a later private picker reads it from
+ * `listPersonAssignments`.
+ */
 export function newPersonRef(): string {
-  return newId('p').slice(0, 34);
+  return newOrganizationId('as').replace(/^as_/, 'p_').slice(0, 34);
 }
 
 function fail(problems: string[]): void {
@@ -177,7 +201,7 @@ function writeCreate<T>(
   record: Stored<T>,
   options: { withUpdatedAt?: boolean } = {},
 ): string {
-  const auditId = newId('oa');
+  const auditId = newOrganizationId('oa');
   const data = record as Record<string, unknown>;
   tx.set(
     ref(db, C.audits, auditId),
@@ -213,7 +237,7 @@ function writeUpdate<T>(
   before: T & { version: number },
   after: Stored<T>,
 ): string {
-  const auditId = newId('oa');
+  const auditId = newOrganizationId('oa');
   const beforeStored = before as unknown as Stored<T>;
   tx.set(
     ref(db, C.audits, auditId),
@@ -248,17 +272,41 @@ function requireVersion(record: { version: number } | null, expectedVersion: num
   if (!record || record.version !== expectedVersion) throw new StaleOrganizationRecordError();
 }
 
+function merged<T>(current: T, patch: Partial<Stored<T>>): Stored<T> {
+  return { ...(stripMeta(current as never) as Stored<T>), ...patch };
+}
+
+/** Moves the position's holder or vacancy counter in the same transaction as the seat change. */
+function moveSeatCounter(
+  tx: Transaction,
+  db: Firestore,
+  position: OrganizationPositionRecord,
+  changeId: string,
+  change: SeatChange,
+): void {
+  tx.update(ref(db, C.positions, position.positionId), {
+    currentHolders: position.currentHolders + (change === 'activate' ? 1 : change === 'release' ? -1 : 0),
+    openVacancies: position.openVacancies + (change === 'open-vacancy' ? 1 : change === 'close-vacancy' ? -1 : 0),
+    lastSeatChangeId: changeId,
+    lastSeatChange: change,
+    updatedAt: serverTimestamp(),
+  });
+}
+
 // ---------------------------------------------------------------------------------------------
 // Lodge settings
 
+/**
+ * Record the Trustee structure. A known structure needs a verification that cites evidence whose
+ * target is `lodge`; recording it is an explicit verification by the acting administrator.
+ */
 export async function setTrusteeConfiguration(
   db: Firestore,
   actor: OrganizationActor,
-  input: Pick<LodgeSettingsRecord, 'trusteeModel' | 'verificationStatus' | 'verifiedDate' | 'reviewBy' | 'evidenceIds'>,
+  input: Pick<LodgeSettingsRecord, 'trusteeModel' | 'verificationStatus' | 'verifiedDate' | 'reviewBy' | 'evidenceId'>,
   expectedVersion: number | null,
   reasonCode: AuditReasonCode = 'trustee-configuration',
 ): Promise<void> {
-  fail(trusteeConfigurationProblems(input));
   const spec: MutationSpec<LodgeSettingsRecord> = {
     targetType: 'settings',
     collectionName: C.settings,
@@ -267,16 +315,19 @@ export async function setTrusteeConfiguration(
     statusOf: (record) => record.trusteeModel,
     reasonCode,
   };
+  const intent: ReviewIntent = { verify: input.verificationStatus === 'verified' };
   await runTransaction(db, async (tx) => {
     const current = await readInTx<LodgeSettingsRecord>(tx, db, C.settings, ORGANIZATION_LODGE_DOC);
     if (expectedVersion === null) {
       if (current) throw new StaleOrganizationRecordError();
-      writeCreate(tx, db, actor, spec, {
-        ...input,
-        activeDependentAssignments: 0,
-        lastDependentAssignmentId: null,
-        lastDependentAction: null,
-      });
+      const record = applyReviewStamps(
+        null,
+        { ...input, verifiedVersion: null, activeDependentAssignments: 0, lastDependentAssignmentId: null, lastDependentAction: null },
+        { verification: lodgeVerificationFields },
+        intent,
+      );
+      fail(trusteeConfigurationProblems(record));
+      writeCreate(tx, db, actor, spec, record);
       return;
     }
     requireVersion(current, expectedVersion);
@@ -285,13 +336,9 @@ export async function setTrusteeConfiguration(
         'End or void the current Trustee-dependent assignments before changing the Trustee structure.',
       ]);
     }
-    const { activeDependentAssignments, lastDependentAssignmentId, lastDependentAction } = current!;
-    writeUpdate(tx, db, actor, spec, current!, {
-      ...input,
-      activeDependentAssignments,
-      lastDependentAssignmentId,
-      lastDependentAction,
-    });
+    const next = applyReviewStamps(current!, merged(current!, input), { verification: lodgeVerificationFields }, intent);
+    fail(trusteeConfigurationProblems(next));
+    writeUpdate(tx, db, actor, spec, current!, next);
   });
 }
 
@@ -307,12 +354,17 @@ const groupSpec = (id: string, reasonCode: AuditReasonCode): MutationSpec<Organi
   reasonCode,
 });
 
+const groupFields = { verification: groupVerificationFields, publication: groupPublicationFields };
+
+export type GroupInput = Omit<Stored<OrganizationGroupRecord>, 'verifiedVersion' | 'approvedVersion'>;
+
 export async function createGroup(
   db: Firestore,
   actor: OrganizationActor,
-  record: Stored<OrganizationGroupRecord>,
+  input: GroupInput,
   reasonCode: AuditReasonCode = 'initial-record',
 ): Promise<void> {
+  const record = applyReviewStamps(null, { ...input, verifiedVersion: null, approvedVersion: null }, groupFields);
   fail(groupProblems(record as OrganizationGroupRecord, record.groupId));
   await runTransaction(db, async (tx) => {
     if (await readInTx(tx, db, C.groups, record.groupId)) {
@@ -322,18 +374,23 @@ export async function createGroup(
   });
 }
 
+/**
+ * Change a group. A material change to a verified or approved group lowers it to needs-review and
+ * withdraws the approval unless `intent` re-verifies or re-approves (administrators only).
+ */
 export async function updateGroup(
   db: Firestore,
   actor: OrganizationActor,
   groupId: string,
   expectedVersion: number,
-  patch: Partial<Stored<OrganizationGroupRecord>>,
+  patch: Partial<GroupInput>,
   reasonCode: AuditReasonCode,
+  intent: ReviewIntent = {},
 ): Promise<void> {
   await runTransaction(db, async (tx) => {
     const current = await readInTx<OrganizationGroupRecord>(tx, db, C.groups, groupId);
     requireVersion(current, expectedVersion);
-    const next = { ...(stripMeta(current as never) as Stored<OrganizationGroupRecord>), ...patch };
+    const next = applyReviewStamps(current!, merged(current!, patch), groupFields, intent);
     fail(groupUpdateProblems(current!, next as OrganizationGroupRecord));
     writeUpdate(tx, db, actor, groupSpec(groupId, reasonCode), current!, next);
   });
@@ -352,27 +409,42 @@ const positionSpec = (
   reasonCode,
 });
 
+export type PositionInput = Omit<
+  Stored<OrganizationPositionRecord>,
+  'currentHolders' | 'openVacancies' | 'lastSeatChangeId' | 'lastSeatChange'
+>;
+
 export async function createPosition(
   db: Firestore,
   actor: OrganizationActor,
-  record: Stored<OrganizationPositionRecord>,
+  input: PositionInput,
   reasonCode: AuditReasonCode = 'initial-record',
 ): Promise<void> {
-  fail(positionProblems(record as OrganizationPositionRecord, record.positionId));
+  const record: Stored<OrganizationPositionRecord> = {
+    ...input,
+    currentHolders: 0,
+    openVacancies: 0,
+    lastSeatChangeId: null,
+    lastSeatChange: null,
+  };
   await runTransaction(db, async (tx) => {
     if (await readInTx(tx, db, C.positions, record.positionId)) {
       throw new OrganizationValidationError(['That position already exists.']);
     }
+    const group = record.groupId ? await readInTx<OrganizationGroupRecord>(tx, db, C.groups, record.groupId) : null;
+    if (record.groupId && !group) throw new OrganizationValidationError(['Record the group first.']);
+    fail(positionProblems(record as OrganizationPositionRecord, record.positionId, group));
     writeCreate(tx, db, actor, positionSpec(record.positionId, record.groupId, reasonCode), record);
   });
 }
 
+/** Retirement fails while anyone holds the position or a verified vacancy is open on it. */
 export async function updatePosition(
   db: Firestore,
   actor: OrganizationActor,
   positionId: string,
   expectedVersion: number,
-  patch: Partial<Pick<OrganizationPositionRecord, 'selectionMethod' | 'termRule' | 'status' | 'reviewBy'>>,
+  patch: Partial<Pick<OrganizationPositionRecord, 'termRule' | 'status' | 'reviewBy' | 'maxHolders'>>,
   reasonCode: AuditReasonCode,
 ): Promise<void> {
   await runTransaction(db, async (tx) => {
@@ -381,13 +453,8 @@ export async function updatePosition(
     if (current!.status === 'retired' && patch.status === 'active') {
       throw new OrganizationValidationError(['A retired position stays retired. Create a new one.']);
     }
-    if (patch.status === 'retired' && current!.capacity === 'single') {
-      const seat = await readInTx<OrganizationSeatRecord>(tx, db, C.seats, positionId);
-      if (seat?.currentAssignmentId) {
-        throw new OrganizationValidationError(['End the current assignment before retiring this position.']);
-      }
-    }
-    const next = { ...(stripMeta(current as never) as Stored<OrganizationPositionRecord>), ...patch };
+    if (patch.status === 'retired' && current!.status === 'active') fail(positionRetirementProblems(current!));
+    const next = merged(current!, patch);
     fail(positionProblems(next as OrganizationPositionRecord, positionId));
     writeUpdate(tx, db, actor, positionSpec(positionId, current!.groupId, reasonCode), current!, next);
   });
@@ -396,13 +463,12 @@ export async function updatePosition(
 // ---------------------------------------------------------------------------------------------
 // Evidence
 
-export async function recordEvidence(
-  db: Firestore,
-  actor: OrganizationActor,
-  record: Stored<OrganizationEvidenceRecord>,
-): Promise<string> {
+export type EvidenceInput = Stored<OrganizationEvidenceRecord>;
+
+/** Append a locator for one record. Corrections record a new locator that supersedes the old one. */
+export async function recordEvidence(db: Firestore, actor: OrganizationActor, record: EvidenceInput): Promise<string> {
   fail(evidenceProblems(record as OrganizationEvidenceRecord));
-  const id = newId('ev');
+  const id = newOrganizationId('ev');
   await runTransaction(db, async (tx) => {
     writeCreate(
       tx,
@@ -439,6 +505,8 @@ const assignmentSpec = (
   reasonCode,
 });
 
+const assignmentFields = { verification: assignmentVerificationFields, publication: assignmentPublicationFields };
+
 export type ProposedAssignmentInput = Pick<
   OrganizationAssignmentRecord,
   | 'positionId'
@@ -448,21 +516,21 @@ export type ProposedAssignmentInput = Pick<
   | 'decisionDate'
   | 'effectiveFrom'
   | 'expectedEndDate'
-  | 'verificationStatus'
-  | 'verifiedDate'
   | 'reviewBy'
-  | 'evidenceIds'
   | 'supersedesId'
 >;
 
-/** Record a proposed assignment. It is private, unpublished and does not hold the seat. */
+/**
+ * Record a proposed assignment. It is unverified, private, unpublished and does not hold the seat.
+ * Reuse an existing `personRef` for someone already on record.
+ */
 export async function proposeAssignment(
   db: Firestore,
   actor: OrganizationActor,
   input: ProposedAssignmentInput,
   reasonCode: AuditReasonCode = 'initial-record',
+  id: string = newOrganizationId('as'),
 ): Promise<string> {
-  const id = newId('as');
   await runTransaction(db, async (tx) => {
     const position = await readInTx<OrganizationPositionRecord>(tx, db, C.positions, input.positionId);
     if (!position || position.status !== 'active') {
@@ -477,7 +545,12 @@ export async function proposeAssignment(
       effectiveTo: null,
       status: 'proposed',
       endReason: null,
+      verificationStatus: 'unverified',
+      verifiedDate: null,
+      verifiedVersion: null,
+      evidenceId: null,
       publication: 'private',
+      approvedVersion: null,
     };
     fail(assignmentProblems(record as OrganizationAssignmentRecord, position));
     writeCreate(tx, db, actor, assignmentSpec(id, position.groupId, reasonCode), record);
@@ -485,45 +558,70 @@ export async function proposeAssignment(
   return id;
 }
 
+export type AssignmentPatch = Partial<
+  Pick<
+    OrganizationAssignmentRecord,
+    | 'holderName'
+    | 'decisionDate'
+    | 'effectiveFrom'
+    | 'expectedEndDate'
+    | 'verificationStatus'
+    | 'verifiedDate'
+    | 'reviewBy'
+    | 'evidenceId'
+    | 'publication'
+  >
+>;
+
+/**
+ * Change an assignment. A material change lowers a verified record to needs-review and withdraws an
+ * approval unless `intent` re-verifies or re-approves (administrators only). A current assignment
+ * must stay verified, so its material changes need `intent.verify`.
+ */
 export async function updateAssignment(
   db: Firestore,
   actor: OrganizationActor,
   assignmentId: string,
   expectedVersion: number,
-  patch: Partial<
-    Pick<
-      OrganizationAssignmentRecord,
-      | 'holderName'
-      | 'selectionMethod'
-      | 'decisionDate'
-      | 'effectiveFrom'
-      | 'expectedEndDate'
-      | 'verificationStatus'
-      | 'verifiedDate'
-      | 'reviewBy'
-      | 'evidenceIds'
-      | 'accountUid'
-      | 'publication'
-    >
-  >,
+  patch: AssignmentPatch,
   reasonCode: AuditReasonCode,
+  intent: ReviewIntent = {},
 ): Promise<void> {
   await runTransaction(db, async (tx) => {
     const current = await readInTx<OrganizationAssignmentRecord>(tx, db, C.assignments, assignmentId);
     requireVersion(current, expectedVersion);
-    const next = { ...(stripMeta(current as never) as Stored<OrganizationAssignmentRecord>), ...patch };
+    const next = applyReviewStamps(current!, merged(current!, patch), assignmentFields, intent);
     fail(assignmentUpdateProblems(current!, next as OrganizationAssignmentRecord));
-    if (next.verificationStatus === 'verified' && next.accountUid && next.accountUid === actor.uid) {
-      throw new OrganizationValidationError(['Someone else must verify an assignment linked to your account.']);
+    if (current!.status === 'current' && next.verificationStatus !== 'verified') {
+      throw new OrganizationValidationError(['A current assignment must stay verified. Re-verify the change.']);
     }
     writeUpdate(tx, db, actor, assignmentSpec(assignmentId, current!.groupId, reasonCode), current!, next);
   });
 }
 
+/** Verify an assignment against evidence whose target is this assignment. Administrators only. */
+export async function verifyAssignment(
+  db: Firestore,
+  actor: OrganizationActor,
+  assignmentId: string,
+  expectedVersion: number,
+  verification: VerificationInput,
+): Promise<void> {
+  await updateAssignment(
+    db,
+    actor,
+    assignmentId,
+    expectedVersion,
+    { verificationStatus: 'verified', ...verification },
+    'verification',
+    { verify: true },
+  );
+}
+
 /**
- * Make a verified proposed assignment current. Takes the seat lock, and for Trustee-dependent
- * positions moves the lodge counter, all in one transaction. Fails on a held seat, an open vacancy,
- * or an unknown or mismatched Trustee structure.
+ * Make a verified proposed assignment current. Takes the seat lock, a position holder slot, and for
+ * Trustee-dependent positions moves the lodge counter, all in one transaction. Fails on a held seat,
+ * a full position, an open vacancy, a retired position, or an unknown or mismatched Trustee structure.
  */
 export async function activateAssignment(
   db: Firestore,
@@ -546,20 +644,20 @@ export async function activateAssignment(
     if (seat?.currentAssignmentId) {
       throw new OrganizationValidationError(['Another assignment holds this seat. End it first.']);
     }
-    if (seat?.openVacancyId) {
-      throw new OrganizationValidationError(['Close the open vacancy for this seat in the same decision first.']);
+    if (seat?.openVacancyId || position.openVacancies > 0) {
+      throw new OrganizationValidationError(['Close the open vacancy for this seat first.']);
+    }
+    if (position.maxHolders !== null && position.currentHolders >= position.maxHolders) {
+      throw new OrganizationValidationError(['Every seat for this position is held.']);
     }
     if (!trusteeRequirementMet(position, lodge)) {
       throw new OrganizationValidationError([
         'This seat depends on the Trustee structure. Record a verified structure that matches it first.',
       ]);
     }
-    const next = { ...(stripMeta(assignment as never) as Stored<OrganizationAssignmentRecord>), status: 'current' as const };
+    const next = merged(assignment, { status: 'current' as const });
     fail(assignmentUpdateProblems(assignment, next as OrganizationAssignmentRecord));
     fail(assignmentProblems(next as OrganizationAssignmentRecord, position));
-    if (next.accountUid && next.accountUid === actor.uid) {
-      throw new OrganizationValidationError(['Someone else must verify an assignment linked to your account.']);
-    }
 
     writeUpdate(tx, db, actor, assignmentSpec(assignmentId, assignment.groupId, reasonCode), assignment, next);
     tx.set(ref(db, C.seats, assignment.seatId), {
@@ -569,6 +667,7 @@ export async function activateAssignment(
       openVacancyId: null,
       updatedAt: serverTimestamp(),
     } satisfies Omit<OrganizationSeatRecord, 'updatedAt'> & { updatedAt: unknown });
+    moveSeatCounter(tx, db, position, assignmentId, 'activate');
     if (assignment.trusteeDependent && lodge) {
       tx.update(ref(db, C.settings, ORGANIZATION_LODGE_DOC), {
         activeDependentAssignments: lodge.activeDependentAssignments + 1,
@@ -580,7 +679,11 @@ export async function activateAssignment(
   });
 }
 
-/** End a current term (`status: ended`) or void a record entered in error. Releases the seat. */
+/**
+ * End a current term (`status: ended`) or void a record entered in error. Releases the seat and the
+ * holder slot. Ending changes material content, so the record drops to needs-review and any approval
+ * is withdrawn unless `verification` re-verifies it against evidence for the ending.
+ */
 export async function releaseAssignment(
   db: Firestore,
   actor: OrganizationActor,
@@ -590,6 +693,7 @@ export async function releaseAssignment(
     | { status: 'ended'; effectiveTo: string; endReason: Exclude<AssignmentEndReason, 'entered-in-error' | 'not-confirmed'> }
     | { status: 'voided'; endReason: 'entered-in-error' },
   reasonCode: AuditReasonCode = 'term-change',
+  verification: VerificationInput | null = null,
 ): Promise<void> {
   await runTransaction(db, async (tx) => {
     const current = await readInTx<OrganizationAssignmentRecord>(tx, db, C.assignments, assignmentId);
@@ -599,22 +703,31 @@ export async function releaseAssignment(
       throw new OrganizationValidationError(['Only a current assignment can be ended.']);
     }
     const seat = await readInTx<OrganizationSeatRecord>(tx, db, C.seats, assignment.seatId);
+    const position = await readInTx<OrganizationPositionRecord>(tx, db, C.positions, assignment.positionId);
     const lodge = assignment.trusteeDependent
       ? await readInTx<LodgeSettingsRecord>(tx, db, C.settings, ORGANIZATION_LODGE_DOC)
       : null;
-    if (seat?.currentAssignmentId !== assignmentId) throw new StaleOrganizationRecordError();
+    if (seat?.currentAssignmentId !== assignmentId || !position) throw new StaleOrganizationRecordError();
 
-    const next: Stored<OrganizationAssignmentRecord> = {
-      ...(stripMeta(assignment as never) as Stored<OrganizationAssignmentRecord>),
-      status: outcome.status,
-      endReason: outcome.endReason,
-      effectiveTo: outcome.status === 'ended' ? outcome.effectiveTo : null,
-      publication: outcome.status === 'voided' ? 'private' : assignment.publication,
-    };
+    const reverify = outcome.status === 'ended' && verification !== null;
+    const next = applyReviewStamps(
+      assignment,
+      merged(assignment, {
+        status: outcome.status,
+        endReason: outcome.endReason,
+        effectiveTo: outcome.status === 'ended' ? outcome.effectiveTo : null,
+        publication: outcome.status === 'voided' ? 'private' : assignment.publication,
+        ...(outcome.status === 'voided' ? { verificationStatus: 'needs-review' as const } : {}),
+        ...(reverify ? { verificationStatus: 'verified' as const, ...verification } : {}),
+      }),
+      assignmentFields,
+      { verify: reverify },
+    );
     fail(assignmentUpdateProblems(assignment, next as OrganizationAssignmentRecord));
 
     writeUpdate(tx, db, actor, assignmentSpec(assignmentId, assignment.groupId, reasonCode), assignment, next);
     tx.update(ref(db, C.seats, assignment.seatId), { currentAssignmentId: null, updatedAt: serverTimestamp() });
+    moveSeatCounter(tx, db, position, assignmentId, 'release');
     if (assignment.trusteeDependent && lodge) {
       tx.update(ref(db, C.settings, ORGANIZATION_LODGE_DOC), {
         activeDependentAssignments: lodge.activeDependentAssignments - 1,
@@ -640,11 +753,11 @@ export async function voidProposedAssignment(
     if (current!.status !== 'proposed') {
       throw new OrganizationValidationError(['Only a proposed assignment can be voided this way.']);
     }
-    const next = {
-      ...(stripMeta(current as never) as Stored<OrganizationAssignmentRecord>),
-      status: 'voided' as const,
-      endReason,
-    };
+    const next = applyReviewStamps(
+      current!,
+      merged(current!, { status: 'voided' as const, endReason, publication: 'private' as const }),
+      assignmentFields,
+    );
     writeUpdate(tx, db, actor, assignmentSpec(assignmentId, current!.groupId, 'correction'), current!, next);
   });
 }
@@ -656,7 +769,9 @@ export async function setAssignmentPublication(
   expectedVersion: number,
   publication: PublicationStatus,
 ): Promise<void> {
-  await updateAssignment(db, actor, assignmentId, expectedVersion, { publication }, 'publication-review');
+  await updateAssignment(db, actor, assignmentId, expectedVersion, { publication }, 'publication-review', {
+    approve: publication === 'approved',
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -671,57 +786,89 @@ const vacancySpec = (id: string, groupId: string | null, reasonCode: AuditReason
   reasonCode,
 });
 
-export type VacancyInput = Pick<
-  OrganizationVacancyRecord,
-  'positionId' | 'observedDate' | 'verificationStatus' | 'verifiedDate' | 'reviewBy' | 'evidenceIds'
->;
+export type VacancyInput = Pick<OrganizationVacancyRecord, 'positionId' | 'observedDate' | 'reviewBy'>;
 
 /**
- * Record a vacancy that someone explicitly verified. `open: true` also locks the seat as vacant,
- * which fails while anyone holds it. Vacancies are never inferred and are never public.
+ * Record that a vacancy was reported. It starts unverified and does not lock the seat. Vacancies are
+ * never inferred and are never public. `openVacancy` verifies and opens it.
  */
 export async function recordVacancy(
   db: Firestore,
   actor: OrganizationActor,
   input: VacancyInput,
-  options: { open: boolean },
+  id: string = newOrganizationId('vc'),
 ): Promise<string> {
-  const id = newId('vc');
   await runTransaction(db, async (tx) => {
     const position = await readInTx<OrganizationPositionRecord>(tx, db, C.positions, input.positionId);
     if (!position || position.status !== 'active') throw new OrganizationValidationError(['Choose an active position.']);
-    const seat = options.open ? await readInTx<OrganizationSeatRecord>(tx, db, C.seats, position.positionId) : null;
     const record: Stored<OrganizationVacancyRecord> = {
       ...input,
       groupId: position.groupId,
       seatId: position.positionId,
-      status: options.open ? 'open' : 'recorded',
+      status: 'recorded',
       closedReason: null,
+      verificationStatus: 'unverified',
+      verifiedDate: null,
+      verifiedVersion: null,
+      evidenceId: null,
     };
     fail(vacancyProblems(record as OrganizationVacancyRecord, position));
-    if (options.open && (seat?.currentAssignmentId || seat?.openVacancyId)) {
-      throw new OrganizationValidationError(['This seat is held or already has an open vacancy.']);
-    }
     writeCreate(tx, db, actor, vacancySpec(id, position.groupId, 'lodge-decision'), record);
-    if (options.open) {
-      tx.set(ref(db, C.seats, position.positionId), {
-        positionId: position.positionId,
-        personRef: null,
-        currentAssignmentId: null,
-        openVacancyId: id,
-        updatedAt: serverTimestamp(),
-      });
-    }
   });
   return id;
 }
 
+/**
+ * Verify a recorded vacancy against evidence whose target is this vacancy, and open it. Locks the
+ * seat as vacant and counts it on the position. Fails while anyone holds the seat.
+ */
+export async function openVacancy(
+  db: Firestore,
+  actor: OrganizationActor,
+  vacancyId: string,
+  expectedVersion: number,
+  verification: VerificationInput & { reviewBy: string },
+): Promise<void> {
+  await runTransaction(db, async (tx) => {
+    const current = await readInTx<OrganizationVacancyRecord>(tx, db, C.vacancies, vacancyId);
+    requireVersion(current, expectedVersion);
+    if (current!.status !== 'recorded') throw new OrganizationValidationError(['Only a recorded vacancy can be opened.']);
+    const position = await readInTx<OrganizationPositionRecord>(tx, db, C.positions, current!.positionId);
+    const seat = await readInTx<OrganizationSeatRecord>(tx, db, C.seats, current!.seatId);
+    if (!position || position.status !== 'active') throw new OrganizationValidationError(['The position is not active.']);
+    if (seat?.currentAssignmentId || seat?.openVacancyId || position.currentHolders > 0) {
+      throw new OrganizationValidationError(['This seat is held or already has an open vacancy.']);
+    }
+    const next = applyReviewStamps(
+      current!,
+      merged(current!, { status: 'open' as const, verificationStatus: 'verified' as const, ...verification }),
+      { verification: vacancyVerificationFields },
+      { verify: true },
+    );
+    fail(vacancyProblems(next as OrganizationVacancyRecord, position));
+    writeUpdate(tx, db, actor, vacancySpec(vacancyId, current!.groupId, 'verification'), current!, next);
+    tx.set(ref(db, C.seats, position.positionId), {
+      positionId: position.positionId,
+      personRef: null,
+      currentAssignmentId: null,
+      openVacancyId: vacancyId,
+      updatedAt: serverTimestamp(),
+    });
+    moveSeatCounter(tx, db, position, vacancyId, 'open-vacancy');
+  });
+}
+
+/**
+ * Close an open vacancy or withdraw a recorded or open one. Closing changes material content, so the
+ * record drops to needs-review unless `verification` re-verifies it.
+ */
 export async function closeVacancy(
   db: Firestore,
   actor: OrganizationActor,
   vacancyId: string,
   expectedVersion: number,
   outcome: { status: 'closed'; closedReason: VacancyClosedReason } | { status: 'withdrawn' },
+  verification: VerificationInput | null = null,
 ): Promise<void> {
   await runTransaction(db, async (tx) => {
     const current = await readInTx<OrganizationVacancyRecord>(tx, db, C.vacancies, vacancyId);
@@ -730,14 +877,24 @@ export async function closeVacancy(
     if (vacancy.status !== 'open' && !(vacancy.status === 'recorded' && outcome.status === 'withdrawn')) {
       throw new OrganizationValidationError(['Only an open vacancy can be closed.']);
     }
-    const next: Stored<OrganizationVacancyRecord> = {
-      ...(stripMeta(vacancy as never) as Stored<OrganizationVacancyRecord>),
-      status: outcome.status,
-      closedReason: outcome.status === 'closed' ? outcome.closedReason : null,
-    };
+    const position = vacancy.status === 'open'
+      ? await readInTx<OrganizationPositionRecord>(tx, db, C.positions, vacancy.positionId)
+      : null;
+    const next = applyReviewStamps(
+      vacancy,
+      merged(vacancy, {
+        status: outcome.status,
+        closedReason: outcome.status === 'closed' ? outcome.closedReason : null,
+        ...(verification ? { verificationStatus: 'verified' as const, ...verification } : {}),
+      }),
+      { verification: vacancyVerificationFields },
+      { verify: verification !== null },
+    );
     writeUpdate(tx, db, actor, vacancySpec(vacancyId, vacancy.groupId, 'lodge-decision'), vacancy, next);
     if (vacancy.status === 'open') {
+      if (!position) throw new StaleOrganizationRecordError();
       tx.update(ref(db, C.seats, vacancy.seatId), { openVacancyId: null, updatedAt: serverTimestamp() });
+      moveSeatCounter(tx, db, position, vacancyId, 'close-vacancy');
     }
   });
 }
@@ -761,32 +918,75 @@ function grantExpiry(days: number): Timestamp {
   return Timestamp.fromMillis(Date.now() + days * 86_400_000);
 }
 
+function capabilityList(capabilities: GrantCapability[]): GrantCapability[] {
+  fail(grantCapabilityProblems(capabilities));
+  return [...capabilities];
+}
+
 /**
- * Give another non-administrator account scoped access to one group. This never changes the
- * account's site role and confers no lodge authority.
+ * Give another non-administrator account named capabilities for one group, for 365 days by default
+ * and never more than 400. This never changes the account's site role and confers no lodge
+ * authority. An existing grant changes only through `updateGroupCapabilities` or `renewGroupAccess`.
  */
 export async function grantGroupAccess(
   db: Firestore,
   actor: OrganizationActor,
-  input: { uid: string; groupId: string; capabilities: GrantCapability[]; days: number },
+  input: { uid: string; groupId: string; capabilities: GrantCapability[]; days?: number },
 ): Promise<string> {
   if (input.uid === actor.uid) throw new OrganizationValidationError(['You cannot grant access to yourself.']);
   const id = grantIdFor(input.uid, input.groupId);
-  const expiresAt = grantExpiry(input.days);
+  const record: Stored<OrganizationGrantRecord> = {
+    uid: input.uid,
+    groupId: input.groupId,
+    capabilities: capabilityList(input.capabilities),
+    status: 'active',
+    expiresAt: grantExpiry(input.days ?? DEFAULT_GRANT_DAYS),
+    revokedAt: null,
+  };
   await runTransaction(db, async (tx) => {
-    const current = await readInTx<OrganizationGrantRecord>(tx, db, C.grants, id);
-    const record: Stored<OrganizationGrantRecord> = {
-      uid: input.uid,
-      groupId: input.groupId,
-      capabilities: [...new Set(input.capabilities)],
+    if (await readInTx(tx, db, C.grants, id)) {
+      throw new OrganizationValidationError(['This account already has a grant for this group. Renew or change it instead.']);
+    }
+    writeCreate(tx, db, actor, grantSpec(id, input.groupId), record);
+  });
+  return id;
+}
+
+/** Change what an active grant allows. The expiry stays the same; renewal is a separate decision. */
+export async function updateGroupCapabilities(
+  db: Firestore,
+  actor: OrganizationActor,
+  grantId: string,
+  expectedVersion: number,
+  capabilities: GrantCapability[],
+): Promise<void> {
+  const list = capabilityList(capabilities);
+  await runTransaction(db, async (tx) => {
+    const current = await readInTx<OrganizationGrantRecord>(tx, db, C.grants, grantId);
+    requireVersion(current, expectedVersion);
+    if (current!.status !== 'active') throw new OrganizationValidationError(['Renew the grant before changing it.']);
+    writeUpdate(tx, db, actor, grantSpec(grantId, current!.groupId), current!, merged(current!, { capabilities: list }));
+  });
+}
+
+/** Explicit renewal: a new expiry from today, 365 days by default and never more than 400. */
+export async function renewGroupAccess(
+  db: Firestore,
+  actor: OrganizationActor,
+  grantId: string,
+  expectedVersion: number,
+  days: number = DEFAULT_GRANT_DAYS,
+): Promise<void> {
+  const expiresAt = grantExpiry(days);
+  await runTransaction(db, async (tx) => {
+    const current = await readInTx<OrganizationGrantRecord>(tx, db, C.grants, grantId);
+    requireVersion(current, expectedVersion);
+    writeUpdate(tx, db, actor, grantSpec(grantId, current!.groupId), current!, merged(current!, {
       status: 'active',
       expiresAt,
       revokedAt: null,
-    };
-    if (current) writeUpdate(tx, db, actor, grantSpec(id, input.groupId), current, record);
-    else writeCreate(tx, db, actor, grantSpec(id, input.groupId), record);
+    }));
   });
-  return id;
 }
 
 export async function revokeGroupAccess(
@@ -799,11 +999,10 @@ export async function revokeGroupAccess(
     const current = await readInTx<OrganizationGrantRecord>(tx, db, C.grants, grantId);
     requireVersion(current, expectedVersion);
     if (current!.status !== 'active') throw new OrganizationValidationError(['That grant is already revoked.']);
-    writeUpdate(tx, db, actor, grantSpec(grantId, current!.groupId), current!, {
-      ...(stripMeta(current as never) as Stored<OrganizationGrantRecord>),
+    writeUpdate(tx, db, actor, grantSpec(grantId, current!.groupId), current!, merged(current!, {
       status: 'revoked',
       revokedAt: serverTimestamp(),
-    });
+    }));
   });
 }
 
@@ -851,7 +1050,7 @@ export function listGroupAssignments(
   );
 }
 
-/** Every term recorded for one seat or position, newest first. Includes ended and voided records. */
+/** Every term recorded for one position, newest first. Includes ended and voided records. Administrators only. */
 export function listPositionHistory(
   db: Firestore,
   positionId: string,
@@ -861,6 +1060,43 @@ export function listPositionHistory(
   return page(db, C.assignments, [where('positionId', '==', positionId), orderBy('effectiveFrom', 'desc')], pageSize, cursor);
 }
 
+/**
+ * Every term recorded for one person reference, newest first. Administrators only. This is the read
+ * a future private assignment-history picker uses to reuse a `personRef` without matching names.
+ */
+export function listPersonAssignments(
+  db: Firestore,
+  personRef: string,
+  cursor: QueryDocumentSnapshot<DocumentData> | null = null,
+  pageSize = ORGANIZATION_QUERY_LIMIT,
+): Promise<OrganizationPage<OrganizationAssignmentRecord>> {
+  return page(db, C.assignments, [where('personRef', '==', personRef), orderBy('effectiveFrom', 'desc')], pageSize, cursor);
+}
+
+/** Evidence recorded for one record, newest observation first. */
+export function listTargetEvidence(
+  db: Firestore,
+  targetType: EvidenceTargetType,
+  targetId: string,
+  groupId: string | null,
+  cursor: QueryDocumentSnapshot<DocumentData> | null = null,
+  pageSize = ORGANIZATION_QUERY_LIMIT,
+): Promise<OrganizationPage<OrganizationEvidenceRecord>> {
+  return page(
+    db,
+    C.evidence,
+    [
+      where('groupId', '==', groupId),
+      where('targetType', '==', targetType),
+      where('targetId', '==', targetId),
+      orderBy('observedDate', 'desc'),
+    ],
+    pageSize,
+    cursor,
+  );
+}
+
+/** Administrators only. Audit history is not delegated. */
 export function listGroupAudits(
   db: Firestore,
   groupId: string,
@@ -870,6 +1106,7 @@ export function listGroupAudits(
   return page(db, C.audits, [where('groupId', '==', groupId), orderBy('at', 'desc')], pageSize, cursor);
 }
 
+/** Administrators only. */
 export function listTargetAudits(
   db: Firestore,
   targetType: AuditTargetType,

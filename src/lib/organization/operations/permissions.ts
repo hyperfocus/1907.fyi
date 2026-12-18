@@ -1,5 +1,5 @@
 import type { SiteRole } from '../../access';
-import type { GrantCapability, OrganizationGrantRecord } from './types';
+import { capabilityPrerequisites, grantCapabilities, type GrantCapability, type OrganizationGrantRecord } from './types';
 
 /**
  * Website permissions for operational organization records. They describe who may operate a screen
@@ -7,39 +7,59 @@ import type { GrantCapability, OrganizationGrantRecord } from './types';
  * and never appoint anyone.
  *
  * Site roles are unchanged. Only `administrator` has organization-wide access. Event publishers and
- * volunteer organizers inherit nothing here. A scoped grant adds access to one group without
- * changing the holder's site role.
+ * volunteer organizers inherit nothing here. A scoped grant adds named capabilities for one group
+ * without changing the holder's site role; one capability never implies another.
  */
 
 export type OrganizationAction =
-  | 'read-group'
+  | 'read-group-config'
   | 'configure-group'
-  | 'change-recognition'
-  | 'change-publication'
-  | 'manage-positions'
+  | 'read-assignments'
   | 'propose-assignment'
-  | 'verify-assignment'
+  | 'read-evidence'
+  | 'record-evidence'
+  | 'read-audits'
+  | 'read-vacancies'
+  | 'change-recognition'
+  | 'verify-record'
+  | 'approve-publication'
+  | 'manage-positions'
+  | 'activate-assignment'
   | 'end-assignment'
   | 'record-vacancy'
-  | 'record-evidence'
   | 'set-trustee-configuration'
-  | 'manage-grants'
-  | 'read-audits';
+  | 'manage-grants';
 
-const capabilityFor: Partial<Record<OrganizationAction, GrantCapability | 'any'>> = {
-  'read-group': 'any',
-  'read-audits': 'any',
+const capabilityFor: Partial<Record<OrganizationAction, GrantCapability>> = {
+  'read-group-config': 'read-group-config',
   'configure-group': 'manage-group-config',
-  'propose-assignment': 'manage-group-assignments',
+  'read-assignments': 'read-assignments',
+  'propose-assignment': 'propose-assignments',
+  'read-evidence': 'read-evidence',
   'record-evidence': 'record-evidence',
 };
 
-/** Actions that stay with a website administrator even for a group the actor coordinates. */
+/** Reads an administrator keeps while operations are switched off. */
+const readActions: readonly OrganizationAction[] = [
+  'read-group-config',
+  'read-assignments',
+  'read-evidence',
+  'read-audits',
+  'read-vacancies',
+];
+
+/**
+ * Actions that stay with a website administrator even for a group the actor coordinates. Audit
+ * history stays here until an operational need justifies delegated access.
+ */
 export const administratorOnlyActions: readonly OrganizationAction[] = [
+  'read-audits',
+  'read-vacancies',
   'change-recognition',
-  'change-publication',
+  'verify-record',
+  'approve-publication',
   'manage-positions',
-  'verify-assignment',
+  'activate-assignment',
   'end-assignment',
   'record-vacancy',
   'set-trustee-configuration',
@@ -61,10 +81,27 @@ export function grantIsActive(
   return Number.isFinite(expiresMs) && expiresMs > nowMs;
 }
 
+/** Problems with a capability list: unknown values, duplicates, or a write without its read. */
+export function grantCapabilityProblems(capabilities: readonly string[]): string[] {
+  const problems: string[] = [];
+  if (capabilities.length === 0) problems.push('Choose at least one capability.');
+  for (const capability of capabilities) {
+    if (!(grantCapabilities as readonly string[]).includes(capability)) problems.push(`Unknown capability ${capability}.`);
+  }
+  if (new Set(capabilities).size !== capabilities.length) problems.push('List each capability once.');
+  for (const [write, read] of Object.entries(capabilityPrerequisites)) {
+    if (capabilities.includes(write) && !capabilities.includes(read)) {
+      problems.push(`${write} also needs ${read}.`);
+    }
+  }
+  return problems;
+}
+
 /**
  * Whether the website would allow `action` on `groupId`. `groupId` is null for Board and appointed
  * offices and for lodge settings, which only an administrator handles. Firestore rules are the
- * authority; this mirrors them for interface decisions.
+ * authority; this mirrors them for interface decisions. With operations off, every write and every
+ * delegated read stops; administrators keep their reads.
  */
 export function organizationActionAllowed(input: {
   role: SiteRole | null | undefined;
@@ -72,13 +109,14 @@ export function organizationActionAllowed(input: {
   groupId: string | null;
   grant?: Pick<OrganizationGrantRecord, 'uid' | 'groupId' | 'status' | 'expiresAt' | 'capabilities'> | null;
   nowMs: number;
+  operationsEnabled: boolean;
 }): boolean {
   if (!input.role) return false;
-  if (input.role === 'administrator') return true;
+  if (input.role === 'administrator') return input.operationsEnabled || readActions.includes(input.action);
+  if (!input.operationsEnabled) return false;
   if (administratorOnlyActions.includes(input.action)) return false;
   if (!input.groupId || !input.grant || input.grant.groupId !== input.groupId) return false;
   if (!grantIsActive(input.grant, input.nowMs)) return false;
   const needed = capabilityFor[input.action];
-  if (!needed) return false;
-  return needed === 'any' || input.grant.capabilities.includes(needed);
+  return needed !== undefined && input.grant.capabilities.includes(needed);
 }

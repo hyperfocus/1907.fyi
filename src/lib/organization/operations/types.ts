@@ -38,12 +38,31 @@ export type VerificationStatus = (typeof verificationStatuses)[number];
 export const publicationStatuses = ['private', 'approved', 'withdrawn'] as const;
 export type PublicationStatus = (typeof publicationStatuses)[number];
 
-export const MAX_EVIDENCE_REFS = 10;
 export const MAX_LOCAL_SUMMARY = 500;
 export const MAX_HOLDER_NAME = 120;
 export const MAX_EVIDENCE_LOCATOR = 200;
 export const MAX_GROUP_NAME = 80;
 export const MAX_GRANT_DAYS = 400;
+/** Grants need explicit renewal. This is the default term when an administrator issues or renews one. */
+export const DEFAULT_GRANT_DAYS = 365;
+
+/**
+ * Verification is stamped with the record version it applies to. The stamp carries forward only
+ * while no material field changes, and only an administrator can stamp.
+ */
+export interface ReviewStamps {
+  verificationStatus: VerificationStatus;
+  verifiedDate: string | null;
+  verifiedVersion: number | null;
+  /** One evidence record whose target is this record. */
+  evidenceId: string | null;
+}
+
+/** Publication approval is stamped the same way and lapses with any material content change. */
+export interface PublicationStamps {
+  publication: PublicationStatus;
+  approvedVersion: number | null;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Lodge settings
@@ -54,12 +73,9 @@ export type TrusteeConfiguration = (typeof trusteeConfigurations)[number];
 export const dependentActions = ['activate', 'release'] as const;
 export type DependentAction = (typeof dependentActions)[number];
 
-export interface LodgeSettingsRecord {
+export interface LodgeSettingsRecord extends ReviewStamps {
   trusteeModel: TrusteeConfiguration;
-  verificationStatus: VerificationStatus;
-  verifiedDate: string | null;
   reviewBy: string | null;
-  evidenceIds: string[];
   /** Current assignments that depend on the Trustee structure. A model change needs zero. */
   activeDependentAssignments: number;
   lastDependentAssignmentId: string | null;
@@ -113,7 +129,7 @@ export interface RecruitmentConfig {
   closesOn: string | null;
 }
 
-export interface OrganizationGroupRecord {
+export interface OrganizationGroupRecord extends ReviewStamps, PublicationStamps {
   groupId: string;
   classification: GroupClassification;
   /** Local groups only. Standing committee names come from git. */
@@ -122,11 +138,7 @@ export interface OrganizationGroupRecord {
   recognition: RecognitionState;
   operatingStatus: OperatingStatus;
   recruitment: RecruitmentConfig;
-  verificationStatus: VerificationStatus;
-  verifiedDate: string | null;
   reviewBy: string | null;
-  evidenceIds: string[];
-  publication: PublicationStatus;
   version: number;
   lastAuditId: string;
   createdAt: unknown;
@@ -211,12 +223,33 @@ export type TermRule = (typeof termRules)[number];
 export const positionStatuses = ['active', 'retired'] as const;
 export type PositionStatus = (typeof positionStatuses)[number];
 
+export const seatChanges = ['activate', 'release', 'open-vacancy', 'close-vacancy'] as const;
+export type SeatChange = (typeof seatChanges)[number];
+
+/**
+ * Seat limits the General Laws fix: Financial Review has two President's appointees, one of whom
+ * chairs (§35.7), and Loss Prevention has two members besides the Trustees under either structure
+ * (§40.3). The Chaplain and the Trustees serve by virtue of office and hold no group seat here.
+ */
+export const fixedSeatLimits: Readonly<Record<string, number>> = {
+  'financial-review--member': 1,
+  'loss-prevention--member': 2,
+};
+
 export interface OrganizationPositionRecord {
   positionId: string;
   scope: PositionScope;
   roleKey: PositionRoleKey;
   groupId: string | null;
   capacity: PositionCapacity;
+  /** Most concurrent current holders. Single seats are 1; null means no fixed limit is recorded. */
+  maxHolders: number | null;
+  /** Moved only together with an assignment activation or release. */
+  currentHolders: number;
+  /** Moved only together with a vacancy opening or closing. Single seats only. */
+  openVacancies: number;
+  lastSeatChangeId: string | null;
+  lastSeatChange: SeatChange | null;
   trusteeModel: TrusteeModel | null;
   trusteeDependent: boolean;
   selectionMethod: SelectionMethod;
@@ -249,15 +282,18 @@ export const assignmentEndReasons = [
 export const voidReasons = ['entered-in-error', 'not-confirmed'] as const;
 export type AssignmentEndReason = (typeof assignmentEndReasons)[number];
 
-export interface OrganizationAssignmentRecord {
+export interface OrganizationAssignmentRecord extends ReviewStamps, PublicationStamps {
   positionId: string;
   groupId: string | null;
   seatId: string;
-  /** Opaque, private reference chosen by the recorder. Never an email or membership number. */
+  /**
+   * Persistent, opaque, private reference reused for the same person across terms. Never an email,
+   * name or membership number.
+   */
   personRef: string;
   holderName: string;
-  /** Optional verified website account link. Set only by an administrator. */
-  accountUid: string | null;
+  /** Reserved for B6 verified account linking and member self-view. Always null in B4. */
+  accountUid: null;
   trusteeDependent: boolean;
   selectionMethod: SelectionMethod;
   decisionDate: string | null;
@@ -266,11 +302,7 @@ export interface OrganizationAssignmentRecord {
   expectedEndDate: string | null;
   status: AssignmentStatus;
   endReason: AssignmentEndReason | null;
-  verificationStatus: VerificationStatus;
-  verifiedDate: string | null;
   reviewBy: string | null;
-  evidenceIds: string[];
-  publication: PublicationStatus;
   supersedesId: string | null;
   version: number;
   lastAuditId: string;
@@ -293,17 +325,14 @@ export type VacancyStatus = (typeof vacancyStatuses)[number];
 export const vacancyClosedReasons = ['filled', 'position-retired', 'no-longer-required', 'other-documented'] as const;
 export type VacancyClosedReason = (typeof vacancyClosedReasons)[number];
 
-export interface OrganizationVacancyRecord {
+export interface OrganizationVacancyRecord extends ReviewStamps {
   positionId: string;
   groupId: string | null;
   seatId: string;
   status: VacancyStatus;
   observedDate: string;
   closedReason: VacancyClosedReason | null;
-  verificationStatus: VerificationStatus;
-  verifiedDate: string | null;
   reviewBy: string | null;
-  evidenceIds: string[];
   version: number;
   lastAuditId: string;
   createdAt: unknown;
@@ -324,9 +353,18 @@ export const evidenceKinds = [
 ] as const;
 export type EvidenceKind = (typeof evidenceKinds)[number];
 
-/** A pointer to where evidence can be checked. Never the contents of minutes or scanned sheets. */
+export const evidenceTargetTypes = ['settings', 'group', 'assignment', 'vacancy'] as const;
+export type EvidenceTargetType = (typeof evidenceTargetTypes)[number];
+
+/**
+ * A pointer to where one record's facts can be checked. Never the contents of minutes or scanned
+ * sheets. It names the record it supports, so a verified record can cite only its own evidence.
+ */
 export interface OrganizationEvidenceRecord {
   groupId: string | null;
+  targetType: EvidenceTargetType;
+  /** `lodge` for settings, the group id for groups, otherwise the assignment or vacancy id. */
+  targetId: string;
   kind: EvidenceKind;
   locator: string;
   observedDate: string;
@@ -337,16 +375,30 @@ export interface OrganizationEvidenceRecord {
   createdAt: unknown;
 }
 
-export const grantCapabilities = ['manage-group-config', 'manage-group-assignments', 'record-evidence'] as const;
+export const grantCapabilities = [
+  'read-group-config',
+  'manage-group-config',
+  'read-assignments',
+  'propose-assignments',
+  'read-evidence',
+  'record-evidence',
+] as const;
 export type GrantCapability = (typeof grantCapabilities)[number];
+
+/** Each write capability needs its read capability, so a grant lists everything it allows. */
+export const capabilityPrerequisites: Partial<Record<GrantCapability, GrantCapability>> = {
+  'manage-group-config': 'read-group-config',
+  'propose-assignments': 'read-assignments',
+  'record-evidence': 'read-evidence',
+};
 
 export const grantStatuses = ['active', 'revoked'] as const;
 export type GrantStatus = (typeof grantStatuses)[number];
 
 /**
- * A scoped website permission for one group. Any active grant lets the holder read that group's
- * private records; capabilities add specific writes. It supplements the site role without changing
- * it and confers no lodge authority.
+ * A scoped website permission for one group. Each capability allows one kind of read or write and
+ * implies nothing else. Audits, vacancies, seats and lodge settings stay with administrators. A
+ * grant supplements the site role without changing it and confers no lodge authority.
  */
 export interface OrganizationGrantRecord {
   uid: string;

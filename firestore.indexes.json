@@ -234,6 +234,24 @@
       ]
     },
     {
+      "collectionGroup": "organizationAssignments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "personRef", "order": "ASCENDING" },
+        { "fieldPath": "effectiveFrom", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "organizationEvidence",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "groupId", "order": "ASCENDING" },
+        { "fieldPath": "targetType", "order": "ASCENDING" },
+        { "fieldPath": "targetId", "order": "ASCENDING" },
+        { "fieldPath": "observedDate", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "organizationAudits",
       "queryScope": "COLLECTION",
       "fields": [
