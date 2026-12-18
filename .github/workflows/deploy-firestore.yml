@@ -4,9 +4,10 @@ name: Deploy Firestore
 # Callers must pass the Firestore deploy service account (not the Hosting preview SA).
 # Never invoke from pull_request / preview jobs.
 #
-# On success, records this commit as the Firestore deploy baseline in an Actions cache.
-# firebase-hosting.yml compares later commits with that baseline to skip unchanged deploys.
-# A failed deploy records nothing, so the next run still includes the failed changes.
+# Deploys on every current main release. There is no change detection: Actions caches are evictable and cannot
+# serve as the authoritative record of what is live, so skipping could leave a reverted or failed change in place.
+# Before authenticating, the job confirms (inside its concurrency lock) that this commit is still the main tip,
+# so an older run or rerun cannot deploy older rules over a newer release.
 #
 # Deploys use `firebase deploy --only firestore`. Never add --force: it deletes indexes that are not in the
 # file, and index deletion stays a manual decision.
@@ -57,6 +58,10 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Confirm this commit is still the main tip (inside the deploy lock)
+        id: fresh
+        run: node scripts/release-freshness.mjs
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -86,6 +91,7 @@ jobs:
         run: npm run test:rules
 
       - name: Authenticate to Google Cloud
+        if: steps.fresh.outputs.fresh == 'true'
         uses: google-github-actions/auth@v3
         with:
           project_id: ${{ inputs.firebase_project_id }}
@@ -95,12 +101,14 @@ jobs:
           export_environment_variables: true
 
       - name: Restore pinned Firebase CLI
+        if: steps.fresh.outputs.fresh == 'true'
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/firebase-cli
           key: firebase-tools-${{ inputs.firebase_tools_version }}-${{ runner.os }}
 
       - name: Install pinned Firebase CLI
+        if: steps.fresh.outputs.fresh == 'true'
         run: |
           set -euo pipefail
           if [ ! -x "${RUNNER_TEMP}/firebase-cli/node_modules/.bin/firebase" ]; then
@@ -111,6 +119,7 @@ jobs:
           FIREBASE_TOOLS_VERSION: ${{ inputs.firebase_tools_version }}
 
       - name: Deploy Firestore rules and indexes
+        if: steps.fresh.outputs.fresh == 'true'
         run: |
           set -euo pipefail
           # Never deploy hosting from this reusable workflow.
@@ -118,18 +127,3 @@ jobs:
             --only firestore \
             --project "${{ inputs.firebase_project_id }}" \
             --non-interactive
-
-      - name: Record successful Firestore deploy baseline
-        if: success()
-        run: |
-          set -euo pipefail
-          mkdir -p "${RUNNER_TEMP}/firestore-baseline"
-          printf '%s\n' "${GITHUB_SHA}" > "${RUNNER_TEMP}/firestore-baseline/deployed-sha.txt"
-
-      - name: Save Firestore deploy baseline
-        if: success()
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/firestore-baseline
-          # Unique per attempt. Caches are immutable, and restore-keys picks the most recently created match.
-          key: firestore-deployed-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}

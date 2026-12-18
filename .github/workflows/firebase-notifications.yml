@@ -13,6 +13,10 @@ name: Firebase Notifications
 # environment variable only when NOTIFICATIONS_KILL_SWITCH is true, and never
 # clears it.
 #
+# Release ordering: an older run or rerun never deploys over a newer notification release. The test job and the
+# deploy job (inside its lock, before auth) both skip the deploy when a newer main commit changes the service or
+# this workflow. Active deploys are never cancelled.
+#
 # See docs/NOTIFICATIONS.md. Do not run scripts/setup-notifications-wif.ps1 from CI.
 
 # Automatic runs on main happen only when notification service code, its container, its dependencies,
@@ -42,9 +46,23 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      fresh: ${{ steps.fresh.outputs.fresh }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          # Full history so the freshness check can compare this commit with the main tip.
+          fetch-depth: 0
+
+      # Path-scoped: an unrelated newer merge starts no notification release, so it does not supersede this one.
+      # A newer change to the service or this workflow does, and the older run must not queue for deploy.
+      - name: Check release freshness for the notification service
+        id: fresh
+        if: github.ref == 'refs/heads/main'
+        env:
+          RELEASE_PATHS: services/notifications .github/workflows/firebase-notifications.yml
+        run: node scripts/release-freshness.mjs
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -64,6 +82,7 @@ jobs:
     if: >
       github.event_name != 'pull_request' &&
       github.ref == 'refs/heads/main' &&
+      needs.test.outputs.fresh == 'true' &&
       vars.NOTIFICATIONS_PRODUCTION_DEPLOY == 'true' &&
       vars.GCP_NOTIFICATIONS_WORKLOAD_IDENTITY_PROVIDER != '' &&
       vars.NOTIFICATIONS_DEPLOY_SERVICE_ACCOUNT != '' &&
@@ -81,8 +100,17 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Re-check release freshness inside the deploy lock
+        id: fresh
+        env:
+          RELEASE_PATHS: services/notifications .github/workflows/firebase-notifications.yml
+        run: node scripts/release-freshness.mjs
 
       - name: Authenticate to Google Cloud
+        if: steps.fresh.outputs.fresh == 'true'
         uses: google-github-actions/auth@v3
         with:
           project_id: ${{ env.FIREBASE_PROJECT_ID }}
@@ -92,12 +120,14 @@ jobs:
           export_environment_variables: true
 
       - name: Set up gcloud
+        if: steps.fresh.outputs.fresh == 'true'
         uses: google-github-actions/setup-gcloud@v2
         with:
           project_id: ${{ env.FIREBASE_PROJECT_ID }}
 
       - name: Build and push container
         id: image
+        if: steps.fresh.outputs.fresh == 'true'
         run: |
           set -euo pipefail
           IMAGE="${IMAGE_REPOSITORY}:${GITHUB_SHA}"
@@ -107,6 +137,7 @@ jobs:
           echo "image=${IMAGE}" >> "${GITHUB_OUTPUT}"
 
       - name: Deploy Cloud Run
+        if: steps.fresh.outputs.fresh == 'true'
         env:
           NOTIFICATIONS_DRY_RUN: ${{ vars.NOTIFICATIONS_DRY_RUN }}
           NOTIFICATIONS_KILL_SWITCH: ${{ vars.NOTIFICATIONS_KILL_SWITCH }}

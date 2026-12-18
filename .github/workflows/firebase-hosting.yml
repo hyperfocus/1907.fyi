@@ -8,9 +8,14 @@ name: Firebase Hosting
 # Execution per event (see docs/DEPLOYMENT.md, "Workflow execution matrix"):
 #   verify           once, via verify.yml; produces the site-dist artifact
 #   preview          pull requests into main from this repository only; uses that artifact
-#   firestore-gate   main only; decides whether production Firestore must deploy
-#   firestore        main only, and only when the gate requires it (deploy-firestore.yml)
-#   production       main only; after verify succeeds and Firestore succeeded or was intentionally skipped
+#   release-gate     main only; skips the release if this commit is no longer the main tip (before any deploy queue)
+#   firestore        main only; production rules and indexes on every current release (deploy-firestore.yml)
+#   production       main only; live Hosting after verify and Firestore succeed
+#
+# Release ordering: concurrency groups serialize deploys but do not order them by commit. The release gate keeps
+# stale runs (slow verification, reruns, overlapping merges) out of the deploy queues, and each production job
+# re-checks freshness after it holds its lock and before it authenticates. An older commit therefore cannot deploy
+# over a newer release. Active production deploys are never cancelled.
 #
 # Fork / untrusted PRs never reach the auth or deploy steps.
 # See docs/DEPLOYMENT.md and scripts/setup-firebase-hosting-wif.ps1.
@@ -23,11 +28,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      force_firestore:
-        description: Deploy production Firestore even if no Firestore-relevant file changed since the last successful deploy
-        type: boolean
-        default: false
 
 # Deny all scopes by default; each job grants the minimum it needs.
 permissions: {}
@@ -181,50 +181,36 @@ jobs:
               });
             }
 
-  # Decides whether production Firestore must deploy. Compares HEAD with the commit of the last
-  # successful production Firestore deploy (cache written by deploy-firestore.yml), not with the previous push.
-  # Any uncertainty (no baseline, cache evicted, diff failure) requires a deploy.
-  firestore-gate:
-    name: Firestore change gate
+  # Keeps stale releases out of the production deploy queues. GitHub keeps one pending job per concurrency group
+  # and a newly queued job replaces it, so a stale run must not queue at all: it could displace a newer release.
+  release-gate:
+    name: Release freshness gate
     needs: verify
     if: >
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
+      vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT != '' &&
       vars.GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER != '' &&
       vars.FIREBASE_FIRESTORE_DEPLOY_SERVICE_ACCOUNT != ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
-      firestore_required: ${{ steps.decide.outputs.firestore_required }}
+      fresh: ${{ steps.fresh.outputs.fresh }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-        with:
-          # Full history so the baseline commit is present for the diff.
-          fetch-depth: 0
 
-      - name: Restore last successful Firestore deploy baseline
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.temp }}/firestore-baseline
-          # The exact key never exists. restore-keys returns the most recently created baseline.
-          key: firestore-deployed-none-${{ github.run_id }}
-          restore-keys: |
-            firestore-deployed-
+      - name: Confirm this commit is the current main tip
+        id: fresh
+        run: node scripts/release-freshness.mjs
 
-      - name: Decide whether Firestore must deploy
-        id: decide
-        env:
-          FORCE_FIRESTORE: ${{ inputs.force_firestore == true && 'true' || 'false' }}
-          FIRESTORE_BASELINE_FILE: ${{ runner.temp }}/firestore-baseline/deployed-sha.txt
-        run: node scripts/firestore-deploy-gate.mjs
-
-  # Production Firestore before Hosting. Uses the Firestore-only identity — never the
-  # Hosting preview service account. Shared path: deploy-firestore.yml
+  # Production Firestore before Hosting, on every current release. Uses the Firestore-only identity — never the
+  # Hosting preview service account. Shared path: deploy-firestore.yml (re-checks freshness inside its lock).
   firestore:
-    needs: [verify, firestore-gate]
-    if: needs.firestore-gate.result == 'success' && needs.firestore-gate.outputs.firestore_required == 'true'
+    needs: [verify, release-gate]
+    if: needs.release-gate.outputs.fresh == 'true'
     permissions:
       contents: read
       id-token: write
@@ -237,16 +223,11 @@ jobs:
       run_emulator_tests: false
 
   production:
-    needs: [verify, firestore-gate, firestore]
-    # Runs only after verify succeeded and Firestore either succeeded or was intentionally skipped because the gate
-    # found no Firestore-relevant change. A failed or cancelled Firestore deploy blocks Hosting. `always()` is needed
-    # so a skipped Firestore job does not skip this job. The explicit result checks keep it from running on failure.
+    needs: [verify, release-gate, firestore]
+    # Runs only after verify and the Firestore deploy succeeded for a release that was current at the gate.
+    # A failed, cancelled, or skipped Firestore deploy blocks Hosting.
     if: >
-      always() &&
-      needs.verify.result == 'success' &&
-      needs.firestore-gate.result == 'success' &&
-      (needs.firestore.result == 'success' ||
-        (needs.firestore.result == 'skipped' && needs.firestore-gate.outputs.firestore_required == 'false')) &&
+      needs.release-gate.outputs.fresh == 'true' &&
       vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
       vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT != '' &&
       vars.GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER != '' &&
@@ -254,8 +235,8 @@ jobs:
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
-    # Live deploys queue and are never cancelled midway. A newer queued run replaces an older pending one,
-    # so an older commit cannot deploy after a newer one.
+    # Live deploys queue and are never cancelled midway. Ordering by commit comes from the freshness checks,
+    # not from this group.
     concurrency:
       group: firebase-hosting-live
       cancel-in-progress: false
@@ -266,13 +247,19 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Re-check release freshness inside the deploy lock
+        id: fresh
+        run: node scripts/release-freshness.mjs
+
       - name: Download verified dist
+        if: steps.fresh.outputs.fresh == 'true'
         uses: actions/download-artifact@v4
         with:
           name: site-dist
           path: dist
 
       - name: Authenticate to Google Cloud
+        if: steps.fresh.outputs.fresh == 'true'
         uses: google-github-actions/auth@v3
         with:
           project_id: ${{ env.FIREBASE_PROJECT_ID }}
@@ -282,17 +269,20 @@ jobs:
           export_environment_variables: true
 
       - name: Set up Node.js
+        if: steps.fresh.outputs.fresh == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
       - name: Restore pinned Firebase CLI
+        if: steps.fresh.outputs.fresh == 'true'
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/firebase-cli
           key: firebase-tools-${{ env.FIREBASE_TOOLS_VERSION }}-${{ runner.os }}
 
       - name: Install pinned Firebase CLI
+        if: steps.fresh.outputs.fresh == 'true'
         run: |
           set -euo pipefail
           if [ ! -x "${RUNNER_TEMP}/firebase-cli/node_modules/.bin/firebase" ]; then
@@ -301,6 +291,7 @@ jobs:
           echo "${RUNNER_TEMP}/firebase-cli/node_modules/.bin" >> "${GITHUB_PATH}"
 
       - name: Deploy live Hosting
+        if: steps.fresh.outputs.fresh == 'true'
         run: |
           set -euo pipefail
           test -d dist
