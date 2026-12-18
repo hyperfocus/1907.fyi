@@ -495,6 +495,14 @@ test.describe('My 1907 personal dashboard', () => {
     await waitForRole(page, 'member');
     await expect(page.locator('#main [data-account-signed-in]')).toBeVisible();
     await expect(page.locator('#my1907-commitments-title')).toBeVisible();
+    // The boot events load shares the auth generation with the reload below. If it were still in flight, it
+    // could finish last and clear the outage message. Wait until it has painted a list or the empty state.
+    await page.waitForFunction(() => {
+      const status = document.querySelector('[data-my1907-events-status]');
+      const list = document.querySelector('[data-my1907-events-list]');
+      const empty = document.querySelector<HTMLElement>('[data-my1907-events-empty]');
+      return status?.textContent === '' && ((list?.children.length ?? 0) > 0 || empty?.hidden === false);
+    });
 
     await page.evaluate(() => {
       const api = window.__1907TestAuth;

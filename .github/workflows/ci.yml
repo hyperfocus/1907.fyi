@@ -1,11 +1,22 @@
 name: CI
 
+# Standalone verification for pushes to develop and for pull requests into branches other than main.
+# Pull requests into main and pushes to main are verified by firebase-hosting.yml, which then deploys from
+# that same verified artifact. Those events are excluded here so they never run verification twice.
+# This workflow does not deploy.
+
 on:
   push:
-    branches: [main, develop]
+    branches: [develop]
   pull_request:
+    branches-ignore: [main]
 
 permissions: {}
+
+# Cancel superseded runs for the same PR or branch. Verification only, so cancelling is safe.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   verify:

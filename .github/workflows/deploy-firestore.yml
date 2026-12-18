@@ -3,6 +3,14 @@ name: Deploy Firestore
 # Reusable production-only path for firestore.rules and firestore.indexes.json.
 # Callers must pass the Firestore deploy service account (not the Hosting preview SA).
 # Never invoke from pull_request / preview jobs.
+#
+# Deploys on every current main release. There is no change detection: Actions caches are evictable and cannot
+# serve as the authoritative record of what is live, so skipping could leave a reverted or failed change in place.
+# Before authenticating, the job confirms (inside its concurrency lock) that this commit is still the main tip,
+# so an older run or rerun cannot deploy older rules over a newer release.
+#
+# Deploys use `firebase deploy --only firestore`. Never add --force: it deletes indexes that are not in the
+# file, and index deletion stays a manual decision.
 
 on:
   workflow_call:
@@ -39,6 +47,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call')
     runs-on: ubuntu-latest
+    # Serialized with other Firestore production deploys. Never cancelled midway.
     concurrency:
       group: firebase-firestore-live
       cancel-in-progress: false
@@ -48,6 +57,10 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Confirm this commit is still the main tip (inside the deploy lock)
+        id: fresh
+        run: node scripts/release-freshness.mjs
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -66,11 +79,19 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Cache Firebase emulator binaries
+        if: inputs.run_emulator_tests
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
       - name: Emulator rules tests
         if: inputs.run_emulator_tests
         run: npm run test:rules
 
       - name: Authenticate to Google Cloud
+        if: steps.fresh.outputs.fresh == 'true'
         uses: google-github-actions/auth@v3
         with:
           project_id: ${{ inputs.firebase_project_id }}
@@ -79,10 +100,26 @@ jobs:
           create_credentials_file: true
           export_environment_variables: true
 
-      - name: Install Firebase CLI
-        run: npm install --global firebase-tools@${{ inputs.firebase_tools_version }}
+      - name: Restore pinned Firebase CLI
+        if: steps.fresh.outputs.fresh == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/firebase-cli
+          key: firebase-tools-${{ inputs.firebase_tools_version }}-${{ runner.os }}
+
+      - name: Install pinned Firebase CLI
+        if: steps.fresh.outputs.fresh == 'true'
+        run: |
+          set -euo pipefail
+          if [ ! -x "${RUNNER_TEMP}/firebase-cli/node_modules/.bin/firebase" ]; then
+            npm install --prefix "${RUNNER_TEMP}/firebase-cli" --no-audit --no-fund "firebase-tools@${FIREBASE_TOOLS_VERSION}"
+          fi
+          echo "${RUNNER_TEMP}/firebase-cli/node_modules/.bin" >> "${GITHUB_PATH}"
+        env:
+          FIREBASE_TOOLS_VERSION: ${{ inputs.firebase_tools_version }}
 
       - name: Deploy Firestore rules and indexes
+        if: steps.fresh.outputs.fresh == 'true'
         run: |
           set -euo pipefail
           # Never deploy hosting from this reusable workflow.

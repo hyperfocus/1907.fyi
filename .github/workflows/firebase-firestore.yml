@@ -4,7 +4,8 @@ name: Firebase Firestore
 # Automatic Firestore deploys run from firebase-hosting.yml on main (before Hosting).
 # Preview / pull_request must never run this workflow.
 # Uses the dedicated Firestore deploy identity (not Hosting preview credentials).
-# Shared implementation: deploy-firestore.yml
+# Shared implementation: deploy-firestore.yml, which skips the deploy unless this commit is the main tip.
+# Dispatch on main always checks out the tip; a rerun of an older dispatch run is skipped.
 
 on:
   workflow_dispatch:
