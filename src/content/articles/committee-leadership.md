@@ -1,38 +1,92 @@
 ---
-title: Committee leadership
-description: A draft outline for committee chairs. It does not invent committee names.
+title: What does a committee chair do?
+description: Learn how to organize a committee project, involve volunteers, report progress and bring recommendations back to the lodge.
 section: learning
 category: committees
 tags:
-  - draft
-pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
+  - committees
+  - leadership
+  - participation
+pubDate: '2026-12-17'
+updatedDate: '2026-12-17'
+verifiedDate: '2026-12-17'
 author: 1907.fyi Editors
-draft: true
-authority: recommended-practice
+draft: false
+authority: moose-international
+authorityNotes:
+  - level: moose-international
+    summary: General Laws §35.5 governs standing committee chair appointments, Moose Legion Committee qualifications, and presidential report requests (with an exception for the Fellowship Committee); §42.8 governs written New Business referred first to the Board of Officers.
+  - level: recommended-practice
+    summary: Planning questions, the illustrative food drive example, the suggested project report outline, and handoff notes are independent practical recommendations rather than Moose International requirements.
 featured: false
-sources: []
-related: []
+sources:
+  - title: The General Laws, effective August 1, 2025
+    publisher: Moose International
+    url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
+    note: §35.5, p. 59 • §42.8, p. 74 (printed pages).
+related:
+  - committees
+  - written-new-business
+  - membership-rights-and-responsibilities
+  - community-service
+  - officer-responsibilities
+  - officer-training
 ---
 
-**Draft template.** This page is not published. It does not state a lodge requirement.
+A committee chair helps members work together toward a specific goal. That can mean organizing a project, coordinating volunteers or bringing a recommendation back to the lodge.
 
-## Purpose
+## How are committee chairs selected?
 
-How a chair prepares, reports, and hands work back to the lodge.
+Under Section 35.5 of the General Laws, the lodge President appoints active lodge members to chair the required standing committees at the first regular meeting following installation.
 
-## Questions a reviewer must answer from a source
+Some committees have additional qualifications. For example, the chair and members of the Moose Legion Committee must be active Moose Legion members.
 
-- What a chair must report, and to whom.
-- What a chair may only recommend.
-- How a committee’s written report should be submitted.
+## Where should I start?
 
-## Before this page can be published
+Before organizing a project, establish a few basics.
 
-- Open the official document. Do not write from memory.
-- Add a source with a URL for every outside authority the page uses.
-- Separate Moose International requirements, parliamentary procedure, New Jersey law, lodge bylaws, and recommendations.
-- Set `verifiedDate` and change `draft` to `false`.
-- Do not add section numbers, page numbers, quorum figures, election dates, or local deadlines that are not copied from the document you have open.
+- What is the committee trying to accomplish?
+- Who is available to help?
+- What resources are needed?
+- What decisions or expenses require approval?
+- When should the committee report back?
 
-Slug: `committee-leadership`
+These are practical planning suggestions.
+
+## Example — Organizing a food drive
+
+Imagine your committee would like to collect donations for a local food bank. This is a sample scenario to show how a committee project can come together.
+
+1. Contact the organization to learn what it needs.
+2. Prepare a proposed collection period and location.
+3. Identify any expenses or approvals needed.
+4. Recruit volunteers to collect and organize donations.
+5. Coordinate delivery.
+6. Report the results back to the lodge.
+
+Confirm the necessary approvals before committing lodge funds, facilities or resources.
+
+## How do I report progress?
+
+Section 35.5 permits the President to request reports from committees, with an exception for the Fellowship Committee.
+
+As a suggested format rather than a mandatory Moose International reporting template, a useful project report might include:
+
+- The purpose of the project.
+- Work completed since the previous report.
+- Volunteer participation.
+- Expenses and remaining needs.
+- Decisions requested from the lodge.
+- Next steps.
+
+## What if the committee has a new proposal?
+
+When a proposal constitutes New Business, Section 42.8 of the General Laws requires it to be submitted in writing and first referred to the Board of Officers for consideration and a report at the next regular lodge meeting.
+
+[How to submit written New Business](/meetings/written-new-business/)
+
+## How do I make it easier for the next chair?
+
+Keep a simple record of project plans, approved expenses, useful contacts, results and lessons learned. Follow applicable lodge procedures for handling records and confidential information.
+
+A good handoff helps the next group of volunteers build on the work already completed.

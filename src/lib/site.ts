@@ -70,7 +70,7 @@ export const sectionMeta: Record<
   learning: {
     href: '/learn/',
     label: 'Learning Center',
-    lede: 'Orientation and reference material for members, including a New Member Orientation guide. Pages that still depend on unchecked official rules stay unpublished.',
+    lede: "Whether you're attending your first meeting, volunteering for a project or preparing to take on a leadership role, these guides will help you understand how your lodge works and how you can participate.",
   },
   meetings: {
     href: '/meetings/',
@@ -118,7 +118,7 @@ export const learningTopics: Topic[] = [
   {
     slug: 'officer-training',
     title: 'Understanding Officer Training',
-    summary: 'What Moose International training policy and the General Laws say about officer courses and alcohol server certification.',
+    summary: 'Learn what Moose International training policies and the General Laws say about lodge officer training, renewal, and alcohol server certification.',
   },
   {
     slug: 'how-members-may-discuss-lodge-elections',
@@ -127,8 +127,8 @@ export const learningTopics: Topic[] = [
   },
   {
     slug: 'committee-leadership',
-    title: 'Committee leadership',
-    summary: 'How committee chairs prepare, report, and hand work back to the lodge.',
+    title: 'What does a committee chair do?',
+    summary: 'Learn how to organize a committee project, involve volunteers, report progress and bring recommendations back to the lodge.',
   },
   {
     slug: 'frequently-asked-questions',

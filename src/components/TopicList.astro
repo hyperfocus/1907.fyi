@@ -11,14 +11,22 @@ interface ArticleLink {
 interface Props {
   topics: Topic[];
   articles: ArticleLink[];
+  hideUnpublished?: boolean;
 }
 
-const { topics, articles } = Astro.props;
+const { topics, articles, hideUnpublished = false } = Astro.props;
+
+const visibleTopics = hideUnpublished
+  ? topics.filter((topic) => {
+      const article = articles.find((item) => item.slug === topic.slug);
+      return Boolean(article && !article.entry.data.draft);
+    })
+  : topics;
 ---
 
 <ul class="grid gap-3">
   {
-    topics.map((topic) => {
+    visibleTopics.map((topic) => {
       const article = articles.find((item) => item.slug === topic.slug);
       const published = Boolean(article && !article.entry.data.draft);
       if (published && article) {

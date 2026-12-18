@@ -8,8 +8,8 @@ tags:
   - training
   - understanding officer training
 pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
-verifiedDate: "2026-12-16"
+updatedDate: "2026-12-17"
+verifiedDate: "2026-12-17"
 author: 1907.fyi Editors
 draft: false
 authority: moose-international
@@ -44,15 +44,24 @@ sources:
     url: https://mooseu.mooseintl.org/course-map
 related:
   - officer-responsibilities
+  - committee-leadership
   - membership-rights-and-responsibilities
   - board-of-officers-meetings
 ---
+
+You don't have to be a lodge officer to benefit from understanding officer training. Knowing what officers are expected to learn can help you understand their responsibilities and decide whether a future leadership role interests you.
 
 Moose International provides training to help lodge officers understand their responsibilities, maintain accurate records and effectively serve their membership.
 
 This page summarizes dated Moose International training policy and one General Laws requirement. It does not say whether any individual officer has completed training.
 
-Related pages: [Understanding Lodge Officers](/learn/officer-responsibilities/), [What can I do as a lodge member?](/learn/membership-rights-and-responsibilities/), and [What happens at a Board meeting?](/meetings/board-of-officers-meetings/).
+Related pages: [Understanding Lodge Officers](/learn/officer-responsibilities/), [What does a committee chair do?](/learn/committee-leadership/), [What can I do as a lodge member?](/learn/membership-rights-and-responsibilities/), and [What happens at a Board meeting?](/meetings/board-of-officers-meetings/).
+
+## What if I'm interested in becoming an officer?
+
+Start by learning about the responsibilities of the position. Review the available training resources and ask which courses apply to the role you are considering.
+
+Training requirements and available courses can change. Confirm current requirements with Moose International before making plans.
 
 ## Lodge Leadership
 
