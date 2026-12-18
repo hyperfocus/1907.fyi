@@ -62,6 +62,15 @@ import { evidenceKinds, trusteeConfigurations, verificationStatuses } from '../.
         <span class="field-label field-optional">Review by</span>
         <input id="org-settings-review-by" type="date" class="field-control" />
       </label>
+      <label class="inline-flex items-start gap-2 sm:col-span-2">
+        <input id="org-settings-reverify" type="checkbox" class="mt-1" />
+        <span>
+          <span class="font-bold">Re-verify this Trustee configuration revision</span>
+          <span class="block text-sm text-muted dark:text-mist">
+            Required to keep verification when the model or evidence changes. Leaving this unchecked lowers a previously verified record to needs-review.
+          </span>
+        </span>
+      </label>
 
       <p class="sm:col-span-2 text-sm text-muted dark:text-mist" data-org-settings-dependents>
         Dependent assignment count: unknown

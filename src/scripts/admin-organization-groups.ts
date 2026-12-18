@@ -17,22 +17,27 @@ import { OperationLock } from '../lib/ui/operation-lock';
 import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
 import {
+  accessSnapshotMatches,
   controlBannerText,
+  createLatestRefreshQueue,
   groupDetailHref,
   readStandingLabels,
   setOrganizationStatus,
+  snapshotAccess,
   subscribeOrganizationPage,
+  type OrganizationAccessSnapshot,
   type OrganizationRuntimeState,
 } from './admin-organization-shared';
 
 type GroupDoc = OrganizationGroupRecord & { id: string };
 
 const opLock = new OperationLock();
+const refreshQueue = createLatestRefreshQueue();
 let runtime: OrganizationRuntimeState | null = null;
 let standingRows: OrganizationDirectoryRow[] = [];
 let localRows: OrganizationDirectoryRow[] = [];
 let localCursor: import('firebase/firestore').QueryDocumentSnapshot | null = null;
-let authGeneration = 0;
+let lastAccessKey: string | null = null;
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -117,9 +122,19 @@ function renderList(): void {
   }
 }
 
-async function refreshGroups(appendLocal = false): Promise<void> {
-  if (!runtime) return;
-  const generation = authGeneration;
+function clearPrivateGroupList(): void {
+  standingRows = [];
+  localRows = [];
+  localCursor = null;
+  lastAccessKey = null;
+  runtime = null;
+  renderList();
+  el<HTMLButtonElement>('org-group-load-more').hidden = true;
+  el<HTMLElement>('organization-control-banner').hidden = true;
+}
+
+async function refreshGroups(access: OrganizationAccessSnapshot, appendLocal = false): Promise<void> {
+  if (!runtime || !accessSnapshotMatches(access)) return;
   const {
     organizationClientDb,
     listOrganizationGroups,
@@ -134,6 +149,7 @@ async function refreshGroups(appendLocal = false): Promise<void> {
     );
     localRows = [];
     localCursor = null;
+    if (!accessSnapshotMatches(access)) return;
     renderList();
     setOrganizationStatus(el('organization-admin-status'), 'Standing definitions only — organization persistence is off in this build.');
     return;
@@ -146,7 +162,7 @@ async function refreshGroups(appendLocal = false): Promise<void> {
   if (runtime.role === 'administrator') {
     const standingIds = readStandingLabels().map((item) => item.id);
     const overlays = await getOrganizationGroupsByIds(db, standingIds);
-    if (generation !== authGeneration) return;
+    if (!accessSnapshotMatches(access)) return;
     const overlayMap = new Map(overlays.map((row) => [row.groupId, row]));
     standingRows = standingDirectoryRows(
       readStandingLabels() as { id: StandingCommitteeId; name: string }[],
@@ -155,17 +171,17 @@ async function refreshGroups(appendLocal = false): Promise<void> {
     );
 
     const page = await listOrganizationGroups(db, {}, appendLocal ? localCursor : null);
-    if (generation !== authGeneration) return;
+    if (!accessSnapshotMatches(access)) return;
     const locals = page.items.filter((item) => item.classification !== 'standing-committee') as GroupDoc[];
     const mapped = localDirectoryRows(locals, null);
     localRows = appendLocal ? [...localRows, ...mapped] : mapped;
-    // Keep paging while the server page may still contain standing overlays already shown above.
     localCursor = page.nextCursor;
   } else {
     if (!runtime.operationsEnabled) {
       standingRows = [];
       localRows = [];
       localCursor = null;
+      if (!accessSnapshotMatches(access)) return;
       renderList();
       setOrganizationStatus(
         el('organization-admin-status'),
@@ -176,7 +192,7 @@ async function refreshGroups(appendLocal = false): Promise<void> {
     }
     const ids = [...(allowed ?? [])];
     const records = await getOrganizationGroupsByIds(db, ids);
-    if (generation !== authGeneration) return;
+    if (!accessSnapshotMatches(access)) return;
     const overlayMap = new Map(
       records.filter((row) => row.classification === 'standing-committee').map((row) => [row.groupId, row]),
     );
@@ -192,6 +208,7 @@ async function refreshGroups(appendLocal = false): Promise<void> {
     localCursor = null;
   }
 
+  if (!accessSnapshotMatches(access)) return;
   el<HTMLButtonElement>('org-group-load-more').hidden = !(runtime.role === 'administrator' && localCursor);
   renderList();
   setOrganizationStatus(el('organization-admin-status'), `Loaded ${standingRows.length + localRows.length} group rows.`);
@@ -203,20 +220,26 @@ function bindFilters(): void {
     el(id).addEventListener('change', () => renderList());
   }
   el('org-group-refresh').addEventListener('click', () => {
-    void opLock.run(async () => {
+    if (!runtime) return;
+    const access = snapshotAccess(runtime);
+    refreshQueue.schedule(async () => {
       try {
-        await refreshGroups(false);
+        await refreshGroups(access, false);
       } catch (error) {
+        if (!accessSnapshotMatches(access)) return;
         setOrganizationStatus(el('organization-admin-status'), humanizeError(error), 'error');
         notify(humanizeError(error), 'error');
       }
     });
   });
   el('org-group-load-more').addEventListener('click', () => {
+    if (!runtime) return;
+    const access = snapshotAccess(runtime);
     void opLock.run(async () => {
       try {
-        await refreshGroups(true);
+        await refreshGroups(access, true);
       } catch (error) {
+        if (!accessSnapshotMatches(access)) return;
         setOrganizationStatus(el('organization-admin-status'), humanizeError(error), 'error');
         notify(humanizeError(error), 'error');
       }
@@ -230,50 +253,43 @@ function bindFilters(): void {
 export function initOrganizationGroupsPage(): void {
   if (!document.querySelector('[data-organization-surface="groups"]')) return;
   bindFilters();
-  let loadedUid: string | null = null;
   subscribeOrganizationPage((state, error) => {
     document.querySelectorAll('[data-org-admin-only]').forEach((node) => {
       if (node instanceof HTMLElement) node.hidden = state?.role !== 'administrator';
     });
     const banner = el<HTMLElement>('organization-control-banner');
-    if (error) {
-      authGeneration += 1;
-      loadedUid = null;
-      runtime = null;
-      setOrganizationStatus(el('organization-admin-status'), error, 'error');
+    if (error || !state) {
+      clearPrivateGroupList();
+      setOrganizationStatus(
+        el('organization-admin-status'),
+        error || 'Waiting for administrative access…',
+        error ? 'error' : 'info',
+      );
       banner.hidden = true;
       return;
     }
-    if (!state) {
-      authGeneration += 1;
-      loadedUid = null;
-      runtime = null;
-      standingRows = [];
-      localRows = [];
-      renderList();
-      setOrganizationStatus(el('organization-admin-status'), 'Waiting for administrative access…');
-      banner.hidden = true;
-      return;
-    }
-    // Auth can re-emit for the same account; skip a full reload when groups are already loaded.
-    if (state.uid === loadedUid && runtime?.uid === state.uid) {
+    // Reload whenever uid/role/grants/control fingerprint changes — including same-UID grant edits.
+    if (state.accessKey === lastAccessKey && runtime?.accessKey === state.accessKey) {
       runtime = state;
       banner.hidden = false;
       banner.textContent = controlBannerText(state);
       return;
     }
-    const generation = ++authGeneration;
     runtime = state;
+    const access = snapshotAccess(state);
+    lastAccessKey = state.accessKey;
+    standingRows = [];
+    localRows = [];
+    renderList();
     banner.hidden = false;
     banner.textContent = controlBannerText(state);
-    void opLock.run(async () => {
-      if (generation !== authGeneration) return;
+    refreshQueue.schedule(async () => {
+      if (!accessSnapshotMatches(access)) return;
       try {
-        await refreshGroups(false);
-        if (generation !== authGeneration) return;
-        loadedUid = state.uid;
+        await refreshGroups(access, false);
       } catch (loadError) {
-        if (generation !== authGeneration) return;
+        if (!accessSnapshotMatches(access)) return;
+        clearPrivateGroupList();
         setOrganizationStatus(el('organization-admin-status'), humanizeError(loadError), 'error');
       }
     });

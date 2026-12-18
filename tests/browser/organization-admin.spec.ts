@@ -326,4 +326,146 @@ test.describe('organization administration (B5a)', () => {
     await page.goto('/admin/announcements/');
     await expect(page.locator('[data-admin-denied]')).toBeVisible({ timeout: 15_000 });
   });
+
+  test('saves a verified standing overlay with new evidence; ordinary edit lowers without re-verify', async ({
+    page,
+  }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    page.on('dialog', (dialog) => {
+      void dialog.accept();
+    });
+    await signInWithRole(page, `org-admin-save-${stamp}@example.com`, 'Org Save Admin', 'administrator');
+
+    await page.goto('/admin/organization/group/?id=communications');
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    await page.fill('#org-group-summary', 'Local overlay note for Communications.');
+    await page.selectOption('#org-group-verification', 'verified');
+    await page.fill('#org-group-verified-date', '2026-12-18');
+    await page.selectOption('#org-evidence-kind', 'lodge-minutes-reference');
+    await page.fill('#org-evidence-observed', '2026-12-18');
+    await page.fill('#org-evidence-locator', 'Synthetic minutes reference for Communications overlay.');
+    await page.locator('#org-group-save').click();
+    await expect(page.locator('#organization-admin-status')).toContainText(/saved|Editing/i, { timeout: 20_000 });
+    await expect(page.locator('#org-group-evidence-id')).not.toHaveValue('');
+    await expect(page.locator('#org-group-verification')).toHaveValue('verified');
+
+    await page.fill('#org-group-summary', 'Material change without re-verify.');
+    await page.locator('#org-group-reverify').uncheck();
+    await page.locator('#org-group-reapprove').uncheck();
+    await page.locator('#org-group-save').click();
+    await expect(page.locator('#organization-admin-status')).toContainText(/saved|Editing|needs/i, {
+      timeout: 20_000,
+    });
+    await expect(page.locator('#org-group-verification')).toHaveValue('needs-review');
+  });
+
+  test('clears private group form on sign-out and account switch', async ({ page }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    await signInWithRole(page, `org-admin-switch-${stamp}@example.com`, 'Org Switch Admin', 'administrator');
+    await page.goto('/admin/organization/group/?id=local-technology');
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#org-group-name')).toHaveValue('Technology');
+
+    await signOut(page);
+    await expect(page.locator('#organization-group-form')).toBeHidden({ timeout: 15_000 });
+    await expect(page.locator('#org-group-name')).toHaveValue('');
+
+    await signInWithRole(page, `org-member-switch-${stamp}@example.com`, 'Org Switch Member', 'member');
+    await page.goto('/admin/organization/group/?id=local-technology');
+    await expect(page.locator('#organization-group-form')).toBeHidden({ timeout: 15_000 });
+    await expect(page.locator('#org-group-name')).toHaveValue('');
+    await expect(
+      page.locator('[data-admin-denied]:not([hidden]), #organization-group-denied:not([hidden])'),
+    ).toBeVisible({ timeout: 15_000 });
+  });
+
+  test('revoked grant loses delegated group access on the open page', async ({ page }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    const uid = await signInWithRole(page, `org-coord-revoke-${stamp}@example.com`, 'Org Revoke', 'member');
+    const expires = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    await patchDocument(`organizationGrants/${uid}__local-technology`, {
+      uid,
+      groupId: 'local-technology',
+      capabilities: ['read-group-config', 'manage-group-config'],
+      status: 'active',
+      expiresAt: { timestampValue: expires },
+      revokedAt: null,
+      version: 1,
+      lastAuditId: 'oa_grant',
+      createdAt: { timestampValue: new Date().toISOString() },
+      updatedAt: { timestampValue: new Date().toISOString() },
+    });
+    await signOut(page);
+    await signInAs(page, `org-coord-revoke-${stamp}@example.com`, 'Org Revoke');
+    await page.goto('/admin/organization/group/?id=local-technology');
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+
+    await patchDocument(`organizationGrants/${uid}__local-technology`, {
+      uid,
+      groupId: 'local-technology',
+      capabilities: ['read-group-config', 'manage-group-config'],
+      status: 'revoked',
+      expiresAt: { timestampValue: expires },
+      revokedAt: { timestampValue: new Date().toISOString() },
+      version: 2,
+      lastAuditId: 'oa_revoked',
+      createdAt: { timestampValue: new Date().toISOString() },
+      updatedAt: { timestampValue: new Date().toISOString() },
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.locator('#organization-group-form')).toBeHidden({ timeout: 20_000 });
+  });
+
+  test('read-only grant cannot save group configuration', async ({ page }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    const uid = await signInWithRole(page, `org-readonly-${stamp}@example.com`, 'Org Readonly', 'member');
+    const expires = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    await patchDocument(`organizationGrants/${uid}__local-technology`, {
+      uid,
+      groupId: 'local-technology',
+      capabilities: ['read-group-config'],
+      status: 'active',
+      expiresAt: { timestampValue: expires },
+      revokedAt: null,
+      version: 1,
+      lastAuditId: 'oa_ro',
+      createdAt: { timestampValue: new Date().toISOString() },
+      updatedAt: { timestampValue: new Date().toISOString() },
+    });
+    await signOut(page);
+    await signInAs(page, `org-readonly-${stamp}@example.com`, 'Org Readonly');
+    await page.goto('/admin/organization/group/?id=local-technology');
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#org-group-save')).toBeDisabled();
+    await expect(page.locator('#org-group-summary')).toBeDisabled();
+  });
+
+  test('Trustee settings stay unknown until verified and warn on dependents', async ({ page }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    await patchDocument('organizationSettings/lodge', {
+      trusteeModel: 'unknown',
+      verificationStatus: 'unverified',
+      verifiedDate: null,
+      verifiedVersion: null,
+      evidenceId: null,
+      reviewBy: null,
+      activeDependentAssignments: 2,
+      lastDependentAssignmentId: null,
+      lastDependentAction: null,
+      version: 1,
+      lastAuditId: 'oa_lodge',
+      createdAt: { timestampValue: new Date().toISOString() },
+      updatedAt: { timestampValue: new Date().toISOString() },
+    });
+    await signInWithRole(page, `org-admin-trustee-${stamp}@example.com`, 'Org Trustee Admin', 'administrator');
+    await page.goto('/admin/organization/settings/');
+    await expect(page.locator('#organization-settings-form')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#org-settings-model')).toHaveValue('unknown');
+    await expect(page.locator('[data-org-settings-dependents]')).toContainText('2');
+  });
 });

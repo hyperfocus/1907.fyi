@@ -10,6 +10,12 @@ import { subscribeToAuthSession, type AuthSession } from '../lib/firebase/sessio
 import { humanizeError } from '../lib/ui/errors';
 import { operationalMutationsAllowed } from '../lib/firebase/write-env';
 
+/**
+ * Organization admin runtime helpers (B5a). Private rows and forms must clear on every access
+ * transition. Async loads and saves capture an immutable access snapshot and abort when it no
+ * longer matches the live generation.
+ */
+
 export type OrganizationRuntimeState = {
   session: AuthSession;
   role: SiteRole;
@@ -20,6 +26,17 @@ export type OrganizationRuntimeState = {
   mutationsAllowed: boolean;
   controlKnown: boolean;
   generation: number;
+  /** Stable fingerprint of uid/role/grants/control used to detect same-UID access changes. */
+  accessKey: string;
+};
+
+export type OrganizationAccessSnapshot = {
+  uid: string;
+  role: SiteRole;
+  generation: number;
+  accessKey: string;
+  operationsEnabled: boolean;
+  grants: readonly OrganizationGrantRecord[];
 };
 
 export type OrganizationStatusTone = 'info' | 'success' | 'error' | 'warning';
@@ -53,6 +70,41 @@ export function readStandingLabels(): { id: string; name: string }[] {
   }
 }
 
+export function grantAccessKey(grants: readonly OrganizationGrantRecord[]): string {
+  return [...grants]
+    .map((grant) => {
+      const expires = grant.expiresAt as { toMillis?: () => number } | null | undefined;
+      const expiresMs = typeof expires?.toMillis === 'function' ? expires.toMillis() : '';
+      return `${grant.groupId}:${[...grant.capabilities].sort().join(',')}:${grant.status}:${expiresMs}`;
+    })
+    .sort()
+    .join('|');
+}
+
+export function organizationAccessKey(input: {
+  uid: string;
+  role: SiteRole;
+  operationsEnabled: boolean;
+  grants: readonly OrganizationGrantRecord[];
+}): string {
+  return [input.uid, input.role, input.operationsEnabled ? '1' : '0', grantAccessKey(input.grants)].join('::');
+}
+
+export function snapshotAccess(state: OrganizationRuntimeState): OrganizationAccessSnapshot {
+  return {
+    uid: state.uid,
+    role: state.role,
+    generation: state.generation,
+    accessKey: state.accessKey,
+    operationsEnabled: state.operationsEnabled,
+    grants: state.grants,
+  };
+}
+
+export function accessSnapshotMatches(snapshot: OrganizationAccessSnapshot): boolean {
+  return snapshot.generation === runtimeGeneration;
+}
+
 export async function loadOrganizationRuntime(session: AuthSession): Promise<OrganizationRuntimeState | null> {
   if (!session.user || !session.role) return null;
   const generation = ++runtimeGeneration;
@@ -80,8 +132,6 @@ export async function loadOrganizationRuntime(session: AuthSession): Promise<Org
       operationsEnabled = control?.enabled === true;
       controlKnown = true;
     } else {
-      // Control is administrator-only. Delegates learn enablement by probing a granted group path:
-      // hasOrgCapability requires control.enabled, so permission-denied means operations are off.
       const probeId = grants[0]?.groupId;
       if (!probeId) {
         operationsEnabled = false;
@@ -106,9 +156,10 @@ export async function loadOrganizationRuntime(session: AuthSession): Promise<Org
     }
   }
 
+  const role = session.role as SiteRole;
   return {
     session,
-    role: session.role as SiteRole,
+    role,
     uid: session.user.uid,
     grants,
     operationsEnabled,
@@ -116,6 +167,12 @@ export async function loadOrganizationRuntime(session: AuthSession): Promise<Org
     mutationsAllowed,
     controlKnown,
     generation,
+    accessKey: organizationAccessKey({
+      uid: session.user.uid,
+      role,
+      operationsEnabled,
+      grants,
+    }),
   };
 }
 
@@ -127,23 +184,30 @@ export function invalidateOrganizationRuntime(): void {
   runtimeGeneration += 1;
 }
 
+export function currentRuntimeGeneration(): number {
+  return runtimeGeneration;
+}
+
 export function actorCan(
-  state: OrganizationRuntimeState,
+  state: Pick<OrganizationRuntimeState, 'role' | 'grants' | 'operationsEnabled'>,
   action: OrganizationAction,
   groupId: string | null,
+  nowMs = Date.now(),
 ): boolean {
-  const grant = groupId ? grantForGroup(state.grants, groupId, Date.now()) : null;
+  const grant = groupId ? grantForGroup(state.grants, groupId, nowMs) : null;
   return canActOnOrganizationGroup({
     role: state.role,
     action,
     groupId,
     grant,
-    nowMs: Date.now(),
+    nowMs,
     operationsEnabled: state.operationsEnabled,
   });
 }
 
-export function writeBlockedReason(state: OrganizationRuntimeState): string | null {
+export function writeBlockedReason(
+  state: Pick<OrganizationRuntimeState, 'persistenceAvailable' | 'mutationsAllowed' | 'operationsEnabled'>,
+): string | null {
   if (!state.persistenceAvailable) {
     return 'Organization operations are not enabled in this build (PUBLIC_ORGANIZATION_OPERATIONS).';
   }
@@ -166,7 +230,7 @@ export function controlBannerText(state: OrganizationRuntimeState): string {
   if (!state.operationsEnabled) {
     return state.role === 'administrator'
       ? 'Organization writes and delegated reads are off. You can review existing records; configuration saves stay blocked until Scott enables control with the Admin SDK.'
-      : 'Organization operations are off. Scoped grants cannot read or write private organization records until an administrator enables them.';
+      : 'Organization operations are switched off. Scoped grants cannot read or write private organization records until an administrator enables them.';
   }
   if (!state.mutationsAllowed) {
     return 'Operations are enabled in Firestore, but this Hosting preview domain cannot mutate organization records. Emulator testing remains the authorized path.';
@@ -174,34 +238,99 @@ export function controlBannerText(state: OrganizationRuntimeState): string {
   return 'Organization operations are enabled for this emulator or authorized environment. Website permissions are not lodge authority.';
 }
 
+/**
+ * Queue the latest authorized refresh. If a refresh is already running, the newest callback replaces
+ * any pending one so lock contention never drops the latest access transition.
+ */
+export function createLatestRefreshQueue(): {
+  schedule: (work: () => Promise<void>) => void;
+} {
+  let running = false;
+  let pending: (() => Promise<void>) | null = null;
+
+  const pump = (): void => {
+    if (running) return;
+    const next = pending;
+    pending = null;
+    if (!next) return;
+    running = true;
+    void next()
+      .catch(() => undefined)
+      .finally(() => {
+        running = false;
+        if (pending) pump();
+      });
+  };
+
+  return {
+    schedule(work) {
+      pending = work;
+      pump();
+    },
+  };
+}
+
+export function clearFormControls(form: HTMLFormElement | null): void {
+  if (!form) return;
+  form.hidden = true;
+  form.querySelectorAll('input, select, textarea').forEach((node) => {
+    if (node instanceof HTMLInputElement) {
+      if (node.type === 'checkbox' || node.type === 'radio') {
+        node.checked = false;
+        return;
+      }
+      node.value = '';
+      return;
+    }
+    if (node instanceof HTMLSelectElement || node instanceof HTMLTextAreaElement) {
+      node.value = '';
+    }
+  });
+}
+
 export function subscribeOrganizationPage(
   onChange: (state: OrganizationRuntimeState | null, error?: string) => void,
 ): () => void {
   let lastSession: AuthSession | null = null;
+  let lastEmittedKey: string | null = null;
 
-  const emitForSession = (session: AuthSession): void => {
+  const clearAndEmit = (error?: string): void => {
+    invalidateOrganizationRuntime();
+    lastEmittedKey = null;
+    onChange(null, error);
+  };
+
+  const emitForSession = (session: AuthSession, force = false): void => {
     if (session.status === 'initializing' || session.status === 'idle') {
-      onChange(null);
+      clearAndEmit();
       return;
     }
     if (!organizationReadyVisible()) {
-      // Grant holders wait on an async gate check. Stay idle until [data-admin-ready] appears;
-      // a MutationObserver below re-runs this once the gate opens.
-      onChange(null);
+      clearAndEmit();
       return;
     }
     if (!session.user || !session.role) {
-      invalidateOrganizationRuntime();
-      onChange(null);
+      clearAndEmit();
       return;
     }
+
     void loadOrganizationRuntime(session)
       .then((state) => {
-        if (state && !isCurrentRuntime(state)) return;
+        if (!state) {
+          // Stale generation or missing profile mid-load — fail closed if we no longer match.
+          if (lastSession?.user?.uid !== session.user?.uid) clearAndEmit();
+          return;
+        }
+        if (!isCurrentRuntime(state)) return;
+        if (!force && state.accessKey === lastEmittedKey) {
+          onChange(state);
+          return;
+        }
+        lastEmittedKey = state.accessKey;
         onChange(state);
       })
       .catch((error) => {
-        onChange(null, humanizeError(error));
+        clearAndEmit(humanizeError(error));
       });
   };
 
@@ -209,22 +338,53 @@ export function subscribeOrganizationPage(
   let observer: MutationObserver | null = null;
   if (ready) {
     observer = new MutationObserver(() => {
-      if (lastSession) emitForSession(lastSession);
+      if (lastSession) emitForSession(lastSession, true);
     });
     observer.observe(ready, { attributes: true, attributeFilter: ['hidden'] });
   }
 
+  const revalidate = (): void => {
+    if (document.visibilityState === 'hidden') return;
+    if (lastSession) emitForSession(lastSession, true);
+  };
+
+  document.addEventListener('visibilitychange', revalidate);
+  window.addEventListener('focus', revalidate);
+
   const unsubscribe = subscribeToAuthSession((session) => {
     lastSession = session;
-    emitForSession(session);
+    emitForSession(session, true);
   });
 
   return () => {
     observer?.disconnect();
+    document.removeEventListener('visibilitychange', revalidate);
+    window.removeEventListener('focus', revalidate);
     unsubscribe();
   };
 }
 
 export function groupDetailHref(groupId: string): string {
   return `/admin/organization/group/?id=${encodeURIComponent(groupId)}`;
+}
+
+/** Deliberate administrator review intent: first stamp or explicit re-stamp checkbox. */
+export function deliberateReviewIntent(input: {
+  nextVerification: string;
+  nextPublication?: string;
+  beforeVerification?: string | null;
+  beforePublication?: string | null;
+  reverify: boolean;
+  reapprove?: boolean;
+}): { verify?: boolean; approve?: boolean } {
+  const verify =
+    input.nextVerification === 'verified' &&
+    (input.beforeVerification !== 'verified' || input.reverify);
+  const approve =
+    input.nextPublication === 'approved' &&
+    (input.beforePublication !== 'approved' || Boolean(input.reapprove));
+  return {
+    ...(verify ? { verify: true } : {}),
+    ...(approve ? { approve: true } : {}),
+  };
 }

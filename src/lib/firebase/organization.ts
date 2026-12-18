@@ -327,6 +327,7 @@ export async function setTrusteeConfiguration(
   input: Pick<LodgeSettingsRecord, 'trusteeModel' | 'verificationStatus' | 'verifiedDate' | 'reviewBy' | 'evidenceId'>,
   expectedVersion: number | null,
   reasonCode: AuditReasonCode = 'trustee-configuration',
+  intent: ReviewIntent = {},
 ): Promise<void> {
   const spec: MutationSpec<LodgeSettingsRecord> = {
     targetType: 'settings',
@@ -336,7 +337,13 @@ export async function setTrusteeConfiguration(
     statusOf: (record) => record.trusteeModel,
     reasonCode,
   };
-  const intent: ReviewIntent = { verify: input.verificationStatus === 'verified' };
+  // First create may stamp verification when saved as verified. Updates need explicit intent.verify
+  // so an ordinary material edit does not silently re-stamp the new revision.
+  const reviewIntent: ReviewIntent = {
+    verify:
+      intent.verify === true ||
+      (expectedVersion === null && input.verificationStatus === 'verified'),
+  };
   await runTransaction(db, async (tx) => {
     const current = await readInTx<LodgeSettingsRecord>(tx, db, C.settings, ORGANIZATION_LODGE_DOC);
     if (expectedVersion === null) {
@@ -345,7 +352,7 @@ export async function setTrusteeConfiguration(
         null,
         { ...input, verifiedVersion: null, activeDependentAssignments: 0, lastDependentAssignmentId: null, lastDependentAction: null },
         { verification: lodgeVerificationFields },
-        intent,
+        reviewIntent,
       );
       fail(trusteeConfigurationProblems(record));
       writeCreate(tx, db, actor, spec, record);
@@ -357,7 +364,7 @@ export async function setTrusteeConfiguration(
         'End or void the current Trustee-dependent assignments before changing the Trustee structure.',
       ]);
     }
-    const next = applyReviewStamps(current!, merged(current!, input), { verification: lodgeVerificationFields }, intent);
+    const next = applyReviewStamps(current!, merged(current!, input), { verification: lodgeVerificationFields }, reviewIntent);
     fail(trusteeConfigurationProblems(next));
     writeUpdate(tx, db, actor, spec, current!, next);
   });
@@ -486,6 +493,33 @@ export async function updatePosition(
 
 export type EvidenceInput = Stored<OrganizationEvidenceRecord>;
 
+/** Full immutable evidence payload comparison used for reserved-id retry safety. */
+export function evidencePayloadMatches(
+  existing: Pick<
+    OrganizationEvidenceRecord,
+    | 'targetType'
+    | 'targetId'
+    | 'groupId'
+    | 'kind'
+    | 'locator'
+    | 'observedDate'
+    | 'reviewBy'
+    | 'supersedesEvidenceId'
+  >,
+  record: EvidenceInput,
+): boolean {
+  return (
+    existing.targetType === record.targetType &&
+    existing.targetId === record.targetId &&
+    existing.groupId === record.groupId &&
+    existing.kind === record.kind &&
+    existing.locator === record.locator &&
+    existing.observedDate === record.observedDate &&
+    existing.reviewBy === record.reviewBy &&
+    existing.supersedesEvidenceId === record.supersedesEvidenceId
+  );
+}
+
 /**
  * Append a locator for one record. Corrections record a new locator that supersedes the old one.
  * Pass a reserved `evidenceId` when the UI must create evidence before updating the target so a
@@ -493,7 +527,8 @@ export type EvidenceInput = Stored<OrganizationEvidenceRecord>;
  *
  * Do not `get` a missing evidence document inside the create transaction: delegated get rules read
  * `resource.data`, which is null for a new id and fails closed. Idempotent retries catch a failed
- * create and confirm the reserved id already matches this locator.
+ * create and confirm the reserved id already matches this locator, including reviewBy and
+ * supersedesEvidenceId.
  */
 export async function recordEvidence(
   db: Firestore,
@@ -525,16 +560,13 @@ export async function recordEvidence(
     const existing = await getOrganizationRecord<OrganizationEvidenceRecord>(db, C.evidence, evidenceId).catch(
       () => null,
     );
-    if (
-      existing &&
-      existing.targetType === record.targetType &&
-      existing.targetId === record.targetId &&
-      existing.groupId === record.groupId &&
-      existing.kind === record.kind &&
-      existing.locator === record.locator &&
-      existing.observedDate === record.observedDate
-    ) {
+    if (existing && evidencePayloadMatches(existing, record)) {
       return evidenceId;
+    }
+    if (existing) {
+      throw new OrganizationValidationError([
+        'That evidence id already exists with different immutable metadata. Reserve a new id or record a superseding locator.',
+      ]);
     }
     throw error;
   }

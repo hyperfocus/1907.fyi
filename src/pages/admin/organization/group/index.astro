@@ -157,6 +157,24 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
           ))}
         </select>
       </label>
+      <label class="inline-flex items-start gap-2 sm:col-span-2" data-org-admin-field>
+        <input id="org-group-reverify" type="checkbox" class="mt-1" />
+        <span>
+          <span class="font-bold">Re-verify this revision</span>
+          <span class="block text-sm text-muted dark:text-mist">
+            Required to keep verification when material fields change. Leaving this unchecked lowers a previously verified record to needs-review.
+          </span>
+        </span>
+      </label>
+      <label class="inline-flex items-start gap-2 sm:col-span-2" data-org-admin-field>
+        <input id="org-group-reapprove" type="checkbox" class="mt-1" />
+        <span>
+          <span class="font-bold">Re-approve publication for this revision</span>
+          <span class="block text-sm text-muted dark:text-mist">
+            Required to keep publication approval after material changes. Leaving this unchecked withdraws approval.
+          </span>
+        </span>
+      </label>
 
       <fieldset class="sm:col-span-2 rounded-xl border border-line p-4 dark:border-line-dark">
         <legend class="px-1 font-bold">Evidence locator</legend>

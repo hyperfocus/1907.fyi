@@ -24,17 +24,14 @@ function render(state: OrganizationRuntimeState | null, error?: string): void {
     node.hidden = !(state?.role === 'administrator');
   });
 
-  if (error) {
-    setOrganizationStatus(status, error, 'error');
+  if (error || !state) {
+    setOrganizationStatus(status, error || 'Waiting for administrative access…', error ? 'error' : 'info');
     banner.hidden = true;
-    if (summary) summary.textContent = 'Organization access could not be loaded.';
+    if (summary) summary.textContent = error ? 'Organization access could not be loaded.' : 'Checking permissions…';
     if (grantList) grantList.replaceChildren();
-    return;
-  }
-
-  if (!state) {
-    setOrganizationStatus(status, 'Waiting for administrative access…');
-    banner.hidden = true;
+    document.querySelectorAll('[data-org-admin-only]').forEach((node) => {
+      if (node instanceof HTMLElement) node.hidden = true;
+    });
     return;
   }
 

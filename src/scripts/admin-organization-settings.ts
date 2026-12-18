@@ -12,10 +12,16 @@ import { StaleEditorGuard } from '../lib/ui/stale-editor';
 import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
 import {
+  accessSnapshotMatches,
+  clearFormControls,
   controlBannerText,
+  createLatestRefreshQueue,
+  deliberateReviewIntent,
   setOrganizationStatus,
+  snapshotAccess,
   subscribeOrganizationPage,
   writeBlockedReason,
+  type OrganizationAccessSnapshot,
   type OrganizationRuntimeState,
 } from './admin-organization-shared';
 
@@ -26,10 +32,11 @@ const STALE_MESSAGE =
 
 const opLock = new OperationLock();
 const staleEditor = new StaleEditorGuard();
+const refreshQueue = createLatestRefreshQueue();
 let runtime: OrganizationRuntimeState | null = null;
 let loaded: SettingsDoc | null = null;
 let formUi: FormController | null = null;
-let authGeneration = 0;
+let pageGeneration = 0;
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -43,10 +50,23 @@ function snapshot(): string {
     verificationStatus: el<HTMLSelectElement>('org-settings-verification').value,
     verifiedDate: el<HTMLInputElement>('org-settings-verified-date').value,
     reviewBy: el<HTMLInputElement>('org-settings-review-by').value,
+    reverify: el<HTMLInputElement>('org-settings-reverify').checked,
     evidenceKind: el<HTMLSelectElement>('org-settings-evidence-kind').value,
     evidenceObserved: el<HTMLInputElement>('org-settings-evidence-observed').value,
     evidenceLocator: el<HTMLInputElement>('org-settings-evidence-locator').value,
   });
+}
+
+function clearPrivateSettingsState(): void {
+  loaded = null;
+  runtime = null;
+  pageGeneration += 1;
+  clearFormControls(el<HTMLFormElement>('organization-settings-form'));
+  el<HTMLElement>('organization-settings-denied').hidden = true;
+  el<HTMLElement>('organization-control-banner').hidden = true;
+  formUi?.clearErrors();
+  formUi?.markClean();
+  staleEditor.clear();
 }
 
 function fillForm(record: SettingsDoc | null): void {
@@ -58,6 +78,7 @@ function fillForm(record: SettingsDoc | null): void {
   el<HTMLSelectElement>('org-settings-verification').value = record?.verificationStatus ?? 'unverified';
   el<HTMLInputElement>('org-settings-verified-date').value = record?.verifiedDate ?? '';
   el<HTMLInputElement>('org-settings-review-by').value = record?.reviewBy ?? '';
+  el<HTMLInputElement>('org-settings-reverify').checked = false;
   el<HTMLSelectElement>('org-settings-evidence-kind').value = '';
   el<HTMLInputElement>('org-settings-evidence-observed').value = '';
   el<HTMLInputElement>('org-settings-evidence-locator').value = '';
@@ -82,7 +103,14 @@ function setWritable(enabled: boolean): void {
   el<HTMLFormElement>('organization-settings-form')
     .querySelectorAll('input, select, textarea, button')
     .forEach((node) => {
-      if (!(node instanceof HTMLInputElement || node instanceof HTMLSelectElement || node instanceof HTMLTextAreaElement || node instanceof HTMLButtonElement)) {
+      if (
+        !(
+          node instanceof HTMLInputElement ||
+          node instanceof HTMLSelectElement ||
+          node instanceof HTMLTextAreaElement ||
+          node instanceof HTMLButtonElement
+        )
+      ) {
         return;
       }
       if (node.id === 'org-settings-reload') {
@@ -93,21 +121,24 @@ function setWritable(enabled: boolean): void {
     });
 }
 
-async function loadSettings(state: OrganizationRuntimeState): Promise<void> {
+async function loadSettings(state: OrganizationRuntimeState, access: OrganizationAccessSnapshot): Promise<void> {
   const form = el<HTMLFormElement>('organization-settings-form');
   const denied = el<HTMLElement>('organization-settings-denied');
+  form.hidden = true;
+  denied.hidden = true;
+  loaded = null;
+  if (!accessSnapshotMatches(access)) return;
+
   if (state.role !== 'administrator') {
     denied.hidden = false;
-    form.hidden = true;
     setOrganizationStatus(el('organization-admin-status'), 'Trustee settings are administrator-only.', 'error');
     return;
   }
-  denied.hidden = true;
-  form.hidden = false;
 
   if (!state.persistenceAvailable) {
     fillForm(null);
     setWritable(false);
+    form.hidden = false;
     setOrganizationStatus(
       el('organization-admin-status'),
       'Organization persistence is off in this build. Trustee settings remain unknown.',
@@ -118,8 +149,10 @@ async function loadSettings(state: OrganizationRuntimeState): Promise<void> {
 
   const { organizationClientDb, getLodgeSettings } = await import('../lib/firebase/organization');
   const record = await getLodgeSettings(organizationClientDb());
+  if (!accessSnapshotMatches(access)) return;
   fillForm(record);
   setWritable(!writeBlockedReason(state));
+  form.hidden = false;
   setOrganizationStatus(
     el('organization-admin-status'),
     record ? `Trustee model: ${record.trusteeModel}.` : 'Trustee model unknown — no lodge settings document.',
@@ -128,6 +161,8 @@ async function loadSettings(state: OrganizationRuntimeState): Promise<void> {
 
 async function saveSettings(): Promise<void> {
   if (!runtime || runtime.role !== 'administrator') return;
+  const access = snapshotAccess(runtime);
+  const expectedLoaded = loaded;
   if (staleEditor.needsReconcile) {
     notify(STALE_MESSAGE, 'error');
     setOrganizationStatus(el('organization-admin-status'), STALE_MESSAGE, 'error');
@@ -147,35 +182,10 @@ async function saveSettings(): Promise<void> {
   const evidenceKind = el<HTMLSelectElement>('org-settings-evidence-kind').value as EvidenceKind | '';
   const evidenceLocator = el<HTMLInputElement>('org-settings-evidence-locator').value.trim();
   const evidenceObserved = el<HTMLInputElement>('org-settings-evidence-observed').value;
-  let evidenceId = el<HTMLInputElement>('org-settings-evidence-id').value || null;
+  const hasEvidenceDraft = Boolean(evidenceKind && evidenceLocator && evidenceObserved);
 
   if (evidenceLocator && containsContactDetails(evidenceLocator)) {
     formUi?.showFieldErrors([{ field: 'evidenceLocator', message: 'Do not put contact details in an evidence locator.' }]);
-    return;
-  }
-
-  const draft = {
-    trusteeModel,
-    verificationStatus,
-    verifiedDate: verificationStatus === 'verified' ? verifiedDate : null,
-    reviewBy,
-    evidenceId,
-    verifiedVersion: null as number | null,
-  };
-  const problems = trusteeConfigurationProblems(draft);
-  if (problems.length && !(evidenceKind && evidenceLocator && evidenceObserved) && verificationStatus === 'verified' && !evidenceId) {
-    formUi?.showFailure(new Error(problems.join(' ')));
-    return;
-  }
-
-  if (
-    loaded &&
-    loaded.activeDependentAssignments > 0 &&
-    loaded.trusteeModel !== trusteeModel &&
-    !window.confirm(
-      `There are ${loaded.activeDependentAssignments} current Trustee-dependent assignment(s). The save will be refused until those seats are cleared. Continue anyway?`,
-    )
-  ) {
     return;
   }
 
@@ -186,29 +196,15 @@ async function saveSettings(): Promise<void> {
     newOrganizationId,
     isStaleOrganizationRecordError,
   } = await import('../lib/firebase/organization');
-  const db = organizationDb();
-  const actor = { uid: runtime.uid };
 
-  if (evidenceKind && evidenceLocator && evidenceObserved) {
-    const pending =
+  let evidenceId = el<HTMLInputElement>('org-settings-evidence-id').value || null;
+  let pendingEvidenceId: string | null = null;
+  if (hasEvidenceDraft) {
+    pendingEvidenceId =
       el<HTMLInputElement>('org-settings-pending-evidence-id').value || newOrganizationId('ev');
-    el<HTMLInputElement>('org-settings-pending-evidence-id').value = pending;
-    evidenceId = await recordEvidence(
-      db,
-      actor,
-      {
-        groupId: null,
-        targetType: 'settings',
-        targetId: 'lodge',
-        kind: evidenceKind,
-        locator: evidenceLocator,
-        observedDate: evidenceObserved,
-        reviewBy,
-        supersedesEvidenceId: loaded?.evidenceId ?? null,
-      },
-      pending,
-    );
-    el<HTMLInputElement>('org-settings-evidence-id').value = evidenceId;
+    el<HTMLInputElement>('org-settings-pending-evidence-id').value = pendingEvidenceId;
+    evidenceId = pendingEvidenceId;
+    el<HTMLInputElement>('org-settings-evidence-id').value = pendingEvidenceId;
   }
 
   const payload = {
@@ -218,15 +214,89 @@ async function saveSettings(): Promise<void> {
     reviewBy,
     evidenceId,
   };
-  const moreProblems = trusteeConfigurationProblems({ ...payload, verifiedVersion: null });
-  if (moreProblems.length) {
-    formUi?.showFailure(new Error(moreProblems.join(' ')));
-    notify(moreProblems[0] ?? 'Validation failed.', 'error');
+  const problems = trusteeConfigurationProblems({ ...payload, verifiedVersion: null });
+  if (problems.length) {
+    formUi?.showFailure(new Error(problems.join(' ')));
+    notify(problems[0] ?? 'Validation failed.', 'error');
     return;
   }
 
+  const intent = deliberateReviewIntent({
+    nextVerification: verificationStatus,
+    beforeVerification: expectedLoaded?.verificationStatus ?? null,
+    reverify: el<HTMLInputElement>('org-settings-reverify').checked,
+  });
+
+  if (
+    expectedLoaded &&
+    expectedLoaded.verificationStatus === 'verified' &&
+    !intent.verify &&
+    (expectedLoaded.trusteeModel !== trusteeModel ||
+      expectedLoaded.evidenceId !== evidenceId ||
+      expectedLoaded.verifiedDate !== verifiedDate)
+  ) {
+    if (trusteeModel !== 'unknown' && verificationStatus === 'verified') {
+      formUi?.showFailure(
+        new Error(
+          'A known Trustee model cannot drop to needs-review. Check “Re-verify this Trustee configuration revision” (with fresh evidence when needed), or set the model to unknown.',
+        ),
+      );
+      return;
+    }
+  }
+
+  if (
+    expectedLoaded &&
+    expectedLoaded.activeDependentAssignments > 0 &&
+    expectedLoaded.trusteeModel !== trusteeModel &&
+    !window.confirm(
+      `There are ${expectedLoaded.activeDependentAssignments} current Trustee-dependent assignment(s). The save will be refused until those seats are cleared. Continue anyway?`,
+    )
+  ) {
+    return;
+  }
+
+  if (!accessSnapshotMatches(access) || loaded !== expectedLoaded) {
+    notify('Your organization access changed. The save was cancelled; reload and try again.', 'error');
+    return;
+  }
+
+  const db = organizationDb();
+  const actor = { uid: access.uid };
+
+  if (hasEvidenceDraft && pendingEvidenceId) {
+    evidenceId = await recordEvidence(
+      db,
+      actor,
+      {
+        groupId: null,
+        targetType: 'settings',
+        targetId: 'lodge',
+        kind: evidenceKind as EvidenceKind,
+        locator: evidenceLocator,
+        observedDate: evidenceObserved,
+        reviewBy,
+        supersedesEvidenceId: expectedLoaded?.evidenceId ?? null,
+      },
+      pendingEvidenceId,
+    );
+    if (!accessSnapshotMatches(access) || loaded !== expectedLoaded) {
+      notify('Your organization access changed after evidence was recorded. Reload before saving again.', 'error');
+      return;
+    }
+    el<HTMLInputElement>('org-settings-evidence-id').value = evidenceId;
+    payload.evidenceId = evidenceId;
+  }
+
   try {
-    await setTrusteeConfiguration(db, actor, payload, loaded ? loaded.version : null);
+    await setTrusteeConfiguration(
+      db,
+      actor,
+      payload,
+      expectedLoaded ? expectedLoaded.version : null,
+      'trustee-configuration',
+      intent,
+    );
   } catch (error) {
     if (isStaleOrganizationRecordError(error)) {
       staleEditor.markStale();
@@ -237,10 +307,17 @@ async function saveSettings(): Promise<void> {
     throw error;
   }
 
+  if (!accessSnapshotMatches(access)) {
+    clearPrivateSettingsState();
+    setOrganizationStatus(el('organization-admin-status'), 'Access changed after save. Private fields were cleared.', 'warning');
+    return;
+  }
+
   el<HTMLInputElement>('org-settings-pending-evidence-id').value = '';
+  el<HTMLInputElement>('org-settings-reverify').checked = false;
   notify('Trustee settings saved.', 'success');
   setOrganizationStatus(el('organization-admin-status'), 'Trustee settings saved.');
-  await loadSettings(runtime);
+  await loadSettings(runtime, access);
 }
 
 export function initOrganizationSettingsPage(): void {
@@ -271,32 +348,40 @@ export function initOrganizationSettingsPage(): void {
   el('org-settings-reload').addEventListener('click', () => {
     if (formUi?.isDirty() && !window.confirm('Reload and discard unsaved edits?')) return;
     if (!runtime) return;
-    void opLock.run(async () => loadSettings(runtime!));
+    const access = snapshotAccess(runtime);
+    refreshQueue.schedule(async () => {
+      if (!accessSnapshotMatches(access) || !runtime) return;
+      await loadSettings(runtime, access);
+    });
   });
 
   subscribeOrganizationPage((state, error) => {
-    authGeneration += 1;
-    runtime = state;
     const banner = el<HTMLElement>('organization-control-banner');
-    if (error) {
-      setOrganizationStatus(el('organization-admin-status'), error, 'error');
+    if (error || !state) {
+      clearPrivateSettingsState();
+      setOrganizationStatus(
+        el('organization-admin-status'),
+        error || 'Waiting for administrative access…',
+        error ? 'error' : 'info',
+      );
       banner.hidden = true;
       return;
     }
-    if (!state) {
-      setOrganizationStatus(el('organization-admin-status'), 'Waiting for administrative access…');
-      banner.hidden = true;
-      return;
-    }
+    runtime = state;
+    const access = snapshotAccess(state);
+    pageGeneration += 1;
+    const generation = pageGeneration;
     banner.hidden = false;
     banner.textContent = controlBannerText(state);
-    void opLock.run(async () => {
-      const generation = authGeneration;
+    el<HTMLFormElement>('organization-settings-form').hidden = true;
+    loaded = null;
+    refreshQueue.schedule(async () => {
+      if (generation !== pageGeneration || !accessSnapshotMatches(access)) return;
       try {
-        await loadSettings(state);
-        if (generation !== authGeneration) return;
+        await loadSettings(state, access);
       } catch (loadError) {
-        if (generation !== authGeneration) return;
+        if (generation !== pageGeneration || !accessSnapshotMatches(access)) return;
+        clearPrivateSettingsState();
         setOrganizationStatus(el('organization-admin-status'), humanizeError(loadError), 'error');
       }
     });
