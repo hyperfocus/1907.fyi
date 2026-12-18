@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import matter from 'gray-matter';
 import { readFileSync } from 'node:fs';
 
 const article = readFileSync('src/content/articles/committees.md', 'utf8');
-const profiles = article.split('committeeProfiles:\n')[1].split('\nrelated:')[0]
-  .split('\n').map((line) => JSON.parse(line.trim().slice(2)) as Record<string, string>);
+const profiles = matter(article).data.committeeProfiles as Array<Record<string, string>>;
 
 describe('standing committee directory', () => {
   it('keeps every standing committee addressable once', () => {
