@@ -127,20 +127,34 @@ async function seedUsers(count: number, prefix: string) {
   }
 }
 
-/** Search applies only to loaded rows — page until the target card is present. */
+/**
+ * Click "Load more" and wait until that page has rendered. The list note already reads
+ * "Loaded …" before the click, so waiting on its text alone does not prove the page landed.
+ */
+async function loadNextUsersPage(page: Page, timeout: number) {
+  const more = page.locator('#users-load-more');
+  const note = page.locator('#users-list-note');
+  const noteBefore = (await note.textContent()) ?? '';
+  await more.click();
+  await expect(more).toHaveAttribute('aria-busy', 'false', { timeout });
+  await expect(note).not.toHaveText(noteBefore, { timeout });
+}
+
+/**
+ * Search applies only to loaded rows — page until the target card is present. The emulator
+ * keeps accounts from earlier tests, so the target may be many pages in.
+ */
 async function revealAndClickUser(page: Page, uid: string, search: string) {
-  for (let attempt = 0; attempt < 12; attempt += 1) {
+  const card = page.locator(`[data-user-id="${uid}"]`);
+  for (;;) {
     await page.fill('#users-search', search);
-    const card = page.locator(`[data-user-id="${uid}"]`);
     if ((await card.count()) > 0) {
       await card.click();
       return;
     }
     await page.fill('#users-search', '');
-    const more = page.locator('#users-load-more');
-    if (!(await more.isVisible())) break;
-    await more.click();
-    await expect(page.locator('#users-list-note')).toContainText('Loaded', { timeout: 15_000 });
+    if (!(await page.locator('#users-load-more').isVisible())) break;
+    await loadNextUsersPage(page, 15_000);
   }
   await page.fill('#users-search', search);
   await page.locator(`[data-user-id="${uid}"]`).click();
@@ -656,17 +670,17 @@ test.describe('website account administration', () => {
     await expect(page.locator('#users-admin-status')).toContainText('Ready', { timeout: 15_000 });
     await expect(page.locator('#users-load-more')).toBeVisible({ timeout: 15_000 });
 
-    for (let round = 0; round < 6; round += 1) {
-      const loadMore = page.locator('#users-load-more');
-      if (!(await loadMore.isVisible())) break;
-      const before = await page.locator('#users-list-note').textContent();
-      await loadMore.click();
-      await expect(page.locator('#users-list-note')).not.toHaveText(before || '', { timeout: 20_000 });
+    const target = page.locator(`[data-user-id="${prefix}-104"]`);
+    const loadedRows = async () => {
+      const text = (await page.locator('#users-list-note').textContent()) || '';
+      return Number((/Loaded (\d+)/.exec(text) || [])[1] || 0);
+    };
+    while ((await loadedRows()) <= 100 || (await target.count()) === 0) {
+      if (!(await page.locator('#users-load-more').isVisible())) break;
+      await loadNextUsersPage(page, 20_000);
     }
 
-    const note = (await page.locator('#users-list-note').textContent()) || '';
-    const loadedCount = Number((/Loaded (\d+)/.exec(note) || [])[1] || 0);
-    expect(loadedCount).toBeGreaterThan(100);
+    expect(await loadedRows()).toBeGreaterThan(100);
     await page.fill('#users-search', `${prefix}-104`);
     await expect(page.locator('#users-list-note')).toContainText('already loaded');
     await expect(page.locator(`[data-user-id="${prefix}-104"]`)).toBeVisible();

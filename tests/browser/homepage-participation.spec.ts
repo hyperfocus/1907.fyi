@@ -41,7 +41,7 @@ test.describe('homepage moose cleanup and member participation guide', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/learn/');
 
-    const links = page.locator('main a[href="/learn/membership-rights-and-responsibilities/"]');
+    const links = page.locator('main section[aria-labelledby="guides-title"] a[href="/learn/membership-rights-and-responsibilities/"]');
     await expect(links).toHaveCount(1);
     await expect(links.first()).toContainText('What can I do as a lodge member?');
     await expect(page.locator('main')).not.toContainText('Membership rights and responsibilities');

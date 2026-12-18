@@ -6,6 +6,29 @@ import { learningTopics, sectionMeta } from '../../lib/site';
 
 const articles = await getArticlesBySection('learning');
 const meta = sectionMeta.learning;
+
+const practicalQuestions = [
+  {
+    href: '/learn/membership-rights-and-responsibilities/',
+    label: 'What can I do as a lodge member?',
+  },
+  {
+    href: '/meetings/written-new-business/',
+    label: 'How do I bring an idea to a meeting?',
+  },
+  {
+    href: '/get-involved/committees/',
+    label: 'How do I get involved with a committee?',
+  },
+  {
+    href: '/learn/committee-leadership/',
+    label: 'What does a committee chair do?',
+  },
+  {
+    href: '/learn/officer-training/',
+    label: 'What training do lodge officers need?',
+  },
+] as const;
 ---
 
 <SectionLayout
@@ -17,13 +40,26 @@ const meta = sectionMeta.learning;
   ]}
   section={meta.label}
 >
-  <div class="prose mb-8 max-w-3xl">
-    <p>
-      Start with the published guides below. Begin with
-      <a href="/learn/new-member-orientation/">New Member Orientation</a> if you are getting started or want a
-      refresher, then explore how we label information and the other Learning Center articles. Topics that still
-      depend on unchecked official text remain unpublished.
-    </p>
-  </div>
-  <TopicList topics={learningTopics} articles={articles} />
+  <section class="mb-8 max-w-3xl rounded-2xl border border-line bg-cream p-5 dark:border-line-dark dark:bg-night-2" aria-labelledby="questions-title">
+    <h2 id="questions-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Start with a question</h2>
+    <ul class="mt-3 grid gap-1">
+      {
+        practicalQuestions.map((item) => (
+          <li>
+            <a
+              class="inline-flex min-h-11 items-center font-bold text-navy-800 underline decoration-copper/40 underline-offset-4 dark:text-sand"
+              href={item.href}
+            >
+              {item.label}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  <section aria-labelledby="guides-title">
+    <h2 id="guides-title" class="mb-4 font-sans text-3xl text-navy-900 dark:text-fog">All guides</h2>
+    <TopicList topics={learningTopics} articles={articles} hideUnpublished />
+  </section>
 </SectionLayout>
