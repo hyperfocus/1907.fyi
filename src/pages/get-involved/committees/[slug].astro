@@ -1,0 +1,293 @@
+---
+import BasisLabel from '../../../components/organization/BasisLabel.astro';
+import Citations from '../../../components/organization/Citations.astro';
+import StatementList from '../../../components/organization/StatementList.astro';
+import RelatedList from '../../../components/RelatedList.astro';
+import Sources from '../../../components/Sources.astro';
+import DocumentLayout from '../../../layouts/DocumentLayout.astro';
+import { getArticles } from '../../../lib/content';
+import {
+  collectCitations,
+  committeeSaveId,
+  committeesHref,
+  committeeStatements,
+  getCommittee,
+  getCommittees,
+  organizationHref,
+  sourcesFor,
+} from '../../../lib/organization/model';
+import { committeeInterestLabels, trusteeModelLabels } from '../../../lib/organization/types';
+import { sectionMeta } from '../../../lib/site';
+
+export async function getStaticPaths() {
+  const committees = await getCommittees();
+  return committees.map((committee) => ({ params: { slug: committee.id } }));
+}
+
+const committee = await getCommittee(Astro.params.slug);
+if (!committee) throw new Error(`Missing committee profile: ${Astro.params.slug}`);
+const { data } = committee;
+
+const committees = await getCommittees();
+const index = committees.findIndex((item) => item.id === committee.id);
+const previous = index > 0 ? committees[index - 1] : undefined;
+const next = index < committees.length - 1 ? committees[index + 1] : undefined;
+const relatedCommittees = data.relatedCommittees.flatMap((id) => committees.filter((item) => item.id === id));
+
+const articles = await getArticles();
+const relatedArticles = data.relatedArticles.flatMap((slug) => {
+  const match = articles.find((item) => item.slug === slug);
+  return match ? [{ href: match.href, title: match.entry.data.title, description: match.entry.data.description }] : [];
+});
+
+const citations = collectCitations(committeeStatements(data)).concat(
+  data.composition.variants.flatMap((variant) => variant.cite),
+  data.differences.flatMap((difference) => difference.cite),
+);
+const sources = sourcesFor(citations);
+
+const sections = [
+  { slug: 'at-a-glance', text: 'At a glance' },
+  { slug: 'how-you-can-help', text: 'How you can help' },
+  { slug: 'responsibilities', text: 'Responsibilities' },
+  { slug: 'typical-activities', text: 'Typical activities' },
+  { slug: 'structure', text: 'Structure and qualifications' },
+  { slug: 'requirements', text: 'General Laws requirements' },
+  { slug: 'reporting', text: 'Reporting' },
+  ...(data.differences.length > 0 ? [{ slug: 'where-sources-differ', text: 'Where the sources differ' }] : []),
+  { slug: 'at-lacey', text: 'At Lacey Moose Lodge #1907' },
+  { slug: 'related', text: 'Related' },
+];
+const h2 = 'scroll-mt-28 font-sans text-2xl text-navy-900 dark:text-fog';
+const h3 = 'font-sans text-lg font-bold text-navy-900 dark:text-fog';
+const card = 'rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2';
+---
+
+<DocumentLayout
+  title={`${data.name} Committee`}
+  description={data.summary}
+  crumbs={[
+    { label: 'Home', href: '/' },
+    { label: sectionMeta['get-involved'].label, href: sectionMeta['get-involved'].href },
+    { label: 'Committees', href: committeesHref },
+    { label: data.name },
+  ]}
+  section={sectionMeta['get-involved'].label}
+  draft={data.draft}
+  authority="moose-international"
+  author={data.author}
+  pubDate={data.pubDate}
+  updatedDate={data.updatedDate}
+  verifiedDate={data.verifiedDate}
+  freshness="Each statement is labeled as a General Laws requirement, handbook guidance, or a suggestion from the editors, and cites the page it comes from."
+  headings={sections.map((section) => ({ depth: 2, slug: section.slug, text: section.text }))}
+  hasSources={sources.length > 0}
+  kicker="Standing committee"
+  saveType="article"
+  saveSourceId={committeeSaveId(committee.id)}
+>
+  <Fragment slot="lead">
+    <div class="max-w-3xl" data-committee-profile={committee.id}>
+      <section aria-labelledby="at-a-glance">
+        <h2 id="at-a-glance" class={h2}>At a glance</h2>
+        <dl class="mt-4 grid gap-3 sm:grid-cols-2">
+          <div class={card}>
+            <dt class="text-sm font-bold text-muted dark:text-mist">Who chairs</dt>
+            <dd class="mt-1">{data.chairSelection.text}</dd>
+          </div>
+          <div class={card}>
+            <dt class="text-sm font-bold text-muted dark:text-mist">Who serves</dt>
+            <dd class="mt-1">{data.composition.summary.text}</dd>
+          </div>
+          <div class={`${card} sm:col-span-2`}>
+            <dt class="text-sm font-bold text-muted dark:text-mist">Good fit if you like to</dt>
+            <dd class="mt-2">
+              <ul class="flex flex-wrap gap-2" role="list">
+                {data.interests.map((interest) => (
+                  <li>
+                    <a
+                      class="inline-flex min-h-9 items-center rounded-full bg-paper-2 px-3 text-sm font-bold text-navy-900 underline-offset-4 hover:underline dark:bg-night-3 dark:text-fog"
+                      href={`${committeesHref}?interest=${interest}`}
+                    >
+                      {committeeInterestLabels[interest]}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </div>
+        </dl>
+        {
+          data.specialRules && (
+            <p class="callout mt-4">
+              The General Laws set special rules for who serves on this committee. See
+              <a class="underline underline-offset-4" href="#structure">Structure and qualifications</a>.
+            </p>
+          )
+        }
+      </section>
+
+      <section class="mt-10" aria-labelledby="how-you-can-help">
+        <h2 id="how-you-can-help" class={h2}>How you can help</h2>
+        <p class="mt-2 flex flex-wrap items-center gap-2">
+          <BasisLabel basis="editorial" />
+          <span class="text-sm text-muted dark:text-mist">Offering to help does not appoint you to the committee.</span>
+        </p>
+        <ul class="mt-4 grid gap-3" role="list">
+          {data.participation.map((idea) => <li class={card}>{idea}</li>)}
+        </ul>
+        <p class="mt-4 flex flex-wrap gap-3">
+          <a class="btn btn-secondary" href="/volunteer/">Find a one-time task</a>
+          <a class="btn btn-secondary" href="/calendar/">See the calendar</a>
+        </p>
+      </section>
+
+      <section class="mt-10" aria-labelledby="responsibilities">
+        <h2 id="responsibilities" class={h2}>Responsibilities</h2>
+        <div class="mt-4"><StatementList statements={data.responsibilities} /></div>
+      </section>
+
+      <section class="mt-10" aria-labelledby="typical-activities">
+        <h2 id="typical-activities" class={h2}>Typical activities</h2>
+        <div class="mt-4"><StatementList statements={data.activities} /></div>
+      </section>
+
+      <section class="mt-10" aria-labelledby="structure">
+        <h2 id="structure" class={h2}>Structure and qualifications</h2>
+        <h3 class={`${h3} mt-5`}>How the chair is chosen</h3>
+        <div class="mt-3"><StatementList statements={[data.chairSelection]} /></div>
+        <h3 class={`${h3} mt-6`}>Who serves</h3>
+        <div class="mt-3"><StatementList statements={[data.composition.summary]} /></div>
+        {
+          data.composition.variants.length > 0 && (
+            <ul class="mt-3 grid gap-3 sm:grid-cols-2" role="list" aria-label="By Trustee structure">
+              {data.composition.variants.map((variant) => (
+                <li class={`${card} border-l-4 border-l-navy-800 dark:border-l-sand`} data-model={variant.model}>
+                  <p class="text-sm font-bold text-navy-900 dark:text-fog">With {trusteeModelLabels[variant.model].toLowerCase()}</p>
+                  <p class="mt-1">{variant.text}</p>
+                  <p class="mt-2">
+                    <Citations cite={variant.cite} />
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )
+        }
+        <h3 class={`${h3} mt-6`}>Chair qualifications</h3>
+        <div class="mt-3"><StatementList statements={data.qualifications.chair} /></div>
+        <h3 class={`${h3} mt-6`}>Member qualifications</h3>
+        <div class="mt-3"><StatementList statements={data.qualifications.members} /></div>
+      </section>
+
+      <section class="mt-10" aria-labelledby="requirements">
+        <h2 id="requirements" class={h2}>General Laws requirements</h2>
+        <p class="mt-2 text-muted dark:text-mist">These rules come from the General Laws and apply to every lodge.</p>
+        <div class="mt-4"><StatementList statements={data.requirements} showBasis={false} /></div>
+      </section>
+
+      <section class="mt-10" aria-labelledby="reporting">
+        <h2 id="reporting" class={h2}>Reporting</h2>
+        <div class="mt-4"><StatementList statements={data.reporting} /></div>
+        <p class="mt-3 text-sm">
+          <a class="font-bold text-navy-800 underline underline-offset-4 dark:text-sand" href={`${organizationHref}#org-${committee.id}`}>
+            See where this committee sits in the lodge
+          </a>
+        </p>
+      </section>
+
+      {
+        data.differences.length > 0 && (
+          <section class="mt-10" aria-labelledby="where-sources-differ">
+            <h2 id="where-sources-differ" class={h2}>Where the sources differ</h2>
+            <ul class="mt-4 grid gap-3" role="list">
+              {data.differences.map((difference) => (
+                <li class="callout">
+                  <p>{difference.text}</p>
+                  <p class="mt-2">
+                    <Citations cite={difference.cite} />
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      }
+
+      <section class="mt-10" aria-labelledby="at-lacey">
+        <h2 id="at-lacey" class={h2}>At Lacey Moose Lodge #1907</h2>
+        <div class={`${card} mt-4`}>
+          <p>
+            This site does not publish committee rosters, chairs or assignments, and a missing name says nothing about a vacancy. Ask the
+            lodge who currently leads the {data.name} Committee and how to offer help.
+          </p>
+          {
+            data.safeguards.length > 0 && (
+              <ul class="mt-3 list-disc pl-5" role="list">
+                {data.safeguards.map((safeguard) => (
+                  <li>{safeguard}</li>
+                ))}
+              </ul>
+            )
+          }
+        </div>
+      </section>
+
+      <section class="mt-10" aria-labelledby="related">
+        <h2 id="related" class={h2}>Related</h2>
+        {
+          relatedCommittees.length > 0 && (
+            <>
+              <h3 class={`${h3} mt-4`}>Committees that work alongside this one</h3>
+              <ul class="mt-2 flex flex-wrap gap-2" role="list">
+                {relatedCommittees.map((item) => (
+                  <li>
+                    <a class="btn btn-secondary" href={item.href}>
+                      {item.data.name}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )
+        }
+        <h3 class={`${h3} mt-6`}>Related topics</h3>
+        <ul class="mt-2 flex flex-wrap gap-2 text-sm" role="list" aria-label="Topics">
+          {data.keywords.map((keyword) => <li class="rounded-full bg-paper-2 px-3 py-1 dark:bg-night-3">{keyword}</li>)}
+        </ul>
+        <p class="mt-4 text-sm text-muted dark:text-mist">
+          Committee-specific dates and tasks are not linked on this site yet. Check the
+          <a class="underline underline-offset-4" href="/calendar/">calendar</a> and
+          <a class="underline underline-offset-4" href="/volunteer/">volunteer opportunities</a> for anything the lodge has published.
+        </p>
+      </section>
+    </div>
+  </Fragment>
+
+  <Fragment slot="after">
+    <Sources sources={sources} />
+    <RelatedList items={relatedArticles} />
+    <nav class="mt-10 grid gap-3 sm:grid-cols-2" aria-label="More committees">
+      {
+        previous ? (
+          <a class={`${card} block hover:border-navy-800`} href={previous.href} rel="prev">
+            <span class="block text-sm text-muted dark:text-mist">Previous committee</span>
+            <span class="font-bold text-navy-900 dark:text-fog">{previous.data.name}</span>
+          </a>
+        ) : (
+          <span />
+        )
+      }
+      {
+        next && (
+          <a class={`${card} block text-right hover:border-navy-800`} href={next.href} rel="next">
+            <span class="block text-sm text-muted dark:text-mist">Next committee</span>
+            <span class="font-bold text-navy-900 dark:text-fog">{next.data.name}</span>
+          </a>
+        )
+      }
+    </nav>
+    <p class="mt-4">
+      <a class="font-bold text-navy-800 underline underline-offset-4 dark:text-sand" href={committeesHref}>All committees</a>
+    </p>
+  </Fragment>
+</DocumentLayout>

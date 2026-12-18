@@ -1,0 +1,20 @@
+---
+import ArticlePage from '../../../components/ArticlePage.astro';
+import OrganizationExplorer from '../../../components/organization/OrganizationExplorer.astro';
+import { getArticle } from '../../../lib/content';
+import { getOrganization } from '../../../lib/organization/model';
+
+const article = await getArticle('learning', 'organization');
+if (!article) throw new Error('Missing learning article: organization');
+const model = await getOrganization();
+---
+
+<ArticlePage
+  article={article}
+  leadHeadings={[
+    { depth: 2, slug: 'organization-chart', text: 'Organization chart' },
+    { depth: 2, slug: 'organization-directory', text: 'Directory of roles' },
+  ]}
+>
+  <OrganizationExplorer slot="lead" model={model} />
+</ArticlePage>

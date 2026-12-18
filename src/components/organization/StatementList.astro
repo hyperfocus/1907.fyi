@@ -1,0 +1,29 @@
+---
+import type { Statement } from '../../lib/schemas';
+import BasisLabel from './BasisLabel.astro';
+import Citations from './Citations.astro';
+
+interface Props {
+  statements: Statement[];
+  /** Hide the label when the section heading already states the basis. */
+  showBasis?: boolean;
+}
+
+const { statements, showBasis = true } = Astro.props;
+---
+
+<ul class="grid gap-3" role="list">
+  {
+    statements.map((statement) => (
+      <li class="rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2" data-statement={statement.basis}>
+        <p>{statement.text}</p>
+        {(showBasis || statement.cite.length > 0) && (
+          <p class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            {showBasis && <BasisLabel basis={statement.basis} />}
+            <Citations cite={statement.cite} />
+          </p>
+        )}
+      </li>
+    ))
+  }
+</ul>

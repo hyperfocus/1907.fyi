@@ -1,0 +1,30 @@
+---
+import type { ChartChip, OrganizationNode } from '../../lib/organization/model';
+import { trusteeModelLabels } from '../../lib/organization/types';
+
+interface Props {
+  node: OrganizationNode;
+  chips?: ChartChip[];
+  note?: string;
+}
+
+const { node, chips = [], note } = Astro.props;
+const href = node.committee ? node.committee.href : `#org-${node.id}`;
+---
+
+<li class="org-node" data-node={node.id}>
+  <a class="org-node-name" href={href}>{node.name}</a>
+  {note && <span class="org-node-note">{note}</span>}
+  {
+    chips.length > 0 && (
+      <ul class="org-chips" role="list">
+        {chips.map((chip) => (
+          <li class="org-chip" data-relationship={chip.relationshipId} data-model={chip.model}>
+            {chip.text}
+            {chip.model && <span class="org-chip-model"> · {trusteeModelLabels[chip.model]}</span>}
+          </li>
+        ))}
+      </ul>
+    )
+  }
+</li>

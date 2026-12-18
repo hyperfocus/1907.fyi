@@ -1,0 +1,29 @@
+---
+import { citationHref } from '../../lib/organization/model';
+import { formatCitation, type Citation } from '../../lib/organization/sources';
+
+interface Props {
+  cite: Citation[];
+}
+
+const { cite } = Astro.props;
+---
+
+{
+  cite.length > 0 && (
+    <span class="text-sm text-muted dark:text-mist">
+      {cite.map((citation, index) => (
+        <>
+          {index > 0 && <span aria-hidden="true">; </span>}
+          <a
+            class="underline decoration-copper/40 underline-offset-4 hover:text-navy-900 dark:hover:text-fog"
+            href={citationHref(citation)}
+            data-citation
+          >
+            {formatCitation(citation)}
+          </a>
+        </>
+      ))}
+    </span>
+  )
+}

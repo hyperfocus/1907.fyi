@@ -1,9 +1,9 @@
 ---
 import ArticlePage from '../../components/ArticlePage.astro';
-import { getArticle, getArticlesBySection } from '../../lib/content';
+import { getArticle, getGenericArticles } from '../../lib/content';
 
 export async function getStaticPaths() {
-  const articles = await getArticlesBySection('get-involved');
+  const articles = await getGenericArticles('get-involved');
   return articles.map((article) => ({ params: { slug: article.slug } }));
 }
 

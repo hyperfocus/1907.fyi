@@ -113,7 +113,7 @@ export const learningTopics: Topic[] = [
   {
     slug: 'organization',
     title: 'How the lodge is organized',
-    summary: 'Explore the Board, appointed officers and standing committees in a directory or chart.',
+    summary: 'An organization chart and directory showing who elects, who appoints and where reports go.',
   },
   {
     slug: 'officer-responsibilities',
@@ -209,7 +209,7 @@ export const involvementTopics: Topic[] = [
   {
     slug: 'committees',
     title: 'Committees',
-    summary: 'Committees a member can join, listed when the roster and charge are verified.',
+    summary: 'Search the eleven standing committees by interest and read a sourced profile of each.',
   },
   {
     slug: 'volunteer-opportunities',

@@ -1,0 +1,291 @@
+# Authority and reporting links drawn on the organization chart and listed in its directory.
+# `label` reads from the `from` role; `inverse` reads from the `to` role.
+# Add a link only when a source states it. Shared subject matter is not a relationship.
+# `model` limits a link to one authorized Trustee structure (General Laws §33.1, §40.3).
+
+# Elections and Board composition
+- id: membership-elects-president
+  from: lodge-membership
+  to: president
+  type: elects
+  label: Elects the President
+  inverse: Elected by the lodge membership
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '33.1', pages: '51–52' }]
+- id: membership-elects-vice-president
+  from: lodge-membership
+  to: vice-president
+  type: elects
+  label: Elects the Vice President
+  inverse: Elected by the lodge membership
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '33.1', pages: '51–52' }]
+- id: membership-elects-chaplain
+  from: lodge-membership
+  to: chaplain
+  type: elects
+  label: Elects the Chaplain
+  inverse: Elected by the lodge membership
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '33.1', pages: '51–52' }]
+- id: membership-elects-treasurer
+  from: lodge-membership
+  to: treasurer
+  type: elects
+  label: Elects the Treasurer
+  inverse: Elected by the lodge membership
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '33.1', pages: '51–52' }]
+- id: membership-elects-trustees
+  from: lodge-membership
+  to: trustees
+  type: elects
+  label: Elects the Trustees
+  inverse: Elected by the lodge membership
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '33.1', pages: '51–52' }]
+- id: board-nominates-administrator
+  from: board-of-officers
+  to: administrator
+  type: nominates
+  label: Nominates the Administrator
+  inverse: Nominated by the Board of Officers
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '36.1', pages: '63' }]
+- id: membership-elects-administrator
+  from: lodge-membership
+  to: administrator
+  type: elects
+  label: Elects the Administrator by majority vote at a regular meeting
+  inverse: Elected by the lodge membership after the Board’s nomination
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '36.1', pages: '63' }]
+- id: president-serves-on-board
+  from: president
+  to: board-of-officers
+  type: serves-on
+  label: Serves on the Board of Officers
+  inverse: Includes the President
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '42.2', pages: '71' }]
+- id: vice-president-serves-on-board
+  from: vice-president
+  to: board-of-officers
+  type: serves-on
+  label: Serves on the Board of Officers
+  inverse: Includes the Vice President
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '42.2', pages: '71' }]
+- id: chaplain-serves-on-board
+  from: chaplain
+  to: board-of-officers
+  type: serves-on
+  label: Serves on the Board of Officers
+  inverse: Includes the Chaplain
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '42.2', pages: '71' }]
+- id: administrator-serves-on-board
+  from: administrator
+  to: board-of-officers
+  type: serves-on
+  label: Serves on the Board of Officers
+  inverse: Includes the Administrator
+  basis: general-laws
+  cite:
+    - { source: general-laws-2025, section: '36.1', pages: '63' }
+    - { source: general-laws-2025, section: '42.2', pages: '71' }
+- id: treasurer-serves-on-board
+  from: treasurer
+  to: board-of-officers
+  type: serves-on
+  label: Serves on the Board of Officers
+  inverse: Includes the Treasurer
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '42.2', pages: '71' }]
+- id: trustees-serve-on-board
+  from: trustees
+  to: board-of-officers
+  type: serves-on
+  label: Serve on the Board of Officers
+  inverse: Includes the Trustees
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '42.2', pages: '71' }]
+- id: junior-past-president-serves-on-board
+  from: junior-past-president
+  to: board-of-officers
+  type: serves-on
+  label: Serves on the Board of Officers
+  inverse: Includes the Junior Past President
+  basis: general-laws
+  cite:
+    - { source: general-laws-2025, section: '34.1', pages: '57' }
+    - { source: general-laws-2025, section: '42.2', pages: '71' }
+- id: board-reports-to-membership
+  from: board-of-officers
+  to: lodge-membership
+  type: concurrence
+  label: Reports each officers’ meeting to the membership. Its decisions bind the lodge only after the lodge concurs
+  inverse: Receives the Board’s report, and must concur before a Board decision binds the lodge
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '42.2', pages: '72' }]
+
+# Presiding order
+- id: vice-president-presides
+  from: vice-president
+  to: president
+  type: presides-in-absence
+  label: Presides when the President is absent
+  inverse: The Vice President presides in the President’s absence
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '37.1', pages: '67' }]
+- id: junior-past-president-presides
+  from: junior-past-president
+  to: president
+  type: presides-in-absence
+  label: Presides if the President, Vice President and Chaplain are all absent
+  inverse: The Junior Past President presides if the President, Vice President and Chaplain are all absent
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '34.3', pages: '58' }]
+
+# Presidential appointments
+- id: president-appoints-sergeant-at-arms
+  from: president
+  to: sergeant-at-arms
+  type: appoints
+  label: Appoints the Sergeant-at-Arms
+  inverse: Appointed by the President and serves at the President’s pleasure
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '35.4', pages: '59' }]
+- id: president-appoints-inner-guard
+  from: president
+  to: inner-guard
+  type: appoints
+  label: May appoint an Inner Guard
+  inverse: Appointed by the President, if the lodge has one
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '35.4', pages: '59' }]
+- id: president-appoints-outer-guard
+  from: president
+  to: outer-guard
+  type: appoints
+  label: May appoint an Outer Guard
+  inverse: Appointed by the President, if the lodge has one
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '35.4', pages: '59' }]
+- id: president-appoints-committee-chairs
+  from: president
+  to: standing-committees
+  type: appoints
+  label: Appoints standing committee chairs at the first regular meeting after installation, except where the General Laws name the chair
+  inverse: Chairs appointed by the President, except where the General Laws name the chair
+  basis: general-laws
+  cite:
+    - { source: general-laws-2025, section: '35.5', pages: '59' }
+    - { source: handbook-2023, pages: '25' }
+- id: president-serves-on-committees
+  from: president
+  to: standing-committees
+  type: serves-on
+  label: Is a member of every committee except Financial Review, unless disqualified
+  inverse: The President is a member, except on Financial Review or when disqualified
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '35.5', pages: '59' }]
+- id: president-requires-committee-reports
+  from: president
+  to: standing-committees
+  type: requires-reports
+  label: May require reports from committees, activity units and officers
+  inverse: Report to the President when required
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '35.5', pages: '59' }]
+- id: committees-report-to-board
+  from: standing-committees
+  to: board-of-officers
+  type: reports-to
+  label: Report regularly to the Board of Officers and the lodge (handbook guidance)
+  inverse: Receives regular committee reports (handbook guidance)
+  basis: handbook
+  cite: [{ source: handbook-2023, pages: '26' }]
+
+# Committees with composition or reporting rules in the General Laws
+- id: president-appoints-application-review
+  from: president
+  to: application-review
+  type: appoints
+  label: Appoints the Application Review Committee
+  inverse: Appointed by the President
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '28.3', pages: '47' }]
+- id: application-review-reports-to-board
+  from: application-review
+  to: board-of-officers
+  type: reports-to
+  label: Files a written report of its findings on each applicant with the Board of Officers
+  inverse: Receives Application Review reports, but does not vote to accept or reject an applicant
+  basis: general-laws
+  cite:
+    - { source: general-laws-2025, section: '28.3', pages: '47' }
+    - { source: general-laws-2025, section: '42.2', pages: '72' }
+- id: president-appoints-financial-review
+  from: president
+  to: financial-review
+  type: appoints
+  label: Appoints two members to Financial Review, one of whom chairs
+  inverse: Two members appointed by the President, one of whom chairs
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '35.7', pages: '60' }]
+- id: chaplain-serves-on-financial-review
+  from: chaplain
+  to: financial-review
+  type: serves-on
+  label: Serves on Financial Review, but not as its chair
+  inverse: The Chaplain serves as the third member, but not as chair
+  basis: general-laws
+  cite:
+    - { source: general-laws-2025, section: '35.7', pages: '60' }
+    - { source: general-laws-2025, section: '39.1', pages: '68–69' }
+- id: financial-review-reports-to-membership
+  from: financial-review
+  to: lodge-membership
+  type: reports-to
+  label: Reports its review at the next general membership meeting
+  inverse: Receives the Financial Review report at the next general membership meeting
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '35.7', pages: '60' }]
+- id: trustees-chair-loss-prevention-three
+  from: trustees
+  to: loss-prevention
+  type: chairs
+  label: All three Trustees serve on the five-member committee. The One Year Trustee chairs
+  inverse: Chaired by the One Year Trustee. All three Trustees serve
+  basis: general-laws
+  model: three-trustees
+  cite: [{ source: general-laws-2025, section: '40.3', pages: '70' }]
+- id: trustee-chairs-loss-prevention-one
+  from: trustees
+  to: loss-prevention
+  type: chairs
+  label: The Trustee chairs Loss Prevention
+  inverse: Chaired by the Trustee
+  basis: general-laws
+  model: one-trustee
+  cite: [{ source: general-laws-2025, section: '40.3', pages: '70' }]
+- id: president-appoints-loss-prevention-one
+  from: president
+  to: loss-prevention
+  type: appoints
+  label: Appoints two members to serve with the Trustee on Loss Prevention
+  inverse: Two members appointed by the President serve with the Trustee
+  basis: general-laws
+  model: one-trustee
+  cite: [{ source: general-laws-2025, section: '40.3', pages: '70' }]
+
+# Special committees
+- id: junior-past-president-chairs-moose-of-the-year
+  from: junior-past-president
+  to: moose-of-the-year-committee
+  type: chairs
+  label: Chairs the Moose of the Year Committee
+  inverse: Chaired by the Junior Past President
+  basis: general-laws
+  cite: [{ source: general-laws-2025, section: '34.3', pages: '58' }]

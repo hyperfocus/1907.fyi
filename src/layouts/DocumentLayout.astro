@@ -197,6 +197,13 @@ const detailsFreshness =
         )
       }
     </div>
+    {
+      Astro.slots.has('lead') && (
+        <div class="mt-8">
+          <slot name="lead" />
+        </div>
+      )
+    }
     <div class="prose mt-6 max-w-3xl">
       <slot />
     </div>
