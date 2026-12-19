@@ -220,6 +220,77 @@ async function releaseEvidenceDelay(page: Page, kind: 'reads' | 'writes') {
   }, kind);
 }
 
+async function armTargetWriteDelay(page: Page) {
+  await page.waitForFunction(() => Boolean(window.__1907OrganizationEvidenceDelay));
+  await page.evaluate(() => {
+    const gate = window.__1907OrganizationEvidenceDelay;
+    if (!gate) throw new Error('evidence delay hook missing');
+    gate.holdTargetWrites = true;
+  });
+}
+
+async function waitForTargetWriteDelayArmed(page: Page) {
+  await page.waitForFunction(() => Boolean(window.__1907OrganizationEvidenceDelay?.targetWriteWaiting), null, {
+    timeout: 15_000,
+  });
+}
+
+async function releaseTargetWriteDelay(page: Page) {
+  await page.evaluate(() => {
+    const gate = window.__1907OrganizationEvidenceDelay;
+    if (!gate) throw new Error('evidence delay hook missing');
+    gate.releaseTargetWrites();
+  });
+}
+
+async function waitForTargetWriteDelaySettled(page: Page) {
+  await page.waitForFunction(() => window.__1907OrganizationEvidenceDelay?.targetWriteWaiting !== true, null, {
+    timeout: 15_000,
+  });
+}
+
+async function attemptLockedGroupSaveConflicts(page: Page) {
+  const pending = await page.locator('#org-group-pending-evidence-id').inputValue();
+  const stored = await pendingEvidenceStorage(page);
+  expect(pending).not.toBe('');
+  await page.locator('#org-group-evidence-clear-pending').dispatchEvent('click');
+  await page.locator('#org-group-evidence-supersede').dispatchEvent('click');
+  await page.locator('#org-group-reload').dispatchEvent('click');
+  await page.locator('#org-evidence-locator').evaluate((node) => {
+    const input = node as HTMLInputElement;
+    input.value = 'Fresh locator typed during delayed group save.';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.locator('#org-group-summary').evaluate((node) => {
+    const input = node as HTMLTextAreaElement;
+    input.value = 'Fresh summary typed during delayed group save.';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(page.locator('#org-group-pending-evidence-id')).toHaveValue(pending);
+  expect(await pendingEvidenceStorage(page)).toEqual(stored);
+}
+
+async function attemptLockedSettingsSaveConflicts(page: Page) {
+  const pending = await page.locator('#org-settings-pending-evidence-id').inputValue();
+  const stored = await pendingEvidenceStorage(page);
+  expect(pending).not.toBe('');
+  await page.locator('#org-settings-evidence-clear-pending').dispatchEvent('click');
+  await page.locator('#org-settings-evidence-supersede').dispatchEvent('click');
+  await page.locator('#org-settings-reload').dispatchEvent('click');
+  await page.locator('#org-settings-evidence-locator').evaluate((node) => {
+    const input = node as HTMLInputElement;
+    input.value = 'Fresh locator typed during delayed Trustee save.';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.locator('#org-settings-review-by').evaluate((node) => {
+    const input = node as HTMLInputElement;
+    input.value = '2026-12-19';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(page.locator('#org-settings-pending-evidence-id')).toHaveValue(pending);
+  expect(await pendingEvidenceStorage(page)).toEqual(stored);
+}
+
 async function releaseReadAndWaitForCallback(page: Page) {
   await releaseEvidenceDelay(page, 'reads');
   await page.waitForFunction(() => window.__1907OrganizationEvidenceDelay?.readWaiting !== true, null, {
@@ -2075,6 +2146,241 @@ test.describe('organization administration (B5a)', () => {
     await expect(page.locator('#org-settings-pending-evidence-id')).toHaveValue('');
     await expect(page.locator('#org-settings-evidence-recovery')).toBeHidden();
     expect(await pendingEvidenceStorage(page)).toEqual([]);
+  });
+
+  test('delayed group target write locks conflicting controls through save completion', async ({ page }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    page.on('dialog', (dialog) => {
+      void dialog.accept();
+    });
+    await signInWithRole(page, `org-admin-target-lock-${stamp}@example.com`, 'Org Target Lock', 'administrator');
+    await page.goto('/admin/organization/group/?id=local-technology');
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    const beforeEvidence = await countEvidenceForTarget('local-technology');
+    const beforeAudits = await countAuditsForTarget('local-technology');
+    await page.fill('#org-group-summary', 'Delayed target write with evidence.');
+    await page.selectOption('#org-evidence-kind', 'lodge-minutes-reference');
+    await page.fill('#org-evidence-observed', '2026-12-18');
+    await page.fill('#org-evidence-locator', 'Target-write lock locator.');
+
+    await armTargetWriteDelay(page);
+    await page.locator('#org-group-save').click();
+    await waitForTargetWriteDelayArmed(page);
+    await expect.poll(async () => countEvidenceForTarget('local-technology'), { timeout: 15_000 }).toBe(beforeEvidence + 1);
+    await expect(page.locator('#organization-group-form')).toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('#organization-admin-status')).toContainText(/Saving/i);
+    await expect(page.locator('#org-group-save')).toBeDisabled();
+    await expect(page.locator('#org-group-reload')).toBeDisabled();
+    await expect(page.locator('#org-evidence-locator')).toBeDisabled();
+    await expect(page.locator('#org-group-evidence-clear-pending')).toBeDisabled();
+    await expect(page.locator('#org-group-evidence-supersede')).toBeDisabled();
+    await page.locator('#organization-group-form').evaluate((form) => (form as HTMLFormElement).requestSubmit());
+    await page.keyboard.press('Enter');
+    await attemptLockedGroupSaveConflicts(page);
+    expect(await countEvidenceForTarget('local-technology')).toBe(beforeEvidence + 1);
+    const pendingId = await page.locator('#org-group-pending-evidence-id').inputValue();
+
+    await releaseTargetWriteDelay(page);
+    await waitForTargetWriteDelaySettled(page);
+    await expect(page.locator('#organization-admin-status')).toContainText(/saved|Editing/i, { timeout: 20_000 });
+    await expect(page.locator('#organization-group-form')).toHaveAttribute('aria-busy', 'false');
+    await expect(page.locator('#org-group-save')).toBeEnabled();
+    await expect(page.locator('#org-group-reload')).toBeEnabled();
+    await expect(page.locator('#org-evidence-locator')).toBeEnabled();
+    await expect(page.locator('#org-group-pending-evidence-id')).toHaveValue('');
+    expect(await pendingEvidenceStorage(page)).toEqual([]);
+    expect(await countEvidenceForTarget('local-technology')).toBe(beforeEvidence + 1);
+    expect(await countAuditsForTarget('local-technology')).toBe(beforeAudits + 1);
+    expect((await listAuditDocuments()).filter((row) => row.targetId === pendingId)).toHaveLength(1);
+    expect((await getDocument('organizationGroups/local-technology'))?.localSummary).toBe(
+      'Delayed target write with evidence.',
+    );
+    expect((await getDocument(`organizationEvidence/${pendingId}`))?.locator).toBe('Target-write lock locator.');
+  });
+
+  test('delayed group target write releases the lock after stale failure and sign-out', async ({ page }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    page.on('dialog', (dialog) => {
+      void dialog.accept();
+    });
+    await signInWithRole(page, `org-admin-target-stale-${stamp}@example.com`, 'Org Target Stale', 'administrator');
+    await page.goto('/admin/organization/group/?id=local-technology');
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    const beforeEvidence = await countEvidenceForTarget('local-technology');
+    await page.fill('#org-group-summary', 'Delayed target write then stale.');
+    await page.selectOption('#org-evidence-kind', 'lodge-minutes-reference');
+    await page.fill('#org-evidence-observed', '2026-12-18');
+    await page.fill('#org-evidence-locator', 'Stale target-write locator.');
+
+    await armTargetWriteDelay(page);
+    await page.locator('#org-group-save').click();
+    await waitForTargetWriteDelayArmed(page);
+    await patchDocument('organizationGroups/local-technology', {
+      ...groupFields({
+        groupId: 'local-technology',
+        classification: 'local-committee',
+        name: 'Technology',
+        recognition: 'proposed',
+        operatingStatus: 'inactive',
+        localSummary: 'Concurrent writer changed this group.',
+      }),
+      version: 2,
+    });
+    await releaseTargetWriteDelay(page);
+    await waitForTargetWriteDelaySettled(page);
+    await expect(page.locator('#organization-admin-status')).toContainText(/changed since you opened|stale|Reload/i, {
+      timeout: 20_000,
+    });
+    await expect(page.locator('#organization-group-form')).toHaveAttribute('aria-busy', 'false');
+    await expect(page.locator('#org-group-evidence-recovery')).toBeVisible();
+    await expect(page.locator('#org-group-evidence-clear-pending')).toBeEnabled();
+    await expect(page.locator('#org-group-reload')).toBeEnabled();
+    expect(await countEvidenceForTarget('local-technology')).toBe(beforeEvidence + 1);
+
+    await armTargetWriteDelay(page);
+    await page.locator('#org-group-reload').click();
+    await expect(page.locator('#org-group-pending-evidence-id')).not.toHaveValue('', { timeout: 15_000 });
+    await page.locator('#org-group-evidence-retry').click();
+    await waitForTargetWriteDelayArmed(page);
+    await signOut(page);
+    await expectPrivateGroupCleared(page);
+    await releaseTargetWriteDelay(page);
+    await waitForTargetWriteDelaySettled(page);
+    await expectPrivateGroupCleared(page);
+    await expect(page.locator('#organization-group-form')).toBeHidden();
+  });
+
+  test('delayed Trustee target write locks conflicting controls through save completion', async ({ page }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    page.on('dialog', (dialog) => {
+      void dialog.accept();
+    });
+    await patchDocument('organizationSettings/lodge', {
+      trusteeModel: 'unknown',
+      verificationStatus: 'unverified',
+      verifiedDate: null,
+      verifiedVersion: null,
+      evidenceId: null,
+      reviewBy: null,
+      activeDependentAssignments: 0,
+      lastDependentAssignmentId: null,
+      lastDependentAction: null,
+      version: 1,
+      lastAuditId: 'oa_lodge',
+      createdAt: { timestampValue: new Date().toISOString() },
+      updatedAt: { timestampValue: new Date().toISOString() },
+    });
+    await signInWithRole(page, `org-admin-settings-target-lock-${stamp}@example.com`, 'Org Settings Target', 'administrator');
+    await page.goto('/admin/organization/settings/');
+    await expect(page.locator('#organization-settings-form')).toBeVisible({ timeout: 15_000 });
+    const beforeEvidence = await countEvidenceForTarget('lodge');
+    await page.selectOption('#org-settings-evidence-kind', 'lodge-minutes-reference');
+    await page.fill('#org-settings-evidence-observed', '2026-12-18');
+    await page.fill('#org-settings-evidence-locator', 'Trustee target-write lock locator.');
+    await page.locator('#org-settings-review-by').fill('2026-12-18');
+
+    await armTargetWriteDelay(page);
+    await page.locator('#org-settings-save').click();
+    await waitForTargetWriteDelayArmed(page);
+    await expect.poll(async () => countEvidenceForTarget('lodge'), { timeout: 15_000 }).toBe(beforeEvidence + 1);
+    await expect(page.locator('#organization-settings-form')).toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('#organization-admin-status')).toContainText(/Saving/i);
+    await expect(page.locator('#org-settings-save')).toBeDisabled();
+    await expect(page.locator('#org-settings-reload')).toBeDisabled();
+    await expect(page.locator('#org-settings-evidence-locator')).toBeDisabled();
+    await expect(page.locator('#org-settings-evidence-clear-pending')).toBeDisabled();
+    await expect(page.locator('#org-settings-evidence-supersede')).toBeDisabled();
+    await page.locator('#organization-settings-form').evaluate((form) => (form as HTMLFormElement).requestSubmit());
+    await page.keyboard.press('Enter');
+    await attemptLockedSettingsSaveConflicts(page);
+    expect(await countEvidenceForTarget('lodge')).toBe(beforeEvidence + 1);
+    const pendingId = await page.locator('#org-settings-pending-evidence-id').inputValue();
+
+    await releaseTargetWriteDelay(page);
+    await waitForTargetWriteDelaySettled(page);
+    await expect(page.locator('#organization-admin-status')).toContainText(/saved|Trustee model/i, { timeout: 20_000 });
+    await expect(page.locator('#organization-settings-form')).toHaveAttribute('aria-busy', 'false');
+    await expect(page.locator('#org-settings-save')).toBeEnabled();
+    await expect(page.locator('#org-settings-reload')).toBeEnabled();
+    await expect(page.locator('#org-settings-pending-evidence-id')).toHaveValue('');
+    expect(await pendingEvidenceStorage(page)).toEqual([]);
+    expect(await countEvidenceForTarget('lodge')).toBe(beforeEvidence + 1);
+    expect((await listAuditDocuments()).filter((row) => row.targetId === pendingId)).toHaveLength(1);
+    expect((await getDocument('organizationSettings/lodge'))?.reviewBy).toBe('2026-12-18');
+    expect((await getDocument(`organizationEvidence/${pendingId}`))?.locator).toBe('Trustee target-write lock locator.');
+  });
+
+  test('delayed Trustee target write releases the lock after stale failure and sign-out', async ({ page }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    page.on('dialog', (dialog) => {
+      void dialog.accept();
+    });
+    await patchDocument('organizationSettings/lodge', {
+      trusteeModel: 'unknown',
+      verificationStatus: 'unverified',
+      verifiedDate: null,
+      verifiedVersion: null,
+      evidenceId: null,
+      reviewBy: null,
+      activeDependentAssignments: 0,
+      lastDependentAssignmentId: null,
+      lastDependentAction: null,
+      version: 1,
+      lastAuditId: 'oa_lodge',
+      createdAt: { timestampValue: new Date().toISOString() },
+      updatedAt: { timestampValue: new Date().toISOString() },
+    });
+    await signInWithRole(page, `org-admin-settings-target-stale-${stamp}@example.com`, 'Org Settings Stale', 'administrator');
+    await page.goto('/admin/organization/settings/');
+    await expect(page.locator('#organization-settings-form')).toBeVisible({ timeout: 15_000 });
+    const beforeEvidence = await countEvidenceForTarget('lodge');
+    await page.selectOption('#org-settings-evidence-kind', 'lodge-minutes-reference');
+    await page.fill('#org-settings-evidence-observed', '2026-12-18');
+    await page.fill('#org-settings-evidence-locator', 'Trustee stale target-write locator.');
+
+    await armTargetWriteDelay(page);
+    await page.locator('#org-settings-save').click();
+    await waitForTargetWriteDelayArmed(page);
+    await patchDocument('organizationSettings/lodge', {
+      trusteeModel: 'unknown',
+      verificationStatus: 'unverified',
+      verifiedDate: null,
+      verifiedVersion: null,
+      evidenceId: null,
+      reviewBy: null,
+      activeDependentAssignments: 0,
+      lastDependentAssignmentId: null,
+      lastDependentAction: null,
+      version: 2,
+      lastAuditId: 'oa_lodge',
+      createdAt: { timestampValue: new Date().toISOString() },
+      updatedAt: { timestampValue: new Date().toISOString() },
+    });
+    await releaseTargetWriteDelay(page);
+    await waitForTargetWriteDelaySettled(page);
+    await expect(page.locator('#organization-admin-status')).toContainText(/changed since you opened|stale|Reload/i, {
+      timeout: 20_000,
+    });
+    await expect(page.locator('#organization-settings-form')).toHaveAttribute('aria-busy', 'false');
+    await expect(page.locator('#org-settings-evidence-recovery')).toBeVisible();
+    await expect(page.locator('#org-settings-evidence-clear-pending')).toBeEnabled();
+    expect(await countEvidenceForTarget('lodge')).toBe(beforeEvidence + 1);
+
+    await armTargetWriteDelay(page);
+    await page.locator('#org-settings-reload').click();
+    await expect(page.locator('#org-settings-pending-evidence-id')).not.toHaveValue('', { timeout: 15_000 });
+    await page.locator('#org-settings-evidence-retry').click();
+    await waitForTargetWriteDelayArmed(page);
+    await signOut(page);
+    await expectPrivateSettingsCleared(page);
+    await releaseTargetWriteDelay(page);
+    await waitForTargetWriteDelaySettled(page);
+    await expectPrivateSettingsCleared(page);
+    await expect(page.locator('#organization-settings-form')).toBeHidden();
   });
 
   test('mixed grants keep the config-readable group when evidence-only sorts first', async ({ page }) => {

@@ -38,6 +38,7 @@ import {
   readCreatePendingRef,
   readGroupPendingRef,
   waitForOrganizationEvidenceDelay,
+  waitForOrganizationTargetWriteDelay,
   writeGroupPendingRef,
   type OpaquePendingEvidenceRef,
 } from './admin-organization-evidence-recovery';
@@ -228,6 +229,45 @@ function groupSaveAttemptStillCurrent(pendingEvidenceId: string | null, groupId:
   return currentPending === pendingEvidenceId || Boolean(stored);
 }
 
+function groupSaveStillOwnsCompletion(
+  access: OrganizationAccessSnapshot,
+  generation: number,
+  opGeneration: number,
+  groupId: string,
+  pendingEvidenceId: string | null,
+  creating: boolean,
+): boolean {
+  return (
+    groupAccessStillCurrent(access, generation) &&
+    evidenceOpGeneration === opGeneration &&
+    (currentGroupTargetId() === groupId || creating) &&
+    groupSaveAttemptStillCurrent(pendingEvidenceId, groupId, creating)
+  );
+}
+
+function saveOperationBusy(): boolean {
+  return opLock.isBusy;
+}
+
+function disableGroupFormControls(): void {
+  el<HTMLFormElement>('organization-group-form')
+    .querySelectorAll('input, select, textarea, button')
+    .forEach((node) => setFieldEnabled(node, false));
+}
+
+function applySaveLockChrome(busy: boolean): void {
+  const form = el<HTMLFormElement>('organization-group-form');
+  form.setAttribute('aria-busy', busy ? 'true' : 'false');
+  if (busy) {
+    disableGroupFormControls();
+    setOrganizationStatus(el('organization-admin-status'), 'Saving group configuration…');
+    return;
+  }
+  if (!runtime || form.hidden) return;
+  const groupId = currentGroupTargetId() || null;
+  applyCapabilityChrome(runtime, groupId);
+}
+
 async function restorePendingAttempt(
   state: OrganizationRuntimeState,
   groupId: string,
@@ -398,6 +438,7 @@ function applyCapabilityChrome(state: OrganizationRuntimeState, groupId: string 
   if (!canPublish) setFieldEnabled(el('org-group-publication'), false);
   if (!canConfigure) setFieldEnabled(el('org-group-save'), false);
   if (blocked) setFieldEnabled(el('org-group-save'), false);
+  if (opLock.isBusy) disableGroupFormControls();
 }
 
 function fillForm(record: GroupDoc | null, standingId: string | null, creatingLocal: boolean): void {
@@ -677,6 +718,7 @@ async function saveGroup(): Promise<void> {
   if (!runtime) return;
   const access = snapshotAccess(runtime);
   const generation = pageGeneration;
+  const opGeneration = evidenceOpGeneration;
   const expectedLoaded = loaded;
   const expectedUid = access.uid;
   if (staleEditor.needsReconcile) {
@@ -917,6 +959,26 @@ async function saveGroup(): Promise<void> {
     }
   }
 
+  await waitForOrganizationTargetWriteDelay();
+  if (
+    !groupSaveStillOwnsCompletion(
+      access,
+      generation,
+      opGeneration,
+      built.groupId,
+      pendingEvidenceId,
+      creatingLocal,
+    )
+  ) {
+    if (groupAccessStillCurrent(access, generation)) {
+      notify(
+        'The group save finished after this draft changed. Reload to reconcile the saved version with the current form.',
+        'error',
+      );
+    }
+    return;
+  }
+
   try {
     if (expectedLoaded) {
       await updateGroup(
@@ -933,6 +995,22 @@ async function saveGroup(): Promise<void> {
     }
   } catch (error) {
     if (!groupAccessStillCurrent(access, generation)) return;
+    if (
+      !groupSaveStillOwnsCompletion(
+        access,
+        generation,
+        opGeneration,
+        built.groupId,
+        pendingEvidenceId,
+        creatingLocal,
+      )
+    ) {
+      notify(
+        'The group save did not finish on the current draft. Reload to reconcile the saved version if needed.',
+        'error',
+      );
+      return;
+    }
     if (isStaleOrganizationRecordError(error)) {
       staleEditor.markStale();
       notify(STALE_MESSAGE, 'error');
@@ -948,6 +1026,22 @@ async function saveGroup(): Promise<void> {
     // Do not clear a newer authorized page owned by a later generation.
     return;
   }
+  if (
+    !groupSaveStillOwnsCompletion(
+      access,
+      generation,
+      opGeneration,
+      built.groupId,
+      pendingEvidenceId,
+      creatingLocal,
+    )
+  ) {
+    notify(
+      'The group was saved, but this form now has a newer draft. Reload to reconcile the saved version.',
+      'error',
+    );
+    return;
+  }
 
   el<HTMLInputElement>('org-group-pending-evidence-id').value = '';
   clearGroupPendingRef(expectedUid, built.groupId);
@@ -959,6 +1053,7 @@ async function saveGroup(): Promise<void> {
   if (!params().get('id')) {
     window.history.replaceState({}, '', `/admin/organization/group/?id=${encodeURIComponent(built.groupId)}`);
   }
+  if (!runtime || !groupAccessStillCurrent(access, generation)) return;
   await loadGroup(runtime, access);
 }
 
@@ -980,15 +1075,19 @@ export function initOrganizationGroupDetailPage(): void {
   formUi.guardUnload(true);
 
   const saveAction = createAsyncAction(el<HTMLButtonElement>('org-group-save'), { busy: 'Saving…' }, opLock);
+  opLock.subscribe((busy) => applySaveLockChrome(busy));
   el<HTMLFormElement>('organization-group-form').addEventListener('submit', (event) => {
     event.preventDefault();
-    invalidateEvidenceOperations();
+    if (saveOperationBusy()) return;
     void saveAction.run(async () => {
+      invalidateEvidenceOperations();
       const accessAtStart = runtime ? snapshotAccess(runtime) : null;
+      const generationAtStart = pageGeneration;
       try {
         await saveGroup();
       } catch (error) {
         if (accessAtStart && !accessSnapshotMatches(accessAtStart)) return;
+        if (generationAtStart !== pageGeneration) return;
         formUi?.showFailure(error);
         notify(humanizeError(error), 'error');
         setOrganizationStatus(el('organization-admin-status'), humanizeError(error), 'error');
@@ -998,11 +1097,12 @@ export function initOrganizationGroupDetailPage(): void {
   });
 
   el('org-group-evidence-retry').addEventListener('click', () => {
+    if (saveOperationBusy()) return;
     el<HTMLFormElement>('organization-group-form').requestSubmit();
   });
   el('org-group-evidence-supersede').addEventListener('click', () => {
     void (async () => {
-      if (!runtime) return;
+      if (saveOperationBusy() || !runtime) return;
       const groupId = el<HTMLInputElement>('org-group-id').value || el<HTMLInputElement>('org-group-id-input').value;
       const previousPending =
         el<HTMLInputElement>('org-group-pending-evidence-id').value || loaded?.evidenceId || null;
@@ -1061,6 +1161,7 @@ export function initOrganizationGroupDetailPage(): void {
     })();
   });
   el('org-group-evidence-clear-pending').addEventListener('click', () => {
+    if (saveOperationBusy()) return;
     invalidateEvidenceOperations();
     const groupId = el<HTMLInputElement>('org-group-id').value || el<HTMLInputElement>('org-group-id-input').value;
     clearEvidenceDraftFields();
@@ -1074,9 +1175,11 @@ export function initOrganizationGroupDetailPage(): void {
   });
 
   el('org-group-id-input').addEventListener('input', () => {
+    if (saveOperationBusy()) return;
     if (mode === 'local-create') invalidateEvidenceOperations();
   });
   el('org-group-reload').addEventListener('click', () => {
+    if (saveOperationBusy()) return;
     if (formUi?.isDirty() && !window.confirm('Reload and discard unsaved edits?')) return;
     invalidateEvidenceOperations();
     if (!runtime) return;
@@ -1115,7 +1218,12 @@ export function initOrganizationGroupDetailPage(): void {
       banner.hidden = false;
       banner.textContent = controlBannerText(state);
       el<HTMLFormElement>('organization-group-form').hidden = false;
-      setOrganizationStatus(el('organization-admin-status'), 'Access revalidated. Unsaved edits were kept.');
+      applyCapabilityChrome(state, currentGroupTargetId() || null);
+      if (opLock.isBusy) {
+        applySaveLockChrome(true);
+      } else {
+        setOrganizationStatus(el('organization-admin-status'), 'Access revalidated. Unsaved edits were kept.');
+      }
       return;
     }
     if (meta?.sameAccess && !formUi?.isDirty() && loaded) {
@@ -1123,8 +1231,13 @@ export function initOrganizationGroupDetailPage(): void {
       banner.hidden = false;
       banner.textContent = controlBannerText(state);
       el<HTMLFormElement>('organization-group-form').hidden = false;
-      // Restore a readable status after the pending “Checking…” flash on same-access polls.
-      setOrganizationStatus(el('organization-admin-status'), `Editing ${loaded.name ?? loaded.groupId}.`);
+      applyCapabilityChrome(state, loaded.groupId);
+      if (opLock.isBusy) {
+        applySaveLockChrome(true);
+      } else {
+        // Restore a readable status after the pending “Checking…” flash on same-access polls.
+        setOrganizationStatus(el('organization-admin-status'), `Editing ${loaded.name ?? loaded.groupId}.`);
+      }
       return;
     }
 

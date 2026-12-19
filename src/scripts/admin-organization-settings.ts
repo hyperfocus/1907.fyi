@@ -27,6 +27,7 @@ import {
   installOrganizationEvidenceDelayHook,
   readSettingsPendingRef,
   waitForOrganizationEvidenceDelay,
+  waitForOrganizationTargetWriteDelay,
   writeSettingsPendingRef,
   type OpaquePendingEvidenceRef,
 } from './admin-organization-evidence-recovery';
@@ -176,6 +177,50 @@ function settingsSaveAttemptStillCurrent(pendingEvidenceId: string | null): bool
   return currentPending === pendingEvidenceId || Boolean(stored);
 }
 
+function settingsSaveStillOwnsCompletion(
+  access: OrganizationAccessSnapshot,
+  generation: number,
+  opGeneration: number,
+  pendingEvidenceId: string | null,
+): boolean {
+  return (
+    settingsAccessStillCurrent(access, generation) &&
+    evidenceOpGeneration === opGeneration &&
+    settingsSaveAttemptStillCurrent(pendingEvidenceId)
+  );
+}
+
+function saveOperationBusy(): boolean {
+  return opLock.isBusy;
+}
+
+function disableSettingsFormControls(): void {
+  el<HTMLFormElement>('organization-settings-form')
+    .querySelectorAll('input, select, textarea, button')
+    .forEach((node) => {
+      if (
+        node instanceof HTMLInputElement ||
+        node instanceof HTMLSelectElement ||
+        node instanceof HTMLTextAreaElement ||
+        node instanceof HTMLButtonElement
+      ) {
+        node.disabled = true;
+      }
+    });
+}
+
+function applySaveLockChrome(busy: boolean): void {
+  const form = el<HTMLFormElement>('organization-settings-form');
+  form.setAttribute('aria-busy', busy ? 'true' : 'false');
+  if (busy) {
+    disableSettingsFormControls();
+    setOrganizationStatus(el('organization-admin-status'), 'Saving Trustee settings…');
+    return;
+  }
+  if (!runtime || form.hidden) return;
+  setWritable(!writeBlockedReason(runtime));
+}
+
 async function restorePendingAttempt(
   state: OrganizationRuntimeState,
   options: { access?: OrganizationAccessSnapshot; generation?: number; opGeneration?: number } = {},
@@ -311,10 +356,10 @@ function setWritable(enabled: boolean): void {
         return;
       }
       if (node.id === 'org-settings-reload') {
-        node.disabled = false;
+        node.disabled = opLock.isBusy;
         return;
       }
-      node.disabled = !enabled;
+      node.disabled = !enabled || opLock.isBusy;
     });
 }
 
@@ -380,6 +425,7 @@ async function saveSettings(): Promise<void> {
   if (!runtime || runtime.role !== 'administrator') return;
   const access = snapshotAccess(runtime);
   const generation = pageGeneration;
+  const opGeneration = evidenceOpGeneration;
   const expectedLoaded = loaded;
   const expectedUid = access.uid;
   if (staleEditor.needsReconcile) {
@@ -594,6 +640,17 @@ async function saveSettings(): Promise<void> {
     }
   }
 
+  await waitForOrganizationTargetWriteDelay();
+  if (!settingsSaveStillOwnsCompletion(access, generation, opGeneration, pendingEvidenceId)) {
+    if (settingsAccessStillCurrent(access, generation)) {
+      notify(
+        'The Trustee save finished after this draft changed. Reload to reconcile the saved version with the current form.',
+        'error',
+      );
+    }
+    return;
+  }
+
   try {
     await setTrusteeConfiguration(
       db,
@@ -605,6 +662,13 @@ async function saveSettings(): Promise<void> {
     );
   } catch (error) {
     if (!settingsAccessStillCurrent(access, generation)) return;
+    if (!settingsSaveStillOwnsCompletion(access, generation, opGeneration, pendingEvidenceId)) {
+      notify(
+        'The Trustee save did not finish on the current draft. Reload to reconcile the saved version if needed.',
+        'error',
+      );
+      return;
+    }
     if (isStaleOrganizationRecordError(error)) {
       staleEditor.markStale();
       notify(STALE_MESSAGE, 'error');
@@ -619,6 +683,13 @@ async function saveSettings(): Promise<void> {
   if (!settingsAccessStillCurrent(access, generation)) {
     return;
   }
+  if (!settingsSaveStillOwnsCompletion(access, generation, opGeneration, pendingEvidenceId)) {
+    notify(
+      'Trustee settings were saved, but this form now has a newer draft. Reload to reconcile the saved version.',
+      'error',
+    );
+    return;
+  }
 
   el<HTMLInputElement>('org-settings-pending-evidence-id').value = '';
   clearSettingsPendingRef(expectedUid);
@@ -626,6 +697,7 @@ async function saveSettings(): Promise<void> {
   el<HTMLInputElement>('org-settings-reverify').checked = false;
   notify('Trustee settings saved.', 'success');
   setOrganizationStatus(el('organization-admin-status'), 'Trustee settings saved.');
+  if (!runtime || !settingsAccessStillCurrent(access, generation)) return;
   await loadSettings(runtime, access);
 }
 
@@ -642,15 +714,19 @@ export function initOrganizationSettingsPage(): void {
   formUi.guardUnload(true);
 
   const saveAction = createAsyncAction(el<HTMLButtonElement>('org-settings-save'), { busy: 'Saving…' }, opLock);
+  opLock.subscribe((busy) => applySaveLockChrome(busy));
   el<HTMLFormElement>('organization-settings-form').addEventListener('submit', (event) => {
     event.preventDefault();
-    invalidateEvidenceOperations();
+    if (saveOperationBusy()) return;
     void saveAction.run(async () => {
+      invalidateEvidenceOperations();
       const accessAtStart = runtime ? snapshotAccess(runtime) : null;
+      const generationAtStart = pageGeneration;
       try {
         await saveSettings();
       } catch (error) {
         if (accessAtStart && !accessSnapshotMatches(accessAtStart)) return;
+        if (generationAtStart !== pageGeneration) return;
         formUi?.showFailure(error);
         notify(humanizeError(error), 'error');
         setOrganizationStatus(el('organization-admin-status'), humanizeError(error), 'error');
@@ -660,10 +736,12 @@ export function initOrganizationSettingsPage(): void {
   });
 
   el('org-settings-evidence-retry').addEventListener('click', () => {
+    if (saveOperationBusy()) return;
     el<HTMLFormElement>('organization-settings-form').requestSubmit();
   });
   el('org-settings-evidence-supersede').addEventListener('click', () => {
     void (async () => {
+      if (saveOperationBusy()) return;
       if (!runtime || !canReadSettingsEvidence(runtime)) {
         notify('Current access cannot read Trustee evidence, so a superseding locator cannot start.', 'error');
         return;
@@ -716,6 +794,7 @@ export function initOrganizationSettingsPage(): void {
     })();
   });
   el('org-settings-evidence-clear-pending').addEventListener('click', () => {
+    if (saveOperationBusy()) return;
     invalidateEvidenceOperations();
     clearEvidenceDraftFields();
     el<HTMLInputElement>('org-settings-evidence-id').value = loaded?.evidenceId ?? '';
@@ -728,6 +807,7 @@ export function initOrganizationSettingsPage(): void {
   });
 
   el('org-settings-reload').addEventListener('click', () => {
+    if (saveOperationBusy()) return;
     if (formUi?.isDirty() && !window.confirm('Reload and discard unsaved edits?')) return;
     invalidateEvidenceOperations();
     if (!runtime) return;
@@ -765,7 +845,12 @@ export function initOrganizationSettingsPage(): void {
       banner.hidden = false;
       banner.textContent = controlBannerText(state);
       el<HTMLFormElement>('organization-settings-form').hidden = false;
-      setOrganizationStatus(el('organization-admin-status'), 'Access revalidated. Unsaved edits were kept.');
+      setWritable(!writeBlockedReason(state));
+      if (opLock.isBusy) {
+        applySaveLockChrome(true);
+      } else {
+        setOrganizationStatus(el('organization-admin-status'), 'Access revalidated. Unsaved edits were kept.');
+      }
       return;
     }
     if (meta?.sameAccess && !formUi?.isDirty() && loaded) {
@@ -773,11 +858,16 @@ export function initOrganizationSettingsPage(): void {
       banner.hidden = false;
       banner.textContent = controlBannerText(state);
       el<HTMLFormElement>('organization-settings-form').hidden = false;
-      // Restore a readable status after the pending “Checking…” flash on same-access polls.
-      setOrganizationStatus(
-        el('organization-admin-status'),
-        `Trustee model: ${loaded.trusteeModel}.`,
-      );
+      setWritable(!writeBlockedReason(state));
+      if (opLock.isBusy) {
+        applySaveLockChrome(true);
+      } else {
+        // Restore a readable status after the pending “Checking…” flash on same-access polls.
+        setOrganizationStatus(
+          el('organization-admin-status'),
+          `Trustee model: ${loaded.trusteeModel}.`,
+        );
+      }
       return;
     }
 

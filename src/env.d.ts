@@ -22,10 +22,13 @@ interface Window {
   __1907OrganizationEvidenceDelay?: {
     holdReads: boolean;
     holdWrites: boolean;
+    holdTargetWrites: boolean;
     readWaiting: boolean;
     writeWaiting: boolean;
+    targetWriteWaiting: boolean;
     releaseReads: () => void;
     releaseWrites: () => void;
+    releaseTargetWrites: () => void;
   };
   __1907AuthSession?: {
     configured: boolean;

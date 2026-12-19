@@ -168,6 +168,7 @@ type EvidenceDelayGate = NonNullable<Window['__1907OrganizationEvidenceDelay']>;
 
 let readWaiters: Array<() => void> = [];
 let writeWaiters: Array<() => void> = [];
+let targetWriteWaiters: Array<() => void> = [];
 
 /** Emulator-only delay gate so browser tests can settle evidence reads/writes after access loss. */
 export function installOrganizationEvidenceDelayHook(): void {
@@ -175,8 +176,10 @@ export function installOrganizationEvidenceDelayHook(): void {
     const gate: EvidenceDelayGate = {
       holdReads: false,
       holdWrites: false,
+      holdTargetWrites: false,
       readWaiting: false,
       writeWaiting: false,
+      targetWriteWaiting: false,
       releaseReads() {
         gate.holdReads = false;
         gate.readWaiting = false;
@@ -189,6 +192,13 @@ export function installOrganizationEvidenceDelayHook(): void {
         gate.writeWaiting = false;
         const waiters = writeWaiters;
         writeWaiters = [];
+        for (const resolve of waiters) resolve();
+      },
+      releaseTargetWrites() {
+        gate.holdTargetWrites = false;
+        gate.targetWriteWaiting = false;
+        const waiters = targetWriteWaiters;
+        targetWriteWaiters = [];
         for (const resolve of waiters) resolve();
       },
     };
@@ -209,5 +219,15 @@ export async function waitForOrganizationEvidenceDelay(kind: 'read' | 'write'): 
       gate.writeWaiting = true;
       await new Promise<void>((resolve) => writeWaiters.push(resolve));
     }
+  }
+}
+
+/** Emulator-only hold of the final group or Trustee write after evidence has already succeeded. */
+export async function waitForOrganizationTargetWriteDelay(): Promise<void> {
+  if (FIREBASE_USE_EMULATORS) {
+    const gate = typeof window === 'undefined' ? undefined : window.__1907OrganizationEvidenceDelay;
+    if (!gate?.holdTargetWrites) return;
+    gate.targetWriteWaiting = true;
+    await new Promise<void>((resolve) => targetWriteWaiters.push(resolve));
   }
 }
