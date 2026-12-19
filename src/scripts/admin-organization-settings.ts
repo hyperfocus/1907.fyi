@@ -85,6 +85,66 @@ function hidePrivateSettingsForm(): void {
   el<HTMLElement>('organization-control-banner').hidden = true;
 }
 
+type PendingEvidenceAttempt = {
+  pendingId: string;
+  kind: string;
+  locator: string;
+  observedDate: string;
+  reviewBy: string;
+  supersedesEvidenceId: string | null;
+};
+
+function pendingStorageKey(uid: string): string {
+  return `1907.org.pendingEvidence.settings.${uid}`;
+}
+
+function readPendingAttempt(uid: string): PendingEvidenceAttempt | null {
+  try {
+    const raw = sessionStorage.getItem(pendingStorageKey(uid));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PendingEvidenceAttempt;
+    return parsed?.pendingId ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writePendingAttempt(uid: string, attempt: PendingEvidenceAttempt | null): void {
+  const key = pendingStorageKey(uid);
+  if (!attempt) {
+    sessionStorage.removeItem(key);
+    return;
+  }
+  sessionStorage.setItem(key, JSON.stringify(attempt));
+}
+
+function syncEvidenceRecoveryUi(): void {
+  const pendingId = el<HTMLInputElement>('org-settings-pending-evidence-id').value;
+  const box = document.getElementById('org-settings-evidence-recovery');
+  const text = document.querySelector('[data-org-settings-evidence-recovery-text]');
+  if (!(box instanceof HTMLElement)) return;
+  box.hidden = !pendingId;
+  if (text) {
+    text.textContent = pendingId
+      ? `A reserved settings evidence attempt ${pendingId} is outstanding. Retry the identical locator, start a new superseding locator, or clear the pending attempt.`
+      : '';
+  }
+}
+
+function restorePendingAttempt(uid: string): void {
+  const stored = readPendingAttempt(uid);
+  if (!stored) {
+    syncEvidenceRecoveryUi();
+    return;
+  }
+  el<HTMLInputElement>('org-settings-pending-evidence-id').value = stored.pendingId;
+  if (stored.kind) el<HTMLSelectElement>('org-settings-evidence-kind').value = stored.kind;
+  if (stored.locator) el<HTMLInputElement>('org-settings-evidence-locator').value = stored.locator;
+  if (stored.observedDate) el<HTMLInputElement>('org-settings-evidence-observed').value = stored.observedDate;
+  if (stored.reviewBy) el<HTMLInputElement>('org-settings-review-by').value = stored.reviewBy;
+  syncEvidenceRecoveryUi();
+}
+
 function fillForm(record: SettingsDoc | null): void {
   loaded = record;
   el<HTMLInputElement>('org-settings-version').value = record ? String(record.version) : '';
@@ -168,6 +228,7 @@ async function loadSettings(state: OrganizationRuntimeState, access: Organizatio
 
   if (!state.persistenceAvailable) {
     fillForm(null);
+    restorePendingAttempt(state.uid);
     setWritable(false);
     form.hidden = false;
     setOrganizationStatus(
@@ -182,6 +243,7 @@ async function loadSettings(state: OrganizationRuntimeState, access: Organizatio
   const record = await getLodgeSettings(organizationClientDb());
   if (!accessSnapshotMatches(access)) return;
   fillForm(record);
+  restorePendingAttempt(state.uid);
   setWritable(!writeBlockedReason(state));
   form.hidden = false;
   setOrganizationStatus(
@@ -289,7 +351,8 @@ async function saveSettings(): Promise<void> {
         locator: evidenceFields.locator,
         observedDate: evidenceFields.observedDate,
         reviewBy,
-        supersedesEvidenceId: expectedLoaded?.evidenceId ?? null,
+        supersedesEvidenceId:
+          readPendingAttempt(expectedUid)?.supersedesEvidenceId ?? expectedLoaded?.evidenceId ?? null,
       }
     : null;
 
@@ -357,7 +420,16 @@ async function saveSettings(): Promise<void> {
 
   if (pendingEvidenceId) {
     el<HTMLInputElement>('org-settings-pending-evidence-id').value = pendingEvidenceId;
-    el<HTMLInputElement>('org-settings-evidence-id').value = pendingEvidenceId;
+    writePendingAttempt(expectedUid, {
+      pendingId: pendingEvidenceId,
+      kind: evidenceFields.kind,
+      locator: evidenceFields.locator,
+      observedDate: evidenceFields.observedDate,
+      reviewBy: reviewBy ?? '',
+      supersedesEvidenceId:
+        readPendingAttempt(expectedUid)?.supersedesEvidenceId ?? expectedLoaded?.evidenceId ?? null,
+    });
+    syncEvidenceRecoveryUi();
   }
 
   const db = organizationDb();
@@ -368,20 +440,20 @@ async function saveSettings(): Promise<void> {
       evidenceId = await recordEvidence(db, actor, evidencePayload, pendingEvidenceId);
       if (!accessSnapshotMatches(access) || loaded !== expectedLoaded) {
         notify(
-          'Evidence may have been recorded, but access changed before Trustee settings were saved. Keep the reserved evidence id and reload before retrying.',
+          'Evidence may have been recorded, but access changed before Trustee settings were saved. Use the evidence recovery actions after access is restored.',
           'error',
         );
         return;
       }
-      el<HTMLInputElement>('org-settings-evidence-id').value = evidenceId;
       payload.evidenceId = evidenceId;
     } catch (error) {
+      if (!accessSnapshotMatches(access)) return;
       if (error instanceof OrganizationValidationError) {
+        const message = `${humanizeError(error)} Use “Start a new superseding locator” for a changed payload, or “Retry identical evidence attempt” if the locator is unchanged.`;
         formUi?.showFailure(error);
-        notify(
-          `${humanizeError(error)} Clear the reserved evidence id or record a superseding locator with a new id.`,
-          'error',
-        );
+        notify(message, 'error');
+        setOrganizationStatus(el('organization-admin-status'), message, 'error');
+        syncEvidenceRecoveryUi();
         return;
       }
       throw error;
@@ -398,12 +470,15 @@ async function saveSettings(): Promise<void> {
       intent,
     );
   } catch (error) {
+    if (!accessSnapshotMatches(access)) return;
     if (isStaleOrganizationRecordError(error)) {
       staleEditor.markStale();
       notify(STALE_MESSAGE, 'error');
       setOrganizationStatus(el('organization-admin-status'), STALE_MESSAGE, 'error');
+      syncEvidenceRecoveryUi();
       return;
     }
+    syncEvidenceRecoveryUi();
     throw error;
   }
 
@@ -413,6 +488,8 @@ async function saveSettings(): Promise<void> {
   }
 
   el<HTMLInputElement>('org-settings-pending-evidence-id').value = '';
+  writePendingAttempt(expectedUid, null);
+  syncEvidenceRecoveryUi();
   el<HTMLInputElement>('org-settings-reverify').checked = false;
   notify('Trustee settings saved.', 'success');
   setOrganizationStatus(el('organization-admin-status'), 'Trustee settings saved.');
@@ -434,14 +511,47 @@ export function initOrganizationSettingsPage(): void {
   el<HTMLFormElement>('organization-settings-form').addEventListener('submit', (event) => {
     event.preventDefault();
     void saveAction.run(async () => {
+      const accessAtStart = runtime ? snapshotAccess(runtime) : null;
       try {
         await saveSettings();
       } catch (error) {
+        if (accessAtStart && !accessSnapshotMatches(accessAtStart)) return;
         formUi?.showFailure(error);
         notify(humanizeError(error), 'error');
         setOrganizationStatus(el('organization-admin-status'), humanizeError(error), 'error');
+        syncEvidenceRecoveryUi();
       }
     });
+  });
+
+  el('org-settings-evidence-retry').addEventListener('click', () => {
+    el<HTMLFormElement>('organization-settings-form').requestSubmit();
+  });
+  el('org-settings-evidence-supersede').addEventListener('click', () => {
+    const previousPending =
+      el<HTMLInputElement>('org-settings-pending-evidence-id').value || loaded?.evidenceId || null;
+    const pending = `ev_${crypto.randomUUID().replace(/-/g, '')}`;
+    el<HTMLInputElement>('org-settings-pending-evidence-id').value = pending;
+    el<HTMLSelectElement>('org-settings-evidence-kind').value = '';
+    el<HTMLInputElement>('org-settings-evidence-observed').value = '';
+    el<HTMLInputElement>('org-settings-evidence-locator').value = '';
+    if (runtime) {
+      writePendingAttempt(runtime.uid, {
+        pendingId: pending,
+        kind: '',
+        locator: '',
+        observedDate: '',
+        reviewBy: el<HTMLInputElement>('org-settings-review-by').value,
+        supersedesEvidenceId: previousPending,
+      });
+    }
+    syncEvidenceRecoveryUi();
+  });
+  el('org-settings-evidence-clear-pending').addEventListener('click', () => {
+    el<HTMLInputElement>('org-settings-pending-evidence-id').value = '';
+    el<HTMLInputElement>('org-settings-evidence-id').value = loaded?.evidenceId ?? '';
+    if (runtime) writePendingAttempt(runtime.uid, null);
+    syncEvidenceRecoveryUi();
   });
 
   el('org-settings-reload').addEventListener('click', () => {

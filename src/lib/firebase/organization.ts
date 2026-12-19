@@ -3,7 +3,9 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   limit,
   orderBy,
   query,
@@ -1108,9 +1110,12 @@ async function page<T>(
   constraints: QueryConstraint[],
   pageSize: number,
   cursor: QueryDocumentSnapshot<DocumentData> | null,
+  fromServer = false,
 ): Promise<OrganizationPage<T>> {
   const all = [...constraints, limit(pageSize), ...(cursor ? [startAfter(cursor)] : [])];
-  const snap = await getDocs(query(collection(db, collectionName), ...all));
+  const snap = fromServer
+    ? await getDocsFromServer(query(collection(db, collectionName), ...all))
+    : await getDocs(query(collection(db, collectionName), ...all));
   return {
     items: snap.docs.map((row) => ({ id: row.id, ...(row.data() as T) })),
     nextCursor: snap.docs.length === pageSize ? (snap.docs[snap.docs.length - 1] ?? null) : null,
@@ -1119,6 +1124,16 @@ async function page<T>(
 
 export async function getOrganizationRecord<T>(db: Firestore, collectionName: string, id: string): Promise<WithId<T> | null> {
   const snap = await getDoc(ref(db, collectionName, id));
+  return snap.exists() ? { id: snap.id, ...(snap.data() as T) } : null;
+}
+
+/** Server-only document read. Cached snapshots are not accepted as proof of current access. */
+export async function getOrganizationRecordFromServer<T>(
+  db: Firestore,
+  collectionName: string,
+  id: string,
+): Promise<WithId<T> | null> {
+  const snap = await getDocFromServer(ref(db, collectionName, id));
   return snap.exists() ? { id: snap.id, ...(snap.data() as T) } : null;
 }
 
@@ -1131,12 +1146,23 @@ export async function getOrganizationControl(db: Firestore): Promise<Organizatio
   return getOrganizationRecord<OrganizationControlRecord>(db, C.settings, ORGANIZATION_CONTROL_DOC);
 }
 
+export async function getOrganizationControlFromServer(db: Firestore): Promise<OrganizationControlRecord | null> {
+  return getOrganizationRecordFromServer<OrganizationControlRecord>(db, C.settings, ORGANIZATION_CONTROL_DOC);
+}
+
 export async function getLodgeSettings(db: Firestore): Promise<WithId<LodgeSettingsRecord> | null> {
   return getOrganizationRecord<LodgeSettingsRecord>(db, C.settings, ORGANIZATION_LODGE_DOC);
 }
 
 export async function getOrganizationGroup(db: Firestore, groupId: string): Promise<WithId<OrganizationGroupRecord> | null> {
   return getOrganizationRecord<OrganizationGroupRecord>(db, C.groups, groupId);
+}
+
+export async function getOrganizationGroupFromServer(
+  db: Firestore,
+  groupId: string,
+): Promise<WithId<OrganizationGroupRecord> | null> {
+  return getOrganizationRecordFromServer<OrganizationGroupRecord>(db, C.groups, groupId);
 }
 
 export interface ListOrganizationGroupsFilter {
@@ -1273,4 +1299,18 @@ export function listTargetAudits(
 
 export function listOwnGrants(db: Firestore, uid: string): Promise<OrganizationPage<OrganizationGrantRecord>> {
   return page(db, C.grants, [where('uid', '==', uid), where('status', '==', 'active')], ORGANIZATION_QUERY_LIMIT, null);
+}
+
+export function listOwnGrantsFromServer(
+  db: Firestore,
+  uid: string,
+): Promise<OrganizationPage<OrganizationGrantRecord>> {
+  return page(
+    db,
+    C.grants,
+    [where('uid', '==', uid), where('status', '==', 'active')],
+    ORGANIZATION_QUERY_LIMIT,
+    null,
+    true,
+  );
 }

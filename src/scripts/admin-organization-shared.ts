@@ -150,19 +150,24 @@ export async function loadOrganizationRuntime(session: AuthSession): Promise<Org
   let controlKnown = false;
 
   if (persistenceAvailable) {
+    // Permission decisions must use authoritative server reads. Default getDoc/getDocs can
+    // succeed from the offline cache after a server-side revocation or control change.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw new Error('Organization access cannot be verified while offline.');
+    }
     const {
       organizationClientDb,
-      listOwnGrants,
-      getOrganizationControl,
-      getOrganizationGroup,
+      listOwnGrantsFromServer,
+      getOrganizationControlFromServer,
+      getOrganizationGroupFromServer,
     } = await import('../lib/firebase/organization');
     const db = organizationClientDb();
-    const grantPage = await listOwnGrants(db, session.user.uid);
+    const grantPage = await listOwnGrantsFromServer(db, session.user.uid);
     if (generation !== runtimeGeneration) return null;
     grants = activeOwnGrants(grantPage.items, Date.now());
 
     if (session.role === 'administrator') {
-      const control = await getOrganizationControl(db);
+      const control = await getOrganizationControlFromServer(db);
       if (generation !== runtimeGeneration) return null;
       operationsEnabled = control?.enabled === true;
       controlKnown = true;
@@ -173,7 +178,7 @@ export async function loadOrganizationRuntime(session: AuthSession): Promise<Org
         controlKnown = true;
       } else {
         try {
-          await getOrganizationGroup(db, probeId);
+          await getOrganizationGroupFromServer(db, probeId);
           if (generation !== runtimeGeneration) return null;
           operationsEnabled = true;
           controlKnown = true;
@@ -454,6 +459,14 @@ export function subscribeOrganizationPage(onChange: OrganizationPageListener): (
 
   document.addEventListener('visibilitychange', revalidate);
   window.addEventListener('focus', revalidate);
+  const onOffline = (): void => {
+    clearAndEmit('Organization access cannot be verified while offline.');
+  };
+  const onOnline = (): void => {
+    if (lastSession) emitForSession(lastSession, true);
+  };
+  window.addEventListener('offline', onOffline);
+  window.addEventListener('online', onOnline);
 
   const unsubscribe = subscribeToAuthSession((session) => {
     lastSession = session;
@@ -470,6 +483,8 @@ export function subscribeOrganizationPage(onChange: OrganizationPageListener): (
     observer?.disconnect();
     document.removeEventListener('visibilitychange', revalidate);
     window.removeEventListener('focus', revalidate);
+    window.removeEventListener('offline', onOffline);
+    window.removeEventListener('online', onOnline);
     clearExpiryTimer();
     clearPollTimer();
     loadToken += 1;

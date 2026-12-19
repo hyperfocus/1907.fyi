@@ -124,6 +124,11 @@ function renderList(): void {
   }
 }
 
+function setListVisible(visible: boolean): void {
+  el<HTMLElement>('organization-group-list').hidden = !visible;
+  el<HTMLElement>('org-group-list-note').hidden = !visible;
+}
+
 function clearPrivateGroupList(): void {
   standingRows = [];
   localRows = [];
@@ -132,17 +137,26 @@ function clearPrivateGroupList(): void {
   loadInFlight = false;
   runtime = null;
   renderList();
+  setListVisible(false);
   el<HTMLButtonElement>('org-group-load-more').hidden = true;
   el<HTMLElement>('organization-control-banner').hidden = true;
 }
 
+/** Hide loaded rows while an access check is in flight. Do not empty them or mark the load complete. */
 function hidePrivateGroupList(): void {
-  standingRows = [];
-  localRows = [];
-  localCursor = null;
-  renderList();
+  setListVisible(false);
   el<HTMLButtonElement>('org-group-load-more').hidden = true;
   el<HTMLElement>('organization-control-banner').hidden = true;
+}
+
+function restoreLoadedGroupList(state: OrganizationRuntimeState): void {
+  runtime = state;
+  setListVisible(true);
+  const banner = el<HTMLElement>('organization-control-banner');
+  banner.hidden = false;
+  banner.textContent = controlBannerText(state);
+  el<HTMLButtonElement>('org-group-load-more').hidden = !(state.role === 'administrator' && localCursor);
+  renderList();
 }
 
 async function refreshGroups(access: OrganizationAccessSnapshot, appendLocal = false): Promise<void> {
@@ -164,6 +178,7 @@ async function refreshGroups(access: OrganizationAccessSnapshot, appendLocal = f
     if (!accessSnapshotMatches(access)) return;
     lastCompletedAccessKey = access.accessKey;
     loadInFlight = false;
+    setListVisible(true);
     renderList();
     setOrganizationStatus(el('organization-admin-status'), 'Standing definitions only — organization persistence is off in this build.');
     return;
@@ -198,6 +213,7 @@ async function refreshGroups(access: OrganizationAccessSnapshot, appendLocal = f
       if (!accessSnapshotMatches(access)) return;
       lastCompletedAccessKey = access.accessKey;
       loadInFlight = false;
+      setListVisible(true);
       renderList();
       setOrganizationStatus(
         el('organization-admin-status'),
@@ -227,6 +243,7 @@ async function refreshGroups(access: OrganizationAccessSnapshot, appendLocal = f
   if (!accessSnapshotMatches(access)) return;
   lastCompletedAccessKey = access.accessKey;
   loadInFlight = false;
+  setListVisible(true);
   el<HTMLButtonElement>('org-group-load-more').hidden = !(runtime.role === 'administrator' && localCursor);
   renderList();
   setOrganizationStatus(el('organization-admin-status'), `Loaded ${standingRows.length + localRows.length} group rows.`);
@@ -298,12 +315,18 @@ export function initOrganizationGroupsPage(): void {
     banner.hidden = false;
     banner.textContent = controlBannerText(state);
 
-    // Same fingerprint already loaded successfully — keep rows; only refresh runtime generation.
-    if (meta?.sameAccess && state.accessKey === lastCompletedAccessKey && !loadInFlight) {
+    // Same fingerprint already loaded successfully — restore hidden rows; do not treat an emptied list as complete.
+    if (
+      meta?.sameAccess &&
+      state.accessKey === lastCompletedAccessKey &&
+      !loadInFlight &&
+      standingRows.length + localRows.length > 0
+    ) {
+      restoreLoadedGroupList(state);
       return;
     }
 
-    // Need a list load: access changed, or same key never completed (stranded first load).
+    // Need a list load: access changed, first load never completed, or rows were cleared.
     const access = snapshotAccess(state);
     if (meta?.accessChanged || state.accessKey !== lastCompletedAccessKey) {
       standingRows = [];

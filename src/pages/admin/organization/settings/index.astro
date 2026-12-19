@@ -101,6 +101,20 @@ import { evidenceKinds, trusteeConfigurations, verificationStatuses } from '../.
           </label>
         </div>
         <p class="mt-2 text-sm text-muted dark:text-mist" data-org-settings-current-evidence></p>
+        <div id="org-settings-evidence-recovery" class="mt-3 rounded-lg border border-line p-3 dark:border-line-dark" hidden>
+          <p class="text-sm" data-org-settings-evidence-recovery-text></p>
+          <div class="mt-2 flex flex-wrap gap-2">
+            <button type="button" id="org-settings-evidence-retry" class="btn btn-secondary text-sm">
+              Retry identical evidence attempt
+            </button>
+            <button type="button" id="org-settings-evidence-supersede" class="btn btn-secondary text-sm">
+              Start a new superseding locator
+            </button>
+            <button type="button" id="org-settings-evidence-clear-pending" class="btn btn-secondary text-sm">
+              Clear pending evidence attempt
+            </button>
+          </div>
+        </div>
       </fieldset>
 
       <div class="sm:col-span-2 flex flex-wrap gap-2">

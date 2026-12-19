@@ -125,6 +125,66 @@ function hidePrivateGroupForm(): void {
   el<HTMLElement>('organization-control-banner').hidden = true;
 }
 
+type PendingEvidenceAttempt = {
+  pendingId: string;
+  kind: string;
+  locator: string;
+  observedDate: string;
+  reviewBy: string;
+  supersedesEvidenceId: string | null;
+};
+
+function pendingStorageKey(uid: string, groupId: string): string {
+  return `1907.org.pendingEvidence.group.${uid}.${groupId}`;
+}
+
+function readPendingAttempt(uid: string, groupId: string): PendingEvidenceAttempt | null {
+  try {
+    const raw = sessionStorage.getItem(pendingStorageKey(uid, groupId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PendingEvidenceAttempt;
+    return parsed?.pendingId ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writePendingAttempt(uid: string, groupId: string, attempt: PendingEvidenceAttempt | null): void {
+  const key = pendingStorageKey(uid, groupId);
+  if (!attempt) {
+    sessionStorage.removeItem(key);
+    return;
+  }
+  sessionStorage.setItem(key, JSON.stringify(attempt));
+}
+
+function syncEvidenceRecoveryUi(): void {
+  const pendingId = el<HTMLInputElement>('org-group-pending-evidence-id').value;
+  const box = document.getElementById('org-group-evidence-recovery');
+  const text = document.querySelector('[data-org-evidence-recovery-text]');
+  if (!(box instanceof HTMLElement)) return;
+  box.hidden = !pendingId;
+  if (text) {
+    text.textContent = pendingId
+      ? `A reserved evidence attempt ${pendingId} is outstanding. Retry the identical locator, start a new superseding locator, or clear the pending attempt. The current persisted evidence id is left unchanged until the group save succeeds.`
+      : '';
+  }
+}
+
+function restorePendingAttempt(uid: string, groupId: string): void {
+  const stored = readPendingAttempt(uid, groupId);
+  if (!stored) {
+    syncEvidenceRecoveryUi();
+    return;
+  }
+  el<HTMLInputElement>('org-group-pending-evidence-id').value = stored.pendingId;
+  if (stored.kind) el<HTMLSelectElement>('org-evidence-kind').value = stored.kind;
+  if (stored.locator) el<HTMLInputElement>('org-evidence-locator').value = stored.locator;
+  if (stored.observedDate) el<HTMLInputElement>('org-evidence-observed').value = stored.observedDate;
+  if (stored.reviewBy) el<HTMLInputElement>('org-group-review-by').value = stored.reviewBy;
+  syncEvidenceRecoveryUi();
+}
+
 function readEvidenceDraftFields(): {
   kind: string;
   locator: string;
@@ -426,6 +486,7 @@ async function loadGroup(state: OrganizationRuntimeState, access: OrganizationAc
   if (!record && isStandingGroupId(groupId)) {
     fillForm(null, groupId, false);
     applyCapabilityChrome(state, groupId);
+    restorePendingAttempt(state.uid, groupId);
     form.hidden = false;
     setOrganizationStatus(el('organization-admin-status'), 'No local configuration — ready to create standing overlay.');
     return;
@@ -437,6 +498,7 @@ async function loadGroup(state: OrganizationRuntimeState, access: OrganizationAc
   }
   fillForm(record, isStandingGroupId(groupId) ? groupId : null, false);
   applyCapabilityChrome(state, groupId);
+  restorePendingAttempt(state.uid, groupId);
   form.hidden = false;
   setOrganizationStatus(el('organization-admin-status'), `Editing ${record.name ?? groupId}.`);
 }
@@ -501,7 +563,8 @@ async function saveGroup(): Promise<void> {
         locator: built.evidenceDraft.locator,
         observedDate: built.evidenceDraft.observedDate,
         reviewBy: built.input.reviewBy,
-        supersedesEvidenceId: expectedLoaded?.evidenceId ?? null,
+        supersedesEvidenceId:
+          readPendingAttempt(expectedUid, built.groupId)?.supersedesEvidenceId ?? expectedLoaded?.evidenceId ?? null,
       }
     : null;
 
@@ -599,9 +662,19 @@ async function saveGroup(): Promise<void> {
   }
 
   // Persist reserved id only after validation so a failed check never mutates another session's form.
+  // Keep the persisted evidence id distinct from the pending attempt until the group write succeeds.
   if (pendingEvidenceId) {
     el<HTMLInputElement>('org-group-pending-evidence-id').value = pendingEvidenceId;
-    el<HTMLInputElement>('org-group-evidence-id').value = pendingEvidenceId;
+    writePendingAttempt(expectedUid, built.groupId, {
+      pendingId: pendingEvidenceId,
+      kind: built.evidenceDraft?.kind ?? '',
+      locator: built.evidenceDraft?.locator ?? '',
+      observedDate: built.evidenceDraft?.observedDate ?? '',
+      reviewBy: built.input.reviewBy ?? '',
+      supersedesEvidenceId:
+        readPendingAttempt(expectedUid, built.groupId)?.supersedesEvidenceId ?? expectedLoaded?.evidenceId ?? null,
+    });
+    syncEvidenceRecoveryUi();
   }
 
   const db = organizationDb();
@@ -612,20 +685,20 @@ async function saveGroup(): Promise<void> {
       const evidenceId = await recordEvidence(db, actor, evidencePayload, pendingEvidenceId);
       if (!accessSnapshotMatches(access) || loaded !== expectedLoaded) {
         notify(
-          'Evidence may have been recorded, but access changed before the group save. Keep the reserved evidence id and reload before retrying.',
+          'Evidence may have been recorded, but access changed before the group save. Use the evidence recovery actions after access is restored.',
           'error',
         );
         return;
       }
       built.input.evidenceId = evidenceId;
-      el<HTMLInputElement>('org-group-evidence-id').value = evidenceId;
     } catch (error) {
+      if (!accessSnapshotMatches(access)) return;
       if (error instanceof OrganizationValidationError) {
+        const message = `${humanizeError(error)} Use “Start a new superseding locator” for a changed payload, or “Retry identical evidence attempt” if the locator is unchanged.`;
         formUi?.showFailure(error);
-        notify(
-          `${humanizeError(error)} Clear the reserved evidence id or record a superseding locator with a new id.`,
-          'error',
-        );
+        notify(message, 'error');
+        setOrganizationStatus(el('organization-admin-status'), message, 'error');
+        syncEvidenceRecoveryUi();
         return;
       }
       throw error;
@@ -647,12 +720,15 @@ async function saveGroup(): Promise<void> {
       await createGroup(db, actor, built.input, 'initial-record');
     }
   } catch (error) {
+    if (!accessSnapshotMatches(access)) return;
     if (isStaleOrganizationRecordError(error)) {
       staleEditor.markStale();
       notify(STALE_MESSAGE, 'error');
       setOrganizationStatus(el('organization-admin-status'), STALE_MESSAGE, 'error');
+      syncEvidenceRecoveryUi();
       return;
     }
+    syncEvidenceRecoveryUi();
     throw error;
   }
 
@@ -663,6 +739,8 @@ async function saveGroup(): Promise<void> {
   }
 
   el<HTMLInputElement>('org-group-pending-evidence-id').value = '';
+  writePendingAttempt(expectedUid, built.groupId, null);
+  syncEvidenceRecoveryUi();
   el<HTMLInputElement>('org-group-reverify').checked = false;
   el<HTMLInputElement>('org-group-reapprove').checked = false;
   notify('Group saved.', 'success');
@@ -693,14 +771,54 @@ export function initOrganizationGroupDetailPage(): void {
   el<HTMLFormElement>('organization-group-form').addEventListener('submit', (event) => {
     event.preventDefault();
     void saveAction.run(async () => {
+      const accessAtStart = runtime ? snapshotAccess(runtime) : null;
       try {
         await saveGroup();
       } catch (error) {
+        if (accessAtStart && !accessSnapshotMatches(accessAtStart)) return;
         formUi?.showFailure(error);
         notify(humanizeError(error), 'error');
         setOrganizationStatus(el('organization-admin-status'), humanizeError(error), 'error');
+        syncEvidenceRecoveryUi();
       }
     });
+  });
+
+  el('org-group-evidence-retry').addEventListener('click', () => {
+    el<HTMLFormElement>('organization-group-form').requestSubmit();
+  });
+  el('org-group-evidence-supersede').addEventListener('click', () => {
+    const previousPending = el<HTMLInputElement>('org-group-pending-evidence-id').value || loaded?.evidenceId || null;
+    const pending = `ev_${crypto.randomUUID().replace(/-/g, '')}`;
+    el<HTMLInputElement>('org-group-pending-evidence-id').value = pending;
+    el<HTMLSelectElement>('org-evidence-kind').value = '';
+    el<HTMLInputElement>('org-evidence-observed').value = '';
+    el<HTMLInputElement>('org-evidence-locator').value = '';
+    if (runtime) {
+      const groupId = el<HTMLInputElement>('org-group-id').value || el<HTMLInputElement>('org-group-id-input').value;
+      writePendingAttempt(runtime.uid, groupId, {
+        pendingId: pending,
+        kind: '',
+        locator: '',
+        observedDate: '',
+        reviewBy: el<HTMLInputElement>('org-group-review-by').value,
+        supersedesEvidenceId: previousPending,
+      });
+    }
+    syncEvidenceRecoveryUi();
+    setOrganizationStatus(
+      el('organization-admin-status'),
+      'Enter a new locator that supersedes the previous attempt, then save.',
+    );
+  });
+  el('org-group-evidence-clear-pending').addEventListener('click', () => {
+    el<HTMLInputElement>('org-group-pending-evidence-id').value = '';
+    el<HTMLInputElement>('org-group-evidence-id').value = loaded?.evidenceId ?? '';
+    if (runtime) {
+      const groupId = el<HTMLInputElement>('org-group-id').value || el<HTMLInputElement>('org-group-id-input').value;
+      writePendingAttempt(runtime.uid, groupId, null);
+    }
+    syncEvidenceRecoveryUi();
   });
 
   el('org-group-reload').addEventListener('click', () => {
