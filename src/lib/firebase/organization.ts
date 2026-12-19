@@ -517,8 +517,8 @@ export function evidencePayloadMatches(
     existing.kind === record.kind &&
     existing.locator === record.locator &&
     existing.observedDate === record.observedDate &&
-    existing.reviewBy === record.reviewBy &&
-    existing.supersedesEvidenceId === record.supersedesEvidenceId
+    (existing.reviewBy ?? null) === (record.reviewBy ?? null) &&
+    (existing.supersedesEvidenceId ?? null) === (record.supersedesEvidenceId ?? null)
   );
 }
 
@@ -1156,6 +1156,13 @@ export async function getLodgeSettings(db: Firestore): Promise<WithId<LodgeSetti
 
 export async function getOrganizationGroup(db: Firestore, groupId: string): Promise<WithId<OrganizationGroupRecord> | null> {
   return getOrganizationRecord<OrganizationGroupRecord>(db, C.groups, groupId);
+}
+
+export async function getOrganizationEvidence(
+  db: Firestore,
+  evidenceId: string,
+): Promise<WithId<OrganizationEvidenceRecord> | null> {
+  return getOrganizationRecord<OrganizationEvidenceRecord>(db, C.evidence, evidenceId);
 }
 
 export async function getOrganizationGroupFromServer(

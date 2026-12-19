@@ -20,6 +20,14 @@ import { StaleEditorGuard } from '../lib/ui/stale-editor';
 import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
 import {
+  clearSettingsPendingRef,
+  purgeAllPendingEvidenceStorage,
+  purgeLegacyPendingEvidenceStorage,
+  readSettingsPendingRef,
+  writeSettingsPendingRef,
+  type OpaquePendingEvidenceRef,
+} from './admin-organization-evidence-recovery';
+import {
   accessSnapshotMatches,
   clearDerivedOrganizationText,
   clearFormControls,
@@ -66,9 +74,15 @@ function snapshot(): string {
   });
 }
 
-function clearPrivateSettingsState(): void {
+function clearEvidenceDraftFields(): void {
+  el<HTMLSelectElement>('org-settings-evidence-kind').value = '';
+  el<HTMLInputElement>('org-settings-evidence-observed').value = '';
+  el<HTMLInputElement>('org-settings-evidence-locator').value = '';
+  el<HTMLInputElement>('org-settings-pending-evidence-id').value = '';
+}
+
+function clearPrivateSettingsDom(): void {
   loaded = null;
-  runtime = null;
   pageGeneration += 1;
   clearFormControls(el<HTMLFormElement>('organization-settings-form'));
   clearDerivedOrganizationText();
@@ -79,43 +93,18 @@ function clearPrivateSettingsState(): void {
   staleEditor.clear();
 }
 
+/** Clear private DOM. Purge opaque recovery only when a settled session is actually lost. */
+function clearPrivateSettingsState(options: { purgeRecovery?: boolean } = {}): void {
+  const purgeRecovery = options.purgeRecovery ?? Boolean(runtime);
+  clearPrivateSettingsDom();
+  runtime = null;
+  if (purgeRecovery) purgeAllPendingEvidenceStorage();
+}
+
 function hidePrivateSettingsForm(): void {
   el<HTMLFormElement>('organization-settings-form').hidden = true;
   el<HTMLElement>('organization-settings-denied').hidden = true;
   el<HTMLElement>('organization-control-banner').hidden = true;
-}
-
-type PendingEvidenceAttempt = {
-  pendingId: string;
-  kind: string;
-  locator: string;
-  observedDate: string;
-  reviewBy: string;
-  supersedesEvidenceId: string | null;
-};
-
-function pendingStorageKey(uid: string): string {
-  return `1907.org.pendingEvidence.settings.${uid}`;
-}
-
-function readPendingAttempt(uid: string): PendingEvidenceAttempt | null {
-  try {
-    const raw = sessionStorage.getItem(pendingStorageKey(uid));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as PendingEvidenceAttempt;
-    return parsed?.pendingId ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-function writePendingAttempt(uid: string, attempt: PendingEvidenceAttempt | null): void {
-  const key = pendingStorageKey(uid);
-  if (!attempt) {
-    sessionStorage.removeItem(key);
-    return;
-  }
-  sessionStorage.setItem(key, JSON.stringify(attempt));
 }
 
 function syncEvidenceRecoveryUi(): void {
@@ -131,18 +120,66 @@ function syncEvidenceRecoveryUi(): void {
   }
 }
 
-function restorePendingAttempt(uid: string): void {
-  const stored = readPendingAttempt(uid);
-  if (!stored) {
+function canReadSettingsEvidence(state: OrganizationRuntimeState): boolean {
+  return state.role === 'administrator';
+}
+
+async function restorePendingAttempt(state: OrganizationRuntimeState): Promise<void> {
+  purgeLegacyPendingEvidenceStorage();
+  const stored = readSettingsPendingRef(state.uid);
+  if (!stored || stored.targetType !== 'settings') {
     syncEvidenceRecoveryUi();
     return;
   }
+  if (!canReadSettingsEvidence(state)) {
+    clearSettingsPendingRef(state.uid);
+    clearEvidenceDraftFields();
+    syncEvidenceRecoveryUi();
+    return;
+  }
+
   el<HTMLInputElement>('org-settings-pending-evidence-id').value = stored.pendingId;
-  if (stored.kind) el<HTMLSelectElement>('org-settings-evidence-kind').value = stored.kind;
-  if (stored.locator) el<HTMLInputElement>('org-settings-evidence-locator').value = stored.locator;
-  if (stored.observedDate) el<HTMLInputElement>('org-settings-evidence-observed').value = stored.observedDate;
-  if (stored.reviewBy) el<HTMLInputElement>('org-settings-review-by').value = stored.reviewBy;
+  if (!stored.committed || !state.persistenceAvailable) {
+    syncEvidenceRecoveryUi();
+    return;
+  }
+
+  try {
+    const { organizationClientDb, getOrganizationEvidence } = await import('../lib/firebase/organization');
+    const evidence = await getOrganizationEvidence(organizationClientDb(), stored.pendingId);
+    if (!evidence || evidence.targetType !== 'settings' || evidence.targetId !== 'lodge') {
+      syncEvidenceRecoveryUi();
+      return;
+    }
+    el<HTMLSelectElement>('org-settings-evidence-kind').value = evidence.kind;
+    el<HTMLInputElement>('org-settings-evidence-observed').value = evidence.observedDate;
+    el<HTMLInputElement>('org-settings-evidence-locator').value = evidence.locator;
+    if (evidence.reviewBy) el<HTMLInputElement>('org-settings-review-by').value = evidence.reviewBy;
+  } catch {
+    clearSettingsPendingRef(state.uid);
+    clearEvidenceDraftFields();
+  }
   syncEvidenceRecoveryUi();
+}
+
+function rememberOpaquePending(
+  uid: string,
+  pendingId: string,
+  supersedesEvidenceId: string | null,
+  committed: boolean,
+): OpaquePendingEvidenceRef {
+  const existing = readSettingsPendingRef(uid);
+  const ref: OpaquePendingEvidenceRef = {
+    version: 2,
+    pendingId,
+    targetType: 'settings',
+    targetId: 'lodge',
+    groupId: null,
+    supersedesEvidenceId: existing?.supersedesEvidenceId ?? supersedesEvidenceId,
+    committed: committed || existing?.committed === true,
+  };
+  writeSettingsPendingRef(uid, ref);
+  return ref;
 }
 
 function fillForm(record: SettingsDoc | null): void {
@@ -228,7 +265,7 @@ async function loadSettings(state: OrganizationRuntimeState, access: Organizatio
 
   if (!state.persistenceAvailable) {
     fillForm(null);
-    restorePendingAttempt(state.uid);
+    await restorePendingAttempt(state);
     setWritable(false);
     form.hidden = false;
     setOrganizationStatus(
@@ -243,7 +280,7 @@ async function loadSettings(state: OrganizationRuntimeState, access: Organizatio
   const record = await getLodgeSettings(organizationClientDb());
   if (!accessSnapshotMatches(access)) return;
   fillForm(record);
-  restorePendingAttempt(state.uid);
+  await restorePendingAttempt(state);
   setWritable(!writeBlockedReason(state));
   form.hidden = false;
   setOrganizationStatus(
@@ -296,7 +333,7 @@ async function saveSettings(): Promise<void> {
   if (hasEvidenceDraft) {
     pendingEvidenceId =
       el<HTMLInputElement>('org-settings-pending-evidence-id').value ||
-      `ev_${crypto.randomUUID().replace(/-/g, '')}`;
+      `ev_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
     evidenceId = pendingEvidenceId;
   }
 
@@ -342,6 +379,7 @@ async function saveSettings(): Promise<void> {
     return;
   }
 
+  const existingPending = readSettingsPendingRef(expectedUid);
   const evidencePayload = hasEvidenceDraft
     ? {
         groupId: null as string | null,
@@ -351,8 +389,7 @@ async function saveSettings(): Promise<void> {
         locator: evidenceFields.locator,
         observedDate: evidenceFields.observedDate,
         reviewBy,
-        supersedesEvidenceId:
-          readPendingAttempt(expectedUid)?.supersedesEvidenceId ?? expectedLoaded?.evidenceId ?? null,
+        supersedesEvidenceId: existingPending?.supersedesEvidenceId ?? expectedLoaded?.evidenceId ?? null,
       }
     : null;
 
@@ -420,15 +457,14 @@ async function saveSettings(): Promise<void> {
 
   if (pendingEvidenceId) {
     el<HTMLInputElement>('org-settings-pending-evidence-id').value = pendingEvidenceId;
-    writePendingAttempt(expectedUid, {
-      pendingId: pendingEvidenceId,
-      kind: evidenceFields.kind,
-      locator: evidenceFields.locator,
-      observedDate: evidenceFields.observedDate,
-      reviewBy: reviewBy ?? '',
-      supersedesEvidenceId:
-        readPendingAttempt(expectedUid)?.supersedesEvidenceId ?? expectedLoaded?.evidenceId ?? null,
-    });
+    if (!existingPending || existingPending.pendingId === pendingEvidenceId) {
+      rememberOpaquePending(
+        expectedUid,
+        pendingEvidenceId,
+        evidencePayload?.supersedesEvidenceId ?? null,
+        existingPending?.committed === true,
+      );
+    }
     syncEvidenceRecoveryUi();
   }
 
@@ -439,6 +475,7 @@ async function saveSettings(): Promise<void> {
     try {
       evidenceId = await recordEvidence(db, actor, evidencePayload, pendingEvidenceId);
       if (!accessSnapshotMatches(access) || loaded !== expectedLoaded) {
+        rememberOpaquePending(expectedUid, evidenceId, evidencePayload.supersedesEvidenceId, true);
         notify(
           'Evidence may have been recorded, but access changed before Trustee settings were saved. Use the evidence recovery actions after access is restored.',
           'error',
@@ -446,6 +483,7 @@ async function saveSettings(): Promise<void> {
         return;
       }
       payload.evidenceId = evidenceId;
+      rememberOpaquePending(expectedUid, evidenceId, evidencePayload.supersedesEvidenceId, true);
     } catch (error) {
       if (!accessSnapshotMatches(access)) return;
       if (error instanceof OrganizationValidationError) {
@@ -453,7 +491,7 @@ async function saveSettings(): Promise<void> {
         formUi?.showFailure(error);
         notify(message, 'error');
         setOrganizationStatus(el('organization-admin-status'), message, 'error');
-        syncEvidenceRecoveryUi();
+        await restorePendingAttempt(runtime);
         return;
       }
       throw error;
@@ -488,7 +526,7 @@ async function saveSettings(): Promise<void> {
   }
 
   el<HTMLInputElement>('org-settings-pending-evidence-id').value = '';
-  writePendingAttempt(expectedUid, null);
+  clearSettingsPendingRef(expectedUid);
   syncEvidenceRecoveryUi();
   el<HTMLInputElement>('org-settings-reverify').checked = false;
   notify('Trustee settings saved.', 'success');
@@ -528,30 +566,55 @@ export function initOrganizationSettingsPage(): void {
     el<HTMLFormElement>('organization-settings-form').requestSubmit();
   });
   el('org-settings-evidence-supersede').addEventListener('click', () => {
-    const previousPending =
-      el<HTMLInputElement>('org-settings-pending-evidence-id').value || loaded?.evidenceId || null;
-    const pending = `ev_${crypto.randomUUID().replace(/-/g, '')}`;
-    el<HTMLInputElement>('org-settings-pending-evidence-id').value = pending;
-    el<HTMLSelectElement>('org-settings-evidence-kind').value = '';
-    el<HTMLInputElement>('org-settings-evidence-observed').value = '';
-    el<HTMLInputElement>('org-settings-evidence-locator').value = '';
-    if (runtime) {
-      writePendingAttempt(runtime.uid, {
-        pendingId: pending,
-        kind: '',
-        locator: '',
-        observedDate: '',
-        reviewBy: el<HTMLInputElement>('org-settings-review-by').value,
-        supersedesEvidenceId: previousPending,
-      });
-    }
-    syncEvidenceRecoveryUi();
+    void (async () => {
+      if (!runtime || !canReadSettingsEvidence(runtime)) {
+        notify('Current access cannot read Trustee evidence, so a superseding locator cannot start.', 'error');
+        return;
+      }
+      const previousPending =
+        el<HTMLInputElement>('org-settings-pending-evidence-id').value || loaded?.evidenceId || null;
+      if (!previousPending) {
+        notify('There is no confirmed evidence attempt to supersede.', 'error');
+        return;
+      }
+      try {
+        const { organizationClientDb, getOrganizationEvidence } = await import('../lib/firebase/organization');
+        const existing = await getOrganizationEvidence(organizationClientDb(), previousPending);
+        if (!existing || existing.targetType !== 'settings' || existing.targetId !== 'lodge') {
+          notify('Only a confirmed existing evidence locator can be superseded.', 'error');
+          return;
+        }
+        const pending = `ev_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+        clearEvidenceDraftFields();
+        el<HTMLInputElement>('org-settings-pending-evidence-id').value = pending;
+        writeSettingsPendingRef(runtime.uid, {
+          version: 2,
+          pendingId: pending,
+          targetType: 'settings',
+          targetId: 'lodge',
+          groupId: null,
+          supersedesEvidenceId: previousPending,
+          committed: false,
+        });
+        syncEvidenceRecoveryUi();
+        setOrganizationStatus(
+          el('organization-admin-status'),
+          'Enter a new locator that supersedes the previous attempt, then save.',
+        );
+      } catch (error) {
+        notify(humanizeError(error), 'error');
+      }
+    })();
   });
   el('org-settings-evidence-clear-pending').addEventListener('click', () => {
-    el<HTMLInputElement>('org-settings-pending-evidence-id').value = '';
+    clearEvidenceDraftFields();
     el<HTMLInputElement>('org-settings-evidence-id').value = loaded?.evidenceId ?? '';
-    if (runtime) writePendingAttempt(runtime.uid, null);
+    if (runtime) clearSettingsPendingRef(runtime.uid);
     syncEvidenceRecoveryUi();
+    setOrganizationStatus(
+      el('organization-admin-status'),
+      'Cleared the pending evidence attempt. Save without a new locator, or enter a fresh complete draft.',
+    );
   });
 
   el('org-settings-reload').addEventListener('click', () => {
@@ -574,7 +637,9 @@ export function initOrganizationSettingsPage(): void {
     }
 
     if (meta?.error || !state) {
-      clearPrivateSettingsState();
+      // Auth initializing on reload emits null without pending; keep opaque refs for B4 restore.
+      // Purge only after a settled runtime is lost (sign-out / account change) or on hard error.
+      clearPrivateSettingsState({ purgeRecovery: Boolean(runtime) || Boolean(meta?.error) });
       setOrganizationStatus(
         el('organization-admin-status'),
         meta?.error || 'Waiting for administrative access…',
@@ -597,9 +662,15 @@ export function initOrganizationSettingsPage(): void {
       banner.hidden = false;
       banner.textContent = controlBannerText(state);
       el<HTMLFormElement>('organization-settings-form').hidden = false;
+      // Restore a readable status after the pending “Checking…” flash on same-access polls.
+      setOrganizationStatus(
+        el('organization-admin-status'),
+        `Trustee model: ${loaded.trusteeModel}.`,
+      );
       return;
     }
 
+    const previousRuntime = runtime;
     runtime = state;
     const access = snapshotAccess(state);
     pageGeneration += 1;
@@ -607,8 +678,15 @@ export function initOrganizationSettingsPage(): void {
     banner.hidden = false;
     banner.textContent = controlBannerText(state);
     el<HTMLFormElement>('organization-settings-form').hidden = true;
-    if (meta?.accessChanged) {
+    // Purge opaque recovery only when access actually changes on an already-settled page.
+    // First settle after reload keeps sessionStorage so authorized B4 restore can run.
+    if (
+      meta?.accessChanged &&
+      previousRuntime &&
+      previousRuntime.accessKey !== state.accessKey
+    ) {
       loaded = null;
+      purgeAllPendingEvidenceStorage();
       clearFormControls(el<HTMLFormElement>('organization-settings-form'));
       clearDerivedOrganizationText();
     }

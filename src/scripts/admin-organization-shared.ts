@@ -329,15 +329,23 @@ export function clearFormControls(form: HTMLFormElement | null): void {
 }
 
 export function clearDerivedOrganizationText(root: ParentNode = document): void {
-  root.querySelectorAll('[data-org-current-evidence], [data-org-settings-current-evidence], [data-org-settings-dependents], [data-organization-group-source], [data-organization-access-summary], [data-organization-grant-list]').forEach((node) => {
-    if (node instanceof HTMLElement) {
-      if (node.tagName === 'UL' || node.tagName === 'OL') {
-        node.replaceChildren();
-        return;
+  root
+    .querySelectorAll(
+      '[data-org-current-evidence], [data-org-settings-current-evidence], [data-org-settings-dependents], [data-organization-group-source], [data-organization-access-summary], [data-organization-grant-list], [data-org-evidence-recovery-text], [data-org-settings-evidence-recovery-text]',
+    )
+    .forEach((node) => {
+      if (node instanceof HTMLElement) {
+        if (node.tagName === 'UL' || node.tagName === 'OL') {
+          node.replaceChildren();
+          return;
+        }
+        node.textContent = '';
       }
-      node.textContent = '';
-    }
-  });
+    });
+  for (const id of ['org-group-evidence-recovery', 'org-settings-evidence-recovery']) {
+    const box = root instanceof Document ? root.getElementById(id) : root.querySelector(`#${id}`);
+    if (box instanceof HTMLElement) box.hidden = true;
+  }
 }
 
 /**
