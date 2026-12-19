@@ -11,6 +11,7 @@ import {
   recruitmentStatusLabels,
   verificationStatusLabels,
 } from '../lib/organization/operations/labels';
+import { configReadableGroupIds } from '../lib/organization/operations/admin-access';
 import type { OrganizationGroupRecord } from '../lib/organization/operations/types';
 import type { StandingCommitteeId } from '../lib/organization/types';
 import { OperationLock } from '../lib/ui/operation-lock';
@@ -171,7 +172,7 @@ async function refreshGroups(access: OrganizationAccessSnapshot, appendLocal = f
     standingRows = standingDirectoryRows(
       readStandingLabels() as { id: StandingCommitteeId; name: string }[],
       new Map(),
-      runtime.role === 'administrator' ? null : new Set(runtime.grants.map((g) => g.groupId)),
+      runtime.role === 'administrator' ? null : new Set(configReadableGroupIds(runtime.grants, Date.now())),
     );
     localRows = [];
     localCursor = null;
@@ -186,7 +187,7 @@ async function refreshGroups(access: OrganizationAccessSnapshot, appendLocal = f
 
   const db = organizationClientDb();
   const allowed =
-    runtime.role === 'administrator' ? null : new Set(runtime.grants.map((grant) => grant.groupId));
+    runtime.role === 'administrator' ? null : new Set(configReadableGroupIds(runtime.grants, Date.now()));
 
   if (runtime.role === 'administrator') {
     const standingIds = readStandingLabels().map((item) => item.id);
@@ -223,6 +224,18 @@ async function refreshGroups(access: OrganizationAccessSnapshot, appendLocal = f
       return;
     }
     const ids = [...(allowed ?? [])];
+    if (ids.length === 0) {
+      standingRows = [];
+      localRows = [];
+      localCursor = null;
+      if (!accessSnapshotMatches(access)) return;
+      lastCompletedAccessKey = access.accessKey;
+      loadInFlight = false;
+      setListVisible(true);
+      renderList();
+      setOrganizationStatus(el('organization-admin-status'), 'Loaded 0 group rows.');
+      return;
+    }
     const records = await getOrganizationGroupsByIds(db, ids);
     if (!accessSnapshotMatches(access)) return;
     const overlayMap = new Map(

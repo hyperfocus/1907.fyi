@@ -2,6 +2,7 @@ import { organizationPersistenceAvailable, type SiteRole } from '../lib/access';
 import {
   activeOwnGrants,
   canActOnOrganizationGroup,
+  configReadableGroupIds,
   grantForGroup,
 } from '../lib/organization/operations/admin-access';
 import type { OrganizationAction } from '../lib/organization/operations/permissions';
@@ -172,7 +173,9 @@ export async function loadOrganizationRuntime(session: AuthSession): Promise<Org
       operationsEnabled = control?.enabled === true;
       controlKnown = true;
     } else {
-      const probeId = grants[0]?.groupId;
+      // Delegated group reads require read-group-config. An evidence-only first grant would deny
+      // the probe even when operations are on and another group is config-readable.
+      const probeId = configReadableGroupIds(grants, Date.now())[0];
       if (!probeId) {
         operationsEnabled = false;
         controlKnown = true;

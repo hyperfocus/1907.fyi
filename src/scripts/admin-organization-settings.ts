@@ -57,6 +57,8 @@ let runtime: OrganizationRuntimeState | null = null;
 let loaded: SettingsDoc | null = null;
 let formUi: FormController | null = null;
 let pageGeneration = 0;
+/** Invalidates in-flight restore/save/supersede work when Clear, replace, or reload happens. */
+let evidenceOpGeneration = 0;
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -84,9 +86,18 @@ function clearEvidenceDraftFields(): void {
   el<HTMLInputElement>('org-settings-pending-evidence-id').value = '';
 }
 
+function invalidateEvidenceOperations(): void {
+  evidenceOpGeneration += 1;
+}
+
+function currentSettingsEvidenceAttempt(): string {
+  return el<HTMLInputElement>('org-settings-pending-evidence-id').value || loaded?.evidenceId || '';
+}
+
 function clearPrivateSettingsDom(): void {
   loaded = null;
   pageGeneration += 1;
+  invalidateEvidenceOperations();
   clearFormControls(el<HTMLFormElement>('organization-settings-form'));
   clearDerivedOrganizationText();
   el<HTMLElement>('organization-settings-denied').hidden = true;
@@ -141,13 +152,39 @@ function settingsAttemptStillAuthorized(access: OrganizationAccessSnapshot, gene
   return settingsAccessStillCurrent(access, generation) && Boolean(runtime) && canReadSettingsEvidence(runtime!);
 }
 
+function settingsSupersedeStillCurrent(
+  access: OrganizationAccessSnapshot,
+  generation: number,
+  previousPending: string,
+  opGeneration: number,
+  expectedUid: string,
+): boolean {
+  return (
+    settingsAttemptStillAuthorized(access, generation) &&
+    runtime?.uid === expectedUid &&
+    evidenceOpGeneration === opGeneration &&
+    currentSettingsEvidenceAttempt() === previousPending
+  );
+}
+
+function settingsSaveAttemptStillCurrent(pendingEvidenceId: string | null): boolean {
+  if (!runtime) return false;
+  if (!pendingEvidenceId) return true;
+  const currentPending = el<HTMLInputElement>('org-settings-pending-evidence-id').value;
+  if (currentPending && currentPending !== pendingEvidenceId) return false;
+  const stored = matchingSettingsPendingRef(runtime.uid, pendingEvidenceId);
+  return currentPending === pendingEvidenceId || Boolean(stored);
+}
+
 async function restorePendingAttempt(
   state: OrganizationRuntimeState,
-  options: { access?: OrganizationAccessSnapshot; generation?: number } = {},
+  options: { access?: OrganizationAccessSnapshot; generation?: number; opGeneration?: number } = {},
 ): Promise<boolean> {
   const access = options.access ?? snapshotAccess(state);
   const generation = options.generation ?? pageGeneration;
+  const opGeneration = options.opGeneration ?? evidenceOpGeneration;
   if (!settingsAccessStillCurrent(access, generation)) return false;
+  if (evidenceOpGeneration !== opGeneration) return true;
 
   purgeLegacyPendingEvidenceStorage();
   const stored = readSettingsPendingRef(state.uid);
@@ -176,6 +213,7 @@ async function restorePendingAttempt(
     await waitForEvidenceDelay('read');
     const evidence = await getOrganizationEvidence(organizationClientDb(), stored.pendingId);
     if (!settingsAttemptStillAuthorized(access, generation)) return false;
+    if (evidenceOpGeneration !== opGeneration) return settingsAccessStillCurrent(access, generation);
     const current = matchingSettingsPendingRef(state.uid, stored.pendingId);
     if (!current) {
       syncEvidenceRecoveryUi();
@@ -191,10 +229,17 @@ async function restorePendingAttempt(
     if (evidence.reviewBy) el<HTMLInputElement>('org-settings-review-by').value = evidence.reviewBy;
   } catch {
     if (!settingsAttemptStillAuthorized(access, generation)) return false;
+    if (evidenceOpGeneration !== opGeneration) return settingsAccessStillCurrent(access, generation);
+    const current = matchingSettingsPendingRef(state.uid, stored.pendingId);
+    if (!current) {
+      syncEvidenceRecoveryUi();
+      return true;
+    }
     clearSettingsPendingRef(state.uid);
     clearEvidenceDraftFields();
   }
   if (!settingsAccessStillCurrent(access, generation)) return false;
+  if (evidenceOpGeneration !== opGeneration) return true;
   syncEvidenceRecoveryUi();
   return true;
 }
@@ -221,6 +266,7 @@ function rememberOpaquePending(
 }
 
 function fillForm(record: SettingsDoc | null): void {
+  invalidateEvidenceOperations();
   loaded = record;
   el<HTMLInputElement>('org-settings-version').value = record ? String(record.version) : '';
   el<HTMLInputElement>('org-settings-evidence-id').value = record?.evidenceId ?? '';
@@ -528,10 +574,14 @@ async function saveSettings(): Promise<void> {
         }
         return;
       }
+      if (!settingsSaveAttemptStillCurrent(pendingEvidenceId)) {
+        return;
+      }
       payload.evidenceId = evidenceId;
       rememberOpaquePending(expectedUid, evidenceId, evidencePayload.supersedesEvidenceId, true);
     } catch (error) {
       if (!settingsAttemptStillAuthorized(access, generation)) return;
+      if (!settingsSaveAttemptStillCurrent(pendingEvidenceId)) return;
       if (error instanceof OrganizationValidationError) {
         const message = `${humanizeError(error)} Use “Start a new superseding locator” for a changed payload, or “Retry identical evidence attempt” if the locator is unchanged.`;
         formUi?.showFailure(error);
@@ -594,6 +644,7 @@ export function initOrganizationSettingsPage(): void {
   const saveAction = createAsyncAction(el<HTMLButtonElement>('org-settings-save'), { busy: 'Saving…' }, opLock);
   el<HTMLFormElement>('organization-settings-form').addEventListener('submit', (event) => {
     event.preventDefault();
+    invalidateEvidenceOperations();
     void saveAction.run(async () => {
       const accessAtStart = runtime ? snapshotAccess(runtime) : null;
       try {
@@ -623,14 +674,18 @@ export function initOrganizationSettingsPage(): void {
         notify('There is no confirmed evidence attempt to supersede.', 'error');
         return;
       }
+      invalidateEvidenceOperations();
+      const access = snapshotAccess(runtime);
+      const generation = pageGeneration;
+      const opGeneration = evidenceOpGeneration;
+      const expectedUid = runtime.uid;
       try {
-        const access = snapshotAccess(runtime);
-        const generation = pageGeneration;
-        const expectedUid = runtime.uid;
         const { organizationClientDb, getOrganizationEvidence } = await import('../lib/firebase/organization');
         await waitForEvidenceDelay('read');
         const existing = await getOrganizationEvidence(organizationClientDb(), previousPending);
-        if (!settingsAttemptStillAuthorized(access, generation) || runtime?.uid !== expectedUid) return;
+        if (!settingsSupersedeStillCurrent(access, generation, previousPending, opGeneration, expectedUid)) {
+          return;
+        }
         if (!existing || existing.targetType !== 'settings' || existing.targetId !== 'lodge') {
           notify('Only a confirmed existing evidence locator can be superseded.', 'error');
           return;
@@ -653,12 +708,15 @@ export function initOrganizationSettingsPage(): void {
           'Enter a new locator that supersedes the previous attempt, then save.',
         );
       } catch (error) {
-        if (!runtime || !accessSnapshotMatches(snapshotAccess(runtime))) return;
+        if (!settingsSupersedeStillCurrent(access, generation, previousPending, opGeneration, expectedUid)) {
+          return;
+        }
         notify(humanizeError(error), 'error');
       }
     })();
   });
   el('org-settings-evidence-clear-pending').addEventListener('click', () => {
+    invalidateEvidenceOperations();
     clearEvidenceDraftFields();
     el<HTMLInputElement>('org-settings-evidence-id').value = loaded?.evidenceId ?? '';
     if (runtime) clearSettingsPendingRef(runtime.uid);
@@ -671,6 +729,7 @@ export function initOrganizationSettingsPage(): void {
 
   el('org-settings-reload').addEventListener('click', () => {
     if (formUi?.isDirty() && !window.confirm('Reload and discard unsaved edits?')) return;
+    invalidateEvidenceOperations();
     if (!runtime) return;
     const access = snapshotAccess(runtime);
     refreshQueue.schedule(async () => {

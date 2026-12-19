@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   canAccessOrganizationAdminPath,
+  configReadableGroupIds,
   hasAnyOrganizationGrant,
   isOrganizationAdminPath,
   isOrganizationAdministratorOnlyPath,
@@ -92,6 +93,25 @@ describe('organization admin access', () => {
       }),
     ).toBe(false);
     expect(hasAnyOrganizationGrant(grants, now, 'read-group-config')).toBe(true);
+  });
+
+  it('selects only active read-group-config grants for configuration probes and lists', () => {
+    const now = Date.now();
+    const mixed = [
+      grant('local-community-volunteer', ['read-evidence']),
+      grant('local-technology', ['read-group-config', 'manage-group-config']),
+      grant('activities', ['read-group-config'], { status: 'revoked' }),
+    ];
+    expect(configReadableGroupIds(mixed, now)).toEqual(['local-technology']);
+    expect(
+      configReadableGroupIds(
+        [grant('local-technology', ['read-group-config']), grant('local-community-volunteer', ['read-evidence'])],
+        now,
+      ),
+    ).toEqual(['local-technology']);
+    expect(configReadableGroupIds([grant('local-community-volunteer', ['read-evidence', 'record-evidence'])], now)).toEqual(
+      [],
+    );
   });
 });
 

@@ -71,6 +71,8 @@ let loaded: GroupDoc | null = null;
 let mode: 'standing-create' | 'standing-edit' | 'local-create' | 'local-edit' = 'local-create';
 let formUi: FormController | null = null;
 let pageGeneration = 0;
+/** Invalidates in-flight restore/save/supersede work when Clear, replace, or target change happens. */
+let evidenceOpGeneration = 0;
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -125,9 +127,22 @@ function clearEvidenceDraftFields(): void {
   el<HTMLInputElement>('org-group-pending-evidence-id').value = '';
 }
 
+function invalidateEvidenceOperations(): void {
+  evidenceOpGeneration += 1;
+}
+
+function currentGroupTargetId(): string {
+  return (el<HTMLInputElement>('org-group-id').value || el<HTMLInputElement>('org-group-id-input').value).trim();
+}
+
+function currentGroupEvidenceAttempt(): string {
+  return el<HTMLInputElement>('org-group-pending-evidence-id').value || loaded?.evidenceId || '';
+}
+
 function clearPrivateGroupDom(): void {
   loaded = null;
   pageGeneration += 1;
+  invalidateEvidenceOperations();
   clearFormControls(el<HTMLFormElement>('organization-group-form'));
   clearDerivedOrganizationText();
   el<HTMLElement>('organization-group-denied').hidden = true;
@@ -187,14 +202,47 @@ function groupAttemptStillAuthorized(
   return groupAccessStillCurrent(access, generation) && Boolean(runtime) && canReadGroupEvidence(runtime!, groupId);
 }
 
+function groupSupersedeStillCurrent(
+  access: OrganizationAccessSnapshot,
+  generation: number,
+  groupId: string,
+  previousPending: string,
+  opGeneration: number,
+  expectedUid: string,
+): boolean {
+  return (
+    groupAttemptStillAuthorized(access, generation, groupId) &&
+    runtime?.uid === expectedUid &&
+    evidenceOpGeneration === opGeneration &&
+    currentGroupTargetId() === groupId &&
+    currentGroupEvidenceAttempt() === previousPending
+  );
+}
+
+function groupSaveAttemptStillCurrent(pendingEvidenceId: string | null, groupId: string, creating: boolean): boolean {
+  if (!runtime) return false;
+  if (!pendingEvidenceId) return currentGroupTargetId() === groupId || creating;
+  const currentPending = el<HTMLInputElement>('org-group-pending-evidence-id').value;
+  if (currentPending && currentPending !== pendingEvidenceId) return false;
+  const stored = matchingGroupPendingRef(runtime.uid, groupId, pendingEvidenceId, creating);
+  return currentPending === pendingEvidenceId || Boolean(stored);
+}
+
 async function restorePendingAttempt(
   state: OrganizationRuntimeState,
   groupId: string,
-  options: { creating?: boolean; access?: OrganizationAccessSnapshot; generation?: number } = {},
+  options: {
+    creating?: boolean;
+    access?: OrganizationAccessSnapshot;
+    generation?: number;
+    opGeneration?: number;
+  } = {},
 ): Promise<boolean> {
   const access = options.access ?? snapshotAccess(state);
   const generation = options.generation ?? pageGeneration;
+  const opGeneration = options.opGeneration ?? evidenceOpGeneration;
   if (!groupAccessStillCurrent(access, generation)) return false;
+  if (evidenceOpGeneration !== opGeneration) return true;
 
   purgeLegacyPendingEvidenceStorage();
   const stored =
@@ -236,6 +284,7 @@ async function restorePendingAttempt(
     await waitForEvidenceDelay('read');
     const evidence = await getOrganizationEvidence(organizationClientDb(), stored.pendingId);
     if (!groupAttemptStillAuthorized(access, generation, stored.targetId)) return false;
+    if (evidenceOpGeneration !== opGeneration) return groupAccessStillCurrent(access, generation);
     const current = matchingGroupPendingRef(state.uid, stored.targetId, stored.pendingId, Boolean(options.creating));
     if (!current || current.pendingId !== stored.pendingId) {
       syncEvidenceRecoveryUi();
@@ -251,10 +300,17 @@ async function restorePendingAttempt(
     if (evidence.reviewBy) el<HTMLInputElement>('org-group-review-by').value = evidence.reviewBy;
   } catch {
     if (!groupAttemptStillAuthorized(access, generation, stored.targetId)) return false;
+    if (evidenceOpGeneration !== opGeneration) return groupAccessStillCurrent(access, generation);
+    const current = matchingGroupPendingRef(state.uid, stored.targetId, stored.pendingId, Boolean(options.creating));
+    if (!current) {
+      syncEvidenceRecoveryUi();
+      return true;
+    }
     clearGroupPendingRef(state.uid, stored.targetId);
     clearEvidenceDraftFields();
   }
   if (!groupAccessStillCurrent(access, generation)) return false;
+  if (evidenceOpGeneration !== opGeneration) return true;
   syncEvidenceRecoveryUi();
   return true;
 }
@@ -345,6 +401,7 @@ function applyCapabilityChrome(state: OrganizationRuntimeState, groupId: string 
 }
 
 function fillForm(record: GroupDoc | null, standingId: string | null, creatingLocal: boolean): void {
+  invalidateEvidenceOperations();
   const standing = standingId && isStandingGroupId(standingId);
   mode = standing
     ? record
@@ -826,6 +883,9 @@ async function saveGroup(): Promise<void> {
         }
         return;
       }
+      if (!groupSaveAttemptStillCurrent(pendingEvidenceId, built.groupId, creatingLocal)) {
+        return;
+      }
       built.input.evidenceId = evidenceId;
       rememberOpaquePending(
         expectedUid,
@@ -837,6 +897,7 @@ async function saveGroup(): Promise<void> {
       );
     } catch (error) {
       if (!groupAttemptStillAuthorized(access, generation, built.groupId)) return;
+      if (!groupSaveAttemptStillCurrent(pendingEvidenceId, built.groupId, creatingLocal)) return;
       if (error instanceof OrganizationValidationError) {
         const message = `${humanizeError(error)} Use “Start a new superseding locator” for a changed payload, or “Retry identical evidence attempt” if the locator is unchanged.`;
         formUi?.showFailure(error);
@@ -921,6 +982,7 @@ export function initOrganizationGroupDetailPage(): void {
   const saveAction = createAsyncAction(el<HTMLButtonElement>('org-group-save'), { busy: 'Saving…' }, opLock);
   el<HTMLFormElement>('organization-group-form').addEventListener('submit', (event) => {
     event.preventDefault();
+    invalidateEvidenceOperations();
     void saveAction.run(async () => {
       const accessAtStart = runtime ? snapshotAccess(runtime) : null;
       try {
@@ -952,14 +1014,18 @@ export function initOrganizationGroupDetailPage(): void {
         notify('Current access cannot read evidence, so a superseding locator cannot start.', 'error');
         return;
       }
+      invalidateEvidenceOperations();
+      const access = snapshotAccess(runtime);
+      const generation = pageGeneration;
+      const opGeneration = evidenceOpGeneration;
+      const expectedUid = runtime.uid;
       try {
-        const access = snapshotAccess(runtime);
-        const generation = pageGeneration;
-        const expectedUid = runtime.uid;
         const { organizationClientDb, getOrganizationEvidence } = await import('../lib/firebase/organization');
         await waitForEvidenceDelay('read');
         const existing = await getOrganizationEvidence(organizationClientDb(), previousPending);
-        if (!groupAttemptStillAuthorized(access, generation, groupId) || runtime?.uid !== expectedUid) return;
+        if (!groupSupersedeStillCurrent(access, generation, groupId, previousPending, opGeneration, expectedUid)) {
+          return;
+        }
         if (!existing || existing.targetType !== 'group' || existing.targetId !== groupId) {
           notify('Only a confirmed existing evidence locator can be superseded.', 'error');
           return;
@@ -987,12 +1053,15 @@ export function initOrganizationGroupDetailPage(): void {
           'Enter a new locator that supersedes the previous attempt, then save.',
         );
       } catch (error) {
-        if (!runtime || !accessSnapshotMatches(snapshotAccess(runtime))) return;
+        if (!groupSupersedeStillCurrent(access, generation, groupId, previousPending, opGeneration, expectedUid)) {
+          return;
+        }
         notify(humanizeError(error), 'error');
       }
     })();
   });
   el('org-group-evidence-clear-pending').addEventListener('click', () => {
+    invalidateEvidenceOperations();
     const groupId = el<HTMLInputElement>('org-group-id').value || el<HTMLInputElement>('org-group-id-input').value;
     clearEvidenceDraftFields();
     el<HTMLInputElement>('org-group-evidence-id').value = loaded?.evidenceId ?? '';
@@ -1004,8 +1073,12 @@ export function initOrganizationGroupDetailPage(): void {
     );
   });
 
+  el('org-group-id-input').addEventListener('input', () => {
+    if (mode === 'local-create') invalidateEvidenceOperations();
+  });
   el('org-group-reload').addEventListener('click', () => {
     if (formUi?.isDirty() && !window.confirm('Reload and discard unsaved edits?')) return;
+    invalidateEvidenceOperations();
     if (!runtime) return;
     const access = snapshotAccess(runtime);
     refreshQueue.schedule(async () => {

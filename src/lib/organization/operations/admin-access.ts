@@ -70,6 +70,24 @@ export function hasAnyOrganizationGrant(
 }
 
 /**
+ * Active grants that may read group configuration. Evidence-only grants stay valid for evidence
+ * work and must not confer configuration reads, probes, or directory rows.
+ */
+export function configReadableGrants(
+  grants: readonly OrganizationGrantRecord[],
+  nowMs: number,
+): OrganizationGrantRecord[] {
+  return activeOwnGrants(grants, nowMs).filter((grant) => grant.capabilities.includes('read-group-config'));
+}
+
+export function configReadableGroupIds(
+  grants: readonly OrganizationGrantRecord[],
+  nowMs: number,
+): string[] {
+  return [...new Set(configReadableGrants(grants, nowMs).map((grant) => grant.groupId))];
+}
+
+/**
  * Whether the signed-in account may open an organization admin path. Role lists remain the default;
  * grant holders are a path-scoped exception that still needs Firestore rules to enforce data access.
  */

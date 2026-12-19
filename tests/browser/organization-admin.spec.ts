@@ -220,6 +220,37 @@ async function releaseEvidenceDelay(page: Page, kind: 'reads' | 'writes') {
   }, kind);
 }
 
+async function releaseReadAndWaitForCallback(page: Page) {
+  await releaseEvidenceDelay(page, 'reads');
+  await page.waitForFunction(() => window.__1907OrganizationEvidenceDelay?.readWaiting !== true, null, {
+    timeout: 15_000,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 400));
+}
+
+function collectOrganizationGroupReads(page: Page): string[] {
+  const hits: string[] = [];
+  page.on('request', (request) => {
+    const haystack = `${request.url()}\n${request.postData() ?? ''}`;
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(haystack.replace(/\+/g, ' '));
+    } catch {
+      decoded = haystack;
+    }
+    if (decoded.includes('organizationGroups') || haystack.includes('organizationGroups')) {
+      hits.push(`${haystack}\n${decoded}`);
+    }
+  });
+  return hits;
+}
+
+function groupReadsInclude(hits: string[], groupId: string): boolean {
+  return hits.some(
+    (hit) => hit.includes(`organizationGroups/${groupId}`) || hit.includes(`organizationGroups%2F${groupId}`),
+  );
+}
+
 async function expectPrivateGroupCleared(page: Page) {
   await expect(page.locator('#organization-group-form')).toBeHidden({ timeout: 15_000 });
   await expect(page.locator('#org-evidence-locator')).toHaveValue('');
@@ -1945,4 +1976,203 @@ test.describe('organization administration (B5a)', () => {
     expect(stored.some((row) => row.value.includes(alphaSupersede))).toBe(true);
     expect(stored.every((row) => !row.value.includes(betaPending))).toBe(true);
   });
+
+  test('delayed group supersede after Clear leaves a fresh locator and empty storage', async ({ page }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    page.on('dialog', (dialog) => {
+      void dialog.accept();
+    });
+    await signInWithRole(page, `org-admin-clear-supersede-${stamp}@example.com`, 'Org Clear Super', 'administrator');
+    await page.goto('/admin/organization/group/?id=local-technology');
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    await patchDocument('organizationGroups/local-technology', {
+      ...groupFields({
+        groupId: 'local-technology',
+        classification: 'local-committee',
+        name: 'Technology',
+        recognition: 'proposed',
+        operatingStatus: 'inactive',
+        localSummary: 'Concurrent writer changed this group.',
+      }),
+      version: 2,
+    });
+    await page.fill('#org-group-summary', 'Clear during delayed supersede.');
+    await page.selectOption('#org-evidence-kind', 'lodge-minutes-reference');
+    await page.fill('#org-evidence-observed', '2026-12-18');
+    await page.fill('#org-evidence-locator', 'Committed locator before clear.');
+    await page.locator('#org-group-save').click();
+    await expect(page.locator('#org-group-evidence-recovery')).toBeVisible({ timeout: 20_000 });
+
+    await armEvidenceDelay(page, 'reads');
+    await page.locator('#org-group-evidence-supersede').click();
+    await waitForEvidenceDelayArmed(page, 'reads');
+    await page.locator('#org-group-evidence-clear-pending').click();
+    await expect(page.locator('#org-group-pending-evidence-id')).toHaveValue('');
+    expect(await pendingEvidenceStorage(page)).toEqual([]);
+    await page.fill('#org-evidence-locator', 'Fresh locator after clear.');
+    await releaseReadAndWaitForCallback(page);
+    await expect(page.locator('#org-evidence-locator')).toHaveValue('Fresh locator after clear.');
+    await expect(page.locator('#org-group-pending-evidence-id')).toHaveValue('');
+    await expect(page.locator('#org-group-evidence-recovery')).toBeHidden();
+    expect(await pendingEvidenceStorage(page)).toEqual([]);
+  });
+
+  test('delayed Trustee supersede after Clear leaves a fresh locator and empty storage', async ({ page }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    page.on('dialog', (dialog) => {
+      void dialog.accept();
+    });
+    await patchDocument('organizationSettings/lodge', {
+      trusteeModel: 'unknown',
+      verificationStatus: 'unverified',
+      verifiedDate: null,
+      verifiedVersion: null,
+      evidenceId: null,
+      reviewBy: null,
+      activeDependentAssignments: 0,
+      lastDependentAssignmentId: null,
+      lastDependentAction: null,
+      version: 1,
+      lastAuditId: 'oa_lodge',
+      createdAt: { timestampValue: new Date().toISOString() },
+      updatedAt: { timestampValue: new Date().toISOString() },
+    });
+    await signInWithRole(page, `org-admin-settings-clear-super-${stamp}@example.com`, 'Org Settings Clear', 'administrator');
+    await page.goto('/admin/organization/settings/');
+    await expect(page.locator('#organization-settings-form')).toBeVisible({ timeout: 15_000 });
+    await patchDocument('organizationSettings/lodge', {
+      trusteeModel: 'unknown',
+      verificationStatus: 'unverified',
+      verifiedDate: null,
+      verifiedVersion: null,
+      evidenceId: null,
+      reviewBy: null,
+      activeDependentAssignments: 0,
+      lastDependentAssignmentId: null,
+      lastDependentAction: null,
+      version: 2,
+      lastAuditId: 'oa_lodge',
+      createdAt: { timestampValue: new Date().toISOString() },
+      updatedAt: { timestampValue: new Date().toISOString() },
+    });
+    await page.selectOption('#org-settings-evidence-kind', 'lodge-minutes-reference');
+    await page.fill('#org-settings-evidence-observed', '2026-12-18');
+    await page.fill('#org-settings-evidence-locator', 'Trustee committed locator before clear.');
+    await page.locator('#org-settings-save').click();
+    await expect(page.locator('#org-settings-evidence-recovery')).toBeVisible({ timeout: 20_000 });
+
+    await armEvidenceDelay(page, 'reads');
+    await page.locator('#org-settings-evidence-supersede').click();
+    await waitForEvidenceDelayArmed(page, 'reads');
+    await page.locator('#org-settings-evidence-clear-pending').click();
+    await expect(page.locator('#org-settings-pending-evidence-id')).toHaveValue('');
+    expect(await pendingEvidenceStorage(page)).toEqual([]);
+    await page.fill('#org-settings-evidence-locator', 'Fresh Trustee locator after clear.');
+    await releaseReadAndWaitForCallback(page);
+    await expect(page.locator('#org-settings-evidence-locator')).toHaveValue('Fresh Trustee locator after clear.');
+    await expect(page.locator('#org-settings-pending-evidence-id')).toHaveValue('');
+    await expect(page.locator('#org-settings-evidence-recovery')).toBeHidden();
+    expect(await pendingEvidenceStorage(page)).toEqual([]);
+  });
+
+  test('mixed grants keep the config-readable group when evidence-only sorts first', async ({ page }) => {
+    await expectMixedGrantConfigAccess(page, {
+      evidenceGroupId: 'local-community-volunteer',
+      evidenceName: 'Community Volunteer',
+      configGroupId: 'local-technology',
+      configName: 'Technology',
+    });
+  });
+
+  test('mixed grants keep the config-readable group when config-readable sorts first', async ({ page }) => {
+    await expectMixedGrantConfigAccess(page, {
+      evidenceGroupId: 'local-technology',
+      evidenceName: 'Technology',
+      configGroupId: 'local-community-volunteer',
+      configName: 'Community Volunteer',
+    });
+  });
+
+  test('evidence-only grant does not open configuration pages or issue a config probe', async ({ page }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    const uid = await signInWithRole(page, `org-evidence-only-${stamp}@example.com`, 'Org Evidence Only', 'member');
+    const expires = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    await patchDocument(`organizationGrants/${uid}__local-technology`, {
+      uid,
+      groupId: 'local-technology',
+      capabilities: ['read-evidence'],
+      status: 'active',
+      expiresAt: { timestampValue: expires },
+      revokedAt: null,
+      version: 1,
+      lastAuditId: 'oa_grant',
+      createdAt: { timestampValue: new Date().toISOString() },
+      updatedAt: { timestampValue: new Date().toISOString() },
+    });
+    await signOut(page);
+    const groupReads = collectOrganizationGroupReads(page);
+    await signInAs(page, `org-evidence-only-${stamp}@example.com`, 'Org Evidence Only');
+    await page.goto('/admin/organization/groups/');
+    await expect(page.locator('[data-admin-denied]')).toBeVisible({ timeout: 15_000 });
+    expect(groupReadsInclude(groupReads, 'local-technology')).toBe(false);
+  });
 });
+
+async function expectMixedGrantConfigAccess(
+  page: Page,
+  input: {
+    evidenceGroupId: string;
+    evidenceName: string;
+    configGroupId: string;
+    configName: string;
+  },
+) {
+  const stamp = Date.now();
+  await seedSyntheticGroups();
+  const uid = await signInWithRole(
+    page,
+    `org-mixed-${input.evidenceGroupId}-${stamp}@example.com`,
+    'Org Mixed Grants',
+    'member',
+  );
+  const expires = new Date(Date.now() + 7 * 86_400_000).toISOString();
+  const grantFields = (groupId: string, capabilities: string[]) => ({
+    uid,
+    groupId,
+    capabilities,
+    status: 'active',
+    expiresAt: { timestampValue: expires },
+    revokedAt: null,
+    version: 1,
+    lastAuditId: 'oa_grant',
+    createdAt: { timestampValue: new Date().toISOString() },
+    updatedAt: { timestampValue: new Date().toISOString() },
+  });
+  await patchDocument(`organizationGrants/${uid}__${input.evidenceGroupId}`, grantFields(input.evidenceGroupId, ['read-evidence']));
+  await patchDocument(
+    `organizationGrants/${uid}__${input.configGroupId}`,
+    grantFields(input.configGroupId, ['read-group-config', 'manage-group-config']),
+  );
+  await signOut(page);
+  const groupReads = collectOrganizationGroupReads(page);
+  await signInAs(page, `org-mixed-${input.evidenceGroupId}-${stamp}@example.com`, 'Org Mixed Grants');
+  await page.waitForFunction(() => window.__1907AuthSession?.role === 'member', null, { timeout: 15_000 });
+
+  await page.goto('/admin/organization/groups/');
+  await expect(page.locator('[data-admin-ready]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('#organization-admin-status')).not.toContainText(/switched off/i, { timeout: 20_000 });
+  await expect(page.locator('#organization-admin-status')).toContainText(/Loaded|permitted/i, { timeout: 20_000 });
+  await expect(page.locator('#organization-group-list')).toContainText(input.configName, { timeout: 15_000 });
+  await expect(page.locator('#organization-group-list')).not.toContainText(input.evidenceName);
+  expect(groupReadsInclude(groupReads, input.configGroupId)).toBe(true);
+  expect(groupReadsInclude(groupReads, input.evidenceGroupId)).toBe(false);
+
+  await page.goto(`/admin/organization/group/?id=${input.configGroupId}`);
+  await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+
+  await page.goto(`/admin/organization/group/?id=${input.evidenceGroupId}`);
+  await expect(page.locator('#organization-group-denied')).toBeVisible({ timeout: 15_000 });
+}
