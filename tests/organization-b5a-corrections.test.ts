@@ -4,9 +4,11 @@ import { evidencePayloadMatches } from '../src/lib/firebase/organization';
 import {
   createLatestRefreshQueue,
   deliberateReviewIntent,
+  earliestGrantExpiryMs,
   grantAccessKey,
   organizationAccessKey,
 } from '../src/scripts/admin-organization-shared';
+import { evidenceSupports } from '../src/lib/organization/operations/lifecycle';
 import type { OrganizationGrantRecord } from '../src/lib/organization/operations/types';
 import { Timestamp } from 'firebase/firestore';
 
@@ -197,5 +199,75 @@ describe('B5a latest-refresh queue', () => {
     releaseFirst();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(order).toEqual([1, 1.5, 3]);
+  });
+});
+
+describe('B5a evidenceSupports date relationship', () => {
+  it('rejects a verified date earlier than the evidence observed date', () => {
+    expect(
+      evidenceSupports(
+        {
+          targetType: 'group',
+          targetId: 'activities',
+          groupId: 'activities',
+          observedDate: '2026-12-18',
+        },
+        {
+          targetType: 'group',
+          targetId: 'activities',
+          groupId: 'activities',
+          verifiedDate: '2026-12-01',
+        },
+      ),
+    ).toBe(false);
+    expect(
+      evidenceSupports(
+        {
+          targetType: 'group',
+          targetId: 'activities',
+          groupId: 'activities',
+          observedDate: '2026-12-01',
+        },
+        {
+          targetType: 'group',
+          targetId: 'activities',
+          groupId: 'activities',
+          verifiedDate: '2026-12-18',
+        },
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('B5a earliest grant expiry', () => {
+  it('returns the soonest active grant expiry', () => {
+    const now = Date.now();
+    const grants: OrganizationGrantRecord[] = [
+      {
+        uid: 'member-1',
+        groupId: 'local-technology',
+        capabilities: ['read-group-config'],
+        status: 'active',
+        expiresAt: Timestamp.fromMillis(now + 60_000),
+        revokedAt: null,
+        version: 1,
+        lastAuditId: 'oa_1',
+        createdAt: Timestamp.now(),
+        updatedAt: Timestamp.now(),
+      },
+      {
+        uid: 'member-1',
+        groupId: 'activities',
+        capabilities: ['read-group-config'],
+        status: 'active',
+        expiresAt: Timestamp.fromMillis(now + 10_000),
+        revokedAt: null,
+        version: 1,
+        lastAuditId: 'oa_2',
+        createdAt: Timestamp.now(),
+        updatedAt: Timestamp.now(),
+      },
+    ];
+    expect(earliestGrantExpiryMs(grants, now)).toBe(now + 10_000);
   });
 });

@@ -37,7 +37,9 @@ let runtime: OrganizationRuntimeState | null = null;
 let standingRows: OrganizationDirectoryRow[] = [];
 let localRows: OrganizationDirectoryRow[] = [];
 let localCursor: import('firebase/firestore').QueryDocumentSnapshot | null = null;
-let lastAccessKey: string | null = null;
+/** Fingerprint of the last *successful* list load — not set until refreshGroups completes. */
+let lastCompletedAccessKey: string | null = null;
+let loadInFlight = false;
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -126,8 +128,18 @@ function clearPrivateGroupList(): void {
   standingRows = [];
   localRows = [];
   localCursor = null;
-  lastAccessKey = null;
+  lastCompletedAccessKey = null;
+  loadInFlight = false;
   runtime = null;
+  renderList();
+  el<HTMLButtonElement>('org-group-load-more').hidden = true;
+  el<HTMLElement>('organization-control-banner').hidden = true;
+}
+
+function hidePrivateGroupList(): void {
+  standingRows = [];
+  localRows = [];
+  localCursor = null;
   renderList();
   el<HTMLButtonElement>('org-group-load-more').hidden = true;
   el<HTMLElement>('organization-control-banner').hidden = true;
@@ -150,6 +162,8 @@ async function refreshGroups(access: OrganizationAccessSnapshot, appendLocal = f
     localRows = [];
     localCursor = null;
     if (!accessSnapshotMatches(access)) return;
+    lastCompletedAccessKey = access.accessKey;
+    loadInFlight = false;
     renderList();
     setOrganizationStatus(el('organization-admin-status'), 'Standing definitions only — organization persistence is off in this build.');
     return;
@@ -182,6 +196,8 @@ async function refreshGroups(access: OrganizationAccessSnapshot, appendLocal = f
       localRows = [];
       localCursor = null;
       if (!accessSnapshotMatches(access)) return;
+      lastCompletedAccessKey = access.accessKey;
+      loadInFlight = false;
       renderList();
       setOrganizationStatus(
         el('organization-admin-status'),
@@ -209,6 +225,8 @@ async function refreshGroups(access: OrganizationAccessSnapshot, appendLocal = f
   }
 
   if (!accessSnapshotMatches(access)) return;
+  lastCompletedAccessKey = access.accessKey;
+  loadInFlight = false;
   el<HTMLButtonElement>('org-group-load-more').hidden = !(runtime.role === 'administrator' && localCursor);
   renderList();
   setOrganizationStatus(el('organization-admin-status'), `Loaded ${standingRows.length + localRows.length} group rows.`);
@@ -253,36 +271,46 @@ function bindFilters(): void {
 export function initOrganizationGroupsPage(): void {
   if (!document.querySelector('[data-organization-surface="groups"]')) return;
   bindFilters();
-  subscribeOrganizationPage((state, error) => {
+  subscribeOrganizationPage((state, meta) => {
     document.querySelectorAll('[data-org-admin-only]').forEach((node) => {
       if (node instanceof HTMLElement) node.hidden = state?.role !== 'administrator';
     });
     const banner = el<HTMLElement>('organization-control-banner');
-    if (error || !state) {
+
+    if (meta?.pending) {
+      hidePrivateGroupList();
+      setOrganizationStatus(el('organization-admin-status'), 'Checking organization access…');
+      return;
+    }
+
+    if (meta?.error || !state) {
       clearPrivateGroupList();
       setOrganizationStatus(
         el('organization-admin-status'),
-        error || 'Waiting for administrative access…',
-        error ? 'error' : 'info',
+        meta?.error || 'Waiting for administrative access…',
+        meta?.error ? 'error' : 'info',
       );
       banner.hidden = true;
       return;
     }
-    // Reload whenever uid/role/grants/control fingerprint changes — including same-UID grant edits.
-    if (state.accessKey === lastAccessKey && runtime?.accessKey === state.accessKey) {
-      runtime = state;
-      banner.hidden = false;
-      banner.textContent = controlBannerText(state);
-      return;
-    }
+
     runtime = state;
-    const access = snapshotAccess(state);
-    lastAccessKey = state.accessKey;
-    standingRows = [];
-    localRows = [];
-    renderList();
     banner.hidden = false;
     banner.textContent = controlBannerText(state);
+
+    // Same fingerprint already loaded successfully — keep rows; only refresh runtime generation.
+    if (meta?.sameAccess && state.accessKey === lastCompletedAccessKey && !loadInFlight) {
+      return;
+    }
+
+    // Need a list load: access changed, or same key never completed (stranded first load).
+    const access = snapshotAccess(state);
+    if (meta?.accessChanged || state.accessKey !== lastCompletedAccessKey) {
+      standingRows = [];
+      localRows = [];
+      renderList();
+    }
+    loadInFlight = true;
     refreshQueue.schedule(async () => {
       if (!accessSnapshotMatches(access)) return;
       try {

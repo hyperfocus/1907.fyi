@@ -1,4 +1,12 @@
-import { containsContactDetails, trusteeConfigurationProblems } from '../lib/organization/operations/lifecycle';
+import {
+  applyReviewStamps,
+  containsContactDetails,
+  evidenceProblems,
+  evidenceSupports,
+  lodgeVerificationFields,
+  trusteeConfigurationProblems,
+  trusteeModelChangeAllowed,
+} from '../lib/organization/operations/lifecycle';
 import type {
   EvidenceKind,
   LodgeSettingsRecord,
@@ -13,6 +21,7 @@ import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
 import {
   accessSnapshotMatches,
+  clearDerivedOrganizationText,
   clearFormControls,
   controlBannerText,
   createLatestRefreshQueue,
@@ -62,11 +71,18 @@ function clearPrivateSettingsState(): void {
   runtime = null;
   pageGeneration += 1;
   clearFormControls(el<HTMLFormElement>('organization-settings-form'));
+  clearDerivedOrganizationText();
   el<HTMLElement>('organization-settings-denied').hidden = true;
   el<HTMLElement>('organization-control-banner').hidden = true;
   formUi?.clearErrors();
   formUi?.markClean();
   staleEditor.clear();
+}
+
+function hidePrivateSettingsForm(): void {
+  el<HTMLFormElement>('organization-settings-form').hidden = true;
+  el<HTMLElement>('organization-settings-denied').hidden = true;
+  el<HTMLElement>('organization-control-banner').hidden = true;
 }
 
 function fillForm(record: SettingsDoc | null): void {
@@ -121,6 +137,21 @@ function setWritable(enabled: boolean): void {
     });
 }
 
+function readEvidenceDraftFields(): {
+  kind: string;
+  locator: string;
+  observedDate: string;
+  partial: boolean;
+  complete: boolean;
+} {
+  const kind = el<HTMLSelectElement>('org-settings-evidence-kind').value;
+  const locator = el<HTMLInputElement>('org-settings-evidence-locator').value.trim();
+  const observedDate = el<HTMLInputElement>('org-settings-evidence-observed').value;
+  const any = Boolean(kind || locator || observedDate);
+  const complete = Boolean(kind && locator && observedDate);
+  return { kind, locator, observedDate, partial: any && !complete, complete };
+}
+
 async function loadSettings(state: OrganizationRuntimeState, access: OrganizationAccessSnapshot): Promise<void> {
   const form = el<HTMLFormElement>('organization-settings-form');
   const denied = el<HTMLElement>('organization-settings-denied');
@@ -163,6 +194,7 @@ async function saveSettings(): Promise<void> {
   if (!runtime || runtime.role !== 'administrator') return;
   const access = snapshotAccess(runtime);
   const expectedLoaded = loaded;
+  const expectedUid = access.uid;
   if (staleEditor.needsReconcile) {
     notify(STALE_MESSAGE, 'error');
     setOrganizationStatus(el('organization-admin-status'), STALE_MESSAGE, 'error');
@@ -175,36 +207,35 @@ async function saveSettings(): Promise<void> {
     return;
   }
 
+  const evidenceFields = readEvidenceDraftFields();
+  if (evidenceFields.partial) {
+    formUi?.showFieldErrors([
+      {
+        field: 'evidenceLocator',
+        message: 'Finish the settings evidence locator (kind, observed date, and locator) or clear those fields.',
+      },
+    ]);
+    return;
+  }
+
   const trusteeModel = el<HTMLSelectElement>('org-settings-model').value as TrusteeConfiguration;
   const verificationStatus = el<HTMLSelectElement>('org-settings-verification').value as VerificationStatus;
   const verifiedDate = el<HTMLInputElement>('org-settings-verified-date').value || null;
   const reviewBy = el<HTMLInputElement>('org-settings-review-by').value || null;
-  const evidenceKind = el<HTMLSelectElement>('org-settings-evidence-kind').value as EvidenceKind | '';
-  const evidenceLocator = el<HTMLInputElement>('org-settings-evidence-locator').value.trim();
-  const evidenceObserved = el<HTMLInputElement>('org-settings-evidence-observed').value;
-  const hasEvidenceDraft = Boolean(evidenceKind && evidenceLocator && evidenceObserved);
+  const hasEvidenceDraft = evidenceFields.complete;
 
-  if (evidenceLocator && containsContactDetails(evidenceLocator)) {
+  if (evidenceFields.locator && containsContactDetails(evidenceFields.locator)) {
     formUi?.showFieldErrors([{ field: 'evidenceLocator', message: 'Do not put contact details in an evidence locator.' }]);
     return;
   }
 
-  const {
-    organizationDb,
-    setTrusteeConfiguration,
-    recordEvidence,
-    newOrganizationId,
-    isStaleOrganizationRecordError,
-  } = await import('../lib/firebase/organization');
-
-  let evidenceId = el<HTMLInputElement>('org-settings-evidence-id').value || null;
   let pendingEvidenceId: string | null = null;
+  let evidenceId = el<HTMLInputElement>('org-settings-evidence-id').value || null;
   if (hasEvidenceDraft) {
     pendingEvidenceId =
-      el<HTMLInputElement>('org-settings-pending-evidence-id').value || newOrganizationId('ev');
-    el<HTMLInputElement>('org-settings-pending-evidence-id').value = pendingEvidenceId;
+      el<HTMLInputElement>('org-settings-pending-evidence-id').value ||
+      `ev_${crypto.randomUUID().replace(/-/g, '')}`;
     evidenceId = pendingEvidenceId;
-    el<HTMLInputElement>('org-settings-evidence-id').value = pendingEvidenceId;
   }
 
   const payload = {
@@ -214,12 +245,6 @@ async function saveSettings(): Promise<void> {
     reviewBy,
     evidenceId,
   };
-  const problems = trusteeConfigurationProblems({ ...payload, verifiedVersion: null });
-  if (problems.length) {
-    formUi?.showFailure(new Error(problems.join(' ')));
-    notify(problems[0] ?? 'Validation failed.', 'error');
-    return;
-  }
 
   const intent = deliberateReviewIntent({
     nextVerification: verificationStatus,
@@ -245,14 +270,70 @@ async function saveSettings(): Promise<void> {
     }
   }
 
-  if (
-    expectedLoaded &&
-    expectedLoaded.activeDependentAssignments > 0 &&
-    expectedLoaded.trusteeModel !== trusteeModel &&
-    !window.confirm(
-      `There are ${expectedLoaded.activeDependentAssignments} current Trustee-dependent assignment(s). The save will be refused until those seats are cleared. Continue anyway?`,
-    )
-  ) {
+  if (expectedLoaded && !trusteeModelChangeAllowed(expectedLoaded, trusteeModel)) {
+    formUi?.showFailure(
+      new Error(
+        `There are ${expectedLoaded.activeDependentAssignments} current Trustee-dependent assignment(s). End or void those seats before changing the Trustee structure. No evidence was written.`,
+      ),
+    );
+    notify('Trustee model change blocked by dependent seats.', 'error');
+    return;
+  }
+
+  const evidencePayload = hasEvidenceDraft
+    ? {
+        groupId: null as string | null,
+        targetType: 'settings' as const,
+        targetId: 'lodge',
+        kind: evidenceFields.kind as EvidenceKind,
+        locator: evidenceFields.locator,
+        observedDate: evidenceFields.observedDate,
+        reviewBy,
+        supersedesEvidenceId: expectedLoaded?.evidenceId ?? null,
+      }
+    : null;
+
+  if (evidencePayload) {
+    const evidenceIssues = evidenceProblems(evidencePayload as Parameters<typeof evidenceProblems>[0]);
+    if (evidenceIssues.length) {
+      formUi?.showFailure(new Error(evidenceIssues.join(' ')));
+      notify(evidenceIssues[0] ?? 'Evidence validation failed.', 'error');
+      return;
+    }
+    if (
+      verificationStatus === 'verified' &&
+      !evidenceSupports(evidencePayload, {
+        targetType: 'settings',
+        targetId: 'lodge',
+        groupId: null,
+        verifiedDate: payload.verifiedDate,
+      })
+    ) {
+      formUi?.showFailure(
+        new Error('Settings evidence observed date must be on or before the verified date, and must target lodge.'),
+      );
+      return;
+    }
+  }
+
+  const stamped = applyReviewStamps(
+    expectedLoaded,
+    {
+      ...payload,
+      verifiedVersion: expectedLoaded?.verifiedVersion ?? null,
+      activeDependentAssignments: expectedLoaded?.activeDependentAssignments ?? 0,
+      lastDependentAssignmentId: expectedLoaded?.lastDependentAssignmentId ?? null,
+      lastDependentAction: expectedLoaded?.lastDependentAction ?? null,
+    },
+    { verification: lodgeVerificationFields },
+    {
+      verify: intent.verify === true || (expectedLoaded === null && verificationStatus === 'verified'),
+    },
+  );
+  const problems = trusteeConfigurationProblems(stamped);
+  if (problems.length) {
+    formUi?.showFailure(new Error(problems.join(' ')));
+    notify(problems[0] ?? 'Validation failed.', 'error');
     return;
   }
 
@@ -261,31 +342,50 @@ async function saveSettings(): Promise<void> {
     return;
   }
 
-  const db = organizationDb();
-  const actor = { uid: access.uid };
+  const {
+    organizationDb,
+    setTrusteeConfiguration,
+    recordEvidence,
+    isStaleOrganizationRecordError,
+    OrganizationValidationError,
+  } = await import('../lib/firebase/organization');
 
-  if (hasEvidenceDraft && pendingEvidenceId) {
-    evidenceId = await recordEvidence(
-      db,
-      actor,
-      {
-        groupId: null,
-        targetType: 'settings',
-        targetId: 'lodge',
-        kind: evidenceKind as EvidenceKind,
-        locator: evidenceLocator,
-        observedDate: evidenceObserved,
-        reviewBy,
-        supersedesEvidenceId: expectedLoaded?.evidenceId ?? null,
-      },
-      pendingEvidenceId,
-    );
-    if (!accessSnapshotMatches(access) || loaded !== expectedLoaded) {
-      notify('Your organization access changed after evidence was recorded. Reload before saving again.', 'error');
-      return;
+  if (!accessSnapshotMatches(access) || loaded !== expectedLoaded) {
+    notify('Your organization access changed. The save was cancelled; reload and try again.', 'error');
+    return;
+  }
+
+  if (pendingEvidenceId) {
+    el<HTMLInputElement>('org-settings-pending-evidence-id').value = pendingEvidenceId;
+    el<HTMLInputElement>('org-settings-evidence-id').value = pendingEvidenceId;
+  }
+
+  const db = organizationDb();
+  const actor = { uid: expectedUid };
+
+  if (evidencePayload && pendingEvidenceId) {
+    try {
+      evidenceId = await recordEvidence(db, actor, evidencePayload, pendingEvidenceId);
+      if (!accessSnapshotMatches(access) || loaded !== expectedLoaded) {
+        notify(
+          'Evidence may have been recorded, but access changed before Trustee settings were saved. Keep the reserved evidence id and reload before retrying.',
+          'error',
+        );
+        return;
+      }
+      el<HTMLInputElement>('org-settings-evidence-id').value = evidenceId;
+      payload.evidenceId = evidenceId;
+    } catch (error) {
+      if (error instanceof OrganizationValidationError) {
+        formUi?.showFailure(error);
+        notify(
+          `${humanizeError(error)} Clear the reserved evidence id or record a superseding locator with a new id.`,
+          'error',
+        );
+        return;
+      }
+      throw error;
     }
-    el<HTMLInputElement>('org-settings-evidence-id').value = evidenceId;
-    payload.evidenceId = evidenceId;
   }
 
   try {
@@ -308,8 +408,7 @@ async function saveSettings(): Promise<void> {
   }
 
   if (!accessSnapshotMatches(access)) {
-    clearPrivateSettingsState();
-    setOrganizationStatus(el('organization-admin-status'), 'Access changed after save. Private fields were cleared.', 'warning');
+    notify('Save finished after organization access changed. Reload before editing again.', 'error');
     return;
   }
 
@@ -355,18 +454,42 @@ export function initOrganizationSettingsPage(): void {
     });
   });
 
-  subscribeOrganizationPage((state, error) => {
+  subscribeOrganizationPage((state, meta) => {
     const banner = el<HTMLElement>('organization-control-banner');
-    if (error || !state) {
+
+    if (meta?.pending) {
+      hidePrivateSettingsForm();
+      setOrganizationStatus(el('organization-admin-status'), 'Checking organization access…');
+      return;
+    }
+
+    if (meta?.error || !state) {
       clearPrivateSettingsState();
       setOrganizationStatus(
         el('organization-admin-status'),
-        error || 'Waiting for administrative access…',
-        error ? 'error' : 'info',
+        meta?.error || 'Waiting for administrative access…',
+        meta?.error ? 'error' : 'info',
       );
       banner.hidden = true;
       return;
     }
+
+    if (meta?.sameAccess && formUi?.isDirty()) {
+      runtime = state;
+      banner.hidden = false;
+      banner.textContent = controlBannerText(state);
+      el<HTMLFormElement>('organization-settings-form').hidden = false;
+      setOrganizationStatus(el('organization-admin-status'), 'Access revalidated. Unsaved edits were kept.');
+      return;
+    }
+    if (meta?.sameAccess && !formUi?.isDirty() && loaded) {
+      runtime = state;
+      banner.hidden = false;
+      banner.textContent = controlBannerText(state);
+      el<HTMLFormElement>('organization-settings-form').hidden = false;
+      return;
+    }
+
     runtime = state;
     const access = snapshotAccess(state);
     pageGeneration += 1;
@@ -374,7 +497,11 @@ export function initOrganizationSettingsPage(): void {
     banner.hidden = false;
     banner.textContent = controlBannerText(state);
     el<HTMLFormElement>('organization-settings-form').hidden = true;
-    loaded = null;
+    if (meta?.accessChanged) {
+      loaded = null;
+      clearFormControls(el<HTMLFormElement>('organization-settings-form'));
+      clearDerivedOrganizationText();
+    }
     refreshQueue.schedule(async () => {
       if (generation !== pageGeneration || !accessSnapshotMatches(access)) return;
       try {

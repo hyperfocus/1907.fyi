@@ -41,6 +41,22 @@ export type OrganizationAccessSnapshot = {
 
 export type OrganizationStatusTone = 'info' | 'success' | 'error' | 'warning';
 
+/** How a page should treat a subscription emission. */
+export type OrganizationAccessMeta = {
+  error?: string;
+  /** True while an access check is in flight — hide private UI but keep local drafts until settled. */
+  pending?: boolean;
+  /** True when uid/role/grants/control fingerprint changed since the last settled emission. */
+  accessChanged?: boolean;
+  /** True when the settled fingerprint matches the previous settled emission. */
+  sameAccess?: boolean;
+};
+
+export type OrganizationPageListener = (
+  state: OrganizationRuntimeState | null,
+  meta?: OrganizationAccessMeta,
+) => void;
+
 let runtimeGeneration = 0;
 
 export function setOrganizationStatus(
@@ -70,11 +86,19 @@ export function readStandingLabels(): { id: string; name: string }[] {
   }
 }
 
+export function grantExpiresAtMs(grant: Pick<OrganizationGrantRecord, 'expiresAt'>): number | null {
+  const expires = grant.expiresAt as { toMillis?: () => number } | Date | null | undefined;
+  if (expires && typeof expires === 'object' && typeof (expires as { toMillis?: () => number }).toMillis === 'function') {
+    return (expires as { toMillis: () => number }).toMillis();
+  }
+  if (expires instanceof Date) return expires.getTime();
+  return null;
+}
+
 export function grantAccessKey(grants: readonly OrganizationGrantRecord[]): string {
   return [...grants]
     .map((grant) => {
-      const expires = grant.expiresAt as { toMillis?: () => number } | null | undefined;
-      const expiresMs = typeof expires?.toMillis === 'function' ? expires.toMillis() : '';
+      const expiresMs = grantExpiresAtMs(grant) ?? '';
       return `${grant.groupId}:${[...grant.capabilities].sort().join(',')}:${grant.status}:${expiresMs}`;
     })
     .sort()
@@ -88,6 +112,17 @@ export function organizationAccessKey(input: {
   grants: readonly OrganizationGrantRecord[];
 }): string {
   return [input.uid, input.role, input.operationsEnabled ? '1' : '0', grantAccessKey(input.grants)].join('::');
+}
+
+/** Earliest active grant expiry, or null when none expire (administrators with no grants). */
+export function earliestGrantExpiryMs(grants: readonly OrganizationGrantRecord[], nowMs = Date.now()): number | null {
+  let earliest: number | null = null;
+  for (const grant of activeOwnGrants(grants, nowMs)) {
+    const ms = grantExpiresAtMs(grant);
+    if (ms === null) continue;
+    if (earliest === null || ms < earliest) earliest = ms;
+  }
+  return earliest;
 }
 
 export function snapshotAccess(state: OrganizationRuntimeState): OrganizationAccessSnapshot {
@@ -288,16 +323,63 @@ export function clearFormControls(form: HTMLFormElement | null): void {
   });
 }
 
-export function subscribeOrganizationPage(
-  onChange: (state: OrganizationRuntimeState | null, error?: string) => void,
-): () => void {
+export function clearDerivedOrganizationText(root: ParentNode = document): void {
+  root.querySelectorAll('[data-org-current-evidence], [data-org-settings-current-evidence], [data-org-settings-dependents], [data-organization-group-source], [data-organization-access-summary], [data-organization-grant-list]').forEach((node) => {
+    if (node instanceof HTMLElement) {
+      if (node.tagName === 'UL' || node.tagName === 'OL') {
+        node.replaceChildren();
+        return;
+      }
+      node.textContent = '';
+    }
+  });
+}
+
+/**
+ * Subscribe to organization access for an admin page.
+ * - Emits `pending` (state null) before every unsettled access check so private UI hides immediately.
+ * - Settled emissions report `accessChanged` / `sameAccess` so pages can preserve dirty drafts on
+ *   unchanged access and fully clear on change.
+ * - Schedules grant-expiry wakeups and a visible-tab recheck so expiry/revocation do not wait for focus.
+ */
+export function subscribeOrganizationPage(onChange: OrganizationPageListener): () => void {
   let lastSession: AuthSession | null = null;
-  let lastEmittedKey: string | null = null;
+  let lastSettledKey: string | null = null;
+  let lastSettledGrants: OrganizationGrantRecord[] = [];
+  let expiryTimer: ReturnType<typeof setTimeout> | null = null;
+  let pollTimer: ReturnType<typeof setInterval> | null = null;
+  let loadToken = 0;
+
+  const clearExpiryTimer = (): void => {
+    if (expiryTimer) {
+      clearTimeout(expiryTimer);
+      expiryTimer = null;
+    }
+  };
+
+  const clearPollTimer = (): void => {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  };
 
   const clearAndEmit = (error?: string): void => {
     invalidateOrganizationRuntime();
-    lastEmittedKey = null;
-    onChange(null, error);
+    lastSettledKey = null;
+    lastSettledGrants = [];
+    clearExpiryTimer();
+    onChange(null, { error, accessChanged: true });
+  };
+
+  const scheduleExpiryWakeup = (grants: readonly OrganizationGrantRecord[]): void => {
+    clearExpiryTimer();
+    const earliest = earliestGrantExpiryMs(grants);
+    if (earliest === null) return;
+    const delay = Math.max(0, earliest - Date.now()) + 25;
+    expiryTimer = setTimeout(() => {
+      if (lastSession) emitForSession(lastSession, true);
+    }, Math.min(delay, 2_147_000_000));
   };
 
   const emitForSession = (session: AuthSession, force = false): void => {
@@ -314,22 +396,36 @@ export function subscribeOrganizationPage(
       return;
     }
 
+    // Hide private UI before the unsettled access check. Pages keep local drafts until settled.
+    onChange(null, { pending: true });
+
+    const token = ++loadToken;
     void loadOrganizationRuntime(session)
       .then((state) => {
+        if (token !== loadToken) return;
         if (!state) {
-          // Stale generation or missing profile mid-load — fail closed if we no longer match.
+          // Stale generation — fail closed when the session identity changed.
           if (lastSession?.user?.uid !== session.user?.uid) clearAndEmit();
+          else onChange(null, { pending: true });
           return;
         }
         if (!isCurrentRuntime(state)) return;
-        if (!force && state.accessKey === lastEmittedKey) {
-          onChange(state);
+
+        const accessChanged = state.accessKey !== lastSettledKey;
+        const sameAccess = lastSettledKey !== null && state.accessKey === lastSettledKey;
+        if (!force && sameAccess) {
+          onChange(state, { accessChanged: false, sameAccess: true });
+          scheduleExpiryWakeup(state.grants);
           return;
         }
-        lastEmittedKey = state.accessKey;
-        onChange(state);
+
+        lastSettledKey = state.accessKey;
+        lastSettledGrants = state.grants;
+        onChange(state, { accessChanged, sameAccess });
+        scheduleExpiryWakeup(state.grants);
       })
       .catch((error) => {
+        if (token !== loadToken) return;
         clearAndEmit(humanizeError(error));
       });
   };
@@ -348,6 +444,14 @@ export function subscribeOrganizationPage(
     if (lastSession) emitForSession(lastSession, true);
   };
 
+  // Visible-tab recheck catches revocation/control changes without waiting for focus.
+  const POLL_MS = 15_000;
+  pollTimer = setInterval(() => {
+    if (document.visibilityState === 'hidden') return;
+    if (!lastSession || !organizationReadyVisible()) return;
+    emitForSession(lastSession, true);
+  }, POLL_MS);
+
   document.addEventListener('visibilitychange', revalidate);
   window.addEventListener('focus', revalidate);
 
@@ -356,11 +460,22 @@ export function subscribeOrganizationPage(
     emitForSession(session, true);
   });
 
+  // Emulator/browser tests can force an access recheck without a focus event.
+  const testApi = window as Window & { __1907OrganizationRevalidate?: () => void };
+  testApi.__1907OrganizationRevalidate = () => {
+    if (lastSession) emitForSession(lastSession, true);
+  };
+
   return () => {
     observer?.disconnect();
     document.removeEventListener('visibilitychange', revalidate);
     window.removeEventListener('focus', revalidate);
+    clearExpiryTimer();
+    clearPollTimer();
+    loadToken += 1;
+    if (testApi.__1907OrganizationRevalidate) delete testApi.__1907OrganizationRevalidate;
     unsubscribe();
+    void lastSettledGrants;
   };
 }
 

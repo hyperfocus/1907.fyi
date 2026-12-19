@@ -18,6 +18,7 @@ interface ImportMeta {
 
 interface Window {
   __1907ApplyTheme?: (mode: string) => void;
+  __1907OrganizationRevalidate?: () => void;
   __1907AuthSession?: {
     configured: boolean;
     signedIn: boolean;

@@ -1,5 +1,6 @@
 import { grantCapabilityLabels } from '../lib/organization/operations/labels';
 import {
+  clearDerivedOrganizationText,
   controlBannerText,
   readStandingLabels,
   setOrganizationStatus,
@@ -13,25 +14,40 @@ function el<T extends HTMLElement>(id: string): T {
   return node as T;
 }
 
-function render(state: OrganizationRuntimeState | null, error?: string): void {
+function clearPrivateOverview(): void {
+  clearDerivedOrganizationText();
+  const summary = document.querySelector('[data-organization-access-summary]');
+  const grantList = document.querySelector('[data-organization-grant-list]');
+  if (summary) summary.textContent = '';
+  if (grantList) grantList.replaceChildren();
+  document.querySelectorAll('[data-org-admin-only]').forEach((node) => {
+    if (node instanceof HTMLElement) node.hidden = true;
+  });
+}
+
+function render(state: OrganizationRuntimeState | null, meta?: { error?: string; pending?: boolean }): void {
   const status = el<HTMLElement>('organization-admin-status');
   const banner = el<HTMLElement>('organization-control-banner');
   const summary = document.querySelector('[data-organization-access-summary]');
   const grantList = document.querySelector('[data-organization-grant-list]');
+
+  if (meta?.pending) {
+    setOrganizationStatus(status, 'Checking organization access…');
+    banner.hidden = true;
+    clearPrivateOverview();
+    return;
+  }
 
   document.querySelectorAll('[data-org-admin-only]').forEach((node) => {
     if (!(node instanceof HTMLElement)) return;
     node.hidden = !(state?.role === 'administrator');
   });
 
-  if (error || !state) {
-    setOrganizationStatus(status, error || 'Waiting for administrative access…', error ? 'error' : 'info');
+  if (meta?.error || !state) {
+    clearPrivateOverview();
+    setOrganizationStatus(status, meta?.error || 'Waiting for administrative access…', meta?.error ? 'error' : 'info');
     banner.hidden = true;
-    if (summary) summary.textContent = error ? 'Organization access could not be loaded.' : 'Checking permissions…';
-    if (grantList) grantList.replaceChildren();
-    document.querySelectorAll('[data-org-admin-only]').forEach((node) => {
-      if (node instanceof HTMLElement) node.hidden = true;
-    });
+    if (summary) summary.textContent = meta?.error ? 'Organization access could not be loaded.' : 'Checking permissions…';
     return;
   }
 

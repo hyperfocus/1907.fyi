@@ -381,7 +381,7 @@ test.describe('organization administration (B5a)', () => {
     ).toBeVisible({ timeout: 15_000 });
   });
 
-  test('revoked grant loses delegated group access on the open page', async ({ page }) => {
+  test('revoked grant loses delegated group access and clears private DOM', async ({ page }) => {
     const stamp = Date.now();
     await seedSyntheticGroups();
     const uid = await signInWithRole(page, `org-coord-revoke-${stamp}@example.com`, 'Org Revoke', 'member');
@@ -402,6 +402,7 @@ test.describe('organization administration (B5a)', () => {
     await signInAs(page, `org-coord-revoke-${stamp}@example.com`, 'Org Revoke');
     await page.goto('/admin/organization/group/?id=local-technology');
     await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#org-group-name')).toHaveValue('Technology');
 
     await patchDocument(`organizationGrants/${uid}__local-technology`, {
       uid,
@@ -415,8 +416,79 @@ test.describe('organization administration (B5a)', () => {
       createdAt: { timestampValue: new Date().toISOString() },
       updatedAt: { timestampValue: new Date().toISOString() },
     });
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    // Revalidate without focus — covers the active-page revocation path.
+    await page.waitForFunction(() => typeof window.__1907OrganizationRevalidate === 'function');
+    await page.evaluate(() => window.__1907OrganizationRevalidate?.());
     await expect(page.locator('#organization-group-form')).toBeHidden({ timeout: 20_000 });
+    await expect(page.locator('#org-group-name')).toHaveValue('');
+    await expect(page.locator('[data-org-current-evidence]')).toHaveText('');
+  });
+
+  test('expired grant clears the open form without a focus event', async ({ page }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    const uid = await signInWithRole(page, `org-coord-expire-${stamp}@example.com`, 'Org Expire', 'member');
+    const expires = new Date(Date.now() + 2_500).toISOString();
+    await patchDocument(`organizationGrants/${uid}__local-technology`, {
+      uid,
+      groupId: 'local-technology',
+      capabilities: ['read-group-config', 'manage-group-config'],
+      status: 'active',
+      expiresAt: { timestampValue: expires },
+      revokedAt: null,
+      version: 1,
+      lastAuditId: 'oa_grant',
+      createdAt: { timestampValue: new Date().toISOString() },
+      updatedAt: { timestampValue: new Date().toISOString() },
+    });
+    await signOut(page);
+    await signInAs(page, `org-coord-expire-${stamp}@example.com`, 'Org Expire');
+    await page.goto('/admin/organization/group/?id=local-technology');
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#org-group-name')).toHaveValue('Technology');
+    // Wait for the scheduled expiry wakeup — do not dispatch focus.
+    await expect(page.locator('#organization-group-form')).toBeHidden({ timeout: 20_000 });
+    await expect(page.locator('#org-group-name')).toHaveValue('');
+  });
+
+  test('rejects verified save when observed date is after verified date without writing evidence', async ({
+    page,
+  }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    await signInWithRole(page, `org-admin-date-${stamp}@example.com`, 'Org Date Admin', 'administrator');
+    await page.goto('/admin/organization/group/?id=communications');
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    await page.fill('#org-group-summary', 'Overlay with mismatched dates.');
+    await page.selectOption('#org-group-verification', 'verified');
+    await page.fill('#org-group-verified-date', '2026-12-01');
+    await page.selectOption('#org-evidence-kind', 'lodge-minutes-reference');
+    await page.fill('#org-evidence-observed', '2026-12-18');
+    await page.fill('#org-evidence-locator', 'Minutes after the verified date.');
+    await page.locator('#org-group-save').click();
+    await expect(page.locator('#organization-admin-status')).toContainText(/Evidence observed date/i, {
+      timeout: 15_000,
+    });
+    // Validation failed before reserving/writing a new evidence document.
+    await expect(page.locator('#org-group-pending-evidence-id')).toHaveValue('');
+  });
+
+  test('same-access revalidation keeps a dirty draft and reserved evidence id', async ({ page }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    await signInWithRole(page, `org-admin-draft-${stamp}@example.com`, 'Org Draft Admin', 'administrator');
+    await page.goto('/admin/organization/group/?id=local-technology');
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    await page.fill('#org-group-summary', 'Unsaved draft that must survive revalidation.');
+    await page.evaluate(() => {
+      const pending = document.getElementById('org-group-pending-evidence-id');
+      if (pending instanceof HTMLInputElement) pending.value = 'ev_retry_keep_me';
+    });
+    await page.waitForFunction(() => typeof window.__1907OrganizationRevalidate === 'function');
+    await page.evaluate(() => window.__1907OrganizationRevalidate?.());
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#org-group-summary')).toHaveValue('Unsaved draft that must survive revalidation.');
+    await expect(page.locator('#org-group-pending-evidence-id')).toHaveValue('ev_retry_keep_me');
   });
 
   test('read-only grant cannot save group configuration', async ({ page }) => {

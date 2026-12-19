@@ -1,8 +1,13 @@
 import {
+  applyReviewStamps,
   containsContactDetails,
   coordinatorGroupFields,
+  evidenceProblems,
+  evidenceSupports,
   groupProblems,
+  groupPublicationFields,
   groupUpdateProblems,
+  groupVerificationFields,
 } from '../lib/organization/operations/lifecycle';
 import {
   isStandingGroupId,
@@ -27,6 +32,7 @@ import { notify } from '../lib/ui/notify';
 import {
   accessSnapshotMatches,
   actorCan,
+  clearDerivedOrganizationText,
   clearFormControls,
   controlBannerText,
   createLatestRefreshQueue,
@@ -105,11 +111,33 @@ function clearPrivateGroupState(): void {
   runtime = null;
   pageGeneration += 1;
   clearFormControls(el<HTMLFormElement>('organization-group-form'));
+  clearDerivedOrganizationText();
   el<HTMLElement>('organization-group-denied').hidden = true;
   el<HTMLElement>('organization-control-banner').hidden = true;
   formUi?.clearErrors();
   formUi?.markClean();
   staleEditor.clear();
+}
+
+function hidePrivateGroupForm(): void {
+  el<HTMLFormElement>('organization-group-form').hidden = true;
+  el<HTMLElement>('organization-group-denied').hidden = true;
+  el<HTMLElement>('organization-control-banner').hidden = true;
+}
+
+function readEvidenceDraftFields(): {
+  kind: string;
+  locator: string;
+  observedDate: string;
+  partial: boolean;
+  complete: boolean;
+} {
+  const kind = el<HTMLSelectElement>('org-evidence-kind').value;
+  const locator = el<HTMLInputElement>('org-evidence-locator').value.trim();
+  const observedDate = el<HTMLInputElement>('org-evidence-observed').value;
+  const any = Boolean(kind || locator || observedDate);
+  const complete = Boolean(kind && locator && observedDate);
+  return { kind, locator, observedDate, partial: any && !complete, complete };
 }
 
 function setFieldEnabled(node: Element | null, enabled: boolean): void {
@@ -255,12 +283,14 @@ function buildInput(): { groupId: string; input: GroupInput; intent: { verify?: 
   const verificationStatus = el<HTMLSelectElement>('org-group-verification').value as VerificationStatus;
   const publication = el<HTMLSelectElement>('org-group-publication').value as PublicationStatus;
   const verifiedDate = el<HTMLInputElement>('org-group-verified-date').value || null;
-  const evidenceKind = el<HTMLSelectElement>('org-evidence-kind').value as EvidenceKind | '';
-  const evidenceLocator = el<HTMLInputElement>('org-evidence-locator').value.trim();
-  const evidenceObserved = el<HTMLInputElement>('org-evidence-observed').value;
+  const evidenceFields = readEvidenceDraftFields();
   const evidenceDraft =
-    evidenceKind && evidenceLocator && evidenceObserved
-      ? { kind: evidenceKind, locator: evidenceLocator, observedDate: evidenceObserved }
+    evidenceFields.complete
+      ? {
+          kind: evidenceFields.kind as EvidenceKind,
+          locator: evidenceFields.locator,
+          observedDate: evidenceFields.observedDate,
+        }
       : null;
 
   const input: GroupInput = {
@@ -415,6 +445,7 @@ async function saveGroup(): Promise<void> {
   if (!runtime) return;
   const access = snapshotAccess(runtime);
   const expectedLoaded = loaded;
+  const expectedUid = access.uid;
   if (staleEditor.needsReconcile) {
     notify(STALE_MESSAGE, 'error');
     setOrganizationStatus(el('organization-admin-status'), STALE_MESSAGE, 'error');
@@ -424,6 +455,17 @@ async function saveGroup(): Promise<void> {
   if (blocked) {
     notify(blocked, 'error');
     setOrganizationStatus(el('organization-admin-status'), blocked, 'error');
+    return;
+  }
+
+  const evidenceFields = readEvidenceDraftFields();
+  if (evidenceFields.partial) {
+    formUi?.showFieldErrors([
+      {
+        field: 'evidenceLocator',
+        message: 'Finish the evidence locator (kind, observed date, and locator) or clear those fields.',
+      },
+    ]);
     return;
   }
 
@@ -441,48 +483,76 @@ async function saveGroup(): Promise<void> {
     return;
   }
 
-  const {
-    organizationDb,
-    createGroup,
-    updateGroup,
-    recordEvidence,
-    newOrganizationId,
-    isStaleOrganizationRecordError,
-  } = await import('../lib/firebase/organization');
-
-  // Reserve a stable evidence id before validation so a verified create with a new locator can pass B4 reviewProblems.
+  // Reserve a stable evidence id in memory before validation — do not mutate the live form yet.
   let pendingEvidenceId: string | null = null;
   if (built.evidenceDraft) {
     pendingEvidenceId =
-      el<HTMLInputElement>('org-group-pending-evidence-id').value || newOrganizationId('ev');
-    el<HTMLInputElement>('org-group-pending-evidence-id').value = pendingEvidenceId;
+      el<HTMLInputElement>('org-group-pending-evidence-id').value ||
+      `ev_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
     built.input.evidenceId = pendingEvidenceId;
-    el<HTMLInputElement>('org-group-evidence-id').value = pendingEvidenceId;
   }
+
+  const evidencePayload = built.evidenceDraft
+    ? {
+        groupId: built.groupId,
+        targetType: 'group' as const,
+        targetId: built.groupId,
+        kind: built.evidenceDraft.kind,
+        locator: built.evidenceDraft.locator,
+        observedDate: built.evidenceDraft.observedDate,
+        reviewBy: built.input.reviewBy,
+        supersedesEvidenceId: expectedLoaded?.evidenceId ?? null,
+      }
+    : null;
+
+  if (evidencePayload) {
+    const evidenceIssues = evidenceProblems(evidencePayload as Parameters<typeof evidenceProblems>[0]);
+    if (evidenceIssues.length) {
+      formUi?.showFailure(new Error(evidenceIssues.join(' ')));
+      notify(evidenceIssues[0] ?? 'Evidence validation failed.', 'error');
+      return;
+    }
+    if (
+      built.input.verificationStatus === 'verified' &&
+      !evidenceSupports(evidencePayload, {
+        targetType: 'group',
+        targetId: built.groupId,
+        groupId: built.groupId,
+        verifiedDate: built.input.verifiedDate,
+      })
+    ) {
+      const message =
+        'Evidence observed date must be on or before the verified date, and must target this group.';
+      formUi?.showFailure(new Error(message));
+      notify('Evidence does not support this verification date.', 'error');
+      setOrganizationStatus(el('organization-admin-status'), message, 'error');
+      return;
+    }
+  }
+
+  const intent = access.role === 'administrator' ? built.intent : {};
+  const stamped = applyReviewStamps(
+    expectedLoaded,
+    {
+      ...built.input,
+      verifiedVersion: expectedLoaded?.verifiedVersion ?? null,
+      approvedVersion: expectedLoaded?.approvedVersion ?? null,
+    },
+    { verification: groupVerificationFields, publication: groupPublicationFields },
+    intent,
+  );
+  const stampedRecord = {
+    ...stamped,
+    version: (expectedLoaded?.version ?? 0) + 1,
+    lastAuditId: expectedLoaded?.lastAuditId ?? '',
+    createdAt: expectedLoaded?.createdAt ?? null,
+    updatedAt: expectedLoaded?.updatedAt ?? null,
+  } as OrganizationGroupRecord;
 
   const problems =
     expectedLoaded != null
-      ? groupUpdateProblems(expectedLoaded, {
-          ...built.input,
-          verifiedVersion: expectedLoaded.verifiedVersion,
-          approvedVersion: expectedLoaded.approvedVersion,
-          version: expectedLoaded.version,
-          lastAuditId: expectedLoaded.lastAuditId,
-          createdAt: expectedLoaded.createdAt,
-          updatedAt: expectedLoaded.updatedAt,
-        } as OrganizationGroupRecord)
-      : groupProblems(
-          {
-            ...built.input,
-            verifiedVersion: null,
-            approvedVersion: null,
-            version: 1,
-            lastAuditId: '',
-            createdAt: null,
-            updatedAt: null,
-          } as OrganizationGroupRecord,
-          built.groupId,
-        );
+      ? groupUpdateProblems(expectedLoaded, stampedRecord)
+      : groupProblems(stampedRecord, built.groupId);
   if (problems.length) {
     formUi?.showFailure(new Error(problems.join(' ')));
     notify(problems[0] ?? 'Validation failed.', 'error');
@@ -514,29 +584,52 @@ async function saveGroup(): Promise<void> {
     return;
   }
 
+  const {
+    organizationDb,
+    createGroup,
+    updateGroup,
+    recordEvidence,
+    isStaleOrganizationRecordError,
+    OrganizationValidationError,
+  } = await import('../lib/firebase/organization');
+
+  if (!accessSnapshotMatches(access) || loaded !== expectedLoaded) {
+    notify('Your organization access changed. The save was cancelled; reload and try again.', 'error');
+    return;
+  }
+
+  // Persist reserved id only after validation so a failed check never mutates another session's form.
+  if (pendingEvidenceId) {
+    el<HTMLInputElement>('org-group-pending-evidence-id').value = pendingEvidenceId;
+    el<HTMLInputElement>('org-group-evidence-id').value = pendingEvidenceId;
+  }
+
   const db = organizationDb();
-  const actor = { uid: access.uid };
-  const evidencePayload = built.evidenceDraft
-    ? {
-        groupId: built.groupId,
-        targetType: 'group' as const,
-        targetId: built.groupId,
-        kind: built.evidenceDraft.kind,
-        locator: built.evidenceDraft.locator,
-        observedDate: built.evidenceDraft.observedDate,
-        reviewBy: built.input.reviewBy,
-        supersedesEvidenceId: expectedLoaded?.evidenceId ?? null,
-      }
-    : null;
+  const actor = { uid: expectedUid };
 
   if (evidencePayload && pendingEvidenceId) {
-    const evidenceId = await recordEvidence(db, actor, evidencePayload, pendingEvidenceId);
-    if (!accessSnapshotMatches(access) || loaded !== expectedLoaded) {
-      notify('Your organization access changed after evidence was recorded. Reload before saving again.', 'error');
-      return;
+    try {
+      const evidenceId = await recordEvidence(db, actor, evidencePayload, pendingEvidenceId);
+      if (!accessSnapshotMatches(access) || loaded !== expectedLoaded) {
+        notify(
+          'Evidence may have been recorded, but access changed before the group save. Keep the reserved evidence id and reload before retrying.',
+          'error',
+        );
+        return;
+      }
+      built.input.evidenceId = evidenceId;
+      el<HTMLInputElement>('org-group-evidence-id').value = evidenceId;
+    } catch (error) {
+      if (error instanceof OrganizationValidationError) {
+        formUi?.showFailure(error);
+        notify(
+          `${humanizeError(error)} Clear the reserved evidence id or record a superseding locator with a new id.`,
+          'error',
+        );
+        return;
+      }
+      throw error;
     }
-    built.input.evidenceId = evidenceId;
-    el<HTMLInputElement>('org-group-evidence-id').value = evidenceId;
   }
 
   try {
@@ -548,7 +641,7 @@ async function saveGroup(): Promise<void> {
         expectedLoaded.version,
         built.input,
         built.evidenceDraft ? 'correction' : 'routine-review',
-        access.role === 'administrator' ? built.intent : {},
+        intent,
       );
     } else {
       await createGroup(db, actor, built.input, 'initial-record');
@@ -564,8 +657,8 @@ async function saveGroup(): Promise<void> {
   }
 
   if (!accessSnapshotMatches(access)) {
-    clearPrivateGroupState();
-    setOrganizationStatus(el('organization-admin-status'), 'Access changed after save. Private fields were cleared.', 'warning');
+    // Do not clear a newer authorized page owned by a later generation.
+    notify('Save finished after organization access changed. Reload before editing again.', 'error');
     return;
   }
 
@@ -620,18 +713,43 @@ export function initOrganizationGroupDetailPage(): void {
     });
   });
 
-  subscribeOrganizationPage((state, error) => {
+  subscribeOrganizationPage((state, meta) => {
     const banner = el<HTMLElement>('organization-control-banner');
-    if (error || !state) {
+
+    if (meta?.pending) {
+      hidePrivateGroupForm();
+      setOrganizationStatus(el('organization-admin-status'), 'Checking organization access…');
+      return;
+    }
+
+    if (meta?.error || !state) {
       clearPrivateGroupState();
       setOrganizationStatus(
         el('organization-admin-status'),
-        error || 'Waiting for administrative access…',
-        error ? 'error' : 'info',
+        meta?.error || 'Waiting for administrative access…',
+        meta?.error ? 'error' : 'info',
       );
       banner.hidden = true;
       return;
     }
+
+    // Same access revalidated: keep dirty drafts and reserved evidence retry ids.
+    if (meta?.sameAccess && formUi?.isDirty()) {
+      runtime = state;
+      banner.hidden = false;
+      banner.textContent = controlBannerText(state);
+      el<HTMLFormElement>('organization-group-form').hidden = false;
+      setOrganizationStatus(el('organization-admin-status'), 'Access revalidated. Unsaved edits were kept.');
+      return;
+    }
+    if (meta?.sameAccess && !formUi?.isDirty() && loaded) {
+      runtime = state;
+      banner.hidden = false;
+      banner.textContent = controlBannerText(state);
+      el<HTMLFormElement>('organization-group-form').hidden = false;
+      return;
+    }
+
     runtime = state;
     const access = snapshotAccess(state);
     pageGeneration += 1;
@@ -639,7 +757,11 @@ export function initOrganizationGroupDetailPage(): void {
     banner.hidden = false;
     banner.textContent = controlBannerText(state);
     el<HTMLFormElement>('organization-group-form').hidden = true;
-    loaded = null;
+    if (meta?.accessChanged) {
+      loaded = null;
+      clearFormControls(el<HTMLFormElement>('organization-group-form'));
+      clearDerivedOrganizationText();
+    }
     refreshQueue.schedule(async () => {
       if (generation !== pageGeneration || !accessSnapshotMatches(access)) return;
       try {
