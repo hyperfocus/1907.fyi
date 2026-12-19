@@ -21,9 +21,12 @@ import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
 import {
   clearSettingsPendingRef,
+  matchingSettingsPendingRef,
   purgeAllPendingEvidenceStorage,
   purgeLegacyPendingEvidenceStorage,
+  installOrganizationEvidenceDelayHook,
   readSettingsPendingRef,
+  waitForOrganizationEvidenceDelay,
   writeSettingsPendingRef,
   type OpaquePendingEvidenceRef,
 } from './admin-organization-evidence-recovery';
@@ -124,42 +127,76 @@ function canReadSettingsEvidence(state: OrganizationRuntimeState): boolean {
   return state.role === 'administrator';
 }
 
-async function restorePendingAttempt(state: OrganizationRuntimeState): Promise<void> {
+async function waitForEvidenceDelay(kind: 'read' | 'write'): Promise<void> {
+  installOrganizationEvidenceDelayHook();
+  await waitForOrganizationEvidenceDelay(kind);
+}
+
+function settingsAccessStillCurrent(access: OrganizationAccessSnapshot, generation: number): boolean {
+  if (generation !== pageGeneration || !accessSnapshotMatches(access) || !runtime) return false;
+  return runtime.uid === access.uid && runtime.accessKey === access.accessKey;
+}
+
+function settingsAttemptStillAuthorized(access: OrganizationAccessSnapshot, generation: number): boolean {
+  return settingsAccessStillCurrent(access, generation) && Boolean(runtime) && canReadSettingsEvidence(runtime!);
+}
+
+async function restorePendingAttempt(
+  state: OrganizationRuntimeState,
+  options: { access?: OrganizationAccessSnapshot; generation?: number } = {},
+): Promise<boolean> {
+  const access = options.access ?? snapshotAccess(state);
+  const generation = options.generation ?? pageGeneration;
+  if (!settingsAccessStillCurrent(access, generation)) return false;
+
   purgeLegacyPendingEvidenceStorage();
   const stored = readSettingsPendingRef(state.uid);
   if (!stored || stored.targetType !== 'settings') {
-    syncEvidenceRecoveryUi();
-    return;
+    if (settingsAccessStillCurrent(access, generation)) syncEvidenceRecoveryUi();
+    return settingsAccessStillCurrent(access, generation);
   }
   if (!canReadSettingsEvidence(state)) {
-    clearSettingsPendingRef(state.uid);
-    clearEvidenceDraftFields();
-    syncEvidenceRecoveryUi();
-    return;
+    if (settingsAccessStillCurrent(access, generation)) {
+      clearSettingsPendingRef(state.uid);
+      clearEvidenceDraftFields();
+      syncEvidenceRecoveryUi();
+    }
+    return settingsAccessStillCurrent(access, generation);
   }
 
+  if (!settingsAttemptStillAuthorized(access, generation)) return false;
   el<HTMLInputElement>('org-settings-pending-evidence-id').value = stored.pendingId;
   if (!stored.committed || !state.persistenceAvailable) {
-    syncEvidenceRecoveryUi();
-    return;
+    if (settingsAccessStillCurrent(access, generation)) syncEvidenceRecoveryUi();
+    return settingsAccessStillCurrent(access, generation);
   }
 
   try {
     const { organizationClientDb, getOrganizationEvidence } = await import('../lib/firebase/organization');
+    await waitForEvidenceDelay('read');
     const evidence = await getOrganizationEvidence(organizationClientDb(), stored.pendingId);
+    if (!settingsAttemptStillAuthorized(access, generation)) return false;
+    const current = matchingSettingsPendingRef(state.uid, stored.pendingId);
+    if (!current) {
+      syncEvidenceRecoveryUi();
+      return true;
+    }
     if (!evidence || evidence.targetType !== 'settings' || evidence.targetId !== 'lodge') {
       syncEvidenceRecoveryUi();
-      return;
+      return true;
     }
     el<HTMLSelectElement>('org-settings-evidence-kind').value = evidence.kind;
     el<HTMLInputElement>('org-settings-evidence-observed').value = evidence.observedDate;
     el<HTMLInputElement>('org-settings-evidence-locator').value = evidence.locator;
     if (evidence.reviewBy) el<HTMLInputElement>('org-settings-review-by').value = evidence.reviewBy;
   } catch {
+    if (!settingsAttemptStillAuthorized(access, generation)) return false;
     clearSettingsPendingRef(state.uid);
     clearEvidenceDraftFields();
   }
+  if (!settingsAccessStillCurrent(access, generation)) return false;
   syncEvidenceRecoveryUi();
+  return true;
 }
 
 function rememberOpaquePending(
@@ -167,8 +204,9 @@ function rememberOpaquePending(
   pendingId: string,
   supersedesEvidenceId: string | null,
   committed: boolean,
-): OpaquePendingEvidenceRef {
-  const existing = readSettingsPendingRef(uid);
+): OpaquePendingEvidenceRef | null {
+  if (!runtime || runtime.uid !== uid) return null;
+  const existing = matchingSettingsPendingRef(uid, pendingId);
   const ref: OpaquePendingEvidenceRef = {
     version: 2,
     pendingId,
@@ -255,6 +293,7 @@ async function loadSettings(state: OrganizationRuntimeState, access: Organizatio
   form.hidden = true;
   denied.hidden = true;
   loaded = null;
+  const generation = pageGeneration;
   if (!accessSnapshotMatches(access)) return;
 
   if (state.role !== 'administrator') {
@@ -265,7 +304,8 @@ async function loadSettings(state: OrganizationRuntimeState, access: Organizatio
 
   if (!state.persistenceAvailable) {
     fillForm(null);
-    await restorePendingAttempt(state);
+    const restored = await restorePendingAttempt(state, { access, generation });
+    if (!restored || !accessSnapshotMatches(access) || generation !== pageGeneration) return;
     setWritable(false);
     form.hidden = false;
     setOrganizationStatus(
@@ -278,9 +318,10 @@ async function loadSettings(state: OrganizationRuntimeState, access: Organizatio
 
   const { organizationClientDb, getLodgeSettings } = await import('../lib/firebase/organization');
   const record = await getLodgeSettings(organizationClientDb());
-  if (!accessSnapshotMatches(access)) return;
+  if (!accessSnapshotMatches(access) || generation !== pageGeneration) return;
   fillForm(record);
-  await restorePendingAttempt(state);
+  const restored = await restorePendingAttempt(state, { access, generation });
+  if (!restored || !accessSnapshotMatches(access) || generation !== pageGeneration) return;
   setWritable(!writeBlockedReason(state));
   form.hidden = false;
   setOrganizationStatus(
@@ -292,6 +333,7 @@ async function loadSettings(state: OrganizationRuntimeState, access: Organizatio
 async function saveSettings(): Promise<void> {
   if (!runtime || runtime.role !== 'administrator') return;
   const access = snapshotAccess(runtime);
+  const generation = pageGeneration;
   const expectedLoaded = loaded;
   const expectedUid = access.uid;
   if (staleEditor.needsReconcile) {
@@ -379,7 +421,9 @@ async function saveSettings(): Promise<void> {
     return;
   }
 
-  const existingPending = readSettingsPendingRef(expectedUid);
+  const existingPending = pendingEvidenceId
+    ? matchingSettingsPendingRef(expectedUid, pendingEvidenceId)
+    : readSettingsPendingRef(expectedUid);
   const evidencePayload = hasEvidenceDraft
     ? {
         groupId: null as string | null,
@@ -474,24 +518,26 @@ async function saveSettings(): Promise<void> {
   if (evidencePayload && pendingEvidenceId) {
     try {
       evidenceId = await recordEvidence(db, actor, evidencePayload, pendingEvidenceId);
-      if (!accessSnapshotMatches(access) || loaded !== expectedLoaded) {
-        rememberOpaquePending(expectedUid, evidenceId, evidencePayload.supersedesEvidenceId, true);
-        notify(
-          'Evidence may have been recorded, but access changed before Trustee settings were saved. Use the evidence recovery actions after access is restored.',
-          'error',
-        );
+      await waitForEvidenceDelay('write');
+      if (!settingsAttemptStillAuthorized(access, generation) || loaded !== expectedLoaded) {
+        if (settingsAccessStillCurrent(access, generation)) {
+          notify(
+            'Evidence may have been recorded, but access changed before Trustee settings were saved. Use the evidence recovery actions after access is restored.',
+            'error',
+          );
+        }
         return;
       }
       payload.evidenceId = evidenceId;
       rememberOpaquePending(expectedUid, evidenceId, evidencePayload.supersedesEvidenceId, true);
     } catch (error) {
-      if (!accessSnapshotMatches(access)) return;
+      if (!settingsAttemptStillAuthorized(access, generation)) return;
       if (error instanceof OrganizationValidationError) {
         const message = `${humanizeError(error)} Use “Start a new superseding locator” for a changed payload, or “Retry identical evidence attempt” if the locator is unchanged.`;
         formUi?.showFailure(error);
         notify(message, 'error');
         setOrganizationStatus(el('organization-admin-status'), message, 'error');
-        await restorePendingAttempt(runtime);
+        if (runtime) await restorePendingAttempt(runtime, { access, generation });
         return;
       }
       throw error;
@@ -508,7 +554,7 @@ async function saveSettings(): Promise<void> {
       intent,
     );
   } catch (error) {
-    if (!accessSnapshotMatches(access)) return;
+    if (!settingsAccessStillCurrent(access, generation)) return;
     if (isStaleOrganizationRecordError(error)) {
       staleEditor.markStale();
       notify(STALE_MESSAGE, 'error');
@@ -520,8 +566,7 @@ async function saveSettings(): Promise<void> {
     throw error;
   }
 
-  if (!accessSnapshotMatches(access)) {
-    notify('Save finished after organization access changed. Reload before editing again.', 'error');
+  if (!settingsAccessStillCurrent(access, generation)) {
     return;
   }
 
@@ -536,6 +581,7 @@ async function saveSettings(): Promise<void> {
 
 export function initOrganizationSettingsPage(): void {
   if (!document.querySelector('[data-organization-surface="settings"]')) return;
+  installOrganizationEvidenceDelayHook();
 
   formUi = new FormController({
     form: el('organization-settings-form'),
@@ -578,8 +624,13 @@ export function initOrganizationSettingsPage(): void {
         return;
       }
       try {
+        const access = snapshotAccess(runtime);
+        const generation = pageGeneration;
+        const expectedUid = runtime.uid;
         const { organizationClientDb, getOrganizationEvidence } = await import('../lib/firebase/organization');
+        await waitForEvidenceDelay('read');
         const existing = await getOrganizationEvidence(organizationClientDb(), previousPending);
+        if (!settingsAttemptStillAuthorized(access, generation) || runtime?.uid !== expectedUid) return;
         if (!existing || existing.targetType !== 'settings' || existing.targetId !== 'lodge') {
           notify('Only a confirmed existing evidence locator can be superseded.', 'error');
           return;
@@ -587,7 +638,7 @@ export function initOrganizationSettingsPage(): void {
         const pending = `ev_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
         clearEvidenceDraftFields();
         el<HTMLInputElement>('org-settings-pending-evidence-id').value = pending;
-        writeSettingsPendingRef(runtime.uid, {
+        writeSettingsPendingRef(expectedUid, {
           version: 2,
           pendingId: pending,
           targetType: 'settings',
@@ -602,6 +653,7 @@ export function initOrganizationSettingsPage(): void {
           'Enter a new locator that supersedes the previous attempt, then save.',
         );
       } catch (error) {
+        if (!runtime || !accessSnapshotMatches(snapshotAccess(runtime))) return;
         notify(humanizeError(error), 'error');
       }
     })();

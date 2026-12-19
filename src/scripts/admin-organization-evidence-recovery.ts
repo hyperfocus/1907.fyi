@@ -4,6 +4,8 @@
  * fingerprint still permits evidence access.
  */
 
+import { FIREBASE_USE_EMULATORS } from '../lib/firebase/config';
+
 export type OpaquePendingEvidenceRef = {
   version: 2;
   pendingId: string;
@@ -133,4 +135,79 @@ export function clearGroupPendingRef(uid: string, groupId: string): void {
 
 export function clearSettingsPendingRef(uid: string): void {
   writeSettingsPendingRef(uid, null);
+}
+
+/** Reuse a stored attempt only when target and pending id both match this save. */
+export function matchingGroupPendingRef(
+  uid: string,
+  groupId: string,
+  pendingId: string,
+  creating: boolean,
+): OpaquePendingEvidenceRef | null {
+  const groupRef = readGroupPendingRef(uid, groupId);
+  if (groupRef?.targetType === 'group' && groupRef.targetId === groupId && groupRef.pendingId === pendingId) {
+    return groupRef;
+  }
+  if (!creating) return null;
+  const createRef = readCreatePendingRef(uid);
+  if (createRef?.targetType === 'group' && createRef.targetId === groupId && createRef.pendingId === pendingId) {
+    return createRef;
+  }
+  return null;
+}
+
+export function matchingSettingsPendingRef(uid: string, pendingId: string): OpaquePendingEvidenceRef | null {
+  const stored = readSettingsPendingRef(uid);
+  if (stored?.targetType === 'settings' && stored.targetId === 'lodge' && stored.pendingId === pendingId) {
+    return stored;
+  }
+  return null;
+}
+
+type EvidenceDelayGate = NonNullable<Window['__1907OrganizationEvidenceDelay']>;
+
+let readWaiters: Array<() => void> = [];
+let writeWaiters: Array<() => void> = [];
+
+/** Emulator-only delay gate so browser tests can settle evidence reads/writes after access loss. */
+export function installOrganizationEvidenceDelayHook(): void {
+  if (FIREBASE_USE_EMULATORS && typeof window !== 'undefined' && !window.__1907OrganizationEvidenceDelay) {
+    const gate: EvidenceDelayGate = {
+      holdReads: false,
+      holdWrites: false,
+      readWaiting: false,
+      writeWaiting: false,
+      releaseReads() {
+        gate.holdReads = false;
+        gate.readWaiting = false;
+        const waiters = readWaiters;
+        readWaiters = [];
+        for (const resolve of waiters) resolve();
+      },
+      releaseWrites() {
+        gate.holdWrites = false;
+        gate.writeWaiting = false;
+        const waiters = writeWaiters;
+        writeWaiters = [];
+        for (const resolve of waiters) resolve();
+      },
+    };
+    window.__1907OrganizationEvidenceDelay = gate;
+  }
+}
+
+export async function waitForOrganizationEvidenceDelay(kind: 'read' | 'write'): Promise<void> {
+  if (FIREBASE_USE_EMULATORS) {
+    const gate = typeof window === 'undefined' ? undefined : window.__1907OrganizationEvidenceDelay;
+    if (!gate) return;
+    if (kind === 'read' && gate.holdReads) {
+      gate.readWaiting = true;
+      await new Promise<void>((resolve) => readWaiters.push(resolve));
+      return;
+    }
+    if (kind === 'write' && gate.holdWrites) {
+      gate.writeWaiting = true;
+      await new Promise<void>((resolve) => writeWaiters.push(resolve));
+    }
+  }
 }
