@@ -12,7 +12,7 @@
  * browser storage; the persisted journal holds opaque ids and versions only.
  */
 
-import type { CommitOutcome, TrackedSaveResult, TrackedTarget } from './save-lifecycle';
+import { journalRetainable, type CommitOutcome, type TrackedSaveResult, type TrackedTarget } from './save-lifecycle';
 
 export interface EvidenceIntent {
   /** The resolved, reserved evidence id. */
@@ -102,23 +102,39 @@ export function intentMatchesOperation(operation: SaveOperation | null, intent: 
 }
 
 export type BackgroundDecision =
-  /** The current draft is exactly the committed operation: report success and clear its references. */
-  | { kind: 'current-committed'; auditId: string; evidenceId: string | null }
+  /** A retryable read failure on the target: change nothing and keep the journal. */
+  | { kind: 'retry' }
+  /** Proven not committed: the journal may go; the draft stays. */
   | { kind: 'not-committed' }
   /**
-   * Report without success. `evidenceId` names the only evidence reference that may be cleared
-   * (the current operation's own, after it committed and the record moved on); otherwise null.
+   * The current operation committed, the draft still describes exactly it, and the live draft is
+   * still owned by it: report success, clear its references and replace the draft.
    */
-  | { kind: 'report'; result: Exclude<TrackedSaveResult, { kind: 'abandoned' }>; evidenceId: string | null };
+  | { kind: 'current-committed'; auditId: string; evidenceId: string | null }
+  /**
+   * Report without replacing the draft. `evidenceId` names the only evidence reference that may be
+   * cleared (the current operation's own, after it committed); `clearJournal` is false while the
+   * proof is still retryable; `ownCommit` is true when this account's current operation committed.
+   */
+  | {
+      kind: 'report';
+      result: Exclude<TrackedSaveResult, { kind: 'abandoned' }>;
+      evidenceId: string | null;
+      clearJournal: boolean;
+      ownCommit: boolean;
+    };
 
 /**
- * Decide what a background reconciliation may do. A commit confirms the draft only when the committed
- * audit id is the current operation and the draft still describes exactly that operation. A commit by
- * any earlier operation is an earlier commit and leaves the current draft's references alone.
+ * Decide what a background reconciliation may do. Three independent questions are answered
+ * separately: the persistence identity (is the committed audit id the current operation, and does the
+ * draft still describe exactly it), live draft ownership (has the form been edited or replaced since
+ * that operation claimed it), and the authoritative outcome (is the result proven, or retryable).
+ * Only all three together authorize replacing the draft. A commit by an earlier operation never
+ * confirms the current one, and a retryable unknown never discards the journal.
  */
 export function settleBackgroundOutcome(
   outcome: CommitOutcome,
-  context: { operation: SaveOperation | null; draftMatches: (auditId: string) => boolean },
+  context: { operation: SaveOperation | null; draftMatches: (auditId: string) => boolean; draftOwned: boolean },
 ): BackgroundDecision {
   switch (outcome.kind) {
     case 'not-committed':
@@ -126,18 +142,37 @@ export function settleBackgroundOutcome(
     case 'committed':
     case 'committed-then-changed': {
       const operation = context.operation;
-      const current = operation?.auditId === outcome.auditId && context.draftMatches(outcome.auditId);
-      if (!current || !operation) {
-        return { kind: 'report', result: { kind: 'committed-earlier', auditId: outcome.auditId }, evidenceId: null };
+      if (!operation || operation.auditId !== outcome.auditId) {
+        return {
+          kind: 'report',
+          result: { kind: 'committed-earlier', auditId: outcome.auditId },
+          evidenceId: null,
+          clearJournal: true,
+          ownCommit: false,
+        };
       }
-      if (outcome.kind === 'committed') {
+      const owned = context.draftOwned && context.draftMatches(outcome.auditId);
+      if (outcome.kind === 'committed' && owned) {
         return { kind: 'current-committed', auditId: outcome.auditId, evidenceId: operation.evidenceId };
       }
-      return { kind: 'report', result: outcome, evidenceId: operation.evidenceId };
+      return {
+        kind: 'report',
+        result: outcome.kind === 'committed' ? { kind: 'committed-draft-changed', auditId: outcome.auditId } : outcome,
+        evidenceId: operation.evidenceId,
+        clearJournal: true,
+        ownCommit: true,
+      };
     }
     case 'conflict':
-      return { kind: 'report', result: outcome, evidenceId: null };
+      return { kind: 'report', result: outcome, evidenceId: null, clearJournal: true, ownCommit: false };
     case 'unknown':
-      return { kind: 'report', result: { kind: 'unknown', superseded: true, error: null }, evidenceId: null };
+      if (!outcome.superseded) return { kind: 'retry' };
+      return {
+        kind: 'report',
+        result: { kind: 'unknown', superseded: true, proof: outcome.proof, error: null },
+        evidenceId: null,
+        clearJournal: !journalRetainable(outcome),
+        ownCommit: false,
+      };
   }
 }

@@ -45,7 +45,8 @@ interface Window {
           | 'targetWriteBefore'
           | 'targetWriteAfter'
           | 'evidenceRead'
-          | 'targetRead',
+          | 'targetRead'
+          | 'auditRead',
           number
         >
       >;

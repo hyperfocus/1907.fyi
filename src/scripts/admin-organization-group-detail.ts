@@ -30,8 +30,12 @@ import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
 import {
   clearGroupPendingRef,
+  clearPendingCreate,
   clearPendingWriteRef,
+  detachCreatePendingRef,
   matchingGroupPendingRef,
+  readPendingCreate,
+  writePendingCreate,
   organizationSaveFaults,
   purgeAllPendingEvidenceStorage,
   purgeLegacyPendingEvidenceStorage,
@@ -75,6 +79,7 @@ import {
 } from './admin-organization-form-lifecycle';
 import {
   evidencePredecessorId,
+  journalRetainable,
   mergeAttemptAuditIds,
   presentSaveResult,
   safeEvidencePredecessor,
@@ -101,6 +106,9 @@ const NOUNS: SaveNouns = { subject: 'group', saved: 'Group saved.', stale: STALE
 
 const RECOVERY_BLOCKED =
   'The reserved evidence attempt has not been confirmed. Use “Retry identical evidence attempt” to check it again, or clear the pending attempt.';
+
+const PRIOR_UNRESOLVED =
+  'An earlier save from this session could not be confirmed yet, so this save was not sent. Your draft is kept; try again once the connection recovers.';
 
 const opLock = new OperationLock();
 const refreshQueue = createLatestRefreshQueue();
@@ -137,6 +145,8 @@ const lifecycle = new FormLifecycle({
   runtime: () => runtime,
   accessMatches: accessSnapshotMatches,
   waitForSettled: waitForSettledOrganizationAccess,
+  draftFingerprint: () =>
+    JSON.stringify([snapshot(), panel.pendingId, el<HTMLInputElement>('org-group-evidence-id').value]),
   onChange: (state, operation, attemptAuditId) => {
     const form = document.getElementById('organization-group-form');
     if (form) lifecycleAttributes(form)(state, operation, attemptAuditId);
@@ -203,6 +213,7 @@ function clearPrivateGroupDom(): void {
   loaded = null;
   formReady = false;
   lifecycle.forgetSaveOperation();
+  lifecycle.releaseDraft();
   clearFormControls(el<HTMLFormElement>('organization-group-form'));
   clearDerivedOrganizationText();
   el<HTMLElement>('organization-group-denied').hidden = true;
@@ -281,6 +292,13 @@ function restoreGroupEvidence(
     target: groupTarget(stored.targetId),
     canRead: () => Boolean(runtime) && canReadGroupEvidence(runtime!, stored.groupId ?? stored.targetId),
     clearRef: () => clearGroupPendingRef(uid, stored.targetId, stored.pendingId),
+    rememberRestored: (record) =>
+      writeGroupPendingRef(
+        uid,
+        stored.targetId,
+        { ...stored, supersedesEvidenceId: record.supersedesEvidenceId ?? null, committed: true },
+        { creating: mode === 'local-create' },
+      ),
     readTarget: () => readGroupRevision(stored.targetId),
     confirmAccess: () => confirmEvidenceAccess(ticket, stored.targetId),
   });
@@ -313,15 +331,29 @@ async function reconcileGroupWrite(
   });
 }
 
-/** Explain a persisted write attempt against the freshly loaded record. Returns a status note. */
-async function settleStoredWrite(ticket: OperationTicket, record: GroupDoc | null, groupId: string): Promise<string | null | 'abandoned'> {
-  const uid = ticket.access.uid;
-  const ref = readPendingWriteRef(uid, 'group', groupId);
-  if (!ref) return null;
-  const outcome = await reconcileGroupWrite(ref, async () => targetRevisionOf(record));
+function latestAuditId(ref: PendingWriteRef): string {
+  return ref.auditIds[ref.auditIds.length - 1] ?? '';
+}
+
+/**
+ * Settle a journal that no in-memory operation owns (after a reload, or left by an earlier base)
+ * against an authoritative read. Retryable proof keeps the journal; anything else clears exactly
+ * that journal. Never touches the draft. Returns the outcome, or `abandoned` after losing ownership.
+ */
+async function settleJournal(
+  ticket: OperationTicket,
+  ref: PendingWriteRef,
+  readTarget: () => Promise<TargetRevision | null>,
+  background = false,
+): Promise<CommitOutcome | 'abandoned'> {
+  const outcome = await reconcileGroupWrite(ref, readTarget, background);
   if (!(await lifecycle.stillOwns(ticket))) return 'abandoned';
-  const keep = outcome.kind === 'unknown' && runtime?.role === 'administrator';
-  if (!keep) clearPendingWriteRef(uid, 'group', groupId, ref.auditIds[ref.auditIds.length - 1] ?? '');
+  if (!journalRetainable(outcome)) clearPendingWriteRef(ticket.access.uid, 'group', ref.targetId, latestAuditId(ref));
+  return outcome;
+}
+
+/** Explain a settled journal outcome to the member. */
+function journalNote(outcome: CommitOutcome): string {
   switch (outcome.kind) {
     case 'committed':
       return 'Your previous save of this group was confirmed.';
@@ -332,8 +364,94 @@ async function settleStoredWrite(ticket: OperationTicket, record: GroupDoc | nul
     case 'conflict':
       return 'Your previous save was not applied because another change was saved first.';
     case 'unknown':
-      return 'Whether your previous save was applied could not be confirmed. Review the record before saving again.';
+      return journalRetainable(outcome)
+        ? 'Whether your previous save was applied could not be confirmed yet. It will be checked again; review the record before saving.'
+        : 'Whether your previous save was applied cannot be confirmed with your access. Review the record before saving again.';
   }
+}
+
+/** Explain a persisted write attempt against the freshly loaded record. Returns a status note. */
+async function settleStoredWrite(ticket: OperationTicket, record: GroupDoc | null, groupId: string): Promise<string | null | 'abandoned'> {
+  const ref = readPendingWriteRef(ticket.access.uid, 'group', groupId);
+  if (!ref) return null;
+  const outcome = await settleJournal(ticket, ref, async () => targetRevisionOf(record));
+  return outcome === 'abandoned' ? outcome : journalNote(outcome);
+}
+
+/**
+ * Before a save journals a new base, settle any journal left from another base (or another create
+ * target). A newer save must never silently overwrite an unresolved earlier operation: while its
+ * proof is still retryable the save is refused.
+ */
+async function disposePriorJournals(
+  ticket: OperationTicket,
+  groupId: string,
+  baseVersion: number | null,
+  creatingFromNew: boolean,
+): Promise<'ready' | 'blocked' | 'abandoned'> {
+  const uid = ticket.access.uid;
+  const targets = new Set<string>([groupId]);
+  const pendingCreate = creatingFromNew ? readPendingCreate(uid) : null;
+  if (pendingCreate) targets.add(pendingCreate);
+  for (const targetId of targets) {
+    const ref = readPendingWriteRef(uid, 'group', targetId);
+    if (!ref || (targetId === groupId && ref.baseVersion === baseVersion)) continue;
+    const outcome = await settleJournal(ticket, ref, () => readGroupRevision(targetId));
+    if (outcome === 'abandoned') return outcome;
+    if (journalRetainable(outcome)) return 'blocked';
+  }
+  if (pendingCreate && pendingCreate !== groupId && !readPendingWriteRef(uid, 'group', pendingCreate)) {
+    clearPendingCreate(uid, pendingCreate);
+  }
+  return 'ready';
+}
+
+/**
+ * Leave `?new=1` for the authoritative edit URL of a create this account proved it committed. The
+ * URL change retires the current ticket's target, so callers run it after their owned effects.
+ */
+function adoptCreatedGroup(uid: string, groupId: string): void {
+  clearPendingCreate(uid, groupId);
+  detachCreatePendingRef(uid, groupId);
+  if (pageTargetKey() === 'new') {
+    window.history.replaceState({}, '', `/admin/organization/group/?id=${encodeURIComponent(groupId)}`);
+  }
+}
+
+/** The create pointer lives exactly as long as its journal. */
+function settleCreatePointer(uid: string, groupId: string): void {
+  if (!readPendingWriteRef(uid, 'group', groupId)) clearPendingCreate(uid, groupId);
+}
+
+function provesOwnCommit(outcome: CommitOutcome): boolean {
+  return outcome.kind === 'committed' || outcome.kind === 'committed-then-changed';
+}
+
+type PendingCreateRecovery =
+  | { kind: 'none'; note: string | null }
+  | { kind: 'keep'; groupId: string; note: string }
+  | { kind: 'adopt'; groupId: string; note: string };
+
+/**
+ * On `?new=1`, settle this account's pending create before showing an empty draft. Only a commit
+ * proven by this account's reserved audit id adopts the group; a group that merely exists (another
+ * editor's create) never does. Retryable proof keeps the pointer and its journal.
+ */
+async function recoverPendingCreate(ticket: OperationTicket): Promise<PendingCreateRecovery | 'abandoned'> {
+  const uid = ticket.access.uid;
+  const groupId = readPendingCreate(uid);
+  if (!groupId) return { kind: 'none', note: null };
+  const ref = readPendingWriteRef(uid, 'group', groupId);
+  if (!ref) {
+    clearPendingCreate(uid, groupId);
+    return { kind: 'none', note: null };
+  }
+  const outcome = await settleJournal(ticket, ref, () => readGroupRevision(groupId));
+  if (outcome === 'abandoned') return outcome;
+  if (provesOwnCommit(outcome)) return { kind: 'adopt', groupId, note: journalNote(outcome) };
+  if (journalRetainable(outcome)) return { kind: 'keep', groupId, note: journalNote(outcome) };
+  clearPendingCreate(uid, groupId);
+  return { kind: 'none', note: journalNote(outcome) };
 }
 
 function disableGroupFormControls(): void {
@@ -669,8 +787,12 @@ function showDenied(reason: string): void {
 function revealForm(message: string, tone: OrganizationStatusTone = 'info'): void {
   el<HTMLFormElement>('organization-group-form').hidden = false;
   formReady = true;
+  lifecycle.claimDraft();
   setStatus(message, tone);
 }
+
+/** One-shot status carried from an adopted create into the edit load that follows it. */
+let carriedLoadNote: string | null = null;
 
 /** Run one load under its own ticket. A newer load, a save or access loss retires it. */
 async function runLoad(state: OrganizationRuntimeState, access: OrganizationAccessSnapshot): Promise<void> {
@@ -678,8 +800,9 @@ async function runLoad(state: OrganizationRuntimeState, access: OrganizationAcce
   if (!ticket) return;
   formReady = false;
   lifecycle.transition('load-start', ticket);
+  let next: 'reload' | void = undefined;
   try {
-    await loadGroup(state, ticket);
+    next = await loadGroup(state, ticket);
   } catch (loadError) {
     if (lifecycle.owns(ticket)) {
       // A failed read is not access loss: hide private data but keep opaque recovery references.
@@ -689,9 +812,12 @@ async function runLoad(state: OrganizationRuntimeState, access: OrganizationAcce
   } finally {
     lifecycle.end(ticket);
   }
+  if (next === 'reload' && runtime && accessSnapshotMatches(access)) await runLoad(runtime, access);
 }
 
-async function loadGroup(state: OrganizationRuntimeState, ticket: OperationTicket): Promise<void> {
+async function loadGroup(state: OrganizationRuntimeState, ticket: OperationTicket): Promise<'reload' | void> {
+  const carried = carriedLoadNote;
+  carriedLoadNote = null;
   const search = params();
   const creating = search.get('new') === '1';
   const groupId = search.get('id')?.trim() || '';
@@ -718,20 +844,34 @@ async function loadGroup(state: OrganizationRuntimeState, ticket: OperationTicke
   }
 
   if (creating) {
+    const pending: PendingCreateRecovery | 'abandoned' = state.persistenceAvailable
+      ? await recoverPendingCreate(ticket)
+      : { kind: 'none', note: null };
+    if (pending === 'abandoned' || !lifecycle.owns(ticket)) return;
+    if (pending.kind === 'adopt') {
+      adoptCreatedGroup(state.uid, pending.groupId);
+      carriedLoadNote = pending.note;
+      return 'reload';
+    }
     fillForm(null, null);
     applyCapabilityChrome(state, null);
     lifecycle.transition('loaded', ticket);
     const createRef = readCreatePendingRef(state.uid);
-    if (createRef?.targetType === 'group' && createRef.targetId && state.persistenceAvailable) {
-      el<HTMLInputElement>('org-group-id-input').value = createRef.targetId;
-      el<HTMLInputElement>('org-group-id').value = createRef.targetId;
-      if ((await restoreGroupEvidence(ticket, createRef)) === 'abandoned') return;
-      applyCapabilityChrome(state, createRef.targetId);
+    const restorable =
+      createRef?.targetType === 'group' && createRef.targetId && state.persistenceAvailable ? createRef : null;
+    const draftId = pending.kind === 'keep' ? pending.groupId : (restorable?.targetId ?? null);
+    if (draftId) {
+      el<HTMLInputElement>('org-group-id-input').value = draftId;
+      el<HTMLInputElement>('org-group-id').value = draftId;
+    }
+    if (restorable && restorable.targetId === draftId) {
+      if ((await restoreGroupEvidence(ticket, restorable)) === 'abandoned') return;
     } else {
       panel.sync(lifecycle.state);
     }
     if (!lifecycle.owns(ticket)) return;
-    revealForm('New local group draft.');
+    if (draftId) applyCapabilityChrome(state, draftId);
+    revealForm(pending.note ? `New local group draft. ${pending.note}` : 'New local group draft.', pending.note ? 'warning' : 'info');
     return;
   }
 
@@ -764,8 +904,9 @@ async function loadGroup(state: OrganizationRuntimeState, ticket: OperationTicke
   applyCapabilityChrome(state, groupId);
   lifecycle.transition('loaded', ticket);
 
-  const note = await settleStoredWrite(ticket, record, groupId);
-  if (note === 'abandoned') return;
+  const settled = await settleStoredWrite(ticket, record, groupId);
+  if (settled === 'abandoned') return;
+  const note = settled ?? carried;
   const stored = readGroupPendingRef(state.uid, groupId);
   if (stored && stored.targetType === 'group' && stored.targetId === groupId) {
     if ((await restoreGroupEvidence(ticket, stored)) === 'abandoned') return;
@@ -918,6 +1059,16 @@ async function saveGroup(ticket: OperationTicket): Promise<void> {
     return;
   }
 
+  const creatingFromNew = pageTargetKey() === 'new';
+  const prior = await disposePriorJournals(ticket, built.groupId, expectedLoaded?.version ?? null, creatingFromNew);
+  if (prior === 'abandoned' || !lifecycle.owns(ticket)) return;
+  if (prior === 'blocked') {
+    const message = PRIOR_UNRESOLVED;
+    notify(message, 'error');
+    setStatus(message, 'warning');
+    return;
+  }
+
   const saveIntent = groupSaveIntent(draft, uid);
   const operation = saveIntent ? lifecycle.resolveSaveOperation(ticket, saveIntent) : null;
   if (!operation) return;
@@ -937,6 +1088,7 @@ async function saveGroup(ticket: OperationTicket): Promise<void> {
     }
     panel.sync(lifecycle.state);
   }
+  lifecycle.claimDraft(operation.auditId);
 
   const writeDb = adapter.organizationDb();
   const readDb = adapter.organizationClientDb();
@@ -970,7 +1122,7 @@ async function saveGroup(ticket: OperationTicket): Promise<void> {
           rememberEvidenceRef(uid, built.groupId, pendingEvidenceId, evidenceRecord?.supersedesEvidenceId ?? null, true, creatingLocal);
         }
       },
-      targetWriteStarting: () =>
+      targetWriteStarting: () => {
         writePendingWriteRef(uid, {
           version: 1,
           targetType: 'group',
@@ -979,19 +1131,33 @@ async function saveGroup(ticket: OperationTicket): Promise<void> {
           baseVersion: attempt.baseVersion,
           baseAuditId: attempt.baseAuditId,
           auditIds: [...attempt.auditIds],
-        }),
+        });
+        if (creatingFromNew) writePendingCreate(uid, built.groupId);
+      },
     },
     faults: organizationSaveFaults(),
   });
   if (result.kind === 'abandoned' || !lifecycle.owns(ticket)) return;
 
-  const view = presentSaveResult(result, NOUNS);
+  // The save lock keeps the form read-only, but replacing the draft still requires that it is
+  // exactly what this operation claimed.
+  const draftOwned = lifecycle.ownsDraft(operation.auditId);
+  const settledResult: typeof result =
+    result.kind === 'committed' && !draftOwned ? { kind: 'committed-draft-changed', auditId: result.auditId } : result;
+  const view = presentSaveResult(settledResult, NOUNS);
   lifecycle.transition(view.event, ticket);
   if (view.clearWriteRef) clearPendingWriteRef(uid, 'group', built.groupId, operation.auditId);
   if (view.clearEvidenceRef && pendingEvidenceId) {
     clearGroupPendingRef(uid, built.groupId, pendingEvidenceId);
-    if (panel.pendingId === pendingEvidenceId) panel.pendingId = '';
+    if (draftOwned && panel.pendingId === pendingEvidenceId) panel.pendingId = '';
   }
+  if (creatingFromNew) settleCreatePointer(uid, built.groupId);
+  const ownCreate =
+    creatingFromNew &&
+    (settledResult.kind === 'committed' ||
+      settledResult.kind === 'committed-draft-changed' ||
+      settledResult.kind === 'committed-then-changed' ||
+      settledResult.kind === 'committed-earlier');
   if (result.kind === 'evidence-rejected') {
     // Keep the original attempt: restore its authoritative payload instead of the edited fields.
     const stored = matchingGroupPendingRef(uid, built.groupId, pendingEvidenceId ?? '', creatingLocal);
@@ -1009,12 +1175,17 @@ async function saveGroup(ticket: OperationTicket): Promise<void> {
   notify(message, view.tone === 'success' ? 'success' : 'error');
   setStatus(message, view.tone === 'success' ? 'info' : view.tone);
   panel.sync(lifecycle.state);
-  if (!view.reload) return;
+  if (!view.reload) {
+    // This account's create is proven but the draft is kept: point Reload at the created group.
+    if (ownCreate) adoptCreatedGroup(uid, built.groupId);
+    return;
+  }
 
   el<HTMLInputElement>('org-group-reverify').checked = false;
   el<HTMLInputElement>('org-group-reapprove').checked = false;
   lifecycle.end(ticket);
-  if (!params().get('id')) {
+  if (ownCreate) adoptCreatedGroup(uid, built.groupId);
+  else if (!params().get('id')) {
     window.history.replaceState({}, '', `/admin/organization/group/?id=${encodeURIComponent(built.groupId)}`);
   }
   if (runtime && accessSnapshotMatches(access)) await runLoad(runtime, access);
@@ -1023,33 +1194,71 @@ async function saveGroup(ticket: OperationTicket): Promise<void> {
 /** Same-access refresh: settle an unknown outcome or an unverified recovery without touching newer work. */
 async function reconcileInBackground(state: OrganizationRuntimeState): Promise<void> {
   if (!formReady || !state.persistenceAvailable) return;
-  if (lifecycle.state !== 'outcome-unknown' && lifecycle.state !== 'recovery-unverified') return;
   const groupId = currentGroupTargetId();
   if (!groupId) return;
+  const unverified = lifecycle.state === 'recovery-unverified';
+  const ref = unverified ? null : readPendingWriteRef(state.uid, 'group', groupId);
+  if (!unverified && !ref) return;
   const ticket = lifecycle.begin('reconcile', snapshotAccess(state));
   if (!ticket) return;
   try {
-    if (lifecycle.state === 'recovery-unverified') {
+    if (unverified) {
       const stored = panel.pendingId
         ? matchingGroupPendingRef(state.uid, groupId, panel.pendingId, mode === 'local-create')
         : null;
       if (stored) await restoreGroupEvidence(ticket, stored);
       return;
     }
-    const ref = readPendingWriteRef(state.uid, 'group', groupId);
-    if (!ref) return;
-    const outcome = await reconcileGroupWrite(ref, () => readGroupRevision(groupId), true);
-    if (!(await lifecycle.stillOwns(ticket))) return;
-    await applyBackgroundOutcome(ticket, outcome, ref, groupId);
+    const operation = lifecycle.currentSaveOperation;
+    if (operation && ref!.auditIds.includes(operation.auditId)) {
+      const outcome = await reconcileGroupWrite(ref!, () => readGroupRevision(groupId), true);
+      if (!(await lifecycle.stillOwns(ticket))) return;
+      await applyBackgroundOutcome(ticket, outcome, ref!, groupId);
+      return;
+    }
+    await settleDetachedJournal(ticket, ref!, groupId);
   } finally {
     lifecycle.end(ticket);
   }
 }
 
 /**
+ * A journal no in-memory operation owns (left by a reload or an earlier base). It never confirms the
+ * current draft: only the status note changes, except that this account's proven create leaves
+ * `?new=1` (and reloads only while the draft is still exactly what the system last showed).
+ */
+async function settleDetachedJournal(ticket: OperationTicket, ref: PendingWriteRef, groupId: string): Promise<void> {
+  const outcome = await settleJournal(ticket, ref, () => readGroupRevision(groupId), true);
+  if (outcome === 'abandoned') return;
+  if (outcome.kind === 'unknown' && !outcome.superseded) return;
+  const uid = ticket.access.uid;
+  const creating = pageTargetKey() === 'new';
+  if (creating && provesOwnCommit(outcome)) {
+    const owned = lifecycle.ownsDraft();
+    setStatus(journalNote(outcome), 'warning');
+    if (!owned) {
+      lifecycle.transition('conflict', ticket);
+      setStatus(
+        'Your earlier group save was applied, but newer edits in this form were not. They are kept here; reload to review the saved version before saving them.',
+        'warning',
+      );
+      panel.sync(lifecycle.state);
+    }
+    lifecycle.end(ticket);
+    carriedLoadNote = owned ? journalNote(outcome) : null;
+    adoptCreatedGroup(uid, groupId);
+    if (owned && runtime) await runLoad(runtime, ticket.access);
+    return;
+  }
+  if (creating) settleCreatePointer(uid, groupId);
+  setStatus(journalNote(outcome), 'warning');
+}
+
+/**
  * Settle the reconciled journal against the exact operation the current draft describes. Only that
  * operation's journal and evidence reference are cleared; an earlier operation's commit is reported
- * as earlier, never as this draft's success, and newer drafts keep their references.
+ * as earlier, never as this draft's success, and newer drafts keep their references. Replacing the
+ * draft additionally requires that the live draft is still owned by that operation.
  */
 async function applyBackgroundOutcome(
   ticket: OperationTicket,
@@ -1057,13 +1266,18 @@ async function applyBackgroundOutcome(
   ref: PendingWriteRef,
   groupId: string,
 ): Promise<void> {
-  if (outcome.kind === 'unknown' && !outcome.superseded) return;
   const uid = ticket.access.uid;
+  const operation = lifecycle.currentSaveOperation;
   const decision = settleBackgroundOutcome(outcome, {
-    operation: lifecycle.currentSaveOperation,
+    operation,
     draftMatches: (auditId) => lifecycle.isCurrentOperation(auditId, currentGroupIntent(ticket.access)),
+    draftOwned: lifecycle.ownsDraft(operation?.auditId ?? null),
   });
-  clearPendingWriteRef(uid, 'group', groupId, ref.auditIds[ref.auditIds.length - 1] ?? '');
+  if (decision.kind === 'retry') return;
+  if (decision.kind !== 'report' || decision.clearJournal) clearPendingWriteRef(uid, 'group', groupId, latestAuditId(ref));
+  const creating = pageTargetKey() === 'new';
+  const ownCreate = creating && provesOwnCommit(outcome);
+  if (creating && !ownCreate) settleCreatePointer(uid, groupId);
   if (decision.kind === 'current-committed') {
     const view = presentSaveResult({ kind: 'committed', auditId: decision.auditId }, NOUNS);
     lifecycle.transition(view.event, ticket);
@@ -1074,22 +1288,26 @@ async function applyBackgroundOutcome(
     notify(NOUNS.saved, 'success');
     setStatus(NOUNS.saved);
     lifecycle.end(ticket);
+    if (ownCreate) adoptCreatedGroup(uid, groupId);
     if (runtime) await runLoad(runtime, ticket.access);
     return;
   }
   if (decision.kind === 'not-committed') {
+    if (lifecycle.state !== 'outcome-unknown') return;
     lifecycle.transition('recovered', ticket);
     setStatus('The earlier save did not reach the server. Your draft is kept; save again to retry.', 'warning');
     return;
   }
   const view = presentSaveResult(decision.result, NOUNS);
   lifecycle.transition(view.event, ticket);
-  if (view.clearEvidenceRef && decision.evidenceId) {
-    clearGroupPendingRef(uid, groupId, decision.evidenceId);
-    if (panel.pendingId === decision.evidenceId) panel.pendingId = '';
-  }
+  // Only the committed operation's own reference is cleared; the panel (a newer draft) is left alone.
+  if (view.clearEvidenceRef && decision.evidenceId) clearGroupPendingRef(uid, groupId, decision.evidenceId);
   setStatus(view.message ?? STALE_MESSAGE, view.tone === 'success' ? 'info' : view.tone);
   panel.sync(lifecycle.state);
+  if (ownCreate) {
+    lifecycle.end(ticket);
+    adoptCreatedGroup(uid, groupId);
+  }
 }
 
 async function retryEvidenceRecovery(): Promise<void> {
@@ -1153,6 +1371,7 @@ async function startSupersede(): Promise<void> {
       return;
     }
     const pending = reserveEvidenceId();
+    lifecycle.noteDraftEdit();
     panel.clearDraft();
     panel.pendingId = pending;
     writeGroupPendingRef(
@@ -1220,10 +1439,13 @@ export function initOrganizationGroupDetailPage(): void {
       }
     });
   });
-  // Any edit retires background reconciliation or a pending supersede read; it never touches a save.
+  // Any edit retires background reconciliation or a pending supersede read (never a save) and the
+  // draft claim, so no background outcome may replace or clear the member's newer work.
   form.addEventListener('input', () => {
+    lifecycle.noteDraftEdit();
     lifecycle.preempt();
   });
+  form.addEventListener('change', () => lifecycle.noteDraftEdit());
 
   el('org-group-evidence-retry').addEventListener('click', () => {
     if (opLock.isBusy) return;
@@ -1240,6 +1462,7 @@ export function initOrganizationGroupDetailPage(): void {
     if (opLock.isBusy || !lifecycle.preempt()) return;
     const groupId = currentGroupTargetId();
     const pendingId = panel.pendingId;
+    lifecycle.noteDraftEdit();
     panel.clearDraft();
     el<HTMLInputElement>('org-group-evidence-id').value = loaded?.evidenceId ?? '';
     if (runtime && groupId && pendingId) clearGroupPendingRef(runtime.uid, groupId, pendingId);

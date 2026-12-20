@@ -27,6 +27,7 @@ import {
   type SaveIntent,
 } from '../../src/lib/organization/operations/operation-identity';
 import {
+  journalRetainable,
   mergeAttemptAuditIds,
   presentSaveResult,
   type TargetRevision,
@@ -351,6 +352,82 @@ describe('B5a tracked save lifecycle (emulator)', () => {
         expect(notMine).toEqual({ kind: 'conflict' });
       });
 
+      it('audit proof temporarily unavailable keeps the journal; a later audit read proves the commit', async () => {
+        const base = await baseOf(target);
+        const auditsBefore = await auditsFor(target.targetId);
+        const auditIds = ['oa_auditlate01'];
+        const first = await save({
+          uid: ADMIN, target, base, auditIds, faults: { afterTargetWrite: failTimes(), beforeTargetRead: failTimes() },
+        });
+        expect(first.result).toMatchObject({ kind: 'unknown', superseded: false, proof: 'target-unavailable' });
+        const next = await baseOf(target);
+        await save({ uid: ADMIN_TWO, target, base: next, auditIds: ['oa_auditother'], change: target.targetType === 'group' ? { localSummary: 'Advanced by another editor' } : { reviewBy: '2027-09-01' } });
+        const db = as(ADMIN);
+        const attemptA = { target, baseVersion: base.version, baseAuditId: base.lastAuditId, auditIds };
+        const unavailable = await reconcileWriteAttempt({
+          attempt: attemptA,
+          actorUid: ADMIN,
+          readTarget: readTargetFor(target, db),
+          readAudit: adminAuditReader(db),
+          faults: { beforeAuditRead: failTimes() },
+        });
+        expect(unavailable).toEqual({ kind: 'unknown', superseded: true, proof: 'audit-unavailable' });
+        expect(journalRetainable(unavailable)).toBe(true);
+        const view = presentSaveResult({ ...unavailable, error: null } as Exclude<TrackedSaveResult, { kind: 'abandoned' }>, {
+          subject: name, saved: 'Saved.', stale: 'Stale.',
+        });
+        expect(view).toMatchObject({ clearWriteRef: false, clearEvidenceRef: false, reload: false });
+        const later = await reconcileWriteAttempt({
+          attempt: attemptA,
+          actorUid: ADMIN,
+          readTarget: readTargetFor(target, db),
+          readAudit: adminAuditReader(db),
+        });
+        expect(later).toEqual({ kind: 'committed-then-changed', auditId: 'oa_auditlate01' });
+        expect(journalRetainable(later)).toBe(false);
+        expect(await baseOf(target)).toEqual({ version: base.version + 2, lastAuditId: 'oa_auditother' });
+        expect(await auditsFor(target.targetId)).toBe(auditsBefore + 2);
+      });
+
+      for (const reviewBy of [null, '2027-03-01']) {
+        it(`restores every immutable evidence field exactly (${reviewBy ? 'dated' : 'null'} review) and an identical retry links it once`, async () => {
+          const base = await baseOf(target);
+          const auditsBefore = await auditsFor(target.targetId);
+          const suffix = reviewBy ? 'dated' : 'null';
+          const evidence = {
+            id: `ev_exact_${target.targetType}_${suffix}`,
+            record: { ...evidenceInput(target, `Exact ${suffix} locator`), reviewBy },
+          };
+          const auditId = `oa_exact${suffix}${target.targetType.slice(0, 2)}`;
+          const first = await save({ uid: ADMIN, target, base, auditIds: [auditId], evidence, faults: { beforeTargetWrite: failTimes() } });
+          expect(first.result.kind).toBe('not-committed');
+          const restored = await recover(ADMIN, target, evidence.id);
+          expect(restored.kind).toBe('restored');
+          const record = (restored as Extract<typeof restored, { kind: 'restored' }>).record;
+          const fields = ['groupId', 'targetType', 'targetId', 'kind', 'locator', 'observedDate', 'reviewBy', 'supersedesEvidenceId'] as const;
+          for (const field of fields) expect(record[field] ?? null).toEqual(evidence.record[field] ?? null);
+
+          // A different review date is a different payload: refused, never replaced by new evidence.
+          const changed = await save({
+            uid: ADMIN, target, base, auditIds: [auditId],
+            evidence: { id: evidence.id, record: { ...evidence.record, reviewBy: reviewBy ? null : '2027-04-01' } },
+          });
+          expect(changed.result.kind).toBe('evidence-rejected');
+          expect(await baseOf(target)).toEqual(base);
+
+          const fromServer = Object.fromEntries(fields.map((field) => [field, record[field] ?? null])) as unknown as EvidenceInput;
+          const retry = await save({ uid: ADMIN, target, base, auditIds: [auditId], evidence: { id: evidence.id, record: fromServer } });
+          expect(retry.result).toEqual({ kind: 'committed', auditId });
+          expect(await evidenceFor(target.targetId)).toBe(1);
+          expect(await auditsFor(evidence.id)).toBe(1);
+          expect(await auditsFor(target.targetId)).toBe(auditsBefore + 1);
+          const stored = await raw<{ reviewBy: string | null; supersedesEvidenceId: string | null }>(`${C.evidence}/${evidence.id}`);
+          expect(stored?.reviewBy ?? null).toBe(reviewBy);
+          expect(stored?.supersedesEvidenceId ?? null).toBeNull();
+          expect(await recover(ADMIN, target, evidence.id)).toEqual({ kind: 'linked' });
+        });
+      }
+
       it('repeated identical retries after an ambiguous commit: no duplicate evidence or audits', async () => {
         const base = await baseOf(target);
         const auditsBefore = await auditsFor(target.targetId);
@@ -499,8 +576,15 @@ describe('B5a tracked save lifecycle (emulator)', () => {
           const decision = settleBackgroundOutcome(outcome, {
             operation: opB,
             draftMatches: (auditId) => auditId === opB.auditId && intentMatchesOperation(opB, intentB),
+            draftOwned: true,
           });
-          expect(decision).toEqual({ kind: 'report', result: { kind: 'committed-earlier', auditId: opA.auditId }, evidenceId: null });
+          expect(decision).toEqual({
+            kind: 'report',
+            result: { kind: 'committed-earlier', auditId: opA.auditId },
+            evidenceId: null,
+            clearJournal: true,
+            ownCommit: false,
+          });
           const view = presentSaveResult(
             (decision as Extract<typeof decision, { kind: 'report' }>).result,
             { subject: name, saved: 'Saved.', stale: 'Stale.' },
@@ -579,7 +663,9 @@ describe('B5a tracked save lifecycle (emulator)', () => {
         actorUid: COORDINATOR,
         readTarget: readTargetFor(GROUP, db),
       });
-      expect(outcome).toEqual({ kind: 'unknown', superseded: true });
+      // Audit proof is restricted by authorization (not expanded for delegates): the journal may go.
+      expect(outcome).toEqual({ kind: 'unknown', superseded: true, proof: 'audit-restricted' });
+      expect(journalRetainable(outcome)).toBe(false);
     });
 
     it('a revoked grant fails closed: the save writes nothing', async () => {
@@ -596,6 +682,115 @@ describe('B5a tracked save lifecycle (emulator)', () => {
       expect(['abandoned', 'evidence-not-recorded', 'evidence-unverified']).toContain(result.kind);
       expect(await raw(`${C.evidence}/ev_revoked_append`)).toBeNull();
       expect(await baseOf(GROUP)).toEqual(base);
+    });
+  });
+
+  describe('local group creation recovery', () => {
+    const LOCAL_ID = 'local-recovery-create';
+    const LOCAL: TrackedTarget = { targetType: 'group', targetId: LOCAL_ID, groupId: LOCAL_ID };
+
+    function localGroup(overrides: Partial<GroupInput> = {}): GroupInput {
+      return standingGroup({
+        groupId: LOCAL_ID,
+        classification: 'local-committee',
+        name: 'Recovery working group',
+        recognition: 'proposed',
+        operatingStatus: 'inactive',
+        ...overrides,
+      });
+    }
+
+    const readLocal = (db: Firestore) => async () => revisionOf(await getOrganizationGroupFromServer(db, LOCAL_ID));
+
+    async function create(
+      uid: string,
+      auditIds: string[],
+      options: { evidence?: { id: string; record: EvidenceInput } | null; faults?: SaveFaults; summary?: string } = {},
+    ) {
+      const db = as(uid);
+      const evidenceId = options.evidence?.id ?? null;
+      return executeTrackedSave({
+        actor: { uid },
+        writeDb: db,
+        readDb: db,
+        attempt: { target: LOCAL, baseVersion: null, baseAuditId: null, auditIds },
+        evidence: options.evidence ?? null,
+        write: (auditId) =>
+          createGroup(db, { uid }, localGroup({ evidenceId, localSummary: options.summary ?? null }), 'initial-record', { auditId }),
+        readTarget: readLocal(db),
+        readAudit: adminAuditReader(db),
+        owns: async () => true,
+        confirmAccess: async () => true,
+        journal: { evidenceAppended: () => undefined, targetWriteStarting: () => undefined },
+        faults: options.faults,
+      });
+    }
+
+    function reconcileCreate(uid: string, auditIds: string[]) {
+      const db = as(uid);
+      return reconcileWriteAttempt({
+        attempt: { target: LOCAL, baseVersion: null, baseAuditId: null, auditIds },
+        actorUid: uid,
+        readTarget: readLocal(db),
+        readAudit: adminAuditReader(db),
+      });
+    }
+
+    for (const withEvidence of [false, true]) {
+      const label = withEvidence ? 'with evidence' : 'without evidence';
+      const evidence = withEvidence
+        ? { id: 'ev_localcreate01', record: evidenceInput(LOCAL, 'Local create locator') }
+        : null;
+
+      it(`${label}: interrupted before the create is not committed; the identical retry creates once`, async () => {
+        const auditIds = [`oa_crbefore${withEvidence ? 'ev' : 'no'}`];
+        const first = await create(ADMIN, auditIds, { evidence, faults: { beforeTargetWrite: failTimes() } });
+        expect(first.kind).toBe('not-committed');
+        expect(await reconcileCreate(ADMIN, auditIds)).toEqual({ kind: 'not-committed' });
+        expect(await raw(`${C.groups}/${LOCAL_ID}`)).toBeNull();
+        const retry = await create(ADMIN, auditIds, { evidence });
+        expect(retry).toEqual({ kind: 'committed', auditId: auditIds[0] });
+        expect(await auditsFor(LOCAL_ID)).toBe(1);
+        expect(await evidenceFor(LOCAL_ID)).toBe(withEvidence ? 1 : 0);
+        expect(await raw(`${C.groups}/${LOCAL_ID}`)).toMatchObject({ version: 1, lastAuditId: auditIds[0], evidenceId: evidence?.id ?? null });
+      });
+
+      it(`${label}: interrupted after the create, reconciliation proves our create by its reserved audit id`, async () => {
+        const auditIds = [`oa_crafter${withEvidence ? 'ev' : 'no'}`];
+        const first = await create(ADMIN, auditIds, {
+          evidence,
+          faults: { afterTargetWrite: failTimes(), beforeTargetRead: failTimes() },
+        });
+        expect(first).toMatchObject({ kind: 'unknown', superseded: false, proof: 'target-unavailable' });
+        expect(journalRetainable(first as never)).toBe(true);
+        expect(await reconcileCreate(ADMIN, auditIds)).toEqual({ kind: 'committed', auditId: auditIds[0] });
+        // An identical retry never creates a duplicate: it reports the earlier commit.
+        const retry = await create(ADMIN, auditIds, { evidence });
+        expect(['committed', 'committed-earlier']).toContain(retry.kind);
+        expect(await auditsFor(LOCAL_ID)).toBe(1);
+        expect(await evidenceFor(LOCAL_ID)).toBe(withEvidence ? 1 : 0);
+        expect((await raw<{ version: number }>(`${C.groups}/${LOCAL_ID}`))?.version).toBe(1);
+      });
+    }
+
+    it('another editor’s create is a conflict, never adopted as ours, and writes nothing of ours', async () => {
+      await create(ADMIN_TWO, ['oa_crothered1'], { summary: 'Other editor created this group.' });
+      const mine = ['oa_crmine0001'];
+      const evidence = { id: 'ev_localconflict', record: evidenceInput(LOCAL, 'Conflicting create locator') };
+      const result = await create(ADMIN, mine, { evidence, faults: { beforeTargetWrite: failTimes() } });
+      expect(['conflict', 'rejected']).toContain(result.kind);
+      expect(await reconcileCreate(ADMIN, mine)).toEqual({ kind: 'conflict' });
+      expect(await auditExists('oa_crmine0001')).toBe(false);
+      expect(await raw(`${C.groups}/${LOCAL_ID}`)).toMatchObject({ version: 1, lastAuditId: 'oa_crothered1' });
+      expect(await auditsFor(LOCAL_ID)).toBe(1);
+    });
+
+    it('a create later changed by another editor is proven ours only through the audit record', async () => {
+      const auditIds = ['oa_crchanged1'];
+      await create(ADMIN, auditIds, { faults: { afterTargetWrite: failTimes(), beforeTargetRead: failTimes() } });
+      await updateGroup(as(ADMIN_TWO), { uid: ADMIN_TWO }, LOCAL_ID, 1, { localSummary: 'Changed after create.' }, 'routine-review', {}, { auditId: 'oa_crlater001' });
+      expect(await reconcileCreate(ADMIN, auditIds)).toEqual({ kind: 'committed-then-changed', auditId: 'oa_crchanged1' });
+      expect(await reconcileCreate(ADMIN, ['oa_crnevermine'])).toEqual({ kind: 'conflict' });
     });
   });
 });

@@ -63,6 +63,7 @@ import {
 } from './admin-organization-form-lifecycle';
 import {
   evidencePredecessorId,
+  journalRetainable,
   mergeAttemptAuditIds,
   presentSaveResult,
   safeEvidencePredecessor,
@@ -88,6 +89,9 @@ const NOUNS: SaveNouns = { subject: 'Trustee settings', saved: 'Trustee settings
 
 const RECOVERY_BLOCKED =
   'The reserved settings evidence attempt has not been confirmed. Use “Retry identical evidence attempt” to check it again, or clear the pending attempt.';
+
+const PRIOR_UNRESOLVED =
+  'An earlier save from this session could not be confirmed yet, so this save was not sent. Your draft is kept; try again once the connection recovers.';
 
 const TARGET: TrackedTarget = { targetType: 'settings', targetId: 'lodge', groupId: null };
 
@@ -118,6 +122,8 @@ const lifecycle = new FormLifecycle({
   runtime: () => runtime,
   accessMatches: accessSnapshotMatches,
   waitForSettled: waitForSettledOrganizationAccess,
+  draftFingerprint: () =>
+    JSON.stringify([snapshot(), panel.pendingId, el<HTMLInputElement>('org-settings-evidence-id').value]),
   onChange: (state, operation, attemptAuditId) => {
     const form = document.getElementById('organization-settings-form');
     if (form) lifecycleAttributes(form)(state, operation, attemptAuditId);
@@ -153,6 +159,7 @@ function clearPrivateSettingsDom(): void {
   loaded = null;
   formReady = false;
   lifecycle.forgetSaveOperation();
+  lifecycle.releaseDraft();
   clearFormControls(el<HTMLFormElement>('organization-settings-form'));
   clearDerivedOrganizationText();
   el<HTMLElement>('organization-settings-denied').hidden = true;
@@ -215,6 +222,8 @@ function restoreSettingsEvidence(ticket: OperationTicket, stored: OpaquePendingE
     target: TARGET,
     canRead: () => Boolean(runtime) && canReadSettingsEvidence(runtime!),
     clearRef: () => clearSettingsPendingRef(uid, stored.pendingId),
+    rememberRestored: (record) =>
+      writeSettingsPendingRef(uid, { ...stored, supersedesEvidenceId: record.supersedesEvidenceId ?? null, committed: true }),
     readTarget: readSettingsRevision,
     confirmAccess: () => confirmEvidenceAccess(ticket),
   });
@@ -243,13 +252,41 @@ async function reconcileSettingsWrite(
   });
 }
 
-async function settleStoredWrite(ticket: OperationTicket, record: SettingsDoc | null): Promise<string | null | 'abandoned'> {
-  const uid = ticket.access.uid;
-  const ref = readPendingWriteRef(uid, 'settings', 'lodge');
-  if (!ref) return null;
-  const outcome = await reconcileSettingsWrite(ref, async () => targetRevisionOf(record));
+function latestAuditId(ref: PendingWriteRef): string {
+  return ref.auditIds[ref.auditIds.length - 1] ?? '';
+}
+
+/** Same journal settlement as the group form: retryable proof keeps the journal, nothing touches the draft. */
+async function settleJournal(
+  ticket: OperationTicket,
+  ref: PendingWriteRef,
+  readTarget: () => Promise<TargetRevision | null>,
+  background = false,
+): Promise<CommitOutcome | 'abandoned'> {
+  const outcome = await reconcileSettingsWrite(ref, readTarget, background);
   if (!(await lifecycle.stillOwns(ticket))) return 'abandoned';
-  if (outcome.kind !== 'unknown') clearPendingWriteRef(uid, 'settings', 'lodge', ref.auditIds[ref.auditIds.length - 1] ?? '');
+  if (!journalRetainable(outcome)) clearPendingWriteRef(ticket.access.uid, 'settings', 'lodge', latestAuditId(ref));
+  return outcome;
+}
+
+async function settleStoredWrite(ticket: OperationTicket, record: SettingsDoc | null): Promise<string | null | 'abandoned'> {
+  const ref = readPendingWriteRef(ticket.access.uid, 'settings', 'lodge');
+  if (!ref) return null;
+  const outcome = await settleJournal(ticket, ref, async () => targetRevisionOf(record));
+  if (outcome === 'abandoned') return outcome;
+  return journalNote(outcome);
+}
+
+/** A newer save never silently overwrites an unresolved journal from another base. */
+async function disposePriorJournal(ticket: OperationTicket, baseVersion: number | null): Promise<'ready' | 'blocked' | 'abandoned'> {
+  const ref = readPendingWriteRef(ticket.access.uid, 'settings', 'lodge');
+  if (!ref || ref.baseVersion === baseVersion) return 'ready';
+  const outcome = await settleJournal(ticket, ref, readSettingsRevision);
+  if (outcome === 'abandoned') return outcome;
+  return journalRetainable(outcome) ? 'blocked' : 'ready';
+}
+
+function journalNote(outcome: CommitOutcome): string {
   switch (outcome.kind) {
     case 'committed':
       return 'Your previous save of these settings was confirmed.';
@@ -260,7 +297,9 @@ async function settleStoredWrite(ticket: OperationTicket, record: SettingsDoc | 
     case 'conflict':
       return 'Your previous save was not applied because another change was saved first.';
     case 'unknown':
-      return 'Whether your previous save was applied could not be confirmed. Review the settings before saving again.';
+      return journalRetainable(outcome)
+        ? 'Whether your previous save was applied could not be confirmed yet. It will be checked again; review the settings before saving.'
+        : 'Whether your previous save was applied cannot be confirmed with your access. Review the settings before saving again.';
   }
 }
 
@@ -344,6 +383,7 @@ function setWritable(enabled: boolean): void {
 function revealForm(message: string, tone: OrganizationStatusTone = 'info'): void {
   el<HTMLFormElement>('organization-settings-form').hidden = false;
   formReady = true;
+  lifecycle.claimDraft();
   setStatus(message, tone);
 }
 
@@ -642,6 +682,14 @@ async function saveSettings(ticket: OperationTicket): Promise<void> {
     return;
   }
 
+  const prior = await disposePriorJournal(ticket, expectedLoaded?.version ?? null);
+  if (prior === 'abandoned' || !lifecycle.owns(ticket)) return;
+  if (prior === 'blocked') {
+    notify(PRIOR_UNRESOLVED, 'error');
+    setStatus(PRIOR_UNRESOLVED, 'warning');
+    return;
+  }
+
   const saveIntent = settingsSaveIntent(draft, uid);
   const operation = saveIntent ? lifecycle.resolveSaveOperation(ticket, saveIntent) : null;
   if (!operation) return;
@@ -658,6 +706,7 @@ async function saveSettings(ticket: OperationTicket): Promise<void> {
     rememberEvidenceRef(uid, pendingEvidenceId, evidenceRecord?.supersedesEvidenceId ?? null, false);
     panel.sync(lifecycle.state);
   }
+  lifecycle.claimDraft(operation.auditId);
 
   const writeDb = adapter.organizationDb();
   const readDb = adapter.organizationClientDb();
@@ -701,12 +750,15 @@ async function saveSettings(ticket: OperationTicket): Promise<void> {
   });
   if (result.kind === 'abandoned' || !lifecycle.owns(ticket)) return;
 
-  const view = presentSaveResult(result, NOUNS);
+  const draftOwned = lifecycle.ownsDraft(operation.auditId);
+  const settledResult: typeof result =
+    result.kind === 'committed' && !draftOwned ? { kind: 'committed-draft-changed', auditId: result.auditId } : result;
+  const view = presentSaveResult(settledResult, NOUNS);
   lifecycle.transition(view.event, ticket);
   if (view.clearWriteRef) clearPendingWriteRef(uid, 'settings', 'lodge', operation.auditId);
   if (view.clearEvidenceRef && pendingEvidenceId) {
     clearSettingsPendingRef(uid, pendingEvidenceId);
-    if (panel.pendingId === pendingEvidenceId) panel.pendingId = '';
+    if (draftOwned && panel.pendingId === pendingEvidenceId) panel.pendingId = '';
   }
   if (result.kind === 'evidence-rejected') {
     const stored = matchingSettingsPendingRef(uid, pendingEvidenceId ?? '');
@@ -733,34 +785,44 @@ async function saveSettings(ticket: OperationTicket): Promise<void> {
 
 async function reconcileInBackground(state: OrganizationRuntimeState): Promise<void> {
   if (!formReady || !state.persistenceAvailable || state.role !== 'administrator') return;
-  if (lifecycle.state !== 'outcome-unknown' && lifecycle.state !== 'recovery-unverified') return;
+  const unverified = lifecycle.state === 'recovery-unverified';
+  const ref = unverified ? null : readPendingWriteRef(state.uid, 'settings', 'lodge');
+  if (!unverified && !ref) return;
   const ticket = lifecycle.begin('reconcile', snapshotAccess(state));
   if (!ticket) return;
   try {
-    if (lifecycle.state === 'recovery-unverified') {
+    if (unverified) {
       const stored = panel.pendingId ? matchingSettingsPendingRef(state.uid, panel.pendingId) : null;
       if (stored) await restoreSettingsEvidence(ticket, stored);
       return;
     }
-    const ref = readPendingWriteRef(state.uid, 'settings', 'lodge');
-    if (!ref) return;
-    const outcome = await reconcileSettingsWrite(ref, readSettingsRevision, true);
-    if (!(await lifecycle.stillOwns(ticket))) return;
-    await applyBackgroundOutcome(ticket, outcome, ref);
+    const operation = lifecycle.currentSaveOperation;
+    if (operation && ref!.auditIds.includes(operation.auditId)) {
+      const outcome = await reconcileSettingsWrite(ref!, readSettingsRevision, true);
+      if (!(await lifecycle.stillOwns(ticket))) return;
+      await applyBackgroundOutcome(ticket, outcome, ref!);
+      return;
+    }
+    // A journal no in-memory operation owns never confirms the current draft: report only.
+    const outcome = await settleJournal(ticket, ref!, readSettingsRevision, true);
+    if (outcome === 'abandoned' || (outcome.kind === 'unknown' && !outcome.superseded)) return;
+    setStatus(journalNote(outcome), 'warning');
   } finally {
     lifecycle.end(ticket);
   }
 }
 
-/** Same exact-operation settlement as the group form (see `settleBackgroundOutcome`). */
+/** Same exact-operation and draft-ownership settlement as the group form (see `settleBackgroundOutcome`). */
 async function applyBackgroundOutcome(ticket: OperationTicket, outcome: CommitOutcome, ref: PendingWriteRef): Promise<void> {
-  if (outcome.kind === 'unknown' && !outcome.superseded) return;
   const uid = ticket.access.uid;
+  const operation = lifecycle.currentSaveOperation;
   const decision = settleBackgroundOutcome(outcome, {
-    operation: lifecycle.currentSaveOperation,
+    operation,
     draftMatches: (auditId) => lifecycle.isCurrentOperation(auditId, currentSettingsIntent(ticket.access)),
+    draftOwned: lifecycle.ownsDraft(operation?.auditId ?? null),
   });
-  clearPendingWriteRef(uid, 'settings', 'lodge', ref.auditIds[ref.auditIds.length - 1] ?? '');
+  if (decision.kind === 'retry') return;
+  if (decision.kind !== 'report' || decision.clearJournal) clearPendingWriteRef(uid, 'settings', 'lodge', latestAuditId(ref));
   if (decision.kind === 'current-committed') {
     lifecycle.transition('committed', ticket);
     if (decision.evidenceId) {
@@ -774,16 +836,15 @@ async function applyBackgroundOutcome(ticket: OperationTicket, outcome: CommitOu
     return;
   }
   if (decision.kind === 'not-committed') {
+    if (lifecycle.state !== 'outcome-unknown') return;
     lifecycle.transition('recovered', ticket);
     setStatus('The earlier save did not reach the server. Your draft is kept; save again to retry.', 'warning');
     return;
   }
   const view = presentSaveResult(decision.result, NOUNS);
   lifecycle.transition(view.event, ticket);
-  if (view.clearEvidenceRef && decision.evidenceId) {
-    clearSettingsPendingRef(uid, decision.evidenceId);
-    if (panel.pendingId === decision.evidenceId) panel.pendingId = '';
-  }
+  // Only the committed operation's own reference is cleared; the panel (a newer draft) is left alone.
+  if (view.clearEvidenceRef && decision.evidenceId) clearSettingsPendingRef(uid, decision.evidenceId);
   setStatus(view.message ?? STALE_MESSAGE, view.tone === 'success' ? 'info' : view.tone);
   panel.sync(lifecycle.state);
 }
@@ -845,6 +906,7 @@ async function startSupersede(): Promise<void> {
       return;
     }
     const pending = reserveEvidenceId();
+    lifecycle.noteDraftEdit();
     panel.clearDraft();
     panel.pendingId = pending;
     writeSettingsPendingRef(ticket.access.uid, {
@@ -901,9 +963,12 @@ export function initOrganizationSettingsPage(): void {
       }
     });
   });
+  // Any edit retires background work (never a save) and the draft claim (see the group form).
   form.addEventListener('input', () => {
+    lifecycle.noteDraftEdit();
     lifecycle.preempt();
   });
+  form.addEventListener('change', () => lifecycle.noteDraftEdit());
 
   el('org-settings-evidence-retry').addEventListener('click', () => {
     if (opLock.isBusy) return;
@@ -919,6 +984,7 @@ export function initOrganizationSettingsPage(): void {
   el('org-settings-evidence-clear-pending').addEventListener('click', () => {
     if (opLock.isBusy || !lifecycle.preempt()) return;
     const pendingId = panel.pendingId;
+    lifecycle.noteDraftEdit();
     panel.clearDraft();
     el<HTMLInputElement>('org-settings-evidence-id').value = loaded?.evidenceId ?? '';
     if (runtime && pendingId) clearSettingsPendingRef(runtime.uid, pendingId);

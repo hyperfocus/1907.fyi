@@ -9,6 +9,7 @@
 import { FIREBASE_USE_EMULATORS } from '../lib/firebase/config';
 import type { SaveFaults } from '../lib/firebase/organization-save';
 import type { TrackedTargetType } from '../lib/organization/operations/save-lifecycle';
+import { isLocalGroupId } from '../lib/organization/operations/types';
 
 export type OpaquePendingEvidenceRef = {
   version: 2;
@@ -85,6 +86,41 @@ export function clearPendingWriteRef(
   sessionStorage.removeItem(writeKey(uid, targetType, targetId));
 }
 
+/**
+ * The local group a `?new=1` create is writing, so an ambiguous create can be reconciled after a
+ * reload whether or not it carried evidence. Account-scoped; holds the opaque group id only.
+ */
+type PendingCreateRef = { version: 1; targetId: string };
+
+function createWriteKey(uid: string): string {
+  return `${WRITE_PREFIX}.create.v1.${uid}`;
+}
+
+function parseCreateRef(raw: string | null): PendingCreateRef | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<PendingCreateRef>;
+    if (parsed.version !== 1 || typeof parsed.targetId !== 'string' || !isLocalGroupId(parsed.targetId)) return null;
+    return { version: 1, targetId: parsed.targetId };
+  } catch {
+    return null;
+  }
+}
+
+export function readPendingCreate(uid: string): string | null {
+  if (typeof sessionStorage === 'undefined') return null;
+  return parseCreateRef(sessionStorage.getItem(createWriteKey(uid)))?.targetId ?? null;
+}
+
+export function writePendingCreate(uid: string, groupId: string): void {
+  sessionStorage.setItem(createWriteKey(uid), JSON.stringify({ version: 1, targetId: groupId } satisfies PendingCreateRef));
+}
+
+/** Clear the create pointer only while it still names `groupId`. */
+export function clearPendingCreate(uid: string, groupId: string): void {
+  if (readPendingCreate(uid) === groupId) sessionStorage.removeItem(createWriteKey(uid));
+}
+
 function groupKey(uid: string, groupId: string): string {
   return `${STORAGE_PREFIX}.v2.group.${uid}.${groupId}`;
 }
@@ -145,7 +181,9 @@ export function purgeLegacyPendingEvidenceStorage(): void {
   }
   for (const key of keys) {
     if (key.startsWith(WRITE_PREFIX)) {
-      if (!parseWriteRef(sessionStorage.getItem(key))) sessionStorage.removeItem(key);
+      const raw = sessionStorage.getItem(key);
+      const valid = key.startsWith(`${WRITE_PREFIX}.create.`) ? parseCreateRef(raw) : parseWriteRef(raw);
+      if (!valid) sessionStorage.removeItem(key);
       continue;
     }
     if (!key.includes('.v2.')) {
@@ -204,6 +242,14 @@ export function clearGroupPendingRef(uid: string, groupId: string, pendingId: st
   if (readGroupPendingRef(uid, groupId)?.pendingId === pendingId) sessionStorage.removeItem(groupKey(uid, groupId));
   const createRef = readCreatePendingRef(uid);
   if (createRef?.targetId === groupId && createRef.pendingId === pendingId) sessionStorage.removeItem(createKey(uid));
+}
+
+/**
+ * A proven create leaves `?new=1`: its evidence reference stays under the group's own key only, so a
+ * later create draft never inherits it.
+ */
+export function detachCreatePendingRef(uid: string, groupId: string): void {
+  if (readCreatePendingRef(uid)?.targetId === groupId) sessionStorage.removeItem(createKey(uid));
 }
 
 /** Clear the Trustee settings evidence reference only when it still names `pendingId`. */
@@ -333,7 +379,8 @@ export type OrganizationFaultPoint =
   | 'targetWriteBefore'
   | 'targetWriteAfter'
   | 'evidenceRead'
-  | 'targetRead';
+  | 'targetRead'
+  | 'auditRead';
 
 /** Emulator-only: throw a simulated transport failure when a test armed this fault point. */
 function injectFault(point: OrganizationFaultPoint): Promise<void> {
@@ -378,5 +425,6 @@ export function organizationSaveFaults(options: { background?: boolean } = {}): 
       if (options.background) await waitForOrganizationEvidenceDelay('read');
       await injectFault('targetRead');
     },
+    beforeAuditRead: () => injectFault('auditRead'),
   };
 }

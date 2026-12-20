@@ -48,7 +48,19 @@ export interface FormLifecycleDeps {
   runtime: () => { uid: string; accessKey: string } | null;
   accessMatches: (access: OrganizationAccessSnapshot) => boolean;
   waitForSettled: (access: OrganizationAccessSnapshot) => Promise<boolean>;
+  /**
+   * Every value the member can see or has entered, including incomplete evidence fields, the
+   * reserved evidence id and hidden ids. Unlike the persistence intent, unsaveable input counts.
+   */
+  draftFingerprint?: () => string;
   onChange?: (state: SaveState, operation: FormOperationKind | null, attemptAuditId: string | null) => void;
+}
+
+/** The live draft as the system last left it, and the operation (if any) that left it so. */
+interface DraftClaim {
+  generation: number;
+  fingerprint: string;
+  auditId: string | null;
 }
 
 export class FormLifecycle {
@@ -56,8 +68,46 @@ export class FormLifecycle {
   private active: OperationTicket | null = null;
   private current: SaveState = 'idle';
   private saveOperation: SaveOperation | null = null;
+  private draftGeneration = 0;
+  private claim: DraftClaim | null = null;
 
   constructor(private readonly deps: FormLifecycleDeps) {}
+
+  private fingerprint(): string {
+    return this.deps.draftFingerprint?.() ?? '';
+  }
+
+  /**
+   * A member action changed the draft (typing, selecting, Clear, supersede). It retires every claim,
+   * so no background effect may replace or clear the draft until the system claims it again.
+   */
+  noteDraftEdit(): void {
+    this.draftGeneration += 1;
+  }
+
+  /**
+   * Record that the draft now holds exactly what the system put there: a finished load or restore
+   * (`auditId` null) or a save that started from it (`auditId` of that operation).
+   */
+  claimDraft(auditId: string | null = null): void {
+    this.claim = { generation: this.draftGeneration, fingerprint: this.fingerprint(), auditId };
+  }
+
+  releaseDraft(): void {
+    this.claim = null;
+  }
+
+  /**
+   * Draft ownership, independent of persistence identity: true only while nothing has edited or
+   * replaced the draft since it was claimed (for `auditId`, by that operation). A matching
+   * operation identity alone never authorizes replacing or clearing the draft.
+   */
+  ownsDraft(auditId?: string | null): boolean {
+    const claim = this.claim;
+    if (!claim || claim.generation !== this.draftGeneration) return false;
+    if (auditId !== undefined && claim.auditId !== auditId) return false;
+    return claim.fingerprint === this.fingerprint();
+  }
 
   get state(): SaveState {
     return this.current;
@@ -148,6 +198,7 @@ export class FormLifecycle {
   invalidate(): void {
     this.active = null;
     this.saveOperation = null;
+    this.claim = null;
     this.current = transitionSaveState(this.current, 'access-lost') ?? 'access-lost';
     this.emit();
   }
@@ -244,11 +295,15 @@ export class EvidenceDraftPanel {
     this.pendingId = '';
   }
 
+  /**
+   * Restore the authoritative immutable evidence fields exactly, including a null review date (the
+   * shared review-by field is cleared so an identical retry sends the same null).
+   */
   fill(record: Pick<OrganizationEvidenceRecord, 'kind' | 'observedDate' | 'locator' | 'reviewBy'>): void {
     this.input(this.ids.kind).value = record.kind;
     this.input(this.ids.observed).value = record.observedDate;
     this.input(this.ids.locator).value = record.locator;
-    if (record.reviewBy) this.input(this.ids.reviewBy).value = record.reviewBy;
+    this.input(this.ids.reviewBy).value = record.reviewBy ?? '';
   }
 
   sync(state: SaveState): void {
@@ -268,13 +323,19 @@ export class EvidenceDraftPanel {
   }
 }
 
-export type RestoreOutcome = Exclude<EvidenceRecoveryResult['kind'], 'abandoned'> | 'abandoned' | 'not-readable';
+export type RestoreOutcome =
+  | Exclude<EvidenceRecoveryResult['kind'], 'abandoned'>
+  | 'abandoned'
+  | 'not-readable'
+  /** Background restore found a draft the member changed since it was claimed; nothing was touched. */
+  | 'deferred';
 
 /**
  * Restore one reserved evidence attempt into a form under the caller's ticket. Shared by both forms
  * so the same invariants hold: a reference is dropped only when authorization says it cannot be
  * read, when the target already links it, or when it names another record. A transient failure
- * keeps the reference and hides the fields.
+ * keeps the reference and hides the fields. Background (`reconcile`) restores never replace a draft
+ * the member has changed since it was claimed; an explicit retry or a load may.
  */
 export async function restoreEvidenceAttempt(ctx: {
   lifecycle: FormLifecycle;
@@ -284,15 +345,20 @@ export async function restoreEvidenceAttempt(ctx: {
   target: TrackedTarget;
   canRead: () => boolean;
   clearRef: () => void;
+  /** Persist the authoritative predecessor and committed hint of a restored record (opaque ids only). */
+  rememberRestored: (record: OrganizationEvidenceRecord & { id: string }) => void;
   readTarget: () => Promise<TargetRevision | null>;
   confirmAccess: () => Promise<boolean>;
 }): Promise<RestoreOutcome> {
   const { lifecycle, ticket, panel } = ctx;
   if (!lifecycle.owns(ticket)) return 'abandoned';
+  const background = ticket.kind === 'reconcile';
+  if (background && !lifecycle.ownsDraft()) return 'deferred';
   if (!ctx.canRead()) {
     ctx.clearRef();
     panel.clearDraft();
     panel.sync(lifecycle.state);
+    lifecycle.claimDraft();
     return 'not-readable';
   }
   panel.pendingId = ctx.pendingId;
@@ -313,9 +379,11 @@ export async function restoreEvidenceAttempt(ctx: {
     faults: organizationSaveFaults(),
   });
   if (result.kind === 'abandoned' || !lifecycle.owns(ticket)) return 'abandoned';
+  if (background && !lifecycle.ownsDraft()) return 'deferred';
   switch (result.kind) {
     case 'restored':
       panel.fill(result.record);
+      ctx.rememberRestored(result.record);
       lifecycle.transition('recovered', ticket);
       break;
     case 'linked':
@@ -333,5 +401,6 @@ export async function restoreEvidenceAttempt(ctx: {
       break;
   }
   panel.sync(lifecycle.state);
+  lifecycle.claimDraft();
   return result.kind;
 }

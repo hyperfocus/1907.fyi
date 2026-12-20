@@ -35,6 +35,7 @@ export interface SaveFaults {
   afterTargetWrite?: () => Promise<void>;
   beforeEvidenceRead?: () => Promise<void>;
   beforeTargetRead?: () => Promise<void>;
+  beforeAuditRead?: () => Promise<void>;
 }
 
 export type EvidenceReadResult =
@@ -95,26 +96,33 @@ export interface ReconcileInput {
   faults?: SaveFaults;
 }
 
-/** Establish what happened to a write attempt from authoritative reads. Never throws. */
+/**
+ * Establish what happened to a write attempt from authoritative reads. Never throws. Distinguishes a
+ * confirmed commit, a confirmed non-commit, another editor's revision, retryable missing proof
+ * (target or authorized audit read failed) and proof this account may not read (delegates).
+ */
 export async function reconcileWriteAttempt(input: ReconcileInput): Promise<CommitOutcome> {
   let target: TargetRevision | null;
   try {
     await input.faults?.beforeTargetRead?.();
     target = await input.readTarget();
   } catch {
-    return { kind: 'unknown', superseded: false };
+    return { kind: 'unknown', superseded: false, proof: 'target-unavailable' };
   }
   const classified = classifyTargetRevision(input.attempt, target);
   if (classified.kind !== 'needs-audit-proof') return classified;
-  if (!input.readAudit) return { kind: 'unknown', superseded: true };
+  if (!input.readAudit) return { kind: 'unknown', superseded: true, proof: 'audit-restricted' };
   for (const auditId of input.attempt.auditIds) {
     try {
+      await input.faults?.beforeAuditRead?.();
       const audit = await input.readAudit(auditId);
       if (audit && auditProvesAttempt(audit, input.attempt, input.actorUid)) {
         return { kind: 'committed-then-changed', auditId };
       }
-    } catch {
-      return { kind: 'unknown', superseded: true };
+    } catch (error) {
+      return classifyReadFailure(error) === 'denied'
+        ? { kind: 'unknown', superseded: true, proof: 'audit-restricted' }
+        : { kind: 'unknown', superseded: true, proof: 'audit-unavailable' };
     }
   }
   return { kind: 'conflict' };
@@ -204,7 +212,7 @@ export async function executeTrackedSave(input: TrackedSaveInput): Promise<Track
     case 'unknown':
       return validation && !outcome.superseded
         ? { kind: 'rejected', error: writeError }
-        : { kind: 'unknown', superseded: outcome.superseded, error: writeError };
+        : { kind: 'unknown', superseded: outcome.superseded, proof: outcome.proof, error: writeError };
   }
 }
 

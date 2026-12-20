@@ -2257,7 +2257,14 @@ test.describe('organization administration (B5a)', () => {
     await expect(page.locator('#org-group-save')).toBeEnabled();
     await expect(page.locator('#org-group-reload')).toBeEnabled();
     await expect(page.locator('#org-evidence-locator')).toBeEnabled();
-    await expect(page.locator('#org-group-pending-evidence-id')).toHaveValue('');
+    // Text injected while locked changed the draft after the save claimed it: the commit is reported,
+    // its own evidence reference released, and the newer draft is kept instead of being reloaded over.
+    await expect(page.locator('#organization-admin-status')).toContainText(/earlier group save was applied, but newer edits/i);
+    await expect(page.locator('#org-evidence-locator')).toHaveValue('Fresh locator typed during delayed group save.');
+    expect(await pendingEvidenceStorage(page)).toEqual([]);
+    await page.locator('#org-group-reload').click();
+    await expect(page.locator('#org-group-pending-evidence-id')).toHaveValue('', { timeout: 15_000 });
+    await expect(page.locator('#org-group-summary')).toHaveValue('Delayed target write with evidence.');
     expect(await pendingEvidenceStorage(page)).toEqual([]);
     expect(await countEvidenceForTarget('local-technology')).toBe(beforeEvidence + 1);
     expect(await countAuditsForTarget('local-technology')).toBe(beforeAudits + 1);
@@ -2374,7 +2381,12 @@ test.describe('organization administration (B5a)', () => {
     await expect(page.locator('#organization-settings-form')).toHaveAttribute('aria-busy', 'false');
     await expect(page.locator('#org-settings-save')).toBeEnabled();
     await expect(page.locator('#org-settings-reload')).toBeEnabled();
-    await expect(page.locator('#org-settings-pending-evidence-id')).toHaveValue('');
+    await expect(page.locator('#organization-admin-status')).toContainText(/earlier Trustee settings save was applied, but newer edits/i);
+    await expect(page.locator('#org-settings-evidence-locator')).toHaveValue('Fresh locator typed during delayed Trustee save.');
+    expect(await pendingEvidenceStorage(page)).toEqual([]);
+    await page.locator('#org-settings-reload').click();
+    await expect(page.locator('#org-settings-pending-evidence-id')).toHaveValue('', { timeout: 15_000 });
+    await expect(page.locator('#org-settings-review-by')).toHaveValue('2026-12-18');
     expect(await pendingEvidenceStorage(page)).toEqual([]);
     expect(await countEvidenceForTarget('lodge')).toBe(beforeEvidence + 1);
     expect((await listAuditDocuments()).filter((row) => row.targetId === pendingId)).toHaveLength(1);
@@ -2913,7 +2925,39 @@ test.describe('B5a save and permission-revalidation races', () => {
 });
 
 
-type FaultPoint = 'evidenceAppendBefore' | 'evidenceAppendAfter' | 'targetWriteBefore' | 'targetWriteAfter' | 'evidenceRead' | 'targetRead';
+type FaultPoint =
+  | 'evidenceAppendBefore'
+  | 'evidenceAppendAfter'
+  | 'targetWriteBefore'
+  | 'targetWriteAfter'
+  | 'evidenceRead'
+  | 'targetRead'
+  | 'auditRead';
+
+/** Arm a fault before the page's own scripts run, so it applies to the very first load after a reload. */
+async function armFaultOnNextLoad(page: Page, point: FaultPoint, times: number) {
+  await page.addInitScript(
+    ({ which, count }) => {
+      let gate: { faults: Record<string, number> } | undefined;
+      Object.defineProperty(window, '__1907OrganizationEvidenceDelay', {
+        configurable: true,
+        get: () => gate,
+        set: (value: { faults: Record<string, number> }) => {
+          value.faults[which] = count;
+          gate = value;
+        },
+      });
+    },
+    { which: point, count: times },
+  );
+}
+
+async function disarmFault(page: Page, point: FaultPoint) {
+  await page.evaluate((which) => {
+    const gate = window.__1907OrganizationEvidenceDelay;
+    if (gate) gate.faults[which] = 0;
+  }, point);
+}
 
 async function armFault(page: Page, point: FaultPoint, times = 1) {
   await page.waitForFunction(() => Boolean(window.__1907OrganizationEvidenceDelay));
@@ -2953,6 +2997,9 @@ interface MatrixForm {
   docPath: string;
   targetId: string;
   ready: RegExp;
+  /** The field `edit` changes, and the shared evidence/record review date. */
+  editField: string;
+  reviewBy: string;
   seed: () => Promise<void>;
   /** Draft with a new evidence locator. */
   fillEvidence: (page: Page, tag: string) => Promise<void>;
@@ -2978,6 +3025,8 @@ const MATRIX_FORMS: MatrixForm[] = [
     docPath: 'organizationGroups/local-technology',
     targetId: 'local-technology',
     ready: /saved|Editing/i,
+    editField: '#org-group-summary',
+    reviewBy: '#org-group-review-by',
     seed: seedSyntheticGroups,
     fillEvidence: (page, tag) => fillGroupEvidenceSave(page, `Matrix summary ${tag}.`, `Matrix locator ${tag}.`),
     edit: (page, step) => page.fill('#org-group-summary', `Matrix edit ${step}.`),
@@ -3010,6 +3059,8 @@ const MATRIX_FORMS: MatrixForm[] = [
     docPath: 'organizationSettings/lodge',
     targetId: 'lodge',
     ready: /saved|Trustee model/i,
+    editField: '#org-settings-review-by',
+    reviewBy: '#org-settings-review-by',
     seed: async () => {
       await seedSyntheticGroups();
       await seedLodgeSettings();
@@ -3332,7 +3383,7 @@ test.describe('B5a save lifecycle matrix (both forms)', () => {
 
       await revalidateOrganizationAccess(page);
       await expect(state(page)).toHaveAttribute('data-org-save-state', 'conflict', { timeout: 20_000 });
-      await expect(status(page)).toContainText(/earlier attempt of this .* save was applied/i);
+      await expect(status(page)).toContainText(/earlier .*save was applied/i);
       await expect(status(page)).not.toContainText(/saved\./i);
       await expect(state(page)).toHaveAttribute('aria-busy', 'false');
       await expect(page.locator(f.pending)).toHaveValue(pendingB);
@@ -3374,7 +3425,7 @@ test.describe('B5a save lifecycle matrix (both forms)', () => {
 
       await page.locator(f.save).click();
       await expect(state(page)).toHaveAttribute('data-org-save-state', 'conflict', { timeout: 20_000 });
-      await expect(status(page)).toContainText(/earlier attempt of this .* save was applied/i);
+      await expect(status(page)).toContainText(/earlier .*save was applied/i);
       await expect(status(page)).not.toContainText(/saved\./i);
       await expect(state(page)).toHaveAttribute('aria-busy', 'false');
       const attemptB = String(await state(page).getAttribute('data-org-attempt'));
@@ -3423,7 +3474,7 @@ test.describe('B5a save lifecycle matrix (both forms)', () => {
       await f.edit(page, 3);
       await page.locator(f.save).click();
       await expect(state(page)).toHaveAttribute('data-org-save-state', 'conflict', { timeout: 20_000 });
-      await expect(status(page)).toContainText(/earlier attempt of this .* save was applied/i);
+      await expect(status(page)).toContainText(/earlier .*save was applied/i);
       expect(await state(page).getAttribute('data-org-attempt')).not.toBe(a.attemptA);
       const doc = await getDocument(f.docPath);
       expect(doc?.lastAuditId).toBe(a.attemptA);
@@ -3471,5 +3522,392 @@ test.describe('B5a save lifecycle matrix (both forms)', () => {
         await patchDocument('organizationSettings/control', { enabled: true });
       }
     });
+
+    /** A target-only save commits, its response is lost and the immediate reconcile fails. */
+    async function commitTargetOnlyWithUnknownOutcome(page: Page, label: string) {
+      const version = await open(page, label);
+      const audits = await countAuditsForTarget(f.targetId);
+      const evidence = await countEvidenceForTarget(f.targetId);
+      await f.edit(page, 1);
+      const edited = await page.locator(f.editField).inputValue();
+      await armFault(page, 'targetWriteAfter');
+      await armFault(page, 'targetRead');
+      await page.locator(f.save).click();
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'outcome-unknown', { timeout: 20_000 });
+      const attempt = String(await state(page).getAttribute('data-org-attempt'));
+      expect(attempt).toMatch(/^oa_/);
+      const doc = await getDocument(f.docPath);
+      expect(doc?.lastAuditId).toBe(attempt);
+      expect(Number(doc?.version)).toBe(version + 1);
+      return { version, audits, evidence, edited, attempt };
+    }
+
+    /** The draft is kept exactly and the earlier commit is reported, never replayed as this draft's success. */
+    async function expectDraftKeptAfterEarlierCommit(page: Page, a: { version: number; audits: number; evidence: number; attempt: string }) {
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'conflict', { timeout: 20_000 });
+      await expect(status(page)).toContainText(/earlier .*save was applied, but newer edits/i);
+      await expect(status(page)).not.toContainText(/saved\./i);
+      await expect(state(page)).toHaveAttribute('aria-busy', 'false');
+      await expect(state(page)).toHaveAttribute('data-org-operation', 'idle');
+      await expect(page.locator(f.version)).toHaveValue(String(a.version));
+      expect(await pendingWriteStorage(page)).toEqual([]);
+      const doc = await getDocument(f.docPath);
+      expect(doc?.lastAuditId).toBe(a.attempt);
+      expect(Number(doc?.version)).toBe(a.version + 1);
+      expect(await countAuditsForTarget(f.targetId)).toBe(a.audits + 1);
+      expect(await countEvidenceForTarget(f.targetId)).toBe(a.evidence);
+    }
+
+    test(`${f.name}: partial evidence entered after an ambiguous target-only save survives background reconciliation`, async ({ page }) => {
+      const a = await commitTargetOnlyWithUnknownOutcome(page, 'own-partial');
+      // Incomplete evidence is not part of any persistence intent, so identity alone would match A.
+      await page.fill(f.locator, 'Partial newer locator.');
+      await revalidateOrganizationAccess(page);
+      await expectDraftKeptAfterEarlierCommit(page, a);
+      await expect(page.locator(f.locator)).toHaveValue('Partial newer locator.');
+      await expect(page.locator(f.editField)).toHaveValue(a.edited);
+      await expect(page.locator(f.pending)).toHaveValue('');
+      // Saving stays blocked on the moved base; nothing more is written.
+      await page.locator(f.save).click();
+      await expect(status(page)).toContainText(/changed since you opened/i);
+      expect(Number((await getDocument(f.docPath))?.version)).toBe(a.version + 1);
+    });
+
+    test(`${f.name}: an edit made during background reconciliation is never replaced`, async ({ page }) => {
+      const a = await commitTargetOnlyWithUnknownOutcome(page, 'own-during');
+      await armEvidenceDelay(page, 'reads');
+      await revalidateOrganizationAccess(page);
+      await waitForEvidenceDelayArmed(page, 'reads');
+      await expect(state(page)).toHaveAttribute('data-org-operation', 'reconcile');
+      await f.edit(page, 2);
+      const newer = await page.locator(f.editField).inputValue();
+      await expect(state(page)).toHaveAttribute('data-org-operation', 'idle');
+      await releaseEvidenceDelay(page, 'reads');
+      await page.waitForFunction(() => window.__1907OrganizationEvidenceDelay?.readWaiting === false);
+      // The retired reconcile changed nothing; the next one reports without replacing the edit.
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'outcome-unknown');
+      await expect(page.locator(f.editField)).toHaveValue(newer);
+      await revalidateOrganizationAccess(page);
+      await expectDraftKeptAfterEarlierCommit(page, a);
+      await expect(page.locator(f.editField)).toHaveValue(newer);
+    });
+
+    test(`${f.name}: an edit reverted to the saved text still blocks background replacement`, async ({ page }) => {
+      const a = await commitTargetOnlyWithUnknownOutcome(page, 'own-revert');
+      await f.edit(page, 2);
+      await page.fill(f.editField, a.edited);
+      await revalidateOrganizationAccess(page);
+      await expectDraftKeptAfterEarlierCommit(page, a);
+      await expect(page.locator(f.editField)).toHaveValue(a.edited);
+    });
+
+    test(`${f.name}: a reserved but incomplete superseding attempt is kept when the earlier commit is confirmed`, async ({ page }) => {
+      const a = await commitAWithUnknownOutcome(page, 'own-reserved');
+      await page.locator(f.supersede).click();
+      await expect(page.locator(f.pending)).not.toHaveValue(a.pendingA, { timeout: 15_000 });
+      const pendingB = await page.locator(f.pending).inputValue();
+      await revalidateOrganizationAccess(page);
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'conflict', { timeout: 20_000 });
+      await expect(status(page)).toContainText(/earlier .*save was applied/i);
+      await expect(page.locator(f.pending)).toHaveValue(pendingB);
+      await expect(page.locator(f.locator)).toHaveValue('');
+      const stored = await pendingEvidenceStorage(page);
+      const refs = stored.map((row) => JSON.parse(row.value) as { pendingId: string; supersedesEvidenceId: string | null });
+      // Only A's own reference was released; B keeps its reservation and its predecessor link to A.
+      expect(refs.some((ref) => ref.pendingId === pendingB && ref.supersedesEvidenceId === a.pendingA)).toBe(true);
+      expect(refs.every((ref) => ref.pendingId !== a.pendingA)).toBe(true);
+      expect(await pendingWriteStorage(page)).toEqual([]);
+      expect(await getDocument(`organizationEvidence/${pendingB}`)).toBeNull();
+      expect(await countEvidenceForTarget(f.targetId)).toBe(a.evidence + 1);
+    });
+
+    test(`${f.name}: an untouched draft is still confirmed and reloaded by background reconciliation`, async ({ page }) => {
+      const a = await commitTargetOnlyWithUnknownOutcome(page, 'own-untouched');
+      await revalidateOrganizationAccess(page);
+      await expect(page.locator(f.version)).toHaveValue(String(a.version + 1), { timeout: 20_000 });
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'idle');
+      await expect(page.locator(f.editField)).toHaveValue(a.edited);
+      expect(await pendingWriteStorage(page)).toEqual([]);
+      expect(await countAuditsForTarget(f.targetId)).toBe(a.audits + 1);
+    });
+
+    test(`${f.name}: audit proof unavailable after another editor advances the target keeps the journal until a later read proves it`, async ({ page }) => {
+      const a = await commitTargetOnlyWithUnknownOutcome(page, 'audit-later');
+      await f.concurrentEdit(a.version + 2);
+      await armFault(page, 'auditRead');
+      await revalidateOrganizationAccess(page);
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'conflict', { timeout: 20_000 });
+      await expect(status(page)).toContainText(/audit record could not be read yet/i);
+      expect(await pendingWriteStorage(page)).toHaveLength(1);
+      await expect(page.locator(f.editField)).toHaveValue(a.edited);
+
+      // A newer save cannot overwrite the unresolved journal: the stale base blocks it first.
+      await page.locator(f.save).click();
+      await expect(status(page)).toContainText(/changed since you opened/i);
+      expect(await pendingWriteStorage(page)).toHaveLength(1);
+
+      await revalidateOrganizationAccess(page);
+      await expect(status(page)).toContainText(/save was applied, and the record has changed again/i, { timeout: 20_000 });
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'conflict');
+      expect(await pendingWriteStorage(page)).toEqual([]);
+      await expect(page.locator(f.editField)).toHaveValue(a.edited);
+      const doc = await getDocument(f.docPath);
+      expect(Number(doc?.version)).toBe(a.version + 2);
+      expect(doc?.lastAuditId).toBe('oa_concurrentwriter');
+      expect(await countAuditsForTarget(f.targetId)).toBe(a.audits + 1);
+    });
+
+    test(`${f.name}: reload while audit proof is unavailable keeps the journal; a later check settles it`, async ({ page }) => {
+      const a = await commitTargetOnlyWithUnknownOutcome(page, 'audit-reload');
+      await f.concurrentEdit(a.version + 2);
+      await armFaultOnNextLoad(page, 'auditRead', 50);
+      await page.reload();
+      await expect(page.locator(f.form)).toBeVisible({ timeout: 15_000 });
+      await expect(status(page)).toContainText(/could not be confirmed yet/i, { timeout: 15_000 });
+      await expect(page.locator(f.version)).toHaveValue(String(a.version + 2));
+      expect(await pendingWriteStorage(page)).toHaveLength(1);
+
+      // A newer save from the reloaded base never silently replaces the unresolved journal.
+      await f.edit(page, 3);
+      await page.locator(f.save).click();
+      await expect(status(page)).toContainText(/earlier save from this session could not be confirmed yet/i, { timeout: 20_000 });
+      expect(await pendingWriteStorage(page)).toHaveLength(1);
+      expect(Number((await getDocument(f.docPath))?.version)).toBe(a.version + 2);
+      expect(await countAuditsForTarget(f.targetId)).toBe(a.audits + 1);
+
+      await disarmFault(page, 'auditRead');
+      await revalidateOrganizationAccess(page);
+      await expect(status(page)).toContainText(/previous save was applied, and the .* changed since/i, { timeout: 20_000 });
+      expect(await pendingWriteStorage(page)).toEqual([]);
+      await expect(page.locator(f.version)).toHaveValue(String(a.version + 2));
+      expect(await countAuditsForTarget(f.targetId)).toBe(a.audits + 1);
+    });
+
+    for (const reviewBy of ['', '2027-02-10']) {
+      test(`${f.name}: evidence recovery restores ${reviewBy ? 'a dated' : 'a null'} review date exactly and links the original once`, async ({ page }) => {
+        const version = await open(page, reviewBy ? 'review-dated' : 'review-null');
+        // The record carries a review date first, so a restore that skipped null would leave it set.
+        await page.fill(f.reviewBy, '2027-05-01');
+        await page.locator(f.save).click();
+        await expect(page.locator(f.version)).toHaveValue(String(version + 1), { timeout: 20_000 });
+        const evidence = await countEvidenceForTarget(f.targetId);
+        const audits = await countAuditsForTarget(f.targetId);
+
+        await f.fillEvidence(page, reviewBy ? 'review-dated' : 'review-null');
+        await page.fill(f.reviewBy, reviewBy);
+        const locatorText = await page.locator(f.locator).inputValue();
+        await armFault(page, 'evidenceAppendAfter');
+        await armFault(page, 'evidenceRead');
+        await page.locator(f.save).click();
+        await expect(state(page)).toHaveAttribute('data-org-save-state', 'recovery-unverified', { timeout: 20_000 });
+        const pendingId = await page.locator(f.pending).inputValue();
+        expect((await getDocument(`organizationEvidence/${pendingId}`))?.reviewBy ?? null).toBe(reviewBy || null);
+
+        await page.reload();
+        await expect(page.locator(f.form)).toBeVisible({ timeout: 15_000 });
+        await expect(page.locator(f.pending)).toHaveValue(pendingId, { timeout: 15_000 });
+        await expect(page.locator(f.locator)).toHaveValue(locatorText);
+        await expect(page.locator(f.reviewBy)).toHaveValue(reviewBy);
+        await page.locator(f.save).click();
+        await expect(page.locator(f.version)).toHaveValue(String(version + 2), { timeout: 20_000 });
+        const saved = await getDocument(f.docPath);
+        expect(saved?.evidenceId).toBe(pendingId);
+        expect(saved?.reviewBy ?? null).toBe(reviewBy || null);
+        const stored = await getDocument(`organizationEvidence/${pendingId}`);
+        expect(stored?.reviewBy ?? null).toBe(reviewBy || null);
+        expect(stored?.supersedesEvidenceId ?? null).toBeNull();
+        expect(await countEvidenceForTarget(f.targetId)).toBe(evidence + 1);
+        expect(await countAuditsForTarget(pendingId)).toBe(1);
+        expect(await countAuditsForTarget(f.targetId)).toBe(audits + 1);
+        expect(await pendingEvidenceStorage(page)).toEqual([]);
+      });
+    }
   }
+});
+
+test.describe('B5a local group creation recovery', () => {
+  test.beforeAll(async () => {
+    requireEmulators();
+    for (const existing of getApps()) await deleteApp(existing);
+    app = initializeApp({ apiKey: 'demo', projectId: PROJECT_ID, appId: '1:demo:web:org-create-recovery' });
+    auth = getAuth(app);
+    connectAuthEmulator(auth, `http://${AUTH_HOST}`, { disableWarnings: true });
+  });
+
+  test.afterAll(async () => {
+    if (app) await deleteApp(app);
+  });
+
+  test.beforeEach(() => {
+    requireEmulators();
+  });
+
+  const form = (page: Page) => page.locator('#organization-group-form');
+  const status = (page: Page) => page.locator('#organization-admin-status');
+
+  async function startCreate(page: Page, label: string, withEvidence: boolean) {
+    await seedSyntheticGroups();
+    const groupId = `local-create-${label}-${Date.now()}`;
+    const uid = await signInWithRole(page, `org-create-${label}-${Date.now()}@example.com`, `Create ${label}`, 'administrator');
+    await page.goto('/admin/organization/group/?new=1');
+    await expect(form(page)).toBeVisible({ timeout: 15_000 });
+    await page.fill('#org-group-id-input', groupId);
+    await page.fill('#org-group-name', `Create ${label}`);
+    await page.fill('#org-group-summary', `Create path ${label}.`);
+    if (withEvidence) {
+      await page.selectOption('#org-evidence-kind', 'lodge-minutes-reference');
+      await page.fill('#org-evidence-observed', '2026-12-18');
+      await page.fill('#org-evidence-locator', `Create locator ${label}.`);
+    }
+    return { groupId, uid };
+  }
+
+  async function ambiguousCommittedCreate(page: Page, label: string, withEvidence: boolean) {
+    const started = await startCreate(page, label, withEvidence);
+    await armFault(page, 'targetWriteAfter');
+    await armFault(page, 'targetRead');
+    await page.locator('#org-group-save').click();
+    await expect(form(page)).toHaveAttribute('data-org-save-state', 'outcome-unknown', { timeout: 20_000 });
+    const attempt = String(await form(page).getAttribute('data-org-attempt'));
+    const doc = await getDocument(`organizationGroups/${started.groupId}`);
+    expect(doc?.lastAuditId).toBe(attempt);
+    expect(Number(doc?.version)).toBe(1);
+    // The journal and the opaque create pointer: ids only, never draft text.
+    const keys = await pendingWriteStorage(page);
+    expect(keys).toHaveLength(2);
+    const values = await page.evaluate((list) => list.map((key) => sessionStorage.getItem(key) ?? ''), keys);
+    for (const value of values) expect(value).not.toContain('Create path');
+    return { ...started, attempt };
+  }
+
+  async function expectAdopted(page: Page, groupId: string, withEvidence: boolean) {
+    await expect(page).toHaveURL(new RegExp(`\\?id=${groupId}$`), { timeout: 20_000 });
+    await expect(page.locator('#org-group-version')).toHaveValue('1', { timeout: 20_000 });
+    await expect(form(page)).toHaveAttribute('data-org-save-state', 'idle');
+    await expect(form(page)).toHaveAttribute('aria-busy', 'false');
+    await expect(page.locator('#org-group-pending-evidence-id')).toHaveValue('');
+    expect(await pendingWriteStorage(page)).toEqual([]);
+    expect(await pendingEvidenceStorage(page)).toEqual([]);
+    expect(await countAuditsForTarget(groupId)).toBe(1);
+    expect(await countEvidenceForTarget(groupId)).toBe(withEvidence ? 1 : 0);
+  }
+
+  for (const withEvidence of [false, true]) {
+    const label = withEvidence ? 'evidence' : 'plain';
+
+    test(`reload on ?new=1 after a committed create (${label}) opens the created group`, async ({ page }) => {
+      const { groupId } = await ambiguousCommittedCreate(page, `reload-${label}`, withEvidence);
+      await page.reload();
+      await expectAdopted(page, groupId, withEvidence);
+      await expect(status(page)).toContainText(/previous save of this group was confirmed/i);
+      // A later visit to ?new=1 starts a clean draft.
+      await page.goto('/admin/organization/group/?new=1');
+      await expect(form(page)).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('#org-group-id-input')).toHaveValue('');
+      await expect(page).toHaveURL(/\?new=1$/);
+    });
+
+    test(`background reconciliation after a committed create (${label}) opens the created group`, async ({ page }) => {
+      const { groupId } = await ambiguousCommittedCreate(page, `bg-${label}`, withEvidence);
+      await revalidateOrganizationAccess(page);
+      await expectAdopted(page, groupId, withEvidence);
+    });
+
+    test(`interrupted before the create (${label}): reload keeps a create draft and the identical retry creates once`, async ({ page }) => {
+      const { groupId } = await startCreate(page, `before-${label}`, withEvidence);
+      await armFault(page, 'targetWriteBefore');
+      await armFault(page, 'targetRead');
+      await page.locator('#org-group-save').click();
+      await expect(form(page)).toHaveAttribute('data-org-save-state', 'outcome-unknown', { timeout: 20_000 });
+      expect(await getDocument(`organizationGroups/${groupId}`)).toBeNull();
+      expect(await pendingWriteStorage(page)).toHaveLength(2);
+
+      await page.reload();
+      await expect(form(page)).toBeVisible({ timeout: 15_000 });
+      await expect(page).toHaveURL(/\?new=1$/);
+      await expect(status(page)).toContainText(/did not reach the server/i, { timeout: 15_000 });
+      expect(await pendingWriteStorage(page)).toEqual([]);
+      expect(await getDocument(`organizationGroups/${groupId}`)).toBeNull();
+      if (withEvidence) {
+        // The appended evidence is restored exactly from the server for an identical retry.
+        await expect(page.locator('#org-group-id-input')).toHaveValue(groupId);
+        await expect(page.locator('#org-evidence-locator')).toHaveValue(`Create locator before-${label}.`);
+      } else {
+        await page.fill('#org-group-id-input', groupId);
+      }
+      await page.fill('#org-group-name', `Create before-${label}`);
+      await page.locator('#org-group-save').click();
+      await expectAdopted(page, groupId, withEvidence);
+    });
+  }
+
+  test('edits after an ambiguous create are kept; the page points at the created group without replacing them', async ({ page }) => {
+    const { groupId } = await ambiguousCommittedCreate(page, 'edited', false);
+    await page.fill('#org-group-summary', 'Newer unsaved create edit.');
+    await revalidateOrganizationAccess(page);
+    await expect(form(page)).toHaveAttribute('data-org-save-state', 'conflict', { timeout: 20_000 });
+    await expect(status(page)).toContainText(/earlier group save was applied, but newer edits/i);
+    await expect(page.locator('#org-group-summary')).toHaveValue('Newer unsaved create edit.');
+    await expect(page).toHaveURL(new RegExp(`\\?id=${groupId}$`));
+    expect(await pendingWriteStorage(page)).toEqual([]);
+    expect(await countAuditsForTarget(groupId)).toBe(1);
+    page.once('dialog', (dialog) => void dialog.accept());
+    await page.locator('#org-group-reload').click();
+    await expect(page.locator('#org-group-version')).toHaveValue('1', { timeout: 20_000 });
+    await expect(page.locator('#org-group-summary')).toHaveValue('Create path edited.');
+  });
+
+  test('another editor’s create is never adopted as ours', async ({ page }) => {
+    const { groupId } = await startCreate(page, 'other', true);
+    await patchDocument(`organizationGroups/${groupId}`, {
+      ...groupFields({
+        groupId,
+        classification: 'local-committee',
+        name: 'Other editor',
+        recognition: 'proposed',
+        operatingStatus: 'inactive',
+        localSummary: 'Created by another editor.',
+      }),
+      version: 1,
+      lastAuditId: 'oa_othercreator',
+    });
+    await page.locator('#org-group-save').click();
+    await expect(status(page)).toContainText(/already exists|changed since you opened/i, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\?new=1$/);
+    expect(await pendingWriteStorage(page)).toEqual([]);
+    const doc = await getDocument(`organizationGroups/${groupId}`);
+    expect(doc?.lastAuditId).toBe('oa_othercreator');
+    expect(Number(doc?.version)).toBe(1);
+    expect(await countAuditsForTarget(groupId)).toBe(0);
+    await page.reload();
+    await expect(form(page)).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(/\?new=1$/);
+    await expect(status(page)).not.toContainText(/confirmed/i);
+  });
+
+  test('sign-out during create recovery purges the pointer; another account never adopts it', async ({ page }) => {
+    const { groupId } = await ambiguousCommittedCreate(page, 'signout', true);
+    await signOut(page);
+    await expect(form(page)).toBeHidden({ timeout: 15_000 });
+    expect(await pendingWriteStorage(page)).toEqual([]);
+    expect(await pendingEvidenceStorage(page)).toEqual([]);
+    await signInWithRole(page, `org-create-other-${Date.now()}@example.com`, 'Create Other', 'administrator');
+    await page.goto('/admin/organization/group/?new=1');
+    await expect(form(page)).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(/\?new=1$/);
+    await expect(page.locator('#org-group-id-input')).toHaveValue('');
+    expect(await countAuditsForTarget(groupId)).toBe(1);
+  });
+
+  test('revocation during create recovery fails closed and purges recovery', async ({ page }) => {
+    const { uid } = await ambiguousCommittedCreate(page, 'revoke', false);
+    await setRoleViaEmulator(uid, 'member');
+    await page.evaluate(async () => {
+      await window.__1907TestAuth?.refreshAuthProfile();
+    });
+    await expect(form(page)).toBeHidden({ timeout: 15_000 });
+    await expect.poll(() => pendingWriteStorage(page), { timeout: 15_000 }).toEqual([]);
+    expect(await pendingEvidenceStorage(page)).toEqual([]);
+    await expect(page).toHaveURL(/\?new=1$/);
+  });
 });

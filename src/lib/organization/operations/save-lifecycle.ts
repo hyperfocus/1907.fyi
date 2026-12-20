@@ -37,12 +37,27 @@ export interface WriteAttempt {
   auditIds: readonly string[];
 }
 
+/**
+ * Why an outcome is unknown. Only the first two are retryable: the journal that names the attempt is
+ * kept so a later read can still prove the result. The others cannot improve for this account.
+ * - `target-unavailable`: the target could not be read.
+ * - `audit-unavailable`: an authorized audit read failed; the proof may still be read later.
+ * - `audit-restricted`: this account may not read audits (delegates), so a later revision hides it.
+ * - `revision-ambiguous`: the target carries our audit id at an unexpected revision.
+ */
+export type UnknownProof = 'target-unavailable' | 'audit-unavailable' | 'audit-restricted' | 'revision-ambiguous';
+
 export type CommitOutcome =
   | { kind: 'committed'; auditId: string }
   | { kind: 'committed-then-changed'; auditId: string }
   | { kind: 'not-committed' }
   | { kind: 'conflict' }
-  | { kind: 'unknown'; superseded: boolean };
+  | { kind: 'unknown'; superseded: boolean; proof: UnknownProof };
+
+/** True when the outcome is unresolved but a later read may still resolve it; keep its journal. */
+export function journalRetainable(outcome: CommitOutcome): boolean {
+  return outcome.kind === 'unknown' && (outcome.proof === 'target-unavailable' || outcome.proof === 'audit-unavailable');
+}
 
 export type TargetClassification = CommitOutcome | { kind: 'needs-audit-proof' };
 
@@ -61,7 +76,7 @@ export function classifyTargetRevision(attempt: WriteAttempt, target: TargetRevi
   if (attempt.auditIds.includes(target.lastAuditId)) {
     return target.version === committedVersion
       ? { kind: 'committed', auditId: target.lastAuditId }
-      : { kind: 'unknown', superseded: true };
+      : { kind: 'unknown', superseded: true, proof: 'revision-ambiguous' };
   }
   if (
     attempt.baseVersion !== null &&
@@ -250,9 +265,11 @@ export type TrackedSaveResult =
   | { kind: 'not-committed'; error: unknown }
   | { kind: 'committed'; auditId: string }
   | { kind: 'committed-earlier'; auditId: string }
+  /** This operation committed, but the live draft no longer belongs to it: keep the draft. */
+  | { kind: 'committed-draft-changed'; auditId: string }
   | { kind: 'committed-then-changed'; auditId: string }
   | { kind: 'conflict' }
-  | { kind: 'unknown'; superseded: boolean; error: unknown };
+  | { kind: 'unknown'; superseded: boolean; proof: UnknownProof; error: unknown };
 
 export interface SavePresentation {
   event: SaveEvent;
@@ -300,6 +317,15 @@ export function presentSaveResult(result: Exclude<TrackedSaveResult, { kind: 'ab
         message: `An earlier attempt of this ${nouns.subject} save was applied, but your current edits were not. They are kept here; reload to review the saved version before saving again.`,
         markStale: true,
       };
+    case 'committed-draft-changed':
+      return {
+        ...base,
+        event: 'conflict',
+        tone: 'warning',
+        message: `Your earlier ${nouns.subject} save was applied, but newer edits in this form were not. They are kept here; reload to review the saved version before saving them.`,
+        markStale: true,
+        clearEvidenceRef: true,
+      };
     case 'conflict':
       return { ...base, event: 'conflict', tone: 'error', message: nouns.stale, markStale: true };
     case 'not-committed':
@@ -316,9 +342,11 @@ export function presentSaveResult(result: Exclude<TrackedSaveResult, { kind: 'ab
         ...base,
         event: result.superseded ? 'conflict' : 'unknown',
         tone: 'error',
-        message: result.superseded
-          ? `The ${nouns.subject} changed again before this save could be confirmed. Your draft is kept; reload to review the latest version.`
-          : `The ${nouns.subject} save outcome is unknown. Your draft is kept; retry the identical attempt or reload once the connection recovers.`,
+        message: !result.superseded
+          ? `The ${nouns.subject} save outcome is unknown. Your draft is kept; retry the identical attempt or reload once the connection recovers.`
+          : result.proof === 'audit-unavailable'
+            ? `The ${nouns.subject} changed again before this save could be confirmed, and its audit record could not be read yet. Your draft is kept and the outcome will be checked again; reload to review the latest version.`
+            : `The ${nouns.subject} changed again before this save could be confirmed. Your draft is kept; reload to review the latest version.`,
         markStale: result.superseded,
         clearWriteRef: false,
       };

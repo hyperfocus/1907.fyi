@@ -4,6 +4,7 @@ import {
   classifyReadFailure,
   classifyTargetRevision,
   evidencePredecessorId,
+  journalRetainable,
   mergeAttemptAuditIds,
   presentSaveResult,
   safeEvidencePredecessor,
@@ -89,6 +90,14 @@ describe('B5a commit classification', () => {
     });
     expect(classifyTargetRevision(create, { version: 1, lastAuditId: 'oa_other001', evidenceId: null })).toEqual({
       kind: 'conflict',
+    });
+  });
+
+  it('our audit id at an unexpected revision is ambiguous, never success', () => {
+    expect(classifyTargetRevision(attempt(), { version: 6, lastAuditId: 'oa_mine0001', evidenceId: null })).toEqual({
+      kind: 'unknown',
+      superseded: true,
+      proof: 'revision-ambiguous',
     });
   });
 
@@ -195,40 +204,77 @@ describe('B5a operation identity', () => {
     const b = resolveSaveOperation(a, supersedingIntent(), reserve);
     const earlier = settleBackgroundOutcome(
       { kind: 'committed', auditId: a.auditId },
-      { operation: b, draftMatches: () => true },
+      { operation: b, draftMatches: () => true, draftOwned: true },
     );
-    expect(earlier).toEqual({ kind: 'report', result: { kind: 'committed-earlier', auditId: a.auditId }, evidenceId: null });
+    expect(earlier).toEqual({
+      kind: 'report',
+      result: { kind: 'committed-earlier', auditId: a.auditId },
+      evidenceId: null,
+      clearJournal: true,
+      ownCommit: false,
+    });
     const changed = settleBackgroundOutcome(
       { kind: 'committed-then-changed', auditId: a.auditId },
-      { operation: b, draftMatches: () => true },
+      { operation: b, draftMatches: () => true, draftOwned: true },
     );
     expect(changed).toMatchObject({ result: { kind: 'committed-earlier' }, evidenceId: null });
   });
 
-  it('a commit confirms the draft only when the draft still describes exactly that operation', () => {
+  it('a commit replaces the draft only when identity matches and the live draft is still owned', () => {
     const reserve = reserver();
     const a = resolveSaveOperation(null, intent(), reserve);
+    const committed = { kind: 'committed', auditId: a.auditId } as const;
+    expect(settleBackgroundOutcome(committed, { operation: a, draftMatches: () => true, draftOwned: true })).toEqual({
+      kind: 'current-committed',
+      auditId: a.auditId,
+      evidenceId: 'ev_a',
+    });
+    // Identity alone (the persistence intent still matches) never authorizes replacing the form.
+    expect(settleBackgroundOutcome(committed, { operation: a, draftMatches: () => true, draftOwned: false })).toEqual({
+      kind: 'report',
+      result: { kind: 'committed-draft-changed', auditId: a.auditId },
+      evidenceId: 'ev_a',
+      clearJournal: true,
+      ownCommit: true,
+    });
     expect(
-      settleBackgroundOutcome({ kind: 'committed', auditId: a.auditId }, { operation: a, draftMatches: () => true }),
-    ).toEqual({ kind: 'current-committed', auditId: a.auditId, evidenceId: 'ev_a' });
+      settleBackgroundOutcome(committed, { operation: a, draftMatches: () => false, draftOwned: true }),
+    ).toMatchObject({ kind: 'report', result: { kind: 'committed-draft-changed' }, ownCommit: true });
     expect(
-      settleBackgroundOutcome({ kind: 'committed', auditId: a.auditId }, { operation: a, draftMatches: () => false }),
-    ).toMatchObject({ kind: 'report', result: { kind: 'committed-earlier' }, evidenceId: null });
-    expect(
-      settleBackgroundOutcome({ kind: 'committed', auditId: a.auditId }, { operation: null, draftMatches: () => true }),
-    ).toMatchObject({ kind: 'report', evidenceId: null });
+      settleBackgroundOutcome(committed, { operation: null, draftMatches: () => true, draftOwned: true }),
+    ).toMatchObject({ kind: 'report', evidenceId: null, ownCommit: false });
   });
 
-  it('conflicts and unknown outcomes clear no evidence reference', () => {
+  it('conflicts clear no evidence reference; retryable unknowns keep the journal', () => {
     const op = resolveSaveOperation(null, intent(), reserver());
-    const context = { operation: op, draftMatches: () => true };
+    const context = { operation: op, draftMatches: () => true, draftOwned: true };
     expect(settleBackgroundOutcome({ kind: 'conflict' }, context)).toEqual({
       kind: 'report',
       result: { kind: 'conflict' },
       evidenceId: null,
+      clearJournal: true,
+      ownCommit: false,
     });
-    expect(settleBackgroundOutcome({ kind: 'unknown', superseded: true }, context)).toMatchObject({ evidenceId: null });
+    expect(settleBackgroundOutcome({ kind: 'unknown', superseded: false, proof: 'target-unavailable' }, context)).toEqual({
+      kind: 'retry',
+    });
+    expect(
+      settleBackgroundOutcome({ kind: 'unknown', superseded: true, proof: 'audit-unavailable' }, context),
+    ).toMatchObject({ kind: 'report', evidenceId: null, clearJournal: false });
+    expect(
+      settleBackgroundOutcome({ kind: 'unknown', superseded: true, proof: 'audit-restricted' }, context),
+    ).toMatchObject({ kind: 'report', evidenceId: null, clearJournal: true });
     expect(settleBackgroundOutcome({ kind: 'not-committed' }, context)).toEqual({ kind: 'not-committed' });
+  });
+
+  it('only retryable proof keeps an unresolved journal', () => {
+    expect(journalRetainable({ kind: 'unknown', superseded: false, proof: 'target-unavailable' })).toBe(true);
+    expect(journalRetainable({ kind: 'unknown', superseded: true, proof: 'audit-unavailable' })).toBe(true);
+    expect(journalRetainable({ kind: 'unknown', superseded: true, proof: 'audit-restricted' })).toBe(false);
+    expect(journalRetainable({ kind: 'unknown', superseded: true, proof: 'revision-ambiguous' })).toBe(false);
+    expect(journalRetainable({ kind: 'committed', auditId: 'oa_x' })).toBe(false);
+    expect(journalRetainable({ kind: 'conflict' })).toBe(false);
+    expect(journalRetainable({ kind: 'not-committed' })).toBe(false);
   });
 
   it('the form lifecycle reuses, separates and forgets operations under save ownership', () => {
@@ -330,8 +376,9 @@ describe('B5a result presentation', () => {
     for (const result of [
       { kind: 'conflict' } as const,
       { kind: 'not-committed', error: null } as const,
-      { kind: 'unknown', superseded: false, error: null } as const,
+      { kind: 'unknown', superseded: false, proof: 'target-unavailable', error: null } as const,
       { kind: 'committed-earlier', auditId: 'oa_x' } as const,
+      { kind: 'committed-draft-changed', auditId: 'oa_x' } as const,
       { kind: 'evidence-unverified', error: null } as const,
     ]) {
       expect(presentSaveResult(result, NOUNS).reload).toBe(false);
@@ -339,9 +386,18 @@ describe('B5a result presentation', () => {
   });
 
   it('keeps the draft and the persisted write attempt when the outcome is unknown', () => {
-    const view = presentSaveResult({ kind: 'unknown', superseded: false, error: null }, NOUNS);
+    const view = presentSaveResult({ kind: 'unknown', superseded: false, proof: 'target-unavailable', error: null }, NOUNS);
     expect(view).toMatchObject({ event: 'unknown', clearWriteRef: false, clearEvidenceRef: false });
     expect(view.message).toMatch(/draft is kept/);
+    const audit = presentSaveResult({ kind: 'unknown', superseded: true, proof: 'audit-unavailable', error: null }, NOUNS);
+    expect(audit).toMatchObject({ event: 'conflict', clearWriteRef: false, markStale: true });
+    expect(audit.message).toMatch(/audit record could not be read yet/);
+  });
+
+  it('an own commit under a changed draft keeps the draft and releases only its own references', () => {
+    const view = presentSaveResult({ kind: 'committed-draft-changed', auditId: 'oa_x' }, NOUNS);
+    expect(view).toMatchObject({ event: 'conflict', reload: false, markStale: true, clearEvidenceRef: true, clearWriteRef: true });
+    expect(view.message).toMatch(/earlier group save was applied, but newer edits/);
   });
 
   it('a conflict reports the stale message, never success', () => {
@@ -366,6 +422,7 @@ function harness() {
     accessOk: true,
     target: 'g1',
     settle: Promise.resolve(true) as Promise<boolean>,
+    draft: '' as string,
   };
   const lifecycle = new FormLifecycle({
     lock: { get isBusy() { return env.busy; } },
@@ -373,9 +430,58 @@ function harness() {
     runtime: () => env.runtime,
     accessMatches: () => env.accessOk,
     waitForSettled: () => env.settle,
+    draftFingerprint: () => env.draft,
   });
   return { env, lifecycle };
 }
+
+describe('B5a live draft ownership', () => {
+  it('a claim holds only while the draft is unchanged and claimed by that operation', () => {
+    const { env, lifecycle } = harness();
+    expect(lifecycle.ownsDraft()).toBe(false);
+    env.draft = 'summary=A';
+    lifecycle.claimDraft('oa_a');
+    expect(lifecycle.ownsDraft('oa_a')).toBe(true);
+    expect(lifecycle.ownsDraft()).toBe(true);
+    expect(lifecycle.ownsDraft('oa_b')).toBe(false);
+    expect(lifecycle.ownsDraft(null)).toBe(false);
+  });
+
+  it('partial, incomplete or reserved-only changes retire the claim even when the intent is unchanged', () => {
+    const { env, lifecycle } = harness();
+    env.draft = JSON.stringify({ summary: 'A', locator: '', pending: '' });
+    lifecycle.claimDraft('oa_a');
+    // A partial locator is not part of any persistence intent, but the member owns it.
+    env.draft = JSON.stringify({ summary: 'A', locator: 'Minutes p', pending: '' });
+    expect(lifecycle.ownsDraft('oa_a')).toBe(false);
+    env.draft = JSON.stringify({ summary: 'A', locator: '', pending: '' });
+    expect(lifecycle.ownsDraft('oa_a')).toBe(true);
+    // A reserved but unsaved evidence id changes the draft too.
+    env.draft = JSON.stringify({ summary: 'A', locator: '', pending: 'ev_new' });
+    expect(lifecycle.ownsDraft('oa_a')).toBe(false);
+  });
+
+  it('any member edit retires the claim, even one that restores the same text', () => {
+    const { env, lifecycle } = harness();
+    env.draft = 'x';
+    lifecycle.claimDraft('oa_a');
+    lifecycle.noteDraftEdit();
+    expect(lifecycle.ownsDraft('oa_a')).toBe(false);
+    lifecycle.claimDraft(null);
+    expect(lifecycle.ownsDraft()).toBe(true);
+    expect(lifecycle.ownsDraft('oa_a')).toBe(false);
+  });
+
+  it('access loss and private clears release the claim', () => {
+    const { lifecycle } = harness();
+    lifecycle.claimDraft('oa_a');
+    lifecycle.invalidate();
+    expect(lifecycle.ownsDraft()).toBe(false);
+    lifecycle.claimDraft('oa_a');
+    lifecycle.releaseDraft();
+    expect(lifecycle.ownsDraft('oa_a')).toBe(false);
+  });
+});
 
 describe('B5a form lifecycle ownership', () => {
   it('a newer operation retires an older one, whose late effects are refused (finding 2)', () => {
