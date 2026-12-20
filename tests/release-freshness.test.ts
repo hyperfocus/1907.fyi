@@ -61,7 +61,11 @@ function createOrigin() {
   return { work, origin, land, runnerAt };
 }
 
-describe('production release freshness', () => {
+// Each case builds real git fixtures on disk. Under full-suite parallel load that can exceed the
+// 5s default, so the budget is raised for this file only. Assertions are unchanged.
+const GIT_FIXTURE_TIMEOUT_MS = 30_000;
+
+describe('production release freshness', { timeout: GIT_FIXTURE_TIMEOUT_MS }, () => {
   it('deploys the current tip', () => {
     const repo = createOrigin();
     const tip = repo.land({ 'src/a.md': 'a' }, 'release');
@@ -118,7 +122,7 @@ describe('production release freshness', () => {
   });
 });
 
-describe('path-scoped release freshness (notification service)', () => {
+describe('path-scoped release freshness (notification service)', { timeout: GIT_FIXTURE_TIMEOUT_MS }, () => {
   const paths = ['services/notifications', '.github/workflows/firebase-notifications.yml'];
 
   it('stays fresh when newer commits do not touch the service', () => {

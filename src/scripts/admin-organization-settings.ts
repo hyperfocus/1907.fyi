@@ -218,6 +218,7 @@ function restoreSettingsEvidence(ticket: OperationTicket, stored: OpaquePendingE
 async function reconcileSettingsWrite(
   ref: PendingWriteRef,
   readTarget: () => Promise<TargetRevision | null>,
+  background = false,
 ): Promise<CommitOutcome> {
   const [{ reconcileWriteAttempt, adminAuditReader }, { organizationClientDb }] = await Promise.all([
     import('../lib/firebase/organization-save'),
@@ -233,7 +234,7 @@ async function reconcileSettingsWrite(
     actorUid: runtime?.uid ?? '',
     readTarget,
     readAudit: adminAuditReader(organizationClientDb()),
-    faults: organizationSaveFaults(),
+    faults: organizationSaveFaults({ background }),
   });
 }
 
@@ -665,7 +666,7 @@ async function reconcileInBackground(state: OrganizationRuntimeState): Promise<v
     }
     const ref = readPendingWriteRef(state.uid, 'settings', 'lodge');
     if (!ref) return;
-    const outcome = await reconcileSettingsWrite(ref, readSettingsRevision);
+    const outcome = await reconcileSettingsWrite(ref, readSettingsRevision, true);
     if (!(await lifecycle.stillOwns(ticket))) return;
     await applyBackgroundOutcome(ticket, outcome, state.uid);
   } finally {

@@ -337,7 +337,7 @@ function injectFault(point: OrganizationFaultPoint): Promise<void> {
  * hold follows a committed append; the target hold precedes the transaction and the response hold
  * follows it. Outside the emulator every point is a no-op.
  */
-export function organizationSaveFaults(): SaveFaults {
+export function organizationSaveFaults(options: { background?: boolean } = {}): SaveFaults {
   installOrganizationEvidenceDelayHook();
   return {
     beforeEvidenceAppend: () => injectFault('evidenceAppendBefore'),
@@ -358,7 +358,9 @@ export function organizationSaveFaults(): SaveFaults {
       await injectFault('evidenceRead');
     },
     beforeTargetRead: async () => {
-      await waitForOrganizationEvidenceDelay('read');
+      // Only background reconciliation holds here. A save's own reconciliation must never wait on a
+      // test hold, because that would keep the save lock busy while the newer work is being checked.
+      if (options.background) await waitForOrganizationEvidenceDelay('read');
       await injectFault('targetRead');
     },
   };

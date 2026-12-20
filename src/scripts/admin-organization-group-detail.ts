@@ -294,6 +294,7 @@ function attemptFromRef(ref: PendingWriteRef): WriteAttempt {
 async function reconcileGroupWrite(
   ref: PendingWriteRef,
   readTarget: () => Promise<TargetRevision | null>,
+  background = false,
 ): Promise<CommitOutcome> {
   const [{ reconcileWriteAttempt, adminAuditReader }, { organizationClientDb }] = await Promise.all([
     import('../lib/firebase/organization-save'),
@@ -304,7 +305,7 @@ async function reconcileGroupWrite(
     actorUid: runtime?.uid ?? '',
     readTarget,
     readAudit: runtime?.role === 'administrator' ? adminAuditReader(organizationClientDb()) : undefined,
-    faults: organizationSaveFaults(),
+    faults: organizationSaveFaults({ background }),
   });
 }
 
@@ -958,7 +959,7 @@ async function reconcileInBackground(state: OrganizationRuntimeState): Promise<v
     }
     const ref = readPendingWriteRef(state.uid, 'group', groupId);
     if (!ref) return;
-    const outcome = await reconcileGroupWrite(ref, () => readGroupRevision(groupId));
+    const outcome = await reconcileGroupWrite(ref, () => readGroupRevision(groupId), true);
     if (!(await lifecycle.stillOwns(ticket))) return;
     await applyBackgroundOutcome(ticket, outcome, state.uid, groupId);
   } finally {
