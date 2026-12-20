@@ -85,11 +85,33 @@ describe('volunteer hours guide', () => {
     expect(article).toContain('Lodge Volunteer Activity');
   });
 
-  it('does not invent an individual deadline or a partnership', () => {
-    expect(article).toContain('The sources set no deadline for individual members.');
+  it('separates the pictured member entry window from lodge report deadlines', () => {
+    expect(article).toContain('"during the current fiscal quarter or 1 week after" (p. 2)');
+    expect(article).toContain('### Your window to add or update hours');
+    expect(article).toContain('### The lodge\'s report deadlines');
+    expect(article).toContain('These deadlines are for the lodge\'s quarterly Heart of the Community report, not for individual members.');
+    expect(article).toContain('The live portal may change');
+    expect(article).not.toContain('no deadline for individual members');
+    expect(article).not.toMatch(/\b2027\b/);
+  });
+
+  it('explains how to reach past records without describing the unseen history screen', () => {
+    expect(article).toContain('**Show Volunteer Time History**');
+    expect(article).toContain('The instructions don\'t show the history screen itself.');
+    expect(article).not.toContain('The instructions don\'t describe a history screen');
+  });
+
+  it('presents volunteer hours as one recognition criterion per level', () => {
+    expect(article).toContain('Hours alone never earn a level');
+    expect(article).toMatch(/\| Moose Preferred \| All 5 criteria \(p\. 2\) \| 10 hours, required as one of the five \|/);
+    expect(article).toMatch(/\| Moose Power \| Hold Preferred, plus 5 of 8 criteria \(p\. 3\) \| 50 hours, one of the eight options \|/);
+    expect(article).toMatch(/\| Moose Prestige \| Hold Power, plus 7 of 10 criteria \(p\. 5\) \| 100 hours, one of the ten options \|/);
+    expect(article).toMatch(/\| Moose Platinum \| Hold Prestige, plus 8 of 10 criteria \(p\. 7\) \| 250 hours, one of the ten options \|/);
+  });
+
+  it('does not invent a partnership or treat a sign-up as hours', () => {
     expect(article).toContain('This is an illustration only. It does not describe an actual partnership or event.');
     expect(article).toContain('A sign-up or a scheduled shift is not the same thing.');
-    expect(article).not.toMatch(/must log (your )?hours (by|within)/i);
   });
 
   it('validates against the article schema', () => {

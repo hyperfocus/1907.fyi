@@ -69,11 +69,39 @@ A source-checked Learning Center guide at `/learn/volunteer-hours/` and one shar
 
 #### 4A(ii). Committee Startup Toolkit
 
-- Source-checked committee startup and chair guidance, meeting and agenda templates, action-item and project checklists, and Written New Business templates.
-- Each statement is labeled as General Laws, handbook guidance, local bylaws, parliamentary practice, or a recommendation, using `src/lib/authority.ts`.
-- Educational templates stay in git as Markdown. Add private coordination records only if a real workflow requires them, with separate approval.
-- Never claim a website action is lodge approval, never forward New Business automatically, and never store confidential minutes.
-- Acceptance: a fictional committee coordinator can follow a startup checklist and agenda and track action items practically, using only published educational content.
+Next pull request after PR #25 is accepted. It is educational and static: no new data, collections, services, roles, or notification channels.
+
+**Coverage of all eleven standing committees.** Startup and chair guidance applies to each of the eleven standing committees defined in Phase A. It links to each existing committee profile instead of duplicating it, and it uses only the source-verified definitions, citations, and authority labels already in `src/content/committees/`. It also explains how a proposed local committee or member-led initiative differs from a standing committee, without implying recognition.
+
+**Committee authority and approval decision guide.** A source-checked guide to what a committee may decide or do on its own, what needs the chair, the Board of Officers, or a vote of the lodge, and where the answer depends on lodge bylaws. Every statement is labeled General Laws, handbook guidance, local bylaws, parliamentary practice, or recommendation, using `src/lib/authority.ts`, with section and page citations. Where a source is silent, the guide says to confirm with the lodge rather than inventing a rule. Neither the guide nor any template treats a website action as lodge approval.
+
+**Eleven reusable templates.** Each is editable, printable, and usable offline:
+
+1. Committee startup checklist
+2. Committee purpose and goals worksheet
+3. Meeting agenda
+4. Meeting notes summary (non-confidential)
+5. Action-item tracker
+6. Project plan and checklist
+7. Event planning checklist
+8. Volunteer needs and sign-up sheet (offline)
+9. Committee report to the general membership meeting
+10. Written New Business template
+11. Chair transition and handoff checklist
+
+- **Editable:** members can copy or download each template as a plain document they can fill in. No account is needed.
+- **Printable:** each template has a clean print layout through the existing print styles.
+- **Offline:** each is usable without a connection once downloaded or printed. Any service-worker change follows the existing network-first HTML rule and never caches `/account/` or `/admin/`.
+- Templates hold no names, member data, or lodge records. Each carries its authority labels and the independence disclaimer.
+- The Written New Business template follows the existing Written New Business guidance at `/meetings/written-new-business/`. It is never forwarded automatically and creates no submission.
+- The meeting notes summary is for non-confidential committee notes only. It is not official minutes and must never hold executive-session, Application Review, or Financial Review material.
+- The volunteer needs sheet is for paper use. Live opportunities and sign-ups stay in the existing volunteer system, and a paper sheet is never treated as a registration or as hours.
+
+**Acceptance:**
+- A fictional committee coordinator can pick any of the eleven standing committees, follow the startup checklist, use the decision guide to see what needs approval, and prepare an agenda, action items, and a report from the templates.
+- Every template prints cleanly on paper and on a phone, and works after it is downloaded and the device is offline.
+- All guidance is source-checked or labeled a recommendation. Drafts stay unpublished until verified.
+- Nothing claims lodge approval or stores confidential material.
 
 #### 1. Committee participation and coordination
 
@@ -113,6 +141,17 @@ A source-checked Learning Center guide at `/learn/volunteer-hours/` and one shar
 - Each record distinguishes member-reported from coordinator-confirmed time and corrections, internal from external work, and independent from authorized reportable activity.
 - No double counting, automatic reporting, donation valuations, payment handling, or individual public recognition without separate consent.
 - Acceptance: after a completed shift, a fictional coordinator records actual hours. A member records hours for unscheduled lodge work with no registration. The participant reviews their own service record and reaches the official reporting link. Nothing claims official filing or recognition.
+
+#### Incremental committee tools: private chair workspace
+
+Future and incremental, after 1B (group-scoped coordinators). Each capability needs its own scope approval and builds on the 4A(ii) templates; none is a prerequisite for basic participation.
+
+- **Scope:** a private workspace for a chair or authorized coordinator of one group only, using the scoped grants from B4/B5a and 1B. Access is enforced in security rules. There is no administrator-wide default view beyond existing administrator rights, and no access for unrelated coordinators or the public.
+- **Candidate capabilities, delivered one at a time as real needs arise:** saved drafts of agendas built from the templates; an action-item list with owners chosen from people who expressed interest or registered; project checklists; non-confidential meeting-note summaries; links to the group’s published events, opportunities, and announcements; and a coverage view of the group’s volunteer shifts (from milestone 2).
+- **Never stored:** confidential Application Review or Financial Review records, executive-session material, official minutes, personal member data beyond what the member already shared with the group, membership rolls, or financial records.
+- **No authority:** workspace content is never lodge approval or an official record, and nothing in it is forwarded automatically to the Board or the lodge. Chair eligibility, appointment, and recognition stay outside the site.
+- **No export or public view:** no bulk export, no public roster, and no member directory.
+- **Acceptance per capability:** only the scoped chair or coordinator can read and write it; revoking access removes it immediately; the fictional emulator scenario passes; no production writes during development.
 
 #### MVP acceptance scenario
 
@@ -170,7 +209,7 @@ Roadmap only. None of this is built. These features are specified here and deliv
 
 - Reuse `services/notifications`, `reminderWork`, preferences, quiet hours, and push opt-in from [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md). No new channel.
 - Kinds: after an activity, for records still pending, and before a fiscal-quarter report deadline.
-- Deadlines must be verified against a current official source before any deadline reminder ships. Individual members have no published deadline today.
+- Member reminders target the member’s own entry and update window, not the lodge’s report deadlines. The January 2026 instructions picture that window as the current fiscal quarter or one week after (p. 2). The lodge’s quarterly Heart of the Community report is due on the 15th of the following month. Reverify the live portal’s window against a current official source before any deadline reminder ships, and never promise late entry or correction.
 - Acceptance: one reminder per record and kind, a cap per period, honored opt-out, and no reminder for records marked logged or not applicable.
 
 **Coordinator aggregate views**

@@ -53,6 +53,9 @@ test.describe('volunteer hours guide and Log Volunteer Hours action', () => {
 
       await expect(page.getByRole('heading', { name: 'Choose an activity type' })).toBeVisible();
       await expect(page.getByRole('heading', { name: /Activities the sources don.t address/ })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Your window to add or update hours' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: /The lodge.s report deadlines/ })).toBeVisible();
+      await expect(page.locator('article')).toContainText('Show Volunteer Time History');
       await expect(page.locator('#sources')).toContainText('2026 Fraternal Recognition Program');
       await expect(page.locator('#sources')).toContainText('Revised 12/18/25');
 

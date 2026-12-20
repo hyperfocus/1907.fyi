@@ -25,11 +25,11 @@ sources:
   - title: 2026 Fraternal Recognition Program — Volunteer Hours
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2026/01/2026-Fraternal-Recognition-Program-Volunteer-Hours.pdf
-    note: Uploaded January 2026, 2 pages. p. 1 — website steps and the Moose Membership app; p. 2 — Add Volunteer Hours form fields, the two activity types and the lodge reports they appear on, Membership Department contact.
+    note: Uploaded January 2026, 2 pages, including screenshots of the Moose International screens. p. 1 — website steps and the Moose Membership app; p. 2 — pictured Volunteer Time screen (current-quarter records, the entry and update window, Add Volunteer Hours and Show Volunteer Time History), the Volunteer Activity Details form (fields, 250-character description), the two activity types and the lodge reports they appear on, Membership Department contact.
   - title: Fraternal Recognition – 2025 program information
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2025/12/2025-Fraternal-Recognition-Program-Information.pdf
-    note: Uploaded December 2025, 13 pages. p. 1 — May 1, 2025 start date; pp. 2, 3, 5, 7 — 10, 50, 100 and 250 cumulative hours by level; p. 3 — May 1–April 30 fiscal year; p. 9 — monthly qualifier report, self-tracked hours, honor system; p. 10 — meetings and officer duties do not count, examples that do; p. 11 — where to log, any combination of activity types; p. 12 — registering a My Membership Record; p. 13 — hours add up over months or years.
+    note: Uploaded December 2025, 13 pages. p. 1 — May 1, 2025 start date; p. 2 — Preferred requires all five criteria, including 10 hours; p. 3 — Power requires Preferred and 5 of 8 criteria, one being 50 hours; p. 5 — Prestige requires Power and 7 of 10, one being 100 hours; p. 7 — Platinum requires Prestige and 8 of 10, one being 250 hours; p. 3 — May 1–April 30 fiscal year; p. 9 — monthly qualifier report, self-tracked hours, honor system; p. 10 — meetings and officer duties do not count, examples that do; p. 11 — where to log, any combination of activity types; p. 12 — registering a My Membership Record; p. 13 — hours add up over months or years.
   - title: Fraternal Recognition Program
     publisher: Moose International
     url: https://www.mooseintl.org/fraternal-recognition-program/
@@ -41,7 +41,7 @@ sources:
   - title: Official Administrator’s Manual
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2023/04/Administrator-Manual-for-Moose-Lodges.pdf
-    note: February 2023, page 69 of 92 — Heart of the Community Committee program areas, quarter end dates, report due dates, midnight Central Time.
+    note: February 2023, page 69 of 92 — Heart of the Community Committee responsibilities and program diagram, quarter end dates, report due dates, midnight Central Time.
   - title: Official Communication — Guidelines for Completing Quarterly Heart of the Community Reports
     publisher: Moose International
     url: https://www.mooseintl.org/portal/pdf/BulkMail/20140204.pdf
@@ -66,14 +66,16 @@ You log hours on Moose International's site. 1907.fyi does not record, submit, o
 
 ## Why logging your hours matters
 
-**For you.** Logged hours count toward the Fraternal Recognition Program, which began on May 1, 2025. Each level asks for a cumulative total of volunteer hours since that date, along with other criteria (program information, pp. 2, 3, 5, 7):
+**For you.** Logged hours count toward the Fraternal Recognition Program, which began on May 1, 2025. Volunteer hours are one criterion at each level. Hours alone never earn a level (program information, pp. 2, 3, 5, 7):
 
-| Level | Cumulative volunteer hours |
-| --- | --- |
-| Moose Preferred | 10 |
-| Moose Power | 50 |
-| Moose Prestige | 100 |
-| Moose Platinum | 250 |
+| Level | What it takes | Volunteer-hours criterion (cumulative since May 1, 2025) |
+| --- | --- | --- |
+| Moose Preferred | All 5 criteria (p. 2) | 10 hours, required as one of the five |
+| Moose Power | Hold Preferred, plus 5 of 8 criteria (p. 3) | 50 hours, one of the eight options |
+| Moose Prestige | Hold Power, plus 7 of 10 criteria (p. 5) | 100 hours, one of the ten options |
+| Moose Platinum | Hold Prestige, plus 8 of 10 criteria (p. 7) | 250 hours, one of the ten options |
+
+The other Preferred criteria are sponsoring a new member, attending a lodge orientation presentation, donating to Moose Charities, and creating and keeping an active My Membership Record (p. 2). At the higher levels, the hours are one way to meet the count. A member can reach those levels through other criteria instead. The program information lists every criterion.
 
 Hours add up over months or even years (p. 13). Volunteer hours are the only criterion you track yourself; Moose International's member database tracks the rest (p. 9).
 
@@ -90,19 +92,21 @@ These steps follow Moose International's instructions (pp. 1–2):
 
 1. Use the **Log Volunteer Hours** button on this page, or go to [mooseintl.org](https://www.mooseintl.org/) and choose **My Membership Record** under Resources at the bottom of the homepage.
 2. Sign in with your user name and password, or register.
-3. Choose **Volunteer Time** at the top of the page.
+3. Choose **Volunteer Time** at the top of the page. The pictured page lists your records for the current fiscal quarter (p. 2).
 4. Choose **Add Volunteer Hours**.
 5. Fill in the form for each activity and choose **Save**.
 
-The form asks for:
+The form, titled Volunteer Activity Details in the instructions, asks for:
 
 | Field | What to enter |
 | --- | --- |
-| Lodge | The lodge you volunteered on behalf of |
+| Lodge | The lodge you volunteered on behalf of. In the pictured form, it is already filled in. |
 | Volunteer Date | The date you did the work |
-| Volunteer Hours | The number of hours you actually worked |
+| Volunteer Hours | The number of hours you actually worked, chosen from a list |
 | Activity Type | Moose-initiated Heart of the Community Activity, or Lodge Volunteer Activity |
-| Description of Activity | A short description of what you did |
+| Description of Activity | A short description of what you did. The pictured form allows up to 250 characters. |
+
+These details come from the screenshots in the January 2026 instructions (p. 2). The live screens may look different.
 
 ## Log hours in the Moose Membership app
 
@@ -134,7 +138,7 @@ Community service through the Heart of the Community program. These hours appear
 
 The instructions don't define this type further. Two official sources describe the program the lodge reports on:
 
-- The February 2023 Administrator's Manual (p. 69) lists Moose Youth Awareness, Youth Sports, Safe Surfin', Tommy Moose, Mooseheart and Moosehaven, other national Moose International projects, and local community efforts.
+- The February 2023 Administrator's Manual (p. 69) asks the committee to support Moose Youth Awareness, Youth Sports, Safe Surfin', Tommy Moose, Mooseheart and Moosehaven, other national Moose International projects, and local community efforts. Its program diagram also shows Special Olympics, Veterans' Programs, Make-A-Wish Foundation, Big Brothers Big Sisters, Emergency Services, Scouting, Salvation Army, and D.A.R.E. and Red Ribbon, all surrounded by Local Volunteer Services.
 - Guidance from February 2014 says the lodge's quarterly report should include only efforts by the lodge or a lodge committee. Help an individual member gives on their own is not credited (PDF p. 2). Its examples include volunteering at Special Olympics competitions, ringing bells for Salvation Army holiday kettles, helping with food or clothing drives, supporting local police, fire, and emergency services, volunteering with Habitat for Humanity, and visiting nursing home residents (PDF pp. 4–6).
 
 The 2014 guidance is more than ten years old, and program areas may have changed. Current materials are listed under Heart of the Community on Moose International's [Forms & Documents](https://www.mooseintl.org/forms/) page.
@@ -165,22 +169,36 @@ Some of these resemble the examples above, but no source confirms them. Ask the 
 
 ## When to log
 
-The sources set no deadline for individual members. The dates below are deadlines for the lodge's quarterly Heart of the Community report. The Administrator's Manual (February 2023, p. 69) gives the quarters, and the 2026 deadlines list confirms the due dates:
+Two different sets of dates apply. Your own window for entering hours is not the same as the lodge's report deadlines.
 
-| Quarter | Months | Lodge report due |
+### Your window to add or update hours
+
+The Volunteer Time screen pictured in the January 2026 instructions says records can only be added or updated, for active or expired memberships, "during the current fiscal quarter or 1 week after" (p. 2). In other words, add or correct hours for a quarter before it ends, or within one week after it ends.
+
+The Moose fiscal year runs May 1 – April 30 (program information, p. 3). The Administrator's Manual divides it into quarters ending July 31, October 31, January 31, and April 30 (p. 69):
+
+| Quarter | Months | Pictured window to add or update hours |
 | --- | --- | --- |
-| 1st | May 1 – July 31 | August 15 |
-| 2nd | August 1 – October 31 | November 15 |
-| 3rd | November 1 – January 31 | February 15 |
-| 4th | February 1 – April 30 | May 15 |
+| 1st | May 1 – July 31 | Through July 31, plus 1 week |
+| 2nd | August 1 – October 31 | Through October 31, plus 1 week |
+| 3rd | November 1 – January 31 | Through January 31, plus 1 week |
+| 4th | February 1 – April 30 | Through April 30, plus 1 week |
 
-The fiscal year ends April 30. The lodge's reports must be submitted by midnight Central Time (Administrator's Manual, p. 69). Moose International runs a recognition qualifier report on the first of every month (program information, p. 9).
+This window comes from a screenshot in the January 2026 instructions. The live portal may change, and the message you see when you sign in is the current rule. The instructions don't say whether late entries or corrections can be made another way. Ask the Membership Department.
 
-**Recommendation:** log your hours soon after you volunteer, while the details are fresh. The sources don't say whether hours logged after a quarter's report deadline still appear on that quarter's report.
+**Recommendation:** log your hours soon after you volunteer, while the details are fresh, and well before the window closes.
+
+### The lodge's report deadlines
+
+These deadlines are for the lodge's quarterly Heart of the Community report, not for individual members. The Administrator's Manual (February 2023, p. 69) gives them as the 15th of the month after each quarter: August 15, November 15, February 15, and May 15. The lodge's reports must be submitted by midnight Central Time. The 2026 deadlines list confirms February 15, May 15, August 15, and November 15, 2026, and the April 30, 2026 fiscal year end.
+
+Moose International also runs a recognition qualifier report on the first of every month (program information, p. 9).
 
 ## Check hours you've already logged
 
-The instructions don't describe a history screen. Sign in and open **Volunteer Time**, where hours are added, to look for entries you've logged. If something looks wrong or is missing, contact the Membership Department.
+The Volunteer Time page lists your records for the current fiscal quarter. For earlier records, the pictured page has a **Show Volunteer Time History** link at the top right, across from **Add Volunteer Hours** (instructions, p. 2). The instructions don't show the history screen itself.
+
+If something looks wrong or is missing and the window to update it has passed, contact the Membership Department.
 
 **Recommendation:** keep your own short note of the date, hours, and activity each time you volunteer.
 
