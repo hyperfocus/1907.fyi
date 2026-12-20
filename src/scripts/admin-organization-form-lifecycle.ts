@@ -14,9 +14,24 @@ import {
 } from '../lib/organization/operations/operation-identity';
 import type { EvidenceRecoveryResult } from '../lib/firebase/organization-save';
 import type { OrganizationEvidenceRecord } from '../lib/organization/operations/types';
-import type { TrackedSaveResult } from '../lib/organization/operations/save-lifecycle';
+import type { CommitOutcome, TrackedSaveResult } from '../lib/organization/operations/save-lifecycle';
 import { humanizeError } from '../lib/ui/errors';
 import type { OrganizationAccessSnapshot } from './admin-organization-shared';
+
+/**
+ * A detached journal settled with the record moved past the base the form still shows (an earlier
+ * commit, another editor, or a superseded revision): the live draft is stale and must not stay
+ * writable. Only a proven non-commit leaves it current.
+ */
+export function detachedLeftDraftStale(
+  outcome: CommitOutcome,
+  journal: { baseVersion: number | null },
+  loadedVersion: number | null,
+): boolean {
+  if (outcome.kind === 'not-committed') return false;
+  if (outcome.kind === 'unknown' && !outcome.superseded) return false;
+  return journal.baseVersion !== null && journal.baseVersion === loadedVersion;
+}
 
 /**
  * The status line for a presented save result. A refused invocation whose earlier attempts are
@@ -119,6 +134,15 @@ export class FormLifecycle {
     if (!claim || claim.generation !== this.draftGeneration) return false;
     if (auditId !== undefined && claim.auditId !== auditId) return false;
     return claim.fingerprint === this.fingerprint();
+  }
+
+  /**
+   * May a proven commit of `auditId` replace the draft? Only an untouched draft the system loaded or
+   * restored, or a draft owned by exactly that operation. A claim by any other operation (including
+   * one refused before it was journalled) never authorizes replacement.
+   */
+  draftReplaceableBy(auditId: string): boolean {
+    return this.ownsDraft(null) || this.ownsDraft(auditId);
   }
 
   get state(): SaveState {

@@ -3307,6 +3307,65 @@ test.describe('B5a save lifecycle matrix (both forms)', () => {
       expect(await countEvidenceForTarget(f.targetId)).toBe(evidence);
     });
 
+    test(`${f.name}: background settlement after a refused attempt keeps its draft and marks it stale`, async ({ page }) => {
+      const version = await open(page, 'refused-bg');
+      const audits = await countAuditsForTarget(f.targetId);
+      const evidence = await countEvidenceForTarget(f.targetId);
+      await f.edit(page, 1);
+      const committedValue = await page.locator(f.editField).inputValue();
+      await armFault(page, 'targetWriteAfter');
+      await armFault(page, 'targetRead');
+      await page.locator(f.save).click();
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'outcome-unknown', { timeout: 20_000 });
+      const first = String(await state(page).getAttribute('data-org-attempt'));
+      for (let step = 2; step <= 8; step += 1) {
+        await f.edit(page, step);
+        await armFault(page, 'targetRead');
+        await page.locator(f.save).click();
+        await expect.poll(() => journalIds(page), { timeout: 20_000 }).toHaveLength(step);
+        await settleArmedSave(page, f.form, 'targetRead');
+      }
+      await f.fillEvidence(page, 'refused-bg');
+      await armFault(page, 'targetRead');
+      await page.locator(f.save).click();
+      await expect(status(page)).toContainText(/too many earlier attempts/i, { timeout: 20_000 });
+      const refusedAttempt = await state(page).getAttribute('data-org-attempt');
+      expect(refusedAttempt).not.toBe(first);
+      const draftValue = await page.locator(f.editField).inputValue();
+      const locator = await page.locator(f.locator).inputValue();
+      const pendingId = await page.locator(f.pending).inputValue();
+      expect(locator).not.toBe('');
+      expect(pendingId).not.toBe('');
+
+      // Reads recover; only background reconciliation runs (no Save, no Reload).
+      await revalidateOrganizationAccess(page);
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'conflict', { timeout: 20_000 });
+      await expect(status(page)).toContainText(/previous save .* was confirmed/i);
+      await expect(status(page)).toContainText(/current edits were not saved and are kept/i);
+      await expect(state(page)).toHaveAttribute('aria-busy', 'false');
+      await expect(page.locator(f.editField)).toHaveValue(draftValue);
+      await expect(page.locator(f.locator)).toHaveValue(locator);
+      await expect(page.locator(f.pending)).toHaveValue(pendingId);
+      await expect(page.locator(f.version)).toHaveValue(String(version));
+      expect(await pendingWriteStorage(page)).toEqual([]);
+      expect((await pendingEvidenceStorage(page)).length).toBeGreaterThan(0);
+      const doc = await getDocument(f.docPath);
+      expect(doc?.lastAuditId).toBe(first);
+      expect(Number(doc?.version)).toBe(version + 1);
+      expect(await countAuditsForTarget(f.targetId)).toBe(audits + 1);
+      expect(await countEvidenceForTarget(f.targetId)).toBe(evidence);
+      expect(await countAuditsForTarget(String(refusedAttempt))).toBe(0);
+
+      // The stale draft is not writable: Save stays refused until an explicit reload.
+      await page.locator(f.save).click();
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'conflict');
+      expect(Number((await getDocument(f.docPath))?.version)).toBe(version + 1);
+      page.once('dialog', (dialog) => void dialog.accept());
+      await page.locator(f.form.includes('group') ? '#org-group-reload' : '#org-settings-reload').click();
+      await expect(page.locator(f.version)).toHaveValue(String(version + 1), { timeout: 20_000 });
+      await expect(page.locator(f.editField)).toHaveValue(committedValue);
+    });
+
     test(`${f.name}: an older reconciliation completing during a newer save leaves the newer save intact`, async ({ page }) => {
       const version = await open(page, 'stale-reconcile');
       await f.edit(page, 1);
@@ -3959,6 +4018,69 @@ test.describe('B5a local group creation recovery', () => {
       await revalidateOrganizationAccess(page);
       await expectAdopted(page, groupId, withEvidence);
       expect((await getDocument(`organizationGroups/${groupId}`))?.lastAuditId).toBe(attempt);
+    });
+  }
+
+  for (const withEvidence of [false, true]) {
+    const label = withEvidence ? 'evidence' : 'plain';
+
+    test(`background confirmation of create A never reloads over a ninth attempt refused at capacity (${label})`, async ({ page }) => {
+      const { groupId, attempt } = await ambiguousCommittedCreate(page, `cap-${label}`, false);
+      for (let n = 2; n <= 8; n += 1) {
+        await page.fill('#org-group-summary', `Unresolved attempt ${n}.`);
+        await armFault(page, 'targetRead');
+        await page.locator('#org-group-save').click();
+        await expect.poll(() => journalIds(page), { timeout: 20_000 }).toHaveLength(n);
+        await settleArmedSave(page, '#organization-group-form', 'targetRead');
+      }
+      await page.fill('#org-group-name', `Ninth name ${label}`);
+      await page.fill('#org-group-summary', `Ninth draft ${label}.`);
+      if (withEvidence) {
+        await page.selectOption('#org-evidence-kind', 'lodge-minutes-reference');
+        await page.fill('#org-evidence-observed', '2026-12-19');
+        await page.fill('#org-evidence-locator', `Ninth locator ${label}.`);
+      }
+      await armFault(page, 'targetRead');
+      await page.locator('#org-group-save').click();
+      await expect(status(page)).toContainText(/too many earlier attempts/i, { timeout: 20_000 });
+      await expect(form(page)).toHaveAttribute('data-org-save-state', 'outcome-unknown');
+      const refused = String(await form(page).getAttribute('data-org-attempt'));
+      expect(refused).not.toBe(attempt);
+      expect(await journalIds(page)).not.toContain(refused);
+      const pendingId = await page.locator('#org-group-pending-evidence-id').inputValue();
+      if (withEvidence) expect(pendingId).not.toBe('');
+
+      // The refused draft stays untouched; reads recover and only background reconciliation runs.
+      await revalidateOrganizationAccess(page);
+      await expect(form(page)).toHaveAttribute('data-org-save-state', 'conflict', { timeout: 20_000 });
+      await expect(status(page)).toContainText(/earlier group save was applied, but newer edits/i);
+      await expect(form(page)).toHaveAttribute('aria-busy', 'false');
+      await expect(page).toHaveURL(new RegExp(`\\?id=${groupId}$`));
+      await expect(page.locator('#org-group-name')).toHaveValue(`Ninth name ${label}`);
+      await expect(page.locator('#org-group-summary')).toHaveValue(`Ninth draft ${label}.`);
+      await expect(page.locator('#org-group-pending-evidence-id')).toHaveValue(pendingId);
+      if (withEvidence) {
+        await expect(page.locator('#org-evidence-locator')).toHaveValue(`Ninth locator ${label}.`);
+        expect((await pendingEvidenceStorage(page)).length).toBeGreaterThan(0);
+      } else {
+        expect(await pendingEvidenceStorage(page)).toEqual([]);
+      }
+      expect(await pendingWriteStorage(page)).toEqual([]);
+      const doc = await getDocument(`organizationGroups/${groupId}`);
+      expect(doc?.lastAuditId).toBe(attempt);
+      expect(Number(doc?.version)).toBe(1);
+      expect(await countAuditsForTarget(groupId)).toBe(1);
+      expect(await countEvidenceForTarget(groupId)).toBe(0);
+      expect(await countAuditsForTarget(refused)).toBe(0);
+
+      // Save stays refused; only an explicit reload replaces the draft with A.
+      await page.locator('#org-group-save').click();
+      await expect(form(page)).toHaveAttribute('data-org-save-state', 'conflict');
+      expect(await countAuditsForTarget(groupId)).toBe(1);
+      page.once('dialog', (dialog) => void dialog.accept());
+      await page.locator('#org-group-reload').click();
+      await expect(page.locator('#org-group-version')).toHaveValue('1', { timeout: 20_000 });
+      await expect(page.locator('#org-group-summary')).toHaveValue(`Create path cap-${label}.`);
     });
   }
 

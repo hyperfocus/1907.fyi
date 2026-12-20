@@ -56,6 +56,7 @@ import {
   FormLifecycle,
   lifecycleAttributes,
   reserveEvidenceId,
+  detachedLeftDraftStale,
   restoreEvidenceAttempt,
   saveResultMessage,
   targetRevisionOf,
@@ -810,10 +811,16 @@ async function reconcileInBackground(state: OrganizationRuntimeState): Promise<v
       await applyBackgroundOutcome(ticket, outcome, ref!);
       return;
     }
-    // A journal no in-memory operation owns never confirms the current draft: report only.
+    // A journal no in-memory operation owns (including one a refused newer operation left) never
+    // confirms or replaces the current draft; a record that moved past its base makes it stale.
     const outcome = await settleJournal(ticket, ref!, readSettingsRevision, true);
     if (outcome === 'abandoned' || (outcome.kind === 'unknown' && !outcome.superseded)) return;
     setStatus(journalNote(outcome), 'warning');
+    if (detachedLeftDraftStale(outcome, ref!, loaded?.version ?? null)) {
+      lifecycle.transition('conflict', ticket);
+      setStatus(`${journalNote(outcome)} Your current edits were not saved and are kept here; reload to review the saved version before saving them.`, 'warning');
+      panel.sync(lifecycle.state);
+    }
   } finally {
     lifecycle.end(ticket);
   }

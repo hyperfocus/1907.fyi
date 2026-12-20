@@ -23,6 +23,7 @@ import {
   type SaveIntent,
 } from '../src/lib/organization/operations/operation-identity';
 import {
+  detachedLeftDraftStale,
   FormLifecycle,
   reserveAuditId,
   reserveEvidenceId,
@@ -507,6 +508,36 @@ describe('B5a live draft ownership', () => {
     lifecycle.claimDraft(null);
     expect(lifecycle.ownsDraft()).toBe(true);
     expect(lifecycle.ownsDraft('oa_a')).toBe(false);
+  });
+
+  it('a detached commit may replace only an untouched loaded draft or the committed operation’s own draft', () => {
+    const { env, lifecycle } = harness();
+    env.draft = 'loaded';
+    lifecycle.claimDraft(null);
+    expect(lifecycle.draftReplaceableBy('oa_a')).toBe(true);
+    // A newer operation refused before it was journalled claimed the draft: it never belongs to A.
+    env.draft = 'ninth attempt';
+    lifecycle.claimDraft('oa_refused');
+    expect(lifecycle.ownsDraft()).toBe(true);
+    expect(lifecycle.draftReplaceableBy('oa_a')).toBe(false);
+    expect(lifecycle.draftReplaceableBy('oa_refused')).toBe(true);
+    lifecycle.claimDraft('oa_a');
+    expect(lifecycle.draftReplaceableBy('oa_a')).toBe(true);
+    lifecycle.noteDraftEdit();
+    expect(lifecycle.draftReplaceableBy('oa_a')).toBe(false);
+  });
+
+  it('a detached settlement that moved the record past the shown base leaves the draft stale', () => {
+    const journal = { baseVersion: 3 };
+    expect(detachedLeftDraftStale({ kind: 'committed', auditId: 'oa_a' }, journal, 3)).toBe(true);
+    expect(detachedLeftDraftStale({ kind: 'committed-then-changed', auditId: 'oa_a' }, journal, 3)).toBe(true);
+    expect(detachedLeftDraftStale({ kind: 'conflict' }, journal, 3)).toBe(true);
+    expect(detachedLeftDraftStale({ kind: 'unknown', superseded: true, proof: 'audit-restricted' }, journal, 3)).toBe(true);
+    expect(detachedLeftDraftStale({ kind: 'not-committed' }, journal, 3)).toBe(false);
+    expect(detachedLeftDraftStale({ kind: 'unknown', superseded: false, proof: 'target-unavailable' }, journal, 3)).toBe(false);
+    // The form already shows a later revision, or the journal was a create.
+    expect(detachedLeftDraftStale({ kind: 'committed', auditId: 'oa_a' }, journal, 5)).toBe(false);
+    expect(detachedLeftDraftStale({ kind: 'committed', auditId: 'oa_a' }, { baseVersion: null }, null)).toBe(false);
   });
 
   it('access loss and private clears release the claim', () => {

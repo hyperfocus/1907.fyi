@@ -72,6 +72,7 @@ import {
   FormLifecycle,
   lifecycleAttributes,
   reserveEvidenceId,
+  detachedLeftDraftStale,
   restoreEvidenceAttempt,
   saveResultMessage,
   targetRevisionOf,
@@ -424,7 +425,9 @@ function settleCreatePointer(uid: string, groupId: string): void {
   if (!readPendingWriteRef(uid, 'group', groupId)) clearPendingCreate(uid, groupId);
 }
 
-function provesOwnCommit(outcome: CommitOutcome): boolean {
+function provesOwnCommit(
+  outcome: CommitOutcome,
+): outcome is Extract<CommitOutcome, { kind: 'committed' | 'committed-then-changed' }> {
   return outcome.kind === 'committed' || outcome.kind === 'committed-then-changed';
 }
 
@@ -1229,9 +1232,10 @@ async function reconcileInBackground(state: OrganizationRuntimeState): Promise<v
 }
 
 /**
- * A journal no in-memory operation owns (left by a reload or an earlier base). It never confirms the
- * current draft: only the status note changes, except that this account's proven create leaves
- * `?new=1` (and reloads only while the draft is still exactly what the system last showed).
+ * A journal no in-memory operation owns (left by a reload, an earlier base, or a newer operation that
+ * admission refused). It never confirms the current draft: this account's proven create leaves
+ * `?new=1` and reloads only while the draft is untouched since the system loaded it or belongs to
+ * exactly the committed operation; otherwise the draft is kept and marked stale.
  */
 async function settleDetachedJournal(ticket: OperationTicket, ref: PendingWriteRef, groupId: string): Promise<void> {
   const outcome = await settleJournal(ticket, ref, () => readGroupRevision(groupId), true);
@@ -1240,7 +1244,7 @@ async function settleDetachedJournal(ticket: OperationTicket, ref: PendingWriteR
   const uid = ticket.access.uid;
   const creating = pageTargetKey() === 'new';
   if (creating && provesOwnCommit(outcome)) {
-    const owned = lifecycle.ownsDraft();
+    const owned = lifecycle.draftReplaceableBy(outcome.auditId);
     setStatus(journalNote(outcome), 'warning');
     if (!owned) {
       lifecycle.transition('conflict', ticket);
@@ -1258,6 +1262,11 @@ async function settleDetachedJournal(ticket: OperationTicket, ref: PendingWriteR
   }
   if (creating) settleCreatePointer(uid, groupId);
   setStatus(journalNote(outcome), 'warning');
+  if (detachedLeftDraftStale(outcome, ref, loaded?.version ?? null)) {
+    lifecycle.transition('conflict', ticket);
+    setStatus(`${journalNote(outcome)} Your current edits were not saved and are kept here; reload to review the saved version before saving them.`, 'warning');
+    panel.sync(lifecycle.state);
+  }
 }
 
 /**
