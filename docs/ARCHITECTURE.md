@@ -141,6 +141,10 @@ Registration and cancellation use Firestore transactions with deterministic IDs 
 
 Hours tracking, waitlists, recurring per-occurrence registration, email and SMS reminders, and member-submitted opportunity moderation remain deferred. Web inbox reminders and optional browser push are the Cloud Run worker below.
 
+### Logging volunteer hours with Moose International
+
+Members log hours in Moose International’s My Membership Record, not on this site. The portal and fallback URLs, labels, and sign-in note live only in `src/lib/volunteer-hours.ts`, and every surface renders them through `src/components/VolunteerHoursAction.astro` (a new tab with `rel="noopener noreferrer"`, an external-link icon, and screen-reader text saying it opens Moose International). The guide at `/learn/volunteer-hours/` opts in with the article front matter `officialAction: volunteer-hours`. The action is static markup: it stores nothing, reads no account data, and adds no collection or service. A volunteer registration is never treated as hours. See [ROADMAP.md](../ROADMAP.md#integration-boundaries) for what this site will not do with Moose International systems.
+
 ## Announcements (Firestore)
 
 Short-lived operational notices (kitchen closures, schedule changes, reminders) live in Firestore. Lasting member updates stay Markdown in `src/content/announcements/` at `/updates/[slug]/`; live records never replace them.
@@ -212,4 +216,4 @@ Emulator tests in `tests/firestore.rules.test.ts` and `tests/rules/` cover allow
 
 ## What this design refuses
 
-Rendering rules from memory would imply certainty the editors do not have. Copying a lodge membership roll or executive-session material into this project is out of bounds. Analytics and paid third-party trackers stay out. Permanent service-account key files stay out. Self-service privilege elevation stays out. See [ROADMAP.md](../ROADMAP.md).
+Rendering rules from memory would imply certainty the editors do not have. Copying a lodge membership roll or executive-session material into this project is out of bounds. Analytics and paid third-party trackers stay out. Permanent service-account key files stay out. Self-service privilege elevation stays out. Collecting Moose International credentials, automating its sign-in, scraping its records, or submitting hours for a member stays out. See [ROADMAP.md](../ROADMAP.md).

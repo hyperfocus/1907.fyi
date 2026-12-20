@@ -1,0 +1,101 @@
+import { expect, test, type Locator } from '@playwright/test';
+
+const PORTAL = 'https://secure.mooseintl.org/MyRecord/VolunteerTime.aspx';
+const FALLBACK = 'https://secure.mooseintl.org/MyRecord/';
+const GUIDE = '/learn/volunteer-hours/';
+
+async function expectSharedAction(action: Locator, { guideLink }: { guideLink: boolean }) {
+  await expect(action).toHaveCount(1);
+  const portal = action.locator('[data-volunteer-hours-portal]');
+  await expect(portal).toHaveAttribute('href', PORTAL);
+  await expect(portal).toHaveAttribute('target', '_blank');
+  await expect(portal).toHaveAttribute('rel', 'noopener noreferrer');
+  const fallback = action.locator('[data-volunteer-hours-fallback]');
+  await expect(fallback).toHaveAttribute('href', FALLBACK);
+  await expect(fallback).toHaveAttribute('target', '_blank');
+  await expect(fallback).toHaveAttribute('rel', 'noopener noreferrer');
+
+  // Signed-in and loaded-detail shells stay hidden here; hidden elements have no accessible name.
+  if (await portal.isVisible()) {
+    await expect(portal).toHaveAccessibleName(/Log Volunteer Hours.*opens Moose International in a new tab/);
+    await expect(fallback).toHaveAccessibleName(/My Membership Record.*new tab/);
+  } else {
+    await expect(portal).toHaveText(/Log Volunteer Hours.*opens Moose International in a new tab/);
+    await expect(fallback).toHaveText(/My Membership Record.*new tab/);
+  }
+
+  await expect(action).toContainText('1907.fyi');
+  await expect(action.locator('[data-volunteer-hours-guide]')).toHaveCount(guideLink ? 1 : 0);
+  if (guideLink) {
+    const guide = action.locator('[data-volunteer-hours-guide]');
+    await expect(guide).toHaveAttribute('href', GUIDE);
+    await expect(guide).not.toHaveAttribute('target', /.+/);
+  }
+}
+
+test.describe('volunteer hours guide and Log Volunteer Hours action', () => {
+  for (const width of [390, 1440]) {
+    test(`guide renders the full action and sources without overflow (${width}px)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(GUIDE);
+
+      await expect(page.getByRole('heading', { level: 1, name: 'How to log your volunteer hours' })).toBeVisible();
+      const action = page.locator('[data-volunteer-hours-action="full"]');
+      await expectSharedAction(action, { guideLink: false });
+      await expect(action.locator('[data-volunteer-hours-portal]')).toBeVisible();
+      await expect(action).toContainText('never sees your user name or password');
+      // Article prose link styles must not repaint the button text in the button's own color.
+      const colors = await action
+        .locator('[data-volunteer-hours-portal]')
+        .evaluate((el) => ({ fg: getComputedStyle(el).color, bg: getComputedStyle(el).backgroundColor }));
+      expect(colors.fg).not.toBe(colors.bg);
+      await expect(action.locator('xpath=ancestor::*[contains(@class, "prose")]')).toHaveCount(0);
+
+      await expect(page.getByRole('heading', { name: 'Choose an activity type' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: /Activities the sources don.t address/ })).toBeVisible();
+      await expect(page.locator('#sources')).toContainText('2026 Fraternal Recognition Program');
+      await expect(page.locator('#sources')).toContainText('Revised 12/18/25');
+
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow).toBeLessThanOrEqual(1);
+    });
+  }
+
+  test('volunteer board, My commitments, opportunity detail, and My 1907 share the same action', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const path of ['/volunteer/', '/volunteer/mine/', '/volunteer/opportunity/?id=missing', '/account/']) {
+      await page.goto(path);
+      await expectSharedAction(page.locator('[data-volunteer-hours-action="compact"]'), { guideLink: true });
+    }
+  });
+
+  test('demonstration listings do not offer the action', async ({ page }) => {
+    await page.goto('/volunteer/demonstration-hall-cleanup/');
+    await expect(page.locator('[data-volunteer-hours-action]')).toHaveCount(0);
+  });
+
+  test('the Learning Center, homepage, and Heart of the Community profile link to the internal guide', async ({ page }) => {
+    await page.goto('/learn/');
+    await expect(page.locator(`main a[href="${GUIDE}"]`).first()).toBeVisible();
+
+    await page.goto('/');
+    const quick = page.locator('section[aria-labelledby="quick-title"]').locator(`a[href="${GUIDE}"]`);
+    await expect(quick).toHaveCount(1);
+    await expect(quick).not.toHaveAttribute('target', /.+/);
+    await expect(page.locator(`a[href="${PORTAL}"]`)).toHaveCount(0);
+
+    await page.goto('/get-involved/committees/heart-of-the-community/');
+    await expect(page.locator(`a[href="${GUIDE}"]`).first()).toBeVisible();
+  });
+});
+
+test.describe('volunteer hours guide without JavaScript', () => {
+  test.use({ javaScriptEnabled: false });
+
+  test('the action and fallback still work', async ({ page }) => {
+    await page.goto(GUIDE);
+    const action = page.locator('[data-volunteer-hours-action="full"]');
+    await expectSharedAction(action, { guideLink: false });
+    await expect(action.locator('[data-volunteer-hours-portal]')).toBeVisible();
+  });
+});

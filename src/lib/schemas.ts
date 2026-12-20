@@ -269,6 +269,7 @@ export const articleSchema = z
       )
       .default([]),
     featured: z.boolean().default(false),
+    officialAction: z.enum(['volunteer-hours']).optional(),
   })
   .superRefine((data, ctx) => {
     datesInOrder(data, ctx);

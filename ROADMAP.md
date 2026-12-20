@@ -42,9 +42,71 @@ The public site is a foundation: navigation, publishing rules, search, and an in
 2. **Phase B4: operational data foundation** — explicitly authorized private Firestore collections for officer and group positions, assignments with historical terms, explicitly verified vacancies, standing committee configuration, proposed and recognized local committees, member-led initiatives, recruitment configuration, target-scoped evidence locators, the Trustee structure, capability-scoped group grants, version-stamped verification and publication approval, and append-only audits. Rules, indexes, a transactional adapter and emulator tests only. Writes and delegated reads stay off until Scott sets `organizationSettings/control` with the Admin SDK and a build sets `PUBLIC_ORGANIZATION_OPERATIONS=true`. No public data, no production records.
 3. **Phase B5a: organization administration (groups + Trustee settings)** — private `/admin/organization/` overview, group list/detail, standing overlays (all eleven definitions visible without records), local/special/member-initiative configuration, evidence locators with reserved ids, and administrator-only Trustee settings. Scoped grants are a narrow organization-path exception (not a role promotion). `PUBLIC_ORGANIZATION_OPERATIONS` and `organizationSettings/control.enabled` stay default-off / fail-closed. Preview may show disabled controls; mutations are emulator-only. See [docs/ORGANIZATION.md](docs/ORGANIZATION.md#phase-b5a-organization-administration).
 
-### Still ahead in the organization plan
+### Member-first priorities
 
-These need their own approval, in order: B5b positions/assignments/vacancies/history screens, B5c grant editor and audit browser, B6 approved public summaries and verified account linking, C7 group links on events, opportunities and announcements, C8 private expressions of interest, and D9 service records. Assignments never become a membership directory, and website grants never imply lodge authority. Do not mark Phase B5 overall complete until B5b and B5c ship.
+Phase A, B4, and B5a are complete. The remaining work is sequenced around what members use first. Each item needs its own approval and pull request, and each keeps the architecture, security, privacy, and editorial decisions above and in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+1. **Volunteer hours guide and official reporting link** — a source-checked Learning Center guide at `/learn/volunteer-hours/` and one shared **Log Volunteer Hours** action that opens Moose International’s Volunteer Time page in a new tab, with a My Membership Record fallback. The destinations live only in `src/lib/volunteer-hours.ts` and render only through `VolunteerHoursAction.astro`. Shown on the volunteer board, live opportunity detail, My commitments, My 1907, the Learning Center, the Heart of the Community committee page, and the homepage quick links. No new data, collections, services, or notification channels.
+2. **Committee startup guidance and reusable templates** — separate pull request.
+3. **Committee participation and private expressions of interest** (formerly C8).
+4. **Group-scoped coordinator functionality** — coordinators act only for their own groups, through the scoped grants from B4/B5a.
+5. **Volunteer opportunities, task assignments, and recurring shifts** — including waitlists and per-occurrence capacity.
+6. **Opt-in Volunteer Skills Registry and matching** — members choose to share skills; nothing is inferred or public.
+7. **Actual attendance and volunteer service records** (formerly D9) — see [Future volunteer hours features](#future-volunteer-hours-features).
+8. **Incremental committee operational tools and reporting enhancements.**
+
+### Deferred organization backlog
+
+These remain documented requirements, but their full implementation is not a prerequisite for basic committee and volunteer participation. Pull pieces forward only when a priority above needs them, with approval:
+
+- B5b positions, assignments, vacancies, and history screens
+- B5c grant editor and audit browser
+- B6 approved public summaries and verified account linking
+- C7 group links on events, opportunities, and announcements
+
+Assignments never become a membership directory, and website grants never imply lodge authority. Do not mark Phase B5 overall complete until B5b and B5c ship.
+
+### Future volunteer hours features
+
+Roadmap only. None of this is built. Each piece depends on priority 7 (service records) and, for coordinator views, priority 4 (group-scoped coordinators).
+
+**Service records**
+
+- Fields: lodge name and number, date, activity, actual hours, a suggested activity type (Lodge Volunteer Activity or Moose-initiated Heart of the Community Activity), and a description the member can copy into My Membership Record.
+- Each record says whether hours are member-reported or coordinator-confirmed.
+- A registration or a scheduled shift length is never treated as actual hours.
+- Data model: extends the per-user registration path or adds an owner-private record under `users/{uid}`, decided in that increment. No new collection is created before approval.
+- Acceptance: actual hours are entered, not derived; suggested type is labeled as a suggestion; owner and authorized coordinators only.
+
+**Personal reporting status**
+
+- Status per record: pending, marked as submitted, or not applicable, set by an **I’ve Logged My Hours** action.
+- Always labeled self-reported. It is never Moose International confirmation.
+- Acceptance: the member can change it at any time; no one else can set it for them.
+
+**Reminders**
+
+- Reuse `services/notifications`, `reminderWork`, preferences, quiet hours, and push opt-in from [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md). No new channel.
+- Kinds: after an activity, for records still pending, and before a fiscal-quarter report deadline.
+- Deadlines must be verified against a current official source before any deadline reminder ships. Individual members have no published deadline today.
+- Acceptance: one reminder per record and kind, a cap per period, honored opt-out, and no reminder for records marked submitted or not applicable.
+
+**Coordinator aggregate views**
+
+- For a coordinator’s own groups only: participating volunteers, locally recorded hours, outstanding reminders, and self-reported completion.
+- Local records are kept visibly separate from any official Moose International status.
+- Acceptance: enforced in security rules, aggregated where an individual is not needed, no export, no public view.
+
+### Integration boundaries
+
+1907.fyi links to Moose International; it does not integrate with it. It must never:
+
+- collect Moose International credentials
+- automate external authentication
+- scrape authenticated Moose International records
+- submit hours on a member’s behalf
+- claim locally recorded hours were officially submitted or accepted
+- imply official integration, sponsorship, or endorsement
 
 ### Still ahead
 
@@ -57,9 +119,8 @@ Confirmed counts and rosters stay out of the repository. Demonstration listings 
 Surfaces that wait on later increments:
 
 - Member-submitted volunteer requests and moderator approval
-- Attendance tracking
-- Volunteer hour tracking
-- Waitlists and recurring volunteer shifts with independent capacity
+- Attendance tracking and volunteer service records (member-first priority 7)
+- Waitlists and recurring volunteer shifts with independent capacity (member-first priority 5)
 Sharing a page and downloading ICS files already work because they do not store a commitment. The lodge ICS feed should stay limited to verified dates. Facebook integration stays out until a dedicated increment.
 
 #### Source-controlled Markdown for educational and governance content
@@ -85,5 +146,6 @@ Verified educational articles, meeting explainers, resource descriptions, and si
 - Self-service privilege elevation
 - Facebook event integration
 - Seeding production calendar events, volunteer opportunities, announcements, or organization records from the repository
-- Public rosters, organization position/assignment/vacancy screens, grant editors, interest forms, and inferred appointments or vacancies (organization plan B5b onward)
+- Public rosters, organization position/assignment/vacancy screens, grant editors, interest forms, and inferred appointments or vacancies (until their member-first priority or deferred backlog item is approved)
+- Recording, submitting, or confirming hours with Moose International (see [Integration boundaries](#integration-boundaries))
 - Scheduled jobs that rewrite announcement status (visibility stays a read-time check; the notification scheduler does not publish or expire announcements)

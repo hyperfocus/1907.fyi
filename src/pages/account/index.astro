@@ -1,5 +1,6 @@
 ---
 import GoogleSignInNotice from '../../components/GoogleSignInNotice.astro';
+import VolunteerHoursAction from '../../components/VolunteerHoursAction.astro';
 import SectionLayout from '../../layouts/SectionLayout.astro';
 import { getArticles } from '../../lib/content';
 import { isFirebaseConfigured } from '../../lib/firebase/config';
@@ -122,6 +123,10 @@ const catalogJson = JSON.stringify(articleCatalog).replace(/</g, '\\u003c');
           <a class="font-bold underline-offset-4 hover:underline" href="/volunteer/">Find opportunities</a>
         </p>
       </section>
+
+      <div class="mt-8">
+        <VolunteerHoursAction headingLevel={3} headingId="my1907-hours-title" />
+      </div>
 
       <section class="mt-8" aria-labelledby="my1907-events-title">
         <div class="flex items-end justify-between gap-3">

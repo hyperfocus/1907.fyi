@@ -4,6 +4,7 @@ import TopicList from '../../components/TopicList.astro';
 import SectionLayout from '../../layouts/SectionLayout.astro';
 import { getArticlesBySection } from '../../lib/content';
 import { learningTopics, sectionMeta } from '../../lib/site';
+import { volunteerHoursReporting } from '../../lib/volunteer-hours';
 
 const articles = await getArticlesBySection('learning');
 const meta = sectionMeta.learning;
@@ -28,6 +29,10 @@ const practicalQuestions = [
   {
     href: '/learn/officer-training/',
     label: 'What training do lodge officers need?',
+  },
+  {
+    href: volunteerHoursReporting.guideHref,
+    label: 'How do I log my volunteer hours?',
   },
 ] as const;
 ---
