@@ -535,9 +535,18 @@ describe('B5a live draft ownership', () => {
     expect(detachedLeftDraftStale({ kind: 'unknown', superseded: true, proof: 'audit-restricted' }, journal, 3)).toBe(true);
     expect(detachedLeftDraftStale({ kind: 'not-committed' }, journal, 3)).toBe(false);
     expect(detachedLeftDraftStale({ kind: 'unknown', superseded: false, proof: 'target-unavailable' }, journal, 3)).toBe(false);
-    // The form already shows a later revision, or the journal was a create.
+    // The form already shows a later revision.
     expect(detachedLeftDraftStale({ kind: 'committed', auditId: 'oa_a' }, journal, 5)).toBe(false);
-    expect(detachedLeftDraftStale({ kind: 'committed', auditId: 'oa_a' }, { baseVersion: null }, null)).toBe(false);
+    // A null base is a real revision: a confirmed earlier create leaves a form showing no record stale.
+    const create = { baseVersion: null };
+    expect(detachedLeftDraftStale({ kind: 'committed', auditId: 'oa_a' }, create, null)).toBe(true);
+    expect(detachedLeftDraftStale({ kind: 'committed-then-changed', auditId: 'oa_a' }, create, null)).toBe(true);
+    expect(detachedLeftDraftStale({ kind: 'conflict' }, create, null)).toBe(true);
+    expect(detachedLeftDraftStale({ kind: 'unknown', superseded: true, proof: 'audit-restricted' }, create, null)).toBe(true);
+    expect(detachedLeftDraftStale({ kind: 'not-committed' }, create, null)).toBe(false);
+    expect(detachedLeftDraftStale({ kind: 'unknown', superseded: false, proof: 'target-unavailable' }, create, null)).toBe(false);
+    // A form already loaded at a revision is not stale against a create journal.
+    expect(detachedLeftDraftStale({ kind: 'committed', auditId: 'oa_a' }, create, 1)).toBe(false);
   });
 
   it('access loss and private clears release the claim', () => {

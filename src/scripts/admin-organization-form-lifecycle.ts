@@ -21,7 +21,9 @@ import type { OrganizationAccessSnapshot } from './admin-organization-shared';
 /**
  * A detached journal settled with the record moved past the base the form still shows (an earlier
  * commit, another editor, or a superseded revision): the live draft is stale and must not stay
- * writable. Only a proven non-commit leaves it current.
+ * writable. A null base is a real revision (the target did not exist yet), so a confirmed earlier
+ * create leaves a form still showing no record stale too. Only a proven non-commit or a retryable
+ * read failure leaves it current.
  */
 export function detachedLeftDraftStale(
   outcome: CommitOutcome,
@@ -30,7 +32,7 @@ export function detachedLeftDraftStale(
 ): boolean {
   if (outcome.kind === 'not-committed') return false;
   if (outcome.kind === 'unknown' && !outcome.superseded) return false;
-  return journal.baseVersion !== null && journal.baseVersion === loadedVersion;
+  return journal.baseVersion === loadedVersion;
 }
 
 /**

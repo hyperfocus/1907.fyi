@@ -106,6 +106,15 @@ async function patchDocument(docPath: string, fields: Record<string, unknown>) {
   }
 }
 
+async function deleteDocument(docPath: string) {
+  const [host, port] = FIRESTORE_HOST.split(':');
+  const url = `http://${host}:${port}/v1/projects/${PROJECT_ID}/databases/(default)/documents/${docPath}`;
+  const response = await fetch(url, { method: 'DELETE', headers: { Authorization: 'Bearer owner' } });
+  if (!response.ok && response.status !== 404) {
+    throw new Error(`Failed to delete ${docPath}: ${response.status} ${await response.text()}`);
+  }
+}
+
 function decodeFirestoreValue(value: unknown): unknown {
   if (!value || typeof value !== 'object') return value;
   const record = value as Record<string, unknown>;
@@ -4184,4 +4193,168 @@ test.describe('B5a local group creation recovery', () => {
     expect(await pendingEvidenceStorage(page)).toEqual([]);
     await expect(page).toHaveURL(/\?new=1$/);
   });
+});
+
+test.describe('B5a detached settlement of absent-record creates', () => {
+  test.beforeAll(async () => {
+    requireEmulators();
+    for (const existing of getApps()) await deleteApp(existing);
+    app = initializeApp({ apiKey: 'demo', projectId: PROJECT_ID, appId: '1:demo:web:org-absent-create' });
+    auth = getAuth(app);
+    connectAuthEmulator(auth, `http://${AUTH_HOST}`, { disableWarnings: true });
+  });
+
+  test.afterAll(async () => {
+    await seedLodgeSettings();
+    if (app) await deleteApp(app);
+  });
+
+  test.beforeEach(() => {
+    requireEmulators();
+  });
+
+  interface AbsentCreate {
+    name: string;
+    url: string;
+    form: string;
+    save: string;
+    version: string;
+    pending: string;
+    locator: string;
+    reload: string;
+    docPath: string;
+    targetId: string;
+    editField: string;
+    prepare: () => Promise<void>;
+    restore: () => Promise<void>;
+    edit: (page: Page, step: number) => Promise<void>;
+    fillEvidence: (page: Page) => Promise<void>;
+  }
+
+  const FORMS: AbsentCreate[] = [
+    {
+      name: 'standing committee overlay creation',
+      url: '/admin/organization/group/?id=moose-legion',
+      form: '#organization-group-form',
+      save: '#org-group-save',
+      version: '#org-group-version',
+      pending: '#org-group-pending-evidence-id',
+      locator: '#org-evidence-locator',
+      reload: '#org-group-reload',
+      docPath: 'organizationGroups/moose-legion',
+      targetId: 'moose-legion',
+      editField: '#org-group-summary',
+      prepare: async () => {
+        await seedSyntheticGroups();
+        await deleteDocument('organizationGroups/moose-legion');
+      },
+      restore: () => deleteDocument('organizationGroups/moose-legion'),
+      edit: (page, step) => page.fill('#org-group-summary', `Overlay attempt ${step}.`),
+      fillEvidence: (page) => fillGroupEvidenceSave(page, 'Ninth overlay draft.', 'Ninth overlay locator.'),
+    },
+    {
+      name: 'Trustee settings initialization',
+      url: '/admin/organization/settings/',
+      form: '#organization-settings-form',
+      save: '#org-settings-save',
+      version: '#org-settings-version',
+      pending: '#org-settings-pending-evidence-id',
+      locator: '#org-settings-evidence-locator',
+      reload: '#org-settings-reload',
+      docPath: 'organizationSettings/lodge',
+      targetId: 'lodge',
+      editField: '#org-settings-review-by',
+      prepare: async () => {
+        await seedSyntheticGroups();
+        await deleteDocument('organizationSettings/lodge');
+      },
+      restore: seedLodgeSettings,
+      edit: (page, step) => page.fill('#org-settings-review-by', `2027-0${step}-15`),
+      fillEvidence: (page) => fillSettingsEvidenceSave(page, 'Ninth Trustee locator.'),
+    },
+  ];
+
+  for (const f of FORMS) {
+    test(`${f.name}: background confirmation of create A keeps a refused ninth draft, marks it stale and blocks saves`, async ({ page }) => {
+      await f.prepare();
+      try {
+        const state = page.locator(f.form);
+        const status = page.locator('#organization-admin-status');
+        await signInWithRole(page, `org-absent-${f.targetId}-${Date.now()}@example.com`, 'Absent Create', 'administrator');
+        await page.goto(f.url);
+        await expect(state).toBeVisible({ timeout: 15_000 });
+        await expect(state).toHaveAttribute('data-org-save-state', 'idle', { timeout: 15_000 });
+        await expect(page.locator(f.version)).toHaveValue('');
+        expect(await getDocument(f.docPath)).toBeNull();
+        const audits = await countAuditsForTarget(f.targetId);
+        const evidence = await countEvidenceForTarget(f.targetId);
+
+        // A creates revision 1, but its response and the reconciliation read are lost.
+        await f.edit(page, 1);
+        const committedValue = await page.locator(f.editField).inputValue();
+        await armFault(page, 'targetWriteAfter');
+        await armFault(page, 'targetRead');
+        await page.locator(f.save).click();
+        await expect(state).toHaveAttribute('data-org-save-state', 'outcome-unknown', { timeout: 20_000 });
+        const first = String(await state.getAttribute('data-org-attempt'));
+        expect((await getDocument(f.docPath))?.lastAuditId).toBe(first);
+
+        for (let step = 2; step <= 8; step += 1) {
+          await f.edit(page, step);
+          await armFault(page, 'targetRead');
+          await page.locator(f.save).click();
+          await expect.poll(() => journalIds(page), { timeout: 20_000 }).toHaveLength(step);
+          await settleArmedSave(page, f.form, 'targetRead');
+        }
+
+        // A ninth distinct attempt with pending evidence is refused at capacity.
+        await f.fillEvidence(page);
+        await armFault(page, 'targetRead');
+        await page.locator(f.save).click();
+        await expect(status).toContainText(/too many earlier attempts/i, { timeout: 20_000 });
+        await expect(state).toHaveAttribute('data-org-save-state', 'outcome-unknown');
+        const refused = String(await state.getAttribute('data-org-attempt'));
+        const draftValue = await page.locator(f.editField).inputValue();
+        const locator = await page.locator(f.locator).inputValue();
+        const pendingId = await page.locator(f.pending).inputValue();
+        expect(locator).not.toBe('');
+        expect(pendingId).not.toBe('');
+
+        // Reads recover; only background reconciliation runs (no Save, no Reload).
+        await revalidateOrganizationAccess(page);
+        await expect(state).toHaveAttribute('data-org-save-state', 'conflict', { timeout: 20_000 });
+        await expect(status).toContainText(/previous save .* was confirmed/i);
+        await expect(status).toContainText(/current edits were not saved and are kept/i);
+        await expect(state).toHaveAttribute('aria-busy', 'false');
+        await expect(page).toHaveURL(new RegExp(`${f.url.replace(/[?]/g, '\\?')}$`));
+        await expect(page.locator(f.editField)).toHaveValue(draftValue);
+        await expect(page.locator(f.locator)).toHaveValue(locator);
+        await expect(page.locator(f.pending)).toHaveValue(pendingId);
+        await expect(page.locator(f.version)).toHaveValue('');
+        expect(await pendingWriteStorage(page)).toEqual([]);
+        expect((await pendingEvidenceStorage(page)).length).toBeGreaterThan(0);
+        const doc = await getDocument(f.docPath);
+        expect(doc?.lastAuditId).toBe(first);
+        expect(Number(doc?.version)).toBe(1);
+        expect(await countAuditsForTarget(f.targetId)).toBe(audits + 1);
+        expect(await countEvidenceForTarget(f.targetId)).toBe(evidence);
+        expect(await countAuditsForTarget(refused)).toBe(0);
+
+        // Save stays blocked: no evidence or audit is written until an explicit reload.
+        await page.locator(f.save).click();
+        await expect(state).toHaveAttribute('data-org-save-state', 'conflict');
+        expect(await countAuditsForTarget(f.targetId)).toBe(audits + 1);
+        expect(await countEvidenceForTarget(f.targetId)).toBe(evidence);
+        expect(await getDocument(`organizationEvidence/${pendingId}`)).toBeNull();
+        expect(Number((await getDocument(f.docPath))?.version)).toBe(1);
+
+        page.once('dialog', (dialog) => void dialog.accept());
+        await page.locator(f.reload).click();
+        await expect(page.locator(f.version)).toHaveValue('1', { timeout: 20_000 });
+        await expect(page.locator(f.editField)).toHaveValue(committedValue);
+      } finally {
+        await f.restore();
+      }
+    });
+  }
 });

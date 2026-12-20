@@ -1262,7 +1262,8 @@ async function settleDetachedJournal(ticket: OperationTicket, ref: PendingWriteR
   }
   if (creating) settleCreatePointer(uid, groupId);
   setStatus(journalNote(outcome), 'warning');
-  if (detachedLeftDraftStale(outcome, ref, loaded?.version ?? null)) {
+  // `?new=1` keeps its own adoption rules above; a standing overlay create (`?id=`) is covered here.
+  if (!creating && detachedLeftDraftStale(outcome, ref, loaded?.version ?? null)) {
     lifecycle.transition('conflict', ticket);
     setStatus(`${journalNote(outcome)} Your current edits were not saved and are kept here; reload to review the saved version before saving them.`, 'warning');
     panel.sync(lifecycle.state);
