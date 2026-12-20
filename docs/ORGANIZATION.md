@@ -292,6 +292,10 @@ Reuse: `AdminLayout`, `adminRoutes`, admin-gate/session, FormController, Operati
 - `recordEvidence(..., evidenceId?)` accepts a reserved id so partial-save retries do not invent a second locator.
 - Indexes for group list filters and own-grants queries.
 
+### Save and permission-revalidation invariants
+
+Group detail and Trustee settings keep three tokens separate: the authorization identity (UID, access fingerprint, control, and access epoch), the permission-lookup generation that drops out-of-order checks, and the save/draft/attempt owner (`OperationLock` plus opaque pending id). A routine same-access poll or focus recheck increments only the lookup generation. After equivalent access is confirmed, the original save continues and reconciles the exact attempt from authoritative server reads of the target and evidence. A pending authorization check is not authorization to display private results, start additional writes, or restore data. Actual sign-out, account switch, grant/control loss, or unverified access fails closed immediately, clears private DOM, and purges recovery storage. A stored retry keeps its original predecessor, including an explicit null, so a reload of an already-linked id cannot self-supersede.
+
 ### Release controls (unchanged)
 
 `PUBLIC_ORGANIZATION_OPERATIONS` stays default-off. `organizationSettings/control.enabled` stays absent/false fail-closed. Preview may show disabled controls; it must not enable production or fake working mutations. Emulator fixtures only for mutation demos.

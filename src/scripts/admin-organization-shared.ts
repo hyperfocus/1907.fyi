@@ -1,4 +1,5 @@
 import { organizationPersistenceAvailable, type SiteRole } from '../lib/access';
+import { FIREBASE_USE_EMULATORS } from '../lib/firebase/config';
 import {
   activeOwnGrants,
   canActOnOrganizationGroup,
@@ -58,7 +59,44 @@ export type OrganizationPageListener = (
   meta?: OrganizationAccessMeta,
 ) => void;
 
-let runtimeGeneration = 0;
+/** Lookup request token. Increments on every permission check so out-of-order results are dropped. */
+let lookupGeneration = 0;
+/** Authorization identity epoch. Increments only on sign-out, access-key change, or unverified loss. */
+let accessEpoch = 0;
+let authorizationPending = false;
+let settledAccess: { uid: string; accessKey: string; epoch: number } | null = null;
+let settleWaiters: Array<() => void> = [];
+let accessCheckWaiters: Array<() => void> = [];
+
+function notifyAuthorizationSettled(): void {
+  const waiters = settleWaiters;
+  settleWaiters = [];
+  for (const resolve of waiters) resolve();
+}
+
+function installOrganizationAccessDelayHook(): void {
+  if (!FIREBASE_USE_EMULATORS || typeof window === 'undefined' || window.__1907OrganizationAccessDelay) return;
+  const gate: NonNullable<Window['__1907OrganizationAccessDelay']> = {
+    holdChecks: false,
+    checkWaiting: false,
+    releaseChecks() {
+      gate.holdChecks = false;
+      gate.checkWaiting = false;
+      const waiters = accessCheckWaiters;
+      accessCheckWaiters = [];
+      for (const resolve of waiters) resolve();
+    },
+  };
+  window.__1907OrganizationAccessDelay = gate;
+}
+
+async function waitForOrganizationAccessCheckDelay(): Promise<void> {
+  if (!FIREBASE_USE_EMULATORS) return;
+  const gate = typeof window === 'undefined' ? undefined : window.__1907OrganizationAccessDelay;
+  if (!gate?.holdChecks) return;
+  gate.checkWaiting = true;
+  await new Promise<void>((resolve) => accessCheckWaiters.push(resolve));
+}
 
 export function setOrganizationStatus(
   el: HTMLElement | null,
@@ -138,12 +176,34 @@ export function snapshotAccess(state: OrganizationRuntimeState): OrganizationAcc
 }
 
 export function accessSnapshotMatches(snapshot: OrganizationAccessSnapshot): boolean {
-  return snapshot.generation === runtimeGeneration;
+  if (authorizationPending || !settledAccess) return false;
+  return (
+    snapshot.generation === accessEpoch &&
+    snapshot.uid === settledAccess.uid &&
+    snapshot.accessKey === settledAccess.accessKey
+  );
+}
+
+export function organizationAuthorizationPending(): boolean {
+  return authorizationPending;
+}
+
+export async function waitForOrganizationAuthorizationSettled(): Promise<void> {
+  while (authorizationPending) {
+    await new Promise<void>((resolve) => settleWaiters.push(resolve));
+  }
+}
+
+export async function waitForSettledOrganizationAccess(snapshot: OrganizationAccessSnapshot): Promise<boolean> {
+  await waitForOrganizationAuthorizationSettled();
+  return accessSnapshotMatches(snapshot);
 }
 
 export async function loadOrganizationRuntime(session: AuthSession): Promise<OrganizationRuntimeState | null> {
   if (!session.user || !session.role) return null;
-  const generation = ++runtimeGeneration;
+  const generation = ++lookupGeneration;
+  await waitForOrganizationAccessCheckDelay();
+  if (generation !== lookupGeneration) return null;
   const persistenceAvailable = organizationPersistenceAvailable();
   const mutationsAllowed = operationalMutationsAllowed();
   let grants: OrganizationGrantRecord[] = [];
@@ -164,12 +224,12 @@ export async function loadOrganizationRuntime(session: AuthSession): Promise<Org
     } = await import('../lib/firebase/organization');
     const db = organizationClientDb();
     const grantPage = await listOwnGrantsFromServer(db, session.user.uid);
-    if (generation !== runtimeGeneration) return null;
+    if (generation !== lookupGeneration) return null;
     grants = activeOwnGrants(grantPage.items, Date.now());
 
     if (session.role === 'administrator') {
       const control = await getOrganizationControlFromServer(db);
-      if (generation !== runtimeGeneration) return null;
+      if (generation !== lookupGeneration) return null;
       operationsEnabled = control?.enabled === true;
       controlKnown = true;
     } else {
@@ -182,11 +242,11 @@ export async function loadOrganizationRuntime(session: AuthSession): Promise<Org
       } else {
         try {
           await getOrganizationGroupFromServer(db, probeId);
-          if (generation !== runtimeGeneration) return null;
+          if (generation !== lookupGeneration) return null;
           operationsEnabled = true;
           controlKnown = true;
         } catch (error) {
-          if (generation !== runtimeGeneration) return null;
+          if (generation !== lookupGeneration) return null;
           const code = error && typeof error === 'object' ? (error as { code?: string }).code : undefined;
           if (code === 'permission-denied') {
             operationsEnabled = false;
@@ -209,7 +269,7 @@ export async function loadOrganizationRuntime(session: AuthSession): Promise<Org
     persistenceAvailable,
     mutationsAllowed,
     controlKnown,
-    generation,
+    generation: accessEpoch,
     accessKey: organizationAccessKey({
       uid: session.user.uid,
       role,
@@ -220,15 +280,36 @@ export async function loadOrganizationRuntime(session: AuthSession): Promise<Org
 }
 
 export function isCurrentRuntime(state: OrganizationRuntimeState): boolean {
-  return state.generation === runtimeGeneration;
+  return settledAccess !== null && state.generation === accessEpoch && state.uid === settledAccess.uid;
+}
+
+export function settleOrganizationAuthorization(state: OrganizationRuntimeState, accessChanged: boolean): OrganizationRuntimeState {
+  if (accessChanged || !settledAccess) accessEpoch += 1;
+  const settled = { ...state, generation: accessEpoch };
+  settledAccess = { uid: settled.uid, accessKey: settled.accessKey, epoch: accessEpoch };
+  authorizationPending = false;
+  notifyAuthorizationSettled();
+  return settled;
+}
+
+export function beginOrganizationAuthorizationCheck(): void {
+  authorizationPending = true;
 }
 
 export function invalidateOrganizationRuntime(): void {
-  runtimeGeneration += 1;
+  lookupGeneration += 1;
+  accessEpoch += 1;
+  settledAccess = null;
+  authorizationPending = false;
+  notifyAuthorizationSettled();
 }
 
 export function currentRuntimeGeneration(): number {
-  return runtimeGeneration;
+  return accessEpoch;
+}
+
+export function currentLookupGeneration(): number {
+  return lookupGeneration;
 }
 
 export function actorCan(
@@ -381,6 +462,7 @@ export function subscribeOrganizationPage(onChange: OrganizationPageListener): (
   };
 
   const clearAndEmit = (error?: string): void => {
+    loadToken += 1;
     invalidateOrganizationRuntime();
     lastSettledKey = null;
     lastSettledGrants = [];
@@ -413,6 +495,7 @@ export function subscribeOrganizationPage(onChange: OrganizationPageListener): (
     }
 
     // Hide private UI before the unsettled access check. Pages keep local drafts until settled.
+    beginOrganizationAuthorizationCheck();
     onChange(null, { pending: true });
 
     const token = ++loadToken;
@@ -420,25 +503,25 @@ export function subscribeOrganizationPage(onChange: OrganizationPageListener): (
       .then((state) => {
         if (token !== loadToken) return;
         if (!state) {
-          // Stale generation — fail closed when the session identity changed.
-          if (lastSession?.user?.uid !== session.user?.uid) clearAndEmit();
+          // Stale lookup — fail closed when the session identity changed or access was invalidated.
+          if (lastSession?.user?.uid !== session.user?.uid || !authorizationPending) clearAndEmit();
           else onChange(null, { pending: true });
           return;
         }
-        if (!isCurrentRuntime(state)) return;
 
         const accessChanged = state.accessKey !== lastSettledKey;
         const sameAccess = lastSettledKey !== null && state.accessKey === lastSettledKey;
+        const settled = settleOrganizationAuthorization(state, accessChanged || lastSettledKey === null);
         if (!force && sameAccess) {
-          onChange(state, { accessChanged: false, sameAccess: true });
-          scheduleExpiryWakeup(state.grants);
+          onChange(settled, { accessChanged: false, sameAccess: true });
+          scheduleExpiryWakeup(settled.grants);
           return;
         }
 
-        lastSettledKey = state.accessKey;
-        lastSettledGrants = state.grants;
-        onChange(state, { accessChanged, sameAccess });
-        scheduleExpiryWakeup(state.grants);
+        lastSettledKey = settled.accessKey;
+        lastSettledGrants = settled.grants;
+        onChange(settled, { accessChanged, sameAccess });
+        scheduleExpiryWakeup(settled.grants);
       })
       .catch((error) => {
         if (token !== loadToken) return;
@@ -483,6 +566,8 @@ export function subscribeOrganizationPage(onChange: OrganizationPageListener): (
     lastSession = session;
     emitForSession(session, true);
   });
+
+  installOrganizationAccessDelayHook();
 
   // Emulator/browser tests can force an access recheck without a focus event.
   const testApi = window as Window & { __1907OrganizationRevalidate?: () => void };

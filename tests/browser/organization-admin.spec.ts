@@ -243,6 +243,75 @@ async function releaseTargetWriteDelay(page: Page) {
   });
 }
 
+async function armTargetResponseDelay(page: Page) {
+  await page.waitForFunction(() => Boolean(window.__1907OrganizationEvidenceDelay));
+  await page.evaluate(() => {
+    const gate = window.__1907OrganizationEvidenceDelay;
+    if (!gate) throw new Error('evidence delay hook missing');
+    gate.holdTargetResponses = true;
+  });
+}
+
+async function waitForTargetResponseDelayArmed(page: Page) {
+  await page.waitForFunction(() => Boolean(window.__1907OrganizationEvidenceDelay?.targetResponseWaiting), null, {
+    timeout: 15_000,
+  });
+}
+
+async function releaseTargetResponseDelay(page: Page) {
+  await page.evaluate(() => {
+    const gate = window.__1907OrganizationEvidenceDelay;
+    if (!gate) throw new Error('evidence delay hook missing');
+    gate.releaseTargetResponses();
+  });
+}
+
+async function armAccessCheckDelay(page: Page) {
+  await page.waitForFunction(() => Boolean(window.__1907OrganizationAccessDelay));
+  await page.evaluate(() => {
+    const gate = window.__1907OrganizationAccessDelay;
+    if (!gate) throw new Error('access delay hook missing');
+    gate.holdChecks = true;
+  });
+}
+
+async function waitForAccessCheckDelayArmed(page: Page) {
+  await page.waitForFunction(() => Boolean(window.__1907OrganizationAccessDelay?.checkWaiting), null, {
+    timeout: 15_000,
+  });
+}
+
+async function releaseAccessCheckDelay(page: Page) {
+  await page.evaluate(() => {
+    const gate = window.__1907OrganizationAccessDelay;
+    if (!gate) throw new Error('access delay hook missing');
+    gate.releaseChecks();
+  });
+}
+
+async function revalidateOrganizationAccess(page: Page) {
+  await page.waitForFunction(() => typeof window.__1907OrganizationRevalidate === 'function');
+  await page.evaluate(() => window.__1907OrganizationRevalidate?.());
+}
+
+async function seedLodgeSettings() {
+  await patchDocument('organizationSettings/lodge', {
+    trusteeModel: 'unknown',
+    verificationStatus: 'unverified',
+    verifiedDate: null,
+    verifiedVersion: null,
+    evidenceId: null,
+    reviewBy: null,
+    activeDependentAssignments: 0,
+    lastDependentAssignmentId: null,
+    lastDependentAction: null,
+    version: 1,
+    lastAuditId: 'oa_lodge',
+    createdAt: { timestampValue: new Date().toISOString() },
+    updatedAt: { timestampValue: new Date().toISOString() },
+  });
+}
+
 async function waitForTargetWriteDelaySettled(page: Page) {
   await page.waitForFunction(() => window.__1907OrganizationEvidenceDelay?.targetWriteWaiting !== true, null, {
     timeout: 15_000,
@@ -2482,3 +2551,364 @@ async function expectMixedGrantConfigAccess(
   await page.goto(`/admin/organization/group/?id=${input.evidenceGroupId}`);
   await expect(page.locator('#organization-group-denied')).toBeVisible({ timeout: 15_000 });
 }
+
+async function fillGroupEvidenceSave(page: Page, summary: string, locator: string) {
+  await page.fill('#org-group-summary', summary);
+  await page.selectOption('#org-evidence-kind', 'lodge-minutes-reference');
+  await page.fill('#org-evidence-observed', '2026-12-18');
+  await page.fill('#org-evidence-locator', locator);
+}
+
+async function fillSettingsEvidenceSave(page: Page, locator: string) {
+  await page.selectOption('#org-settings-evidence-kind', 'lodge-minutes-reference');
+  await page.fill('#org-settings-evidence-observed', '2026-12-18');
+  await page.fill('#org-settings-evidence-locator', locator);
+  await page.locator('#org-settings-review-by').fill('2026-12-18');
+}
+
+test.describe('B5a save and permission-revalidation races', () => {
+  test.beforeAll(async () => {
+    requireEmulators();
+    for (const existing of getApps()) await deleteApp(existing);
+    app = initializeApp({
+      apiKey: 'demo',
+      projectId: PROJECT_ID,
+      appId: '1:demo:web:org-admin-races',
+    });
+    auth = getAuth(app);
+    connectAuthEmulator(auth, `http://${AUTH_HOST}`, { disableWarnings: true });
+  });
+
+  test.afterAll(async () => {
+    if (app) await deleteApp(app);
+  });
+
+  test.beforeEach(() => {
+    requireEmulators();
+  });
+
+  test('same-access poll during outstanding group evidence and target responses still completes', async ({ page }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    await signInWithRole(page, `org-admin-group-race-${stamp}@example.com`, 'Org Group Race', 'administrator');
+    await page.goto('/admin/organization/group/?id=local-technology');
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    const startVersion = Number((await getDocument('organizationGroups/local-technology'))?.version ?? 0);
+    const beforeEvidence = await countEvidenceForTarget('local-technology');
+    const beforeAudits = await countAuditsForTarget('local-technology');
+
+    await fillGroupEvidenceSave(page, 'Race evidence then poll.', 'Group evidence race locator.');
+    await armEvidenceDelay(page, 'writes');
+    await page.locator('#org-group-save').click();
+    await waitForEvidenceDelayArmed(page, 'writes');
+    await armAccessCheckDelay(page);
+    await revalidateOrganizationAccess(page);
+    await waitForAccessCheckDelayArmed(page);
+    await releaseAccessCheckDelay(page);
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#organization-group-form')).toHaveAttribute('aria-busy', 'true');
+    await releaseEvidenceDelay(page, 'writes');
+    await expect(page.locator('#organization-admin-status')).toContainText(/saved|Editing/i, { timeout: 20_000 });
+    await expect(page.locator('#org-group-version')).toHaveValue(String(startVersion + 1));
+    await expect(page.locator('#org-group-pending-evidence-id')).toHaveValue('');
+    expect(await pendingEvidenceStorage(page)).toEqual([]);
+    expect(await countEvidenceForTarget('local-technology')).toBe(beforeEvidence + 1);
+    expect(await countAuditsForTarget('local-technology')).toBe(beforeAudits + 1);
+
+    await fillGroupEvidenceSave(page, 'Race target response then poll.', 'Group target race locator.');
+    await armTargetResponseDelay(page);
+    await page.locator('#org-group-save').click();
+    await waitForTargetResponseDelayArmed(page);
+    await expect
+      .poll(async () => Number((await getDocument('organizationGroups/local-technology'))?.version ?? 0))
+      .toBe(startVersion + 2);
+    await armAccessCheckDelay(page);
+    await revalidateOrganizationAccess(page);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await waitForAccessCheckDelayArmed(page);
+    await releaseTargetResponseDelay(page);
+    await releaseAccessCheckDelay(page);
+    await expect(page.locator('#organization-admin-status')).toContainText(/saved|Editing/i, { timeout: 20_000 });
+    await expect(page.locator('#organization-group-form')).toHaveAttribute('aria-busy', 'false');
+    await expect(page.locator('#org-group-version')).toHaveValue(String(startVersion + 2));
+    await expect(page.locator('#org-group-pending-evidence-id')).toHaveValue('');
+    expect(await pendingEvidenceStorage(page)).toEqual([]);
+    expect(await countEvidenceForTarget('local-technology')).toBe(beforeEvidence + 2);
+    await page.reload();
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#org-group-version')).toHaveValue(String(startVersion + 2));
+    await expect(page.locator('#org-group-pending-evidence-id')).toHaveValue('');
+    expect(await pendingEvidenceStorage(page)).toEqual([]);
+  });
+
+  test('same-access poll during outstanding Trustee evidence and target responses still completes', async ({
+    page,
+  }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    await seedLodgeSettings();
+    await signInWithRole(page, `org-admin-settings-race-${stamp}@example.com`, 'Org Settings Race', 'administrator');
+    await page.goto('/admin/organization/settings/');
+    await expect(page.locator('#organization-settings-form')).toBeVisible({ timeout: 15_000 });
+    const startVersion = Number((await getDocument('organizationSettings/lodge'))?.version ?? 0);
+    const beforeEvidence = await countEvidenceForTarget('lodge');
+
+    await fillSettingsEvidenceSave(page, 'Trustee evidence race locator.');
+    await armEvidenceDelay(page, 'writes');
+    await page.locator('#org-settings-save').click();
+    await waitForEvidenceDelayArmed(page, 'writes');
+    await revalidateOrganizationAccess(page);
+    await expect(page.locator('#organization-settings-form')).toBeVisible({ timeout: 15_000 });
+    await releaseEvidenceDelay(page, 'writes');
+    await expect(page.locator('#organization-admin-status')).toContainText(/saved|Trustee model/i, { timeout: 20_000 });
+    await expect(page.locator('#org-settings-version')).toHaveValue(String(startVersion + 1));
+    await expect(page.locator('#org-settings-pending-evidence-id')).toHaveValue('');
+    expect(await pendingEvidenceStorage(page)).toEqual([]);
+    expect(await countEvidenceForTarget('lodge')).toBe(beforeEvidence + 1);
+
+    await fillSettingsEvidenceSave(page, 'Trustee target race locator.');
+    await armTargetResponseDelay(page);
+    await page.locator('#org-settings-save').click();
+    await waitForTargetResponseDelayArmed(page);
+    await expect
+      .poll(async () => Number((await getDocument('organizationSettings/lodge'))?.version ?? 0))
+      .toBe(startVersion + 2);
+    await revalidateOrganizationAccess(page);
+    await releaseTargetResponseDelay(page);
+    await expect(page.locator('#organization-admin-status')).toContainText(/saved|Trustee model/i, { timeout: 20_000 });
+    await expect(page.locator('#organization-settings-form')).toHaveAttribute('aria-busy', 'false');
+    await expect(page.locator('#org-settings-version')).toHaveValue(String(startVersion + 2));
+    await expect(page.locator('#org-settings-pending-evidence-id')).toHaveValue('');
+    expect(await pendingEvidenceStorage(page)).toEqual([]);
+    expect(await countEvidenceForTarget('lodge')).toBe(beforeEvidence + 2);
+    await page.reload();
+    await expect(page.locator('#organization-settings-form')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#org-settings-version')).toHaveValue(String(startVersion + 2));
+    await expect(page.locator('#org-settings-pending-evidence-id')).toHaveValue('');
+  });
+
+  test('incomplete group evidence-only save keeps a null predecessor after reload and identical retry', async ({
+    page,
+  }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    await signInWithRole(page, `org-admin-group-incomplete-${stamp}@example.com`, 'Org Group Incomplete', 'administrator');
+    await page.goto('/admin/organization/group/?id=local-technology');
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    const beforeEvidence = await countEvidenceForTarget('local-technology');
+    const currentVersion = Number((await getDocument('organizationGroups/local-technology'))?.version ?? 1);
+    await fillGroupEvidenceSave(page, 'Incomplete then retry.', 'Incomplete group locator.');
+    await armEvidenceDelay(page, 'writes');
+    await page.locator('#org-group-save').click();
+    await waitForEvidenceDelayArmed(page, 'writes');
+    const pendingId = await page.locator('#org-group-pending-evidence-id').inputValue();
+    await patchDocument('organizationGroups/local-technology', {
+      ...groupFields({
+        groupId: 'local-technology',
+        classification: 'local-committee',
+        name: 'Technology',
+        recognition: 'proposed',
+        operatingStatus: 'inactive',
+        localSummary: 'Concurrent writer changed this group.',
+      }),
+      version: currentVersion + 1,
+    });
+    await revalidateOrganizationAccess(page);
+    await releaseEvidenceDelay(page, 'writes');
+    await expect(page.locator('#organization-admin-status')).toContainText(/changed since you opened|stale|incomplete|Reload/i, {
+      timeout: 20_000,
+    });
+    await expect(page.locator('#organization-group-form')).toHaveAttribute('aria-busy', 'false');
+    expect(await countEvidenceForTarget('local-technology')).toBe(beforeEvidence + 1);
+    expect((await getDocument(`organizationEvidence/${pendingId}`))?.supersedesEvidenceId).toBeNull();
+    await page.reload();
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#org-group-pending-evidence-id')).toHaveValue(pendingId);
+    await page.locator('#org-group-evidence-retry').click();
+    await expect(page.locator('#organization-admin-status')).toContainText(/saved|Editing/i, { timeout: 20_000 });
+    await expect(page.locator('#org-group-pending-evidence-id')).toHaveValue('');
+    expect((await getDocument(`organizationEvidence/${pendingId}`))?.supersedesEvidenceId).toBeNull();
+    expect((await getDocument('organizationGroups/local-technology'))?.evidenceId).toBe(pendingId);
+    expect(await countEvidenceForTarget('local-technology')).toBe(beforeEvidence + 1);
+    expect(await pendingEvidenceStorage(page)).toEqual([]);
+  });
+
+  test('incomplete Trustee evidence-only save keeps a null predecessor after reload and identical retry', async ({
+    page,
+  }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    await seedLodgeSettings();
+    await signInWithRole(page, `org-admin-settings-incomplete-${stamp}@example.com`, 'Org Settings Incomplete', 'administrator');
+    await page.goto('/admin/organization/settings/');
+    await expect(page.locator('#organization-settings-form')).toBeVisible({ timeout: 15_000 });
+    const beforeEvidence = await countEvidenceForTarget('lodge');
+    const currentVersion = Number((await getDocument('organizationSettings/lodge'))?.version ?? 1);
+    await fillSettingsEvidenceSave(page, 'Incomplete Trustee locator.');
+    await armEvidenceDelay(page, 'writes');
+    await page.locator('#org-settings-save').click();
+    await waitForEvidenceDelayArmed(page, 'writes');
+    const pendingId = await page.locator('#org-settings-pending-evidence-id').inputValue();
+    await patchDocument('organizationSettings/lodge', {
+      trusteeModel: 'unknown',
+      verificationStatus: 'unverified',
+      verifiedDate: null,
+      verifiedVersion: null,
+      evidenceId: null,
+      reviewBy: null,
+      activeDependentAssignments: 0,
+      lastDependentAssignmentId: null,
+      lastDependentAction: null,
+      version: currentVersion + 1,
+      lastAuditId: 'oa_lodge',
+      createdAt: { timestampValue: new Date().toISOString() },
+      updatedAt: { timestampValue: new Date().toISOString() },
+    });
+    await revalidateOrganizationAccess(page);
+    await releaseEvidenceDelay(page, 'writes');
+    await expect(page.locator('#organization-admin-status')).toContainText(/changed since you opened|stale|incomplete|Reload/i, {
+      timeout: 20_000,
+    });
+    expect((await getDocument(`organizationEvidence/${pendingId}`))?.supersedesEvidenceId).toBeNull();
+    await page.reload();
+    await expect(page.locator('#organization-settings-form')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#org-settings-pending-evidence-id')).toHaveValue(pendingId);
+    await page.locator('#org-settings-evidence-retry').click();
+    await expect(page.locator('#organization-admin-status')).toContainText(/saved|Trustee model/i, { timeout: 20_000 });
+    await expect(page.locator('#org-settings-pending-evidence-id')).toHaveValue('');
+    expect((await getDocument(`organizationEvidence/${pendingId}`))?.supersedesEvidenceId).toBeNull();
+    expect((await getDocument('organizationSettings/lodge'))?.evidenceId).toBe(pendingId);
+    expect(await countEvidenceForTarget('lodge')).toBe(beforeEvidence + 1);
+    expect(await pendingEvidenceStorage(page)).toEqual([]);
+  });
+
+  test('access loss during outstanding group and Trustee responses fails closed', async ({ page }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    await seedLodgeSettings();
+    const uid = await signInWithRole(page, `org-admin-loss-${stamp}@example.com`, 'Org Loss Admin', 'administrator');
+    await page.goto('/admin/organization/group/?id=local-technology');
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    await fillGroupEvidenceSave(page, 'Loss during target response.', 'Group loss locator.');
+    await armTargetResponseDelay(page);
+    await page.locator('#org-group-save').click();
+    await waitForTargetResponseDelayArmed(page);
+    await signOut(page);
+    await expectPrivateGroupCleared(page);
+    await releaseTargetResponseDelay(page);
+    await expectPrivateGroupCleared(page);
+
+    await signInAs(page, `org-admin-loss-${stamp}@example.com`, 'Org Loss Admin');
+    await page.goto('/admin/organization/settings/');
+    await expect(page.locator('#organization-settings-form')).toBeVisible({ timeout: 15_000 });
+    await fillSettingsEvidenceSave(page, 'Trustee loss locator.');
+    await armEvidenceDelay(page, 'writes');
+    await page.locator('#org-settings-save').click();
+    await waitForEvidenceDelayArmed(page, 'writes');
+    await patchDocument('organizationSettings/control', { enabled: false });
+    await revalidateOrganizationAccess(page);
+    await releaseEvidenceDelay(page, 'writes');
+    await expect(page.locator('#organization-settings-form')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#org-settings-save')).toBeDisabled();
+    expect((await pendingEvidenceStorage(page)).every((row) => !row.value.includes('Trustee loss locator'))).toBe(true);
+
+    await patchDocument('organizationSettings/control', { enabled: true });
+    const memberUid = await signInWithRole(
+      page,
+      `org-coord-loss-${stamp}@example.com`,
+      'Org Loss Coord',
+      'member',
+    );
+    const expires = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    await patchDocument(`organizationGrants/${memberUid}__local-technology`, {
+      uid: memberUid,
+      groupId: 'local-technology',
+      capabilities: ['read-group-config', 'manage-group-config', 'read-evidence', 'record-evidence'],
+      status: 'active',
+      expiresAt: { timestampValue: expires },
+      revokedAt: null,
+      version: 1,
+      lastAuditId: 'oa_grant',
+      createdAt: { timestampValue: new Date().toISOString() },
+      updatedAt: { timestampValue: new Date().toISOString() },
+    });
+    await signOut(page);
+    await signInAs(page, `org-coord-loss-${stamp}@example.com`, 'Org Loss Coord');
+    await page.goto('/admin/organization/group/?id=local-technology');
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    await fillGroupEvidenceSave(page, 'Downgrade during evidence response.', 'Coord loss locator.');
+    await armEvidenceDelay(page, 'writes');
+    await page.locator('#org-group-save').click();
+    await waitForEvidenceDelayArmed(page, 'writes');
+    await patchDocument(`organizationGrants/${memberUid}__local-technology`, {
+      uid: memberUid,
+      groupId: 'local-technology',
+      capabilities: ['read-group-config'],
+      status: 'active',
+      expiresAt: { timestampValue: expires },
+      revokedAt: null,
+      version: 2,
+      lastAuditId: 'oa_grant_down',
+      createdAt: { timestampValue: new Date().toISOString() },
+      updatedAt: { timestampValue: new Date().toISOString() },
+    });
+    await revalidateOrganizationAccess(page);
+    await releaseEvidenceDelay(page, 'writes');
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#org-evidence-locator')).toHaveValue('');
+    await expect(page.locator('#org-group-pending-evidence-id')).toHaveValue('');
+    expect((await pendingEvidenceStorage(page)).every((row) => !row.key.includes(memberUid) || !row.value.includes('ev_'))).toBe(
+      true,
+    );
+    expect(uid).toBeTruthy();
+  });
+
+  test('mixed-grant same-access poll during group save keeps the authorized editor', async ({ page }) => {
+    const stamp = Date.now();
+    await seedSyntheticGroups();
+    const uid = await signInWithRole(page, `org-mixed-race-${stamp}@example.com`, 'Org Mixed Race', 'member');
+    const expires = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    await patchDocument(`organizationGrants/${uid}__activities`, {
+      uid,
+      groupId: 'activities',
+      capabilities: ['read-evidence', 'record-evidence'],
+      status: 'active',
+      expiresAt: { timestampValue: expires },
+      revokedAt: null,
+      version: 1,
+      lastAuditId: 'oa_mix_ev',
+      createdAt: { timestampValue: new Date().toISOString() },
+      updatedAt: { timestampValue: new Date().toISOString() },
+    });
+    await patchDocument(`organizationGrants/${uid}__local-technology`, {
+      uid,
+      groupId: 'local-technology',
+      capabilities: ['read-group-config', 'manage-group-config', 'read-evidence', 'record-evidence'],
+      status: 'active',
+      expiresAt: { timestampValue: expires },
+      revokedAt: null,
+      version: 1,
+      lastAuditId: 'oa_mix_cfg',
+      createdAt: { timestampValue: new Date().toISOString() },
+      updatedAt: { timestampValue: new Date().toISOString() },
+    });
+    await signOut(page);
+    await signInAs(page, `org-mixed-race-${stamp}@example.com`, 'Org Mixed Race');
+    await page.goto('/admin/organization/group/?id=local-technology');
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    await fillGroupEvidenceSave(page, 'Mixed grant race save.', 'Mixed grant locator.');
+    await armTargetResponseDelay(page);
+    await page.locator('#org-group-save').click();
+    await waitForTargetResponseDelayArmed(page);
+    await revalidateOrganizationAccess(page);
+    await revalidateOrganizationAccess(page);
+    await expect(page.locator('#organization-group-form')).toBeVisible({ timeout: 15_000 });
+    await releaseTargetResponseDelay(page);
+    await expect(page.locator('#organization-admin-status')).toContainText(/saved|Editing/i, { timeout: 20_000 });
+    await expect(page.locator('#org-group-pending-evidence-id')).toHaveValue('');
+    expect(await pendingEvidenceStorage(page)).toEqual([]);
+    await page.goto('/admin/organization/group/?id=activities');
+    await expect(page.locator('#organization-group-denied')).toBeVisible({ timeout: 15_000 });
+  });
+});
+

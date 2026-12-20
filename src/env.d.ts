@@ -19,16 +19,24 @@ interface ImportMeta {
 interface Window {
   __1907ApplyTheme?: (mode: string) => void;
   __1907OrganizationRevalidate?: () => void;
+  __1907OrganizationAccessDelay?: {
+    holdChecks: boolean;
+    checkWaiting: boolean;
+    releaseChecks: () => void;
+  };
   __1907OrganizationEvidenceDelay?: {
     holdReads: boolean;
     holdWrites: boolean;
     holdTargetWrites: boolean;
+    holdTargetResponses: boolean;
     readWaiting: boolean;
     writeWaiting: boolean;
     targetWriteWaiting: boolean;
+    targetResponseWaiting: boolean;
     releaseReads: () => void;
     releaseWrites: () => void;
     releaseTargetWrites: () => void;
+    releaseTargetResponses: () => void;
   };
   __1907AuthSession?: {
     configured: boolean;

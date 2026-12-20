@@ -38,6 +38,7 @@ import {
   readCreatePendingRef,
   readGroupPendingRef,
   waitForOrganizationEvidenceDelay,
+  waitForOrganizationTargetResponseDelay,
   waitForOrganizationTargetWriteDelay,
   writeGroupPendingRef,
   type OpaquePendingEvidenceRef,
@@ -54,10 +55,12 @@ import {
   setOrganizationStatus,
   snapshotAccess,
   subscribeOrganizationPage,
+  waitForSettledOrganizationAccess,
   writeBlockedReason,
   type OrganizationAccessSnapshot,
   type OrganizationRuntimeState,
 } from './admin-organization-shared';
+import { classifyTargetSaveOutcome, evidencePredecessorId } from '../lib/organization/operations/save-lifecycle';
 
 type GroupDoc = OrganizationGroupRecord & { id: string };
 
@@ -195,6 +198,26 @@ function groupAccessStillCurrent(access: OrganizationAccessSnapshot, generation:
   return runtime.uid === access.uid && runtime.accessKey === access.accessKey;
 }
 
+async function groupAccessStillCurrentAfterSettle(
+  access: OrganizationAccessSnapshot,
+  generation: number,
+): Promise<boolean> {
+  if (!(await waitForSettledOrganizationAccess(access))) return false;
+  return groupAccessStillCurrent(access, generation);
+}
+
+async function groupAttemptStillAuthorizedAfterSettle(
+  access: OrganizationAccessSnapshot,
+  generation: number,
+  groupId: string,
+): Promise<boolean> {
+  return (
+    (await groupAccessStillCurrentAfterSettle(access, generation)) &&
+    Boolean(runtime) &&
+    canReadGroupEvidence(runtime!, groupId)
+  );
+}
+
 function groupAttemptStillAuthorized(
   access: OrganizationAccessSnapshot,
   generation: number,
@@ -245,8 +268,78 @@ function groupSaveStillOwnsCompletion(
   );
 }
 
+async function groupSaveStillOwnsCompletionAfterSettle(
+  access: OrganizationAccessSnapshot,
+  generation: number,
+  opGeneration: number,
+  groupId: string,
+  pendingEvidenceId: string | null,
+  creating: boolean,
+): Promise<boolean> {
+  if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return false;
+  return groupSaveStillOwnsCompletion(access, generation, opGeneration, groupId, pendingEvidenceId, creating);
+}
+
 function saveOperationBusy(): boolean {
   return opLock.isBusy;
+}
+
+async function reconcileOutstandingGroupSave(
+  state: OrganizationRuntimeState,
+  access: OrganizationAccessSnapshot,
+  generation: number,
+): Promise<void> {
+  if (opLock.isBusy) return;
+  if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return;
+  const groupId = currentGroupTargetId();
+  if (!groupId || !state.persistenceAvailable) return;
+  const stored = readGroupPendingRef(state.uid, groupId) ?? (mode === 'local-create' ? readCreatePendingRef(state.uid) : null);
+  if (!stored || stored.targetId !== groupId) return;
+  try {
+    const { organizationClientDb, getOrganizationEvidenceFromServer, getOrganizationGroupFromServer } =
+      await import('../lib/firebase/organization');
+    const target = await getOrganizationGroupFromServer(organizationClientDb(), groupId);
+    if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return;
+    const evidence = stored.committed
+      ? await getOrganizationEvidenceFromServer(organizationClientDb(), stored.pendingId)
+      : null;
+    if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return;
+    const outcome = classifyTargetSaveOutcome({
+      previousVersion: loaded?.version ?? null,
+      previousEvidenceId: loaded?.evidenceId ?? null,
+      pendingEvidenceId: stored.pendingId,
+      targetVersion: target?.version ?? null,
+      targetEvidenceId: target?.evidenceId ?? null,
+    });
+    if (outcome === 'committed') {
+      el<HTMLInputElement>('org-group-pending-evidence-id').value = '';
+      clearGroupPendingRef(state.uid, groupId);
+      syncEvidenceRecoveryUi();
+      if (runtime) await loadGroup(runtime, access);
+      return;
+    }
+    if (outcome === 'conflict') {
+      staleEditor.markStale();
+      setOrganizationStatus(el('organization-admin-status'), STALE_MESSAGE, 'error');
+      syncEvidenceRecoveryUi();
+      return;
+    }
+    if (evidence) {
+      setOrganizationStatus(
+        el('organization-admin-status'),
+        'Evidence was recorded, but the group save is incomplete. Retry the identical attempt or reload.',
+        'warning',
+      );
+    }
+    syncEvidenceRecoveryUi();
+  } catch {
+    if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return;
+    setOrganizationStatus(
+      el('organization-admin-status'),
+      'The group save outcome is unknown. Retry the identical attempt or reload after access is confirmed.',
+      'warning',
+    );
+  }
 }
 
 function disableGroupFormControls(): void {
@@ -281,7 +374,7 @@ async function restorePendingAttempt(
   const access = options.access ?? snapshotAccess(state);
   const generation = options.generation ?? pageGeneration;
   const opGeneration = options.opGeneration ?? evidenceOpGeneration;
-  if (!groupAccessStillCurrent(access, generation)) return false;
+  if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return false;
   if (evidenceOpGeneration !== opGeneration) return true;
 
   purgeLegacyPendingEvidenceStorage();
@@ -320,10 +413,11 @@ async function restorePendingAttempt(
   }
 
   try {
-    const { organizationClientDb, getOrganizationEvidence } = await import('../lib/firebase/organization');
+    const { organizationClientDb, getOrganizationEvidenceFromServer, getOrganizationGroupFromServer } =
+      await import('../lib/firebase/organization');
     await waitForEvidenceDelay('read');
-    const evidence = await getOrganizationEvidence(organizationClientDb(), stored.pendingId);
-    if (!groupAttemptStillAuthorized(access, generation, stored.targetId)) return false;
+    const evidence = await getOrganizationEvidenceFromServer(organizationClientDb(), stored.pendingId);
+    if (!(await groupAttemptStillAuthorizedAfterSettle(access, generation, stored.targetId))) return false;
     if (evidenceOpGeneration !== opGeneration) return groupAccessStillCurrent(access, generation);
     const current = matchingGroupPendingRef(state.uid, stored.targetId, stored.pendingId, Boolean(options.creating));
     if (!current || current.pendingId !== stored.pendingId) {
@@ -334,12 +428,21 @@ async function restorePendingAttempt(
       syncEvidenceRecoveryUi();
       return true;
     }
+    const target = await getOrganizationGroupFromServer(organizationClientDb(), stored.targetId);
+    if (!(await groupAttemptStillAuthorizedAfterSettle(access, generation, stored.targetId))) return false;
+    if (evidenceOpGeneration !== opGeneration) return groupAccessStillCurrent(access, generation);
+    if (target?.evidenceId === stored.pendingId) {
+      el<HTMLInputElement>('org-group-pending-evidence-id').value = '';
+      clearGroupPendingRef(state.uid, stored.targetId);
+      syncEvidenceRecoveryUi();
+      return true;
+    }
     el<HTMLSelectElement>('org-evidence-kind').value = evidence.kind;
     el<HTMLInputElement>('org-evidence-observed').value = evidence.observedDate;
     el<HTMLInputElement>('org-evidence-locator').value = evidence.locator;
     if (evidence.reviewBy) el<HTMLInputElement>('org-group-review-by').value = evidence.reviewBy;
   } catch {
-    if (!groupAttemptStillAuthorized(access, generation, stored.targetId)) return false;
+    if (!(await groupAttemptStillAuthorizedAfterSettle(access, generation, stored.targetId))) return false;
     if (evidenceOpGeneration !== opGeneration) return groupAccessStillCurrent(access, generation);
     const current = matchingGroupPendingRef(state.uid, stored.targetId, stored.pendingId, Boolean(options.creating));
     if (!current) {
@@ -371,7 +474,7 @@ function rememberOpaquePending(
     targetType: 'group',
     targetId: groupId,
     groupId,
-    supersedesEvidenceId: existing?.supersedesEvidenceId ?? supersedesEvidenceId,
+    supersedesEvidenceId: existing ? existing.supersedesEvidenceId : supersedesEvidenceId,
     committed: committed || existing?.committed === true,
   };
   writeGroupPendingRef(uid, groupId, ref, { creating });
@@ -618,7 +721,7 @@ async function loadGroup(state: OrganizationRuntimeState, access: OrganizationAc
   loaded = null;
   const generation = pageGeneration;
 
-  if (!accessSnapshotMatches(access)) return;
+  if (!(await waitForSettledOrganizationAccess(access))) return;
 
   if (!groupId && !creating) {
     denied.hidden = false;
@@ -682,9 +785,9 @@ async function loadGroup(state: OrganizationRuntimeState, access: OrganizationAc
     return;
   }
 
-  const { organizationClientDb, getOrganizationGroup } = await import('../lib/firebase/organization');
-  const record = await getOrganizationGroup(organizationClientDb(), groupId);
-  if (!accessSnapshotMatches(access) || generation !== pageGeneration) return;
+  const { organizationClientDb, getOrganizationGroupFromServer } = await import('../lib/firebase/organization');
+  const record = await getOrganizationGroupFromServer(organizationClientDb(), groupId);
+  if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return;
 
   if (state.role !== 'administrator' && !record) {
     denied.hidden = false;
@@ -789,7 +892,7 @@ async function saveGroup(): Promise<void> {
         locator: built.evidenceDraft.locator,
         observedDate: built.evidenceDraft.observedDate,
         reviewBy: built.input.reviewBy,
-        supersedesEvidenceId: existingPending?.supersedesEvidenceId ?? expectedLoaded?.evidenceId ?? null,
+        supersedesEvidenceId: evidencePredecessorId(existingPending, expectedLoaded?.evidenceId ?? null),
       }
     : null;
 
@@ -867,7 +970,7 @@ async function saveGroup(): Promise<void> {
     return;
   }
 
-  if (!accessSnapshotMatches(access) || loaded !== expectedLoaded) {
+  if (!(await groupAccessStillCurrentAfterSettle(access, generation)) || loaded !== expectedLoaded) {
     const message = 'Your organization access changed. The save was cancelled; reload and try again.';
     notify(message, 'error');
     setOrganizationStatus(el('organization-admin-status'), message, 'error');
@@ -881,9 +984,12 @@ async function saveGroup(): Promise<void> {
     recordEvidence,
     isStaleOrganizationRecordError,
     OrganizationValidationError,
+    organizationClientDb,
+    getOrganizationEvidenceFromServer,
+    getOrganizationGroupFromServer,
   } = await import('../lib/firebase/organization');
 
-  if (!accessSnapshotMatches(access) || loaded !== expectedLoaded) {
+  if (!(await groupAccessStillCurrentAfterSettle(access, generation)) || loaded !== expectedLoaded) {
     const message = 'Your organization access changed. The save was cancelled; reload and try again.';
     notify(message, 'error');
     setOrganizationStatus(el('organization-admin-status'), message, 'error');
@@ -915,7 +1021,10 @@ async function saveGroup(): Promise<void> {
     try {
       const evidenceId = await recordEvidence(db, actor, evidencePayload, pendingEvidenceId);
       await waitForEvidenceDelay('write');
-      if (!groupAttemptStillAuthorized(access, generation, built.groupId) || loaded !== expectedLoaded) {
+      if (
+        !(await groupAttemptStillAuthorizedAfterSettle(access, generation, built.groupId)) ||
+        loaded !== expectedLoaded
+      ) {
         // Evidence may already exist, but a lost session must not recreate purged recovery refs.
         if (groupAccessStillCurrent(access, generation)) {
           notify(
@@ -938,7 +1047,7 @@ async function saveGroup(): Promise<void> {
         creatingLocal,
       );
     } catch (error) {
-      if (!groupAttemptStillAuthorized(access, generation, built.groupId)) return;
+      if (!(await groupAttemptStillAuthorizedAfterSettle(access, generation, built.groupId))) return;
       if (!groupSaveAttemptStillCurrent(pendingEvidenceId, built.groupId, creatingLocal)) return;
       if (error instanceof OrganizationValidationError) {
         const message = `${humanizeError(error)} Use “Start a new superseding locator” for a changed payload, or “Retry identical evidence attempt” if the locator is unchanged.`;
@@ -961,14 +1070,14 @@ async function saveGroup(): Promise<void> {
 
   await waitForOrganizationTargetWriteDelay();
   if (
-    !groupSaveStillOwnsCompletion(
+    !(await groupSaveStillOwnsCompletionAfterSettle(
       access,
       generation,
       opGeneration,
       built.groupId,
       pendingEvidenceId,
       creatingLocal,
-    )
+    ))
   ) {
     if (groupAccessStillCurrent(access, generation)) {
       notify(
@@ -993,17 +1102,18 @@ async function saveGroup(): Promise<void> {
     } else {
       await createGroup(db, actor, built.input, 'initial-record');
     }
+    await waitForOrganizationTargetResponseDelay();
   } catch (error) {
-    if (!groupAccessStillCurrent(access, generation)) return;
+    if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return;
     if (
-      !groupSaveStillOwnsCompletion(
+      !(await groupSaveStillOwnsCompletionAfterSettle(
         access,
         generation,
         opGeneration,
         built.groupId,
         pendingEvidenceId,
         creatingLocal,
-      )
+      ))
     ) {
       notify(
         'The group save did not finish on the current draft. Reload to reconcile the saved version if needed.',
@@ -1018,28 +1128,85 @@ async function saveGroup(): Promise<void> {
       syncEvidenceRecoveryUi();
       return;
     }
-    syncEvidenceRecoveryUi();
-    throw error;
+    if (error instanceof OrganizationValidationError) {
+      formUi?.showFailure(error);
+      notify(humanizeError(error), 'error');
+      setOrganizationStatus(el('organization-admin-status'), humanizeError(error), 'error');
+      syncEvidenceRecoveryUi();
+      return;
+    }
+    try {
+      const target = await getOrganizationGroupFromServer(organizationClientDb(), built.groupId);
+      if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return;
+      const evidence = pendingEvidenceId
+        ? await getOrganizationEvidenceFromServer(organizationClientDb(), pendingEvidenceId)
+        : null;
+      if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return;
+      const outcome = classifyTargetSaveOutcome({
+        previousVersion: expectedLoaded?.version ?? null,
+        previousEvidenceId: expectedLoaded?.evidenceId ?? null,
+        pendingEvidenceId,
+        targetVersion: target?.version ?? null,
+        targetEvidenceId: target?.evidenceId ?? null,
+      });
+      if (outcome === 'committed') {
+        el<HTMLInputElement>('org-group-pending-evidence-id').value = '';
+        clearGroupPendingRef(expectedUid, built.groupId);
+        syncEvidenceRecoveryUi();
+        notify('Group saved.', 'success');
+        setOrganizationStatus(el('organization-admin-status'), 'Group saved.');
+        if (runtime) await loadGroup(runtime, access);
+        return;
+      }
+      if (outcome === 'conflict') {
+        staleEditor.markStale();
+        notify(STALE_MESSAGE, 'error');
+        setOrganizationStatus(el('organization-admin-status'), STALE_MESSAGE, 'error');
+        syncEvidenceRecoveryUi();
+        return;
+      }
+      const message = evidence
+        ? 'Evidence was recorded, but the group save is incomplete. Retry the identical attempt.'
+        : 'The group save outcome is unknown. Retry the identical attempt or reload.';
+      notify(message, 'error');
+      setOrganizationStatus(el('organization-admin-status'), message, 'error');
+      syncEvidenceRecoveryUi();
+      return;
+    } catch {
+      if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return;
+      syncEvidenceRecoveryUi();
+      throw error;
+    }
   }
 
-  if (!groupAccessStillCurrent(access, generation)) {
+  if (!(await groupAccessStillCurrentAfterSettle(access, generation))) {
     // Do not clear a newer authorized page owned by a later generation.
     return;
   }
   if (
-    !groupSaveStillOwnsCompletion(
+    !(await groupSaveStillOwnsCompletionAfterSettle(
       access,
       generation,
       opGeneration,
       built.groupId,
       pendingEvidenceId,
       creatingLocal,
-    )
+    ))
   ) {
     notify(
       'The group was saved, but this form now has a newer draft. Reload to reconcile the saved version.',
       'error',
     );
+    return;
+  }
+
+  const confirmed = await getOrganizationGroupFromServer(organizationClientDb(), built.groupId);
+  if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return;
+  if (pendingEvidenceId && confirmed?.evidenceId !== pendingEvidenceId) {
+    const message = 'Evidence was recorded, but the group save is incomplete. Retry the identical attempt.';
+    notify(message, 'error');
+    setOrganizationStatus(el('organization-admin-status'), message, 'warning');
+    syncEvidenceRecoveryUi();
     return;
   }
 
@@ -1053,7 +1220,7 @@ async function saveGroup(): Promise<void> {
   if (!params().get('id')) {
     window.history.replaceState({}, '', `/admin/organization/group/?id=${encodeURIComponent(built.groupId)}`);
   }
-  if (!runtime || !groupAccessStillCurrent(access, generation)) return;
+  if (!runtime || !(await groupAccessStillCurrentAfterSettle(access, generation))) return;
   await loadGroup(runtime, access);
 }
 
@@ -1086,7 +1253,7 @@ export function initOrganizationGroupDetailPage(): void {
       try {
         await saveGroup();
       } catch (error) {
-        if (accessAtStart && !accessSnapshotMatches(accessAtStart)) return;
+        if (accessAtStart && !(await waitForSettledOrganizationAccess(accessAtStart))) return;
         if (generationAtStart !== pageGeneration) return;
         formUi?.showFailure(error);
         notify(humanizeError(error), 'error');
@@ -1120,9 +1287,11 @@ export function initOrganizationGroupDetailPage(): void {
       const opGeneration = evidenceOpGeneration;
       const expectedUid = runtime.uid;
       try {
-        const { organizationClientDb, getOrganizationEvidence } = await import('../lib/firebase/organization');
+        const { organizationClientDb, getOrganizationEvidenceFromServer } = await import('../lib/firebase/organization');
         await waitForEvidenceDelay('read');
-        const existing = await getOrganizationEvidence(organizationClientDb(), previousPending);
+        if (!(await waitForSettledOrganizationAccess(access))) return;
+        const existing = await getOrganizationEvidenceFromServer(organizationClientDb(), previousPending);
+        if (!(await waitForSettledOrganizationAccess(access))) return;
         if (!groupSupersedeStillCurrent(access, generation, groupId, previousPending, opGeneration, expectedUid)) {
           return;
         }
@@ -1153,6 +1322,7 @@ export function initOrganizationGroupDetailPage(): void {
           'Enter a new locator that supersedes the previous attempt, then save.',
         );
       } catch (error) {
+        if (!(await waitForSettledOrganizationAccess(access))) return;
         if (!groupSupersedeStillCurrent(access, generation, groupId, previousPending, opGeneration, expectedUid)) {
           return;
         }
@@ -1223,6 +1393,7 @@ export function initOrganizationGroupDetailPage(): void {
         applySaveLockChrome(true);
       } else {
         setOrganizationStatus(el('organization-admin-status'), 'Access revalidated. Unsaved edits were kept.');
+        void reconcileOutstandingGroupSave(state, snapshotAccess(state), pageGeneration);
       }
       return;
     }
@@ -1237,6 +1408,7 @@ export function initOrganizationGroupDetailPage(): void {
       } else {
         // Restore a readable status after the pending “Checking…” flash on same-access polls.
         setOrganizationStatus(el('organization-admin-status'), `Editing ${loaded.name ?? loaded.groupId}.`);
+        void reconcileOutstandingGroupSave(state, snapshotAccess(state), pageGeneration);
       }
       return;
     }

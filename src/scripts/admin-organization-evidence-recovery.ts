@@ -169,6 +169,7 @@ type EvidenceDelayGate = NonNullable<Window['__1907OrganizationEvidenceDelay']>;
 let readWaiters: Array<() => void> = [];
 let writeWaiters: Array<() => void> = [];
 let targetWriteWaiters: Array<() => void> = [];
+let targetResponseWaiters: Array<() => void> = [];
 
 /** Emulator-only delay gate so browser tests can settle evidence reads/writes after access loss. */
 export function installOrganizationEvidenceDelayHook(): void {
@@ -177,9 +178,11 @@ export function installOrganizationEvidenceDelayHook(): void {
       holdReads: false,
       holdWrites: false,
       holdTargetWrites: false,
+      holdTargetResponses: false,
       readWaiting: false,
       writeWaiting: false,
       targetWriteWaiting: false,
+      targetResponseWaiting: false,
       releaseReads() {
         gate.holdReads = false;
         gate.readWaiting = false;
@@ -199,6 +202,13 @@ export function installOrganizationEvidenceDelayHook(): void {
         gate.targetWriteWaiting = false;
         const waiters = targetWriteWaiters;
         targetWriteWaiters = [];
+        for (const resolve of waiters) resolve();
+      },
+      releaseTargetResponses() {
+        gate.holdTargetResponses = false;
+        gate.targetResponseWaiting = false;
+        const waiters = targetResponseWaiters;
+        targetResponseWaiters = [];
         for (const resolve of waiters) resolve();
       },
     };
@@ -229,5 +239,15 @@ export async function waitForOrganizationTargetWriteDelay(): Promise<void> {
     if (!gate?.holdTargetWrites) return;
     gate.targetWriteWaiting = true;
     await new Promise<void>((resolve) => targetWriteWaiters.push(resolve));
+  }
+}
+
+/** Emulator-only hold of the target-write response after the server has already committed. */
+export async function waitForOrganizationTargetResponseDelay(): Promise<void> {
+  if (FIREBASE_USE_EMULATORS) {
+    const gate = typeof window === 'undefined' ? undefined : window.__1907OrganizationEvidenceDelay;
+    if (!gate?.holdTargetResponses) return;
+    gate.targetResponseWaiting = true;
+    await new Promise<void>((resolve) => targetResponseWaiters.push(resolve));
   }
 }

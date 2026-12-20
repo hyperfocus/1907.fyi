@@ -1154,6 +1154,10 @@ export async function getLodgeSettings(db: Firestore): Promise<WithId<LodgeSetti
   return getOrganizationRecord<LodgeSettingsRecord>(db, C.settings, ORGANIZATION_LODGE_DOC);
 }
 
+export async function getLodgeSettingsFromServer(db: Firestore): Promise<WithId<LodgeSettingsRecord> | null> {
+  return getOrganizationRecordFromServer<LodgeSettingsRecord>(db, C.settings, ORGANIZATION_LODGE_DOC);
+}
+
 export async function getOrganizationGroup(db: Firestore, groupId: string): Promise<WithId<OrganizationGroupRecord> | null> {
   return getOrganizationRecord<OrganizationGroupRecord>(db, C.groups, groupId);
 }
@@ -1163,6 +1167,13 @@ export async function getOrganizationEvidence(
   evidenceId: string,
 ): Promise<WithId<OrganizationEvidenceRecord> | null> {
   return getOrganizationRecord<OrganizationEvidenceRecord>(db, C.evidence, evidenceId);
+}
+
+export async function getOrganizationEvidenceFromServer(
+  db: Firestore,
+  evidenceId: string,
+): Promise<WithId<OrganizationEvidenceRecord> | null> {
+  return getOrganizationRecordFromServer<OrganizationEvidenceRecord>(db, C.evidence, evidenceId);
 }
 
 export async function getOrganizationGroupFromServer(
