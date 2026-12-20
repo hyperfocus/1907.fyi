@@ -1,0 +1,232 @@
+---
+import AdminLayout from '../../../../layouts/AdminLayout.astro';
+import { getCommittees } from '../../../../lib/organization/model';
+import {
+  evidenceKindLabels,
+  groupClassificationLabels,
+  operatingStatusLabels,
+  publicationStatusLabels,
+  recognitionStateLabels,
+  recruitmentModeLabels,
+  recruitmentStatusLabels,
+  verificationStatusLabels,
+} from '../../../../lib/organization/operations/labels';
+import {
+  evidenceKinds,
+  localGroupClassifications,
+  operatingStatuses,
+  publicationStatuses,
+  recognitionStates,
+  recruitmentModes,
+  recruitmentStatuses,
+  verificationStatuses,
+} from '../../../../lib/organization/operations/types';
+
+const committees = await getCommittees();
+const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.name }));
+---
+
+<AdminLayout
+  title="Group configuration"
+  description="Create or update a standing overlay or local group. Recognition, verification, and publication stay independent. Coordinators cannot verify, approve, or change recognition."
+>
+  <script type="application/json" id="organization-standing-labels" set:html={JSON.stringify(standingLabels)} />
+
+  <div class="max-w-3xl" data-admin-organization data-organization-surface="group-detail">
+    <nav aria-label="Organization sections" class="mb-6 flex flex-wrap gap-2">
+      <a class="btn btn-secondary text-sm" href="/admin/organization/">Overview</a>
+      <a class="btn btn-secondary text-sm" href="/admin/organization/groups/">Groups</a>
+      <a class="btn btn-secondary text-sm" href="/admin/organization/settings/" data-org-admin-only>Trustee settings</a>
+    </nav>
+
+    <p id="organization-admin-status" class="font-bold" role="status">Loading group…</p>
+    <div id="organization-control-banner" class="callout mt-4" hidden></div>
+    <div id="organization-group-denied" class="callout mt-4" hidden>
+      <p class="font-bold">Access denied</p>
+      <p class="mt-1" data-organization-group-denied-reason>You cannot open this group.</p>
+    </div>
+
+    <form id="organization-group-form" class="mt-6 grid gap-4 sm:grid-cols-2" novalidate hidden>
+      <div id="organization-group-form-summary" class="form-summary sm:col-span-2" hidden></div>
+      <input type="hidden" id="org-group-id" name="groupId" value="" />
+      <input type="hidden" id="org-group-version" name="version" value="" />
+      <input type="hidden" id="org-group-evidence-id" name="evidenceId" value="" />
+      <input type="hidden" id="org-group-pending-evidence-id" value="" />
+
+      <p class="sm:col-span-2 text-sm text-muted dark:text-mist" data-organization-group-source></p>
+
+      <label class="field sm:col-span-2" data-org-local-only>
+        <span class="field-label field-required">Group id</span>
+        <input id="org-group-id-input" name="groupIdInput" class="field-control" maxlength="64" autocomplete="off" />
+        <span class="field-hint">Local ids start with local- and use lowercase words.</span>
+      </label>
+
+      <label class="field" data-org-local-only>
+        <span class="field-label field-required">Classification</span>
+        <select id="org-group-classification" name="classification" class="field-control">
+          {localGroupClassifications.map((value) => (
+            <option value={value}>{groupClassificationLabels[value]}</option>
+          ))}
+        </select>
+      </label>
+
+      <label class="field" data-org-local-only>
+        <span class="field-label field-required">Name</span>
+        <input id="org-group-name" name="name" class="field-control" maxlength="80" autocomplete="off" />
+      </label>
+
+      <p class="sm:col-span-2 font-bold text-navy-900 dark:text-fog" data-org-standing-only hidden>
+        Standing committee: <span data-org-standing-name></span>
+      </p>
+
+      <label class="field sm:col-span-2">
+        <span class="field-label field-optional">Local purpose / summary</span>
+        <textarea id="org-group-summary" name="localSummary" class="field-control" rows="4" maxlength="500"></textarea>
+        <span class="field-hint">Plain text only. No contact details. Max 500 characters.</span>
+      </label>
+
+      <label class="field" data-org-admin-field>
+        <span class="field-label field-required">Recognition</span>
+        <select id="org-group-recognition" name="recognition" class="field-control">
+          {recognitionStates.map((value) => (
+            <option value={value}>{recognitionStateLabels[value]}</option>
+          ))}
+        </select>
+      </label>
+
+      <label class="field" data-org-admin-field>
+        <span class="field-label field-required">Operating status</span>
+        <select id="org-group-operating" name="operatingStatus" class="field-control">
+          {operatingStatuses.map((value) => (
+            <option value={value}>{operatingStatusLabels[value]}</option>
+          ))}
+        </select>
+      </label>
+
+      <label class="field">
+        <span class="field-label field-required">Recruitment status</span>
+        <select id="org-group-recruitment-status" name="recruitmentStatus" class="field-control">
+          {recruitmentStatuses.map((value) => (
+            <option value={value}>{recruitmentStatusLabels[value]}</option>
+          ))}
+        </select>
+      </label>
+
+      <fieldset class="field sm:col-span-2">
+        <legend class="field-label field-optional">Recruitment modes</legend>
+        <div class="mt-2 flex flex-wrap gap-4">
+          {recruitmentModes.map((value) => (
+            <label class="inline-flex items-center gap-2">
+              <input type="checkbox" name="recruitmentMode" value={value} data-recruitment-mode={value} />
+              <span>{recruitmentModeLabels[value]}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <label class="field">
+        <span class="field-label field-optional">Recruitment opens</span>
+        <input id="org-group-recruitment-opens" type="date" class="field-control" />
+      </label>
+      <label class="field">
+        <span class="field-label field-optional">Recruitment closes</span>
+        <input id="org-group-recruitment-closes" type="date" class="field-control" />
+      </label>
+      <label class="field">
+        <span class="field-label field-optional">Review by</span>
+        <input id="org-group-review-by" type="date" class="field-control" />
+      </label>
+
+      <label class="field" data-org-admin-field>
+        <span class="field-label field-required">Verification</span>
+        <select id="org-group-verification" name="verificationStatus" class="field-control">
+          {verificationStatuses.map((value) => (
+            <option value={value}>{verificationStatusLabels[value]}</option>
+          ))}
+        </select>
+      </label>
+      <label class="field" data-org-admin-field>
+        <span class="field-label field-optional">Verified date</span>
+        <input id="org-group-verified-date" type="date" class="field-control" />
+      </label>
+      <label class="field" data-org-admin-field>
+        <span class="field-label field-required">Publication</span>
+        <select id="org-group-publication" name="publication" class="field-control">
+          {publicationStatuses.map((value) => (
+            <option value={value}>{publicationStatusLabels[value]}</option>
+          ))}
+        </select>
+      </label>
+      <label class="inline-flex items-start gap-2 sm:col-span-2" data-org-admin-field>
+        <input id="org-group-reverify" type="checkbox" class="mt-1" />
+        <span>
+          <span class="font-bold">Re-verify this revision</span>
+          <span class="block text-sm text-muted dark:text-mist">
+            Required to keep verification when material fields change. Leaving this unchecked lowers a previously verified record to needs-review.
+          </span>
+        </span>
+      </label>
+      <label class="inline-flex items-start gap-2 sm:col-span-2" data-org-admin-field>
+        <input id="org-group-reapprove" type="checkbox" class="mt-1" />
+        <span>
+          <span class="font-bold">Re-approve publication for this revision</span>
+          <span class="block text-sm text-muted dark:text-mist">
+            Required to keep publication approval after material changes. Leaving this unchecked withdraws approval.
+          </span>
+        </span>
+      </label>
+
+      <fieldset class="sm:col-span-2 rounded-xl border border-line p-4 dark:border-line-dark">
+        <legend class="px-1 font-bold">Evidence locator</legend>
+        <p class="text-sm text-muted dark:text-mist">
+          One immutable evidence record per reference. Leave blank to keep the current evidence id. No scans or confidential narrative.
+        </p>
+        <div class="mt-3 grid gap-4 sm:grid-cols-2">
+          <label class="field">
+            <span class="field-label field-optional">Source kind</span>
+            <select id="org-evidence-kind" class="field-control">
+              <option value="">Keep existing / none</option>
+              {evidenceKinds.map((value) => (
+                <option value={value}>{evidenceKindLabels[value]}</option>
+              ))}
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label field-optional">Observed date</span>
+            <input id="org-evidence-observed" type="date" class="field-control" />
+          </label>
+          <label class="field sm:col-span-2">
+            <span class="field-label field-optional">Locator</span>
+            <input id="org-evidence-locator" class="field-control" maxlength="200" autocomplete="off" />
+          </label>
+        </div>
+        <p class="mt-2 text-sm text-muted dark:text-mist" data-org-current-evidence></p>
+        <div id="org-group-evidence-recovery" class="mt-3 rounded-lg border border-line p-3 dark:border-line-dark" hidden>
+          <p class="text-sm" data-org-evidence-recovery-text></p>
+          <div class="mt-2 flex flex-wrap gap-2">
+            <button type="button" id="org-group-evidence-retry" class="btn btn-secondary text-sm">
+              Retry identical evidence attempt
+            </button>
+            <button type="button" id="org-group-evidence-supersede" class="btn btn-secondary text-sm">
+              Start a new superseding locator
+            </button>
+            <button type="button" id="org-group-evidence-clear-pending" class="btn btn-secondary text-sm">
+              Clear pending evidence attempt
+            </button>
+          </div>
+        </div>
+      </fieldset>
+
+      <div class="sm:col-span-2 flex flex-wrap gap-2">
+        <button type="submit" id="org-group-save" class="btn btn-primary">Save group</button>
+        <button type="button" id="org-group-reload" class="btn btn-secondary">Reload</button>
+        <a class="btn btn-secondary" href="/admin/organization/groups/">Back to list</a>
+      </div>
+    </form>
+  </div>
+
+  <script>
+    import { initOrganizationGroupDetailPage } from '../../../../scripts/admin-organization-group-detail';
+    initOrganizationGroupDetailPage();
+  </script>
+</AdminLayout>

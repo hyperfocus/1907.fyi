@@ -3,7 +3,9 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   limit,
   orderBy,
   query,
@@ -18,7 +20,7 @@ import {
   type QueryDocumentSnapshot,
   type Transaction,
 } from 'firebase/firestore';
-import { organizationPersistenceAvailable } from '../access';
+import { firebaseConfigured, organizationPersistenceAvailable } from '../access';
 import {
   applyReviewStamps,
   assignmentProblems,
@@ -47,6 +49,7 @@ import {
   DEFAULT_GRANT_DAYS,
   MAX_GRANT_DAYS,
   ORGANIZATION_COLLECTIONS as C,
+  ORGANIZATION_CONTROL_DOC,
   ORGANIZATION_LODGE_DOC,
   grantIdFor,
   seatIdFor,
@@ -55,7 +58,9 @@ import {
   type AuditTargetType,
   type EvidenceTargetType,
   type GrantCapability,
+  type GroupClassification,
   type LodgeSettingsRecord,
+  type OperatingStatus,
   type OrganizationAssignmentRecord,
   type OrganizationAuditRecord,
   type OrganizationEvidenceRecord,
@@ -72,10 +77,11 @@ import { getFirestoreDb } from './client';
 import { assertOperationalMutationsAllowed } from './write-env';
 
 /**
- * Typed Firestore adapter for operational organization records (Phase B4). No page uses it yet;
- * B5 adds the administrative interface. Every write runs in a transaction that re-reads the record,
- * rejects a stale version, and writes the record and its `organizationAudits` entry together.
- * Functions take the Firestore instance so the emulator tests exercise the same code paths.
+ * Typed Firestore adapter for operational organization records (Phases B4–B5a). Every write runs in
+ * a transaction that re-reads the record, rejects a stale version, and writes the record and its
+ * `organizationAudits` entry together. Functions take the Firestore instance so the emulator tests
+ * exercise the same code paths. List helpers are bounded and grant-safe; they never download whole
+ * collections for client-side filtering of unauthorized rows.
  */
 
 export const ORGANIZATION_QUERY_LIMIT = 50;
@@ -111,15 +117,31 @@ export interface VerificationInput {
   verifiedDate: string;
 }
 
-/** The client Firestore instance, only when organization operations are switched on for this build. */
+/** Client Firestore when Firebase is configured. Used for administrator reads and grant discovery. */
+export function organizationClientDb(): Firestore {
+  if (!firebaseConfigured()) {
+    throw new Error('Firestore is not configured in this build.');
+  }
+  const instance = getFirestoreDb();
+  if (!instance) throw new Error('Firestore is not configured in this build.');
+  return instance;
+}
+
+/**
+ * Client Firestore for organization mutations. Requires `PUBLIC_ORGANIZATION_OPERATIONS=true` and
+ * refuses Hosting preview domains. Rules still require `organizationSettings/control.enabled`.
+ */
 export function organizationDb(): Firestore {
   if (!organizationPersistenceAvailable()) {
     throw new Error('Organization records are not enabled in this build.');
   }
   assertOperationalMutationsAllowed('Organization');
-  const instance = getFirestoreDb();
-  if (!instance) throw new Error('Firestore is not configured in this build.');
-  return instance;
+  return organizationClientDb();
+}
+
+export function isStaleOrganizationRecordError(error: unknown): boolean {
+  return error instanceof StaleOrganizationRecordError ||
+    Boolean(error && typeof error === 'object' && (error as { code?: string }).code === 'organization-stale');
 }
 
 /** A new record id. Callers may reserve one to record evidence before the record exists. */
@@ -194,15 +216,32 @@ interface MutationSpec<T> {
   reasonCode: AuditReasonCode;
 }
 
+/**
+ * Caller-reserved identity for one write attempt. The audit id lands in the target's `lastAuditId`
+ * in the same transaction, and rules refuse to create an audit id twice, so a later read that finds
+ * this id on the target proves that this attempt committed.
+ */
+export interface WriteAttemptOptions {
+  auditId?: string;
+}
+
+const AUDIT_ID_PATTERN = /^oa_[A-Za-z0-9]{8,40}$/;
+
+function attemptAuditId(options: WriteAttemptOptions): string {
+  if (options.auditId === undefined) return newOrganizationId('oa');
+  if (!AUDIT_ID_PATTERN.test(options.auditId)) throw new OrganizationValidationError(['The write attempt id is malformed.']);
+  return options.auditId;
+}
+
 function writeCreate<T>(
   tx: Transaction,
   db: Firestore,
   actor: OrganizationActor,
   spec: MutationSpec<T>,
   record: Stored<T>,
-  options: { withUpdatedAt?: boolean } = {},
+  options: { withUpdatedAt?: boolean; auditId?: string } = {},
 ): string {
-  const auditId = newOrganizationId('oa');
+  const auditId = options.auditId ?? newOrganizationId('oa');
   const data = record as Record<string, unknown>;
   tx.set(
     ref(db, C.audits, auditId),
@@ -237,8 +276,8 @@ function writeUpdate<T>(
   spec: MutationSpec<T>,
   before: T & { version: number },
   after: Stored<T>,
+  auditId: string = newOrganizationId('oa'),
 ): string {
-  const auditId = newOrganizationId('oa');
   const beforeStored = before as unknown as Stored<T>;
   tx.set(
     ref(db, C.audits, auditId),
@@ -307,7 +346,10 @@ export async function setTrusteeConfiguration(
   input: Pick<LodgeSettingsRecord, 'trusteeModel' | 'verificationStatus' | 'verifiedDate' | 'reviewBy' | 'evidenceId'>,
   expectedVersion: number | null,
   reasonCode: AuditReasonCode = 'trustee-configuration',
+  intent: ReviewIntent = {},
+  attempt: WriteAttemptOptions = {},
 ): Promise<void> {
+  const auditId = attemptAuditId(attempt);
   const spec: MutationSpec<LodgeSettingsRecord> = {
     targetType: 'settings',
     collectionName: C.settings,
@@ -316,7 +358,13 @@ export async function setTrusteeConfiguration(
     statusOf: (record) => record.trusteeModel,
     reasonCode,
   };
-  const intent: ReviewIntent = { verify: input.verificationStatus === 'verified' };
+  // First create may stamp verification when saved as verified. Updates need explicit intent.verify
+  // so an ordinary material edit does not silently re-stamp the new revision.
+  const reviewIntent: ReviewIntent = {
+    verify:
+      intent.verify === true ||
+      (expectedVersion === null && input.verificationStatus === 'verified'),
+  };
   await runTransaction(db, async (tx) => {
     const current = await readInTx<LodgeSettingsRecord>(tx, db, C.settings, ORGANIZATION_LODGE_DOC);
     if (expectedVersion === null) {
@@ -325,10 +373,10 @@ export async function setTrusteeConfiguration(
         null,
         { ...input, verifiedVersion: null, activeDependentAssignments: 0, lastDependentAssignmentId: null, lastDependentAction: null },
         { verification: lodgeVerificationFields },
-        intent,
+        reviewIntent,
       );
       fail(trusteeConfigurationProblems(record));
-      writeCreate(tx, db, actor, spec, record);
+      writeCreate(tx, db, actor, spec, record, { auditId });
       return;
     }
     requireVersion(current, expectedVersion);
@@ -337,9 +385,9 @@ export async function setTrusteeConfiguration(
         'End or void the current Trustee-dependent assignments before changing the Trustee structure.',
       ]);
     }
-    const next = applyReviewStamps(current!, merged(current!, input), { verification: lodgeVerificationFields }, intent);
+    const next = applyReviewStamps(current!, merged(current!, input), { verification: lodgeVerificationFields }, reviewIntent);
     fail(trusteeConfigurationProblems(next));
-    writeUpdate(tx, db, actor, spec, current!, next);
+    writeUpdate(tx, db, actor, spec, current!, next, auditId);
   });
 }
 
@@ -364,14 +412,16 @@ export async function createGroup(
   actor: OrganizationActor,
   input: GroupInput,
   reasonCode: AuditReasonCode = 'initial-record',
+  attempt: WriteAttemptOptions = {},
 ): Promise<void> {
+  const auditId = attemptAuditId(attempt);
   const record = applyReviewStamps(null, { ...input, verifiedVersion: null, approvedVersion: null }, groupFields);
   fail(groupProblems(record as OrganizationGroupRecord, record.groupId));
   await runTransaction(db, async (tx) => {
     if (await readInTx(tx, db, C.groups, record.groupId)) {
       throw new OrganizationValidationError(['That group already exists.']);
     }
-    writeCreate(tx, db, actor, groupSpec(record.groupId, reasonCode), record);
+    writeCreate(tx, db, actor, groupSpec(record.groupId, reasonCode), record, { auditId });
   });
 }
 
@@ -387,13 +437,15 @@ export async function updateGroup(
   patch: Partial<GroupInput>,
   reasonCode: AuditReasonCode,
   intent: ReviewIntent = {},
+  attempt: WriteAttemptOptions = {},
 ): Promise<void> {
+  const auditId = attemptAuditId(attempt);
   await runTransaction(db, async (tx) => {
     const current = await readInTx<OrganizationGroupRecord>(tx, db, C.groups, groupId);
     requireVersion(current, expectedVersion);
     const next = applyReviewStamps(current!, merged(current!, patch), groupFields, intent);
     fail(groupUpdateProblems(current!, next as OrganizationGroupRecord));
-    writeUpdate(tx, db, actor, groupSpec(groupId, reasonCode), current!, next);
+    writeUpdate(tx, db, actor, groupSpec(groupId, reasonCode), current!, next, auditId);
   });
 }
 
@@ -466,28 +518,83 @@ export async function updatePosition(
 
 export type EvidenceInput = Stored<OrganizationEvidenceRecord>;
 
-/** Append a locator for one record. Corrections record a new locator that supersedes the old one. */
-export async function recordEvidence(db: Firestore, actor: OrganizationActor, record: EvidenceInput): Promise<string> {
+/** Full immutable evidence payload comparison used for reserved-id retry safety. */
+export function evidencePayloadMatches(
+  existing: Pick<
+    OrganizationEvidenceRecord,
+    | 'targetType'
+    | 'targetId'
+    | 'groupId'
+    | 'kind'
+    | 'locator'
+    | 'observedDate'
+    | 'reviewBy'
+    | 'supersedesEvidenceId'
+  >,
+  record: EvidenceInput,
+): boolean {
+  return (
+    existing.targetType === record.targetType &&
+    existing.targetId === record.targetId &&
+    existing.groupId === record.groupId &&
+    existing.kind === record.kind &&
+    existing.locator === record.locator &&
+    existing.observedDate === record.observedDate &&
+    (existing.reviewBy ?? null) === (record.reviewBy ?? null) &&
+    (existing.supersedesEvidenceId ?? null) === (record.supersedesEvidenceId ?? null)
+  );
+}
+
+/**
+ * Append a locator for one record. Corrections record a new locator that supersedes the old one.
+ * Pass a reserved `evidenceId` when the UI must create evidence before updating the target so a
+ * partial-save retry does not invent a second locator for the same attempt.
+ *
+ * Do not `get` a missing evidence document inside the create transaction: delegated get rules read
+ * `resource.data`, which is null for a new id and fails closed. Idempotent retries catch a failed
+ * create and confirm the reserved id already matches this locator, including reviewBy and
+ * supersedesEvidenceId.
+ */
+export async function recordEvidence(
+  db: Firestore,
+  actor: OrganizationActor,
+  record: EvidenceInput,
+  evidenceId: string = newOrganizationId('ev'),
+): Promise<string> {
   fail(evidenceProblems(record as OrganizationEvidenceRecord));
-  const id = newOrganizationId('ev');
-  await runTransaction(db, async (tx) => {
-    writeCreate(
-      tx,
-      db,
-      actor,
-      {
-        targetType: 'evidence',
-        collectionName: C.evidence,
-        id,
-        groupIdOf: () => record.groupId,
-        statusOf: () => null,
-        reasonCode: 'initial-record',
-      },
-      record,
-      { withUpdatedAt: false },
+  try {
+    await runTransaction(db, async (tx) => {
+      writeCreate(
+        tx,
+        db,
+        actor,
+        {
+          targetType: 'evidence',
+          collectionName: C.evidence,
+          id: evidenceId,
+          groupIdOf: () => record.groupId,
+          statusOf: () => null,
+          reasonCode: 'initial-record',
+        },
+        record,
+        { withUpdatedAt: false },
+      );
+    });
+    return evidenceId;
+  } catch (error) {
+    const existing = await getOrganizationRecord<OrganizationEvidenceRecord>(db, C.evidence, evidenceId).catch(
+      () => null,
     );
-  });
-  return id;
+    if (existing && evidencePayloadMatches(existing, record)) {
+      return evidenceId;
+    }
+    if (existing) {
+      throw new OrganizationValidationError([
+        'That evidence id already exists with different immutable metadata. Reserve a new id or record a superseding locator.',
+      ]);
+    }
+    throw error;
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1026,9 +1133,12 @@ async function page<T>(
   constraints: QueryConstraint[],
   pageSize: number,
   cursor: QueryDocumentSnapshot<DocumentData> | null,
+  fromServer = false,
 ): Promise<OrganizationPage<T>> {
   const all = [...constraints, limit(pageSize), ...(cursor ? [startAfter(cursor)] : [])];
-  const snap = await getDocs(query(collection(db, collectionName), ...all));
+  const snap = fromServer
+    ? await getDocsFromServer(query(collection(db, collectionName), ...all))
+    : await getDocs(query(collection(db, collectionName), ...all));
   return {
     items: snap.docs.map((row) => ({ id: row.id, ...(row.data() as T) })),
     nextCursor: snap.docs.length === pageSize ? (snap.docs[snap.docs.length - 1] ?? null) : null,
@@ -1038,6 +1148,106 @@ async function page<T>(
 export async function getOrganizationRecord<T>(db: Firestore, collectionName: string, id: string): Promise<WithId<T> | null> {
   const snap = await getDoc(ref(db, collectionName, id));
   return snap.exists() ? { id: snap.id, ...(snap.data() as T) } : null;
+}
+
+/** Server-only document read. Cached snapshots are not accepted as proof of current access. */
+export async function getOrganizationRecordFromServer<T>(
+  db: Firestore,
+  collectionName: string,
+  id: string,
+): Promise<WithId<T> | null> {
+  const snap = await getDocFromServer(ref(db, collectionName, id));
+  return snap.exists() ? { id: snap.id, ...(snap.data() as T) } : null;
+}
+
+export interface OrganizationControlRecord {
+  enabled: boolean;
+}
+
+/** Absent or unread control means operations are off. Administrators may still read records. */
+export async function getOrganizationControl(db: Firestore): Promise<OrganizationControlRecord | null> {
+  return getOrganizationRecord<OrganizationControlRecord>(db, C.settings, ORGANIZATION_CONTROL_DOC);
+}
+
+export async function getOrganizationControlFromServer(db: Firestore): Promise<OrganizationControlRecord | null> {
+  return getOrganizationRecordFromServer<OrganizationControlRecord>(db, C.settings, ORGANIZATION_CONTROL_DOC);
+}
+
+export async function getLodgeSettings(db: Firestore): Promise<WithId<LodgeSettingsRecord> | null> {
+  return getOrganizationRecord<LodgeSettingsRecord>(db, C.settings, ORGANIZATION_LODGE_DOC);
+}
+
+export async function getLodgeSettingsFromServer(db: Firestore): Promise<WithId<LodgeSettingsRecord> | null> {
+  return getOrganizationRecordFromServer<LodgeSettingsRecord>(db, C.settings, ORGANIZATION_LODGE_DOC);
+}
+
+export async function getOrganizationGroup(db: Firestore, groupId: string): Promise<WithId<OrganizationGroupRecord> | null> {
+  return getOrganizationRecord<OrganizationGroupRecord>(db, C.groups, groupId);
+}
+
+export async function getOrganizationEvidence(
+  db: Firestore,
+  evidenceId: string,
+): Promise<WithId<OrganizationEvidenceRecord> | null> {
+  return getOrganizationRecord<OrganizationEvidenceRecord>(db, C.evidence, evidenceId);
+}
+
+export async function getOrganizationEvidenceFromServer(
+  db: Firestore,
+  evidenceId: string,
+): Promise<WithId<OrganizationEvidenceRecord> | null> {
+  return getOrganizationRecordFromServer<OrganizationEvidenceRecord>(db, C.evidence, evidenceId);
+}
+
+/** Server-only audit read. Administrators only; rules refuse delegated audit reads. */
+export async function getOrganizationAuditFromServer(
+  db: Firestore,
+  auditId: string,
+): Promise<WithId<OrganizationAuditRecord> | null> {
+  return getOrganizationRecordFromServer<OrganizationAuditRecord>(db, C.audits, auditId);
+}
+
+export async function getOrganizationGroupFromServer(
+  db: Firestore,
+  groupId: string,
+): Promise<WithId<OrganizationGroupRecord> | null> {
+  return getOrganizationRecordFromServer<OrganizationGroupRecord>(db, C.groups, groupId);
+}
+
+export interface ListOrganizationGroupsFilter {
+  classification?: GroupClassification;
+  operatingStatus?: OperatingStatus;
+}
+
+/**
+ * Bounded administrator group list, newest updates first. Delegates must not call this for broad
+ * discovery; they load only the group ids on their own active grants via `getOrganizationGroup`.
+ */
+export function listOrganizationGroups(
+  db: Firestore,
+  filter: ListOrganizationGroupsFilter = {},
+  cursor: QueryDocumentSnapshot<DocumentData> | null = null,
+  pageSize = ORGANIZATION_QUERY_LIMIT,
+): Promise<OrganizationPage<OrganizationGroupRecord>> {
+  const constraints: QueryConstraint[] = [];
+  if (filter.classification) constraints.push(where('classification', '==', filter.classification));
+  if (filter.operatingStatus) constraints.push(where('operatingStatus', '==', filter.operatingStatus));
+  constraints.push(orderBy('updatedAt', 'desc'));
+  return page(db, C.groups, constraints, pageSize, cursor);
+}
+
+/**
+ * Load specific group documents by id. Used for grant-scoped views and for merging standing
+ * committee overlays. Unauthorized ids fail at the rules layer; callers should only request
+ * permitted groups.
+ */
+export async function getOrganizationGroupsByIds(
+  db: Firestore,
+  groupIds: readonly string[],
+): Promise<WithId<OrganizationGroupRecord>[]> {
+  const unique = [...new Set(groupIds.filter(Boolean))];
+  const rows = await Promise.all(unique.map((groupId) => getOrganizationGroup(db, groupId)));
+  return rows.filter((row): row is WithId<OrganizationGroupRecord> => row !== null);
 }
 
 /**
@@ -1138,4 +1348,18 @@ export function listTargetAudits(
 
 export function listOwnGrants(db: Firestore, uid: string): Promise<OrganizationPage<OrganizationGrantRecord>> {
   return page(db, C.grants, [where('uid', '==', uid), where('status', '==', 'active')], ORGANIZATION_QUERY_LIMIT, null);
+}
+
+export function listOwnGrantsFromServer(
+  db: Firestore,
+  uid: string,
+): Promise<OrganizationPage<OrganizationGrantRecord>> {
+  return page(
+    db,
+    C.grants,
+    [where('uid', '==', uid), where('status', '==', 'active')],
+    ORGANIZATION_QUERY_LIMIT,
+    null,
+    true,
+  );
 }

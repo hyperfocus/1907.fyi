@@ -100,6 +100,13 @@ describe('access helpers', () => {
     expect(canAccessAdminPath('/admin/volunteers/', 'event-publisher')).toBe(false);
     expect(matchAdminRoute('/admin/volunteers/')?.roles).toEqual(['administrator', 'volunteer-organizer']);
     expect(matchAdminRoute('/admin/users/')?.roles).toEqual(['administrator']);
+    expect(matchAdminRoute('/admin/organization/')?.roles).toEqual(['administrator']);
+    expect(matchAdminRoute('/admin/organization/groups/')?.href).toBe('/admin/organization/');
+    expect(canAccessAdminPath('/admin/organization/', 'administrator')).toBe(true);
+    expect(canAccessAdminPath('/admin/organization/', 'member')).toBe(false);
+    expect(canAccessAdminPath('/admin/organization/', 'event-publisher')).toBe(false);
+    expect(adminNavFor('administrator').map((item) => item.href)).toContain('/admin/organization/');
+    expect(adminNavFor('event-publisher').map((item) => item.href)).not.toContain('/admin/organization/');
     expect(permissionsFor('administrator').manageUserRoles).toBe(true);
   });
 });

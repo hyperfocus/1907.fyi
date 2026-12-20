@@ -13,6 +13,8 @@ export const browserEmulatorFirebaseEnv = Object.freeze({
   PUBLIC_FIREBASE_MESSAGING_SENDER_ID: '1234567890',
   PUBLIC_FIREBASE_APP_ID: '1:1234567890:web:browser-emulator',
   PUBLIC_FIREBASE_USE_EMULATORS: 'true',
+  // B5a browser coverage exercises organization screens against emulators only.
+  PUBLIC_ORGANIZATION_OPERATIONS: 'true',
 });
 
 export function assertBrowserEmulatorIsolation(env = process.env) {

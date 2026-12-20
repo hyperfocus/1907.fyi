@@ -10,7 +10,8 @@ function run(args: string[], env: NodeJS.ProcessEnv = {}) {
   });
 }
 
-describe('bootstrap-admin safeguards', () => {
+// Spawns the bootstrap script per case; under full-suite parallel load a spawn can exceed the 5s default.
+describe('bootstrap-admin safeguards', { timeout: 30_000 }, () => {
   it('requires --project and --confirm', () => {
     const result = run(['--email', 'a@example.com']);
     expect(result.status).not.toBe(0);

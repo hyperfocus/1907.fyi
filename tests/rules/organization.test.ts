@@ -1628,7 +1628,7 @@ describe('organization operations security rules', () => {
       await releaseAssignment(as(ADMIN), A, trustee, 3, { status: 'ended', effectiveTo: '2027-04-30', endReason: 'term-completed' });
       await assertSucceeds(setTrusteeConfiguration(as(ADMIN), A, {
         trusteeModel: 'one-trustee', verificationStatus: 'verified', verifiedDate: '2027-05-01', reviewBy: null, evidenceId: ev,
-      }, 1));
+      }, 1, 'trustee-configuration', { verify: true }));
       const oneSeat = await verifiedProposal('office--trustee', PERSON_B, { selectionMethod: 'elected' });
       await assertSucceeds(activateAssignment(as(ADMIN), A, oneSeat, 2));
     });
@@ -1690,6 +1690,186 @@ describe('organization operations security rules', () => {
       await assertFails(updateDoc(doc(as(ADMIN), 'organizationSettings/lodge'), {
         activeDependentAssignments: 1, lastDependentAssignmentId: trustee, lastDependentAction: 'activate', updatedAt: serverTimestamp(),
       }));
+    });
+  });
+
+  describe('B5a remediation: evidence idempotency and deliberate review', () => {
+    beforeEach(enable);
+
+    it('treats identical reserved-id retries as success and rejects metadata mismatch', async () => {
+      const payload = {
+        groupId: 'activities',
+        targetType: 'group' as const,
+        targetId: 'activities',
+        kind: 'lodge-minutes-reference' as const,
+        locator: 'B5a reserved evidence locator',
+        observedDate: '2026-12-18',
+        reviewBy: '2027-01-15',
+        supersedesEvidenceId: null as string | null,
+      };
+      const id = 'ev_b5a_reserved_retry';
+      await expect(recordEvidence(as(ADMIN), A, payload, id)).resolves.toBe(id);
+      await expect(recordEvidence(as(ADMIN), A, payload, id)).resolves.toBe(id);
+      await expect(
+        recordEvidence(as(ADMIN), A, { ...payload, reviewBy: '2027-06-01' }, id),
+      ).rejects.toThrow(OrganizationValidationError);
+      await expect(
+        recordEvidence(as(ADMIN), A, { ...payload, supersedesEvidenceId: 'ev_other' }, id),
+      ).rejects.toThrow(OrganizationValidationError);
+    });
+
+    it('saves a verified standing overlay after validating a reserved evidence id', async () => {
+      const evidenceId = 'ev_b5a_standing_create';
+      const payload = {
+        groupId: 'activities',
+        targetType: 'group' as const,
+        targetId: 'activities',
+        kind: 'lodge-minutes-reference' as const,
+        locator: 'Standing overlay minutes reference',
+        observedDate: '2026-12-18',
+        reviewBy: null as string | null,
+        supersedesEvidenceId: null as string | null,
+      };
+      await recordEvidence(as(ADMIN), A, payload, evidenceId);
+      await createGroup(
+        as(ADMIN),
+        A,
+        standingGroup('activities', {
+          localSummary: 'Local overlay summary',
+          verificationStatus: 'verified',
+          verifiedDate: '2026-12-18',
+          evidenceId,
+        }),
+      );
+      const group = await read<OrganizationGroupRecord>(`${C.groups}/activities`);
+      expect(group.verificationStatus).toBe('verified');
+      expect(group.evidenceId).toBe(evidenceId);
+      expect(group.verifiedVersion).toBe(1);
+    });
+
+    it('ordinary material edit lowers verification; explicit re-verify stamps the new revision', async () => {
+      const ev = await evidenceFor('group', 'activities', 'activities');
+      await createGroup(
+        as(ADMIN),
+        A,
+        standingGroup('activities', {
+          localSummary: 'Verified overlay',
+          verificationStatus: 'verified',
+          verifiedDate: '2026-12-18',
+          evidenceId: ev,
+        }),
+      );
+      await updateGroup(
+        as(ADMIN),
+        A,
+        'activities',
+        1,
+        {
+          localSummary: 'Ordinary material change',
+          verificationStatus: 'verified',
+          verifiedDate: '2026-12-18',
+          evidenceId: ev,
+        },
+        'correction',
+        {},
+      );
+      let group = await read<OrganizationGroupRecord>(`${C.groups}/activities`);
+      expect(group.verificationStatus).toBe('needs-review');
+      expect(group.verifiedVersion).toBeNull();
+
+      const ev2 = await evidenceFor('group', 'activities', 'activities', { supersedes: ev });
+      await updateGroup(
+        as(ADMIN),
+        A,
+        'activities',
+        2,
+        {
+          localSummary: 'Explicit re-verify',
+          verificationStatus: 'verified',
+          verifiedDate: '2026-12-19',
+          evidenceId: ev2,
+        },
+        'verification',
+        { verify: true },
+      );
+      group = await read<OrganizationGroupRecord>(`${C.groups}/activities`);
+      expect(group.verificationStatus).toBe('verified');
+      expect(group.verifiedVersion).toBe(3);
+    });
+
+    it('Trustee settings need explicit re-verify on material edits and refuse dependent seats', async () => {
+      await createGroup(as(ADMIN), A, standingGroup('loss-prevention'));
+      await createPosition(as(ADMIN), A, officePosition('trustee-1'));
+      await createPosition(as(ADMIN), A, officePosition('trustee-2'));
+      await createPosition(as(ADMIN), A, officePosition('trustee-3'));
+      await verifiedTrustees('three-trustees');
+      let lodge = await read<LodgeSettingsRecord>('organizationSettings/lodge');
+      expect(lodge.verificationStatus).toBe('verified');
+      const originalEvidence = lodge.evidenceId!;
+
+      await expect(
+        setTrusteeConfiguration(
+          as(ADMIN),
+          A,
+          {
+            trusteeModel: 'one-trustee',
+            verificationStatus: 'verified',
+            verifiedDate: lodge.verifiedDate,
+            reviewBy: lodge.reviewBy,
+            evidenceId: originalEvidence,
+          },
+          lodge.version,
+          'trustee-configuration',
+          {},
+        ),
+      ).rejects.toThrow(/verified|Trustee structure/i);
+
+      const fresh = await evidenceFor('settings', 'lodge', null);
+      await setTrusteeConfiguration(
+        as(ADMIN),
+        A,
+        {
+          trusteeModel: 'one-trustee',
+          verificationStatus: 'verified',
+          verifiedDate: '2026-12-19',
+          reviewBy: '2027-12-19',
+          evidenceId: fresh,
+        },
+        lodge.version,
+        'trustee-configuration',
+        { verify: true },
+      );
+      lodge = await read<LodgeSettingsRecord>('organizationSettings/lodge');
+      expect(lodge).toMatchObject({ verificationStatus: 'verified', trusteeModel: 'one-trustee' });
+
+      await createPosition(as(ADMIN), A, groupPosition('loss-prevention', 'member'));
+      await currentAssignment('loss-prevention--member', PERSON_A);
+      lodge = await read<LodgeSettingsRecord>('organizationSettings/lodge');
+      expect(lodge.activeDependentAssignments).toBeGreaterThan(0);
+      await expect(
+        setTrusteeConfiguration(
+          as(ADMIN),
+          A,
+          {
+            trusteeModel: 'three-trustees',
+            verificationStatus: 'verified',
+            verifiedDate: '2026-12-20',
+            reviewBy: null,
+            evidenceId: fresh,
+          },
+          lodge.version,
+          'trustee-configuration',
+          { verify: true },
+        ),
+      ).rejects.toThrow(OrganizationValidationError);
+    });
+
+    it('rejects stale group versions after a concurrent save', async () => {
+      await createGroup(as(ADMIN), A, localGroup('local-b5a-stale', { name: 'Stale' }));
+      await updateGroup(as(ADMIN), A, 'local-b5a-stale', 1, { localSummary: 'First writer' }, 'routine-review');
+      await expect(
+        updateGroup(as(ADMIN), A, 'local-b5a-stale', 1, { localSummary: 'Stale writer' }, 'routine-review'),
+      ).rejects.toThrow(StaleOrganizationRecordError);
     });
   });
 });

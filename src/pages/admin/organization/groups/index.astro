@@ -1,0 +1,81 @@
+---
+import AdminLayout from '../../../../layouts/AdminLayout.astro';
+import { getCommittees } from '../../../../lib/organization/model';
+import {
+  groupClassificationLabels,
+  operatingStatusLabels,
+  recognitionStateLabels,
+} from '../../../../lib/organization/operations/labels';
+import { groupClassifications, operatingStatuses } from '../../../../lib/organization/operations/types';
+
+const committees = await getCommittees();
+const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.name }));
+---
+
+<AdminLayout
+  title="Organization groups"
+  description="Standing committee overlays and local groups. Static educational definitions stay in git; local configuration is private Firestore data."
+>
+  <script type="application/json" id="organization-standing-labels" set:html={JSON.stringify(standingLabels)} />
+
+  <div class="max-w-5xl" data-admin-organization data-organization-surface="groups">
+    <nav aria-label="Organization sections" class="mb-6 flex flex-wrap gap-2">
+      <a class="btn btn-secondary text-sm" href="/admin/organization/">Overview</a>
+      <a class="btn btn-secondary text-sm" href="/admin/organization/groups/" aria-current="page">Groups</a>
+      <a class="btn btn-secondary text-sm" href="/admin/organization/settings/" data-org-admin-only>Trustee settings</a>
+    </nav>
+
+    <p id="organization-admin-status" class="font-bold" role="status" data-organization-status>
+      Loading groups…
+    </p>
+    <div id="organization-control-banner" class="callout mt-4 max-w-3xl" data-organization-control-banner hidden></div>
+
+    <div class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <label class="field">
+        <span class="field-label field-optional">Search loaded groups</span>
+        <input id="org-group-search" type="search" class="field-control" autocomplete="off" />
+      </label>
+      <label class="field">
+        <span class="field-label field-optional">Classification</span>
+        <select id="org-group-filter-classification" class="field-control">
+          <option value="">All</option>
+          {groupClassifications.map((value) => (
+            <option value={value}>{groupClassificationLabels[value]}</option>
+          ))}
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label field-optional">Operating status</span>
+        <select id="org-group-filter-status" class="field-control">
+          <option value="">All</option>
+          <option value="unconfigured">No local configuration</option>
+          {operatingStatuses.map((value) => (
+            <option value={value}>{operatingStatusLabels[value]}</option>
+          ))}
+        </select>
+      </label>
+      <div class="flex items-end gap-2">
+        <button type="button" id="org-group-refresh" class="btn btn-secondary text-sm">Refresh</button>
+        <button type="button" id="org-group-new" class="btn btn-secondary text-sm" data-org-admin-only>
+          New local group
+        </button>
+      </div>
+    </div>
+
+    <p id="org-group-list-note" class="mt-3 text-sm text-muted dark:text-mist"></p>
+    <div id="organization-group-list" class="mt-4 grid gap-2" role="list"></div>
+    <button type="button" id="org-group-load-more" class="btn btn-secondary mt-4 text-sm" hidden>
+      Load more local groups
+    </button>
+
+    <p class="mt-6 text-sm text-muted dark:text-mist">
+      Recognition labels include “{recognitionStateLabels['established-by-general-laws']}” for standing
+      committees. Public educational routes are unchanged by these private overlays.
+    </p>
+  </div>
+
+  <script>
+    import { initOrganizationGroupsPage } from '../../../../scripts/admin-organization-groups';
+    initOrganizationGroupsPage();
+  </script>
+</AdminLayout>

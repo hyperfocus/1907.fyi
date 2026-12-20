@@ -230,6 +230,13 @@ export const adminRoutes: readonly AdminRoute[] = [
     description: 'Review website accounts and assign non-administrator roles.',
     roles: ['administrator'],
   },
+  {
+    href: '/admin/organization/',
+    label: 'Organization',
+    description:
+      'Configure standing committee overlays, local groups, evidence, and Trustee settings. Private operational records only.',
+    roles: ['administrator'],
+  },
 ] as const;
 
 export function normalizeAdminPath(pathname: string): string {
@@ -246,11 +253,20 @@ export function matchAdminRoute(pathname: string): AdminRoute | null {
   return adminRoutes.find((route) => route.href !== '/admin/' && normalized.startsWith(route.href)) ?? null;
 }
 
-/** Direct navigation must use the same role lists as admin nav visibility. */
+/**
+ * Direct navigation must use the same role lists as admin nav visibility.
+ * Organization grant holders are a narrow path exception handled by `canAccessOrganizationAdminPath`
+ * in `src/lib/organization/operations/admin-access.ts` and the admin gate — not by promoting site roles.
+ */
 export function canAccessAdminPath(pathname: string, role: SiteRole | null | undefined): boolean {
   const route = matchAdminRoute(pathname);
   if (!route || !role) return false;
   return route.roles.includes(role);
+}
+
+/** Whether this build may show organization operation screens and call the organization adapter. */
+export function canUseOrganizationOperations(): boolean {
+  return organizationPersistenceAvailable();
 }
 
 export function adminNavFor(role: SiteRole): { href: string; label: string; description: string }[] {

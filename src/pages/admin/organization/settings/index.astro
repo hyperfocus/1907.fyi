@@ -1,0 +1,131 @@
+---
+import AdminLayout from '../../../../layouts/AdminLayout.astro';
+import {
+  evidenceKindLabels,
+  trusteeConfigurationLabels,
+  verificationStatusLabels,
+} from '../../../../lib/organization/operations/labels';
+import { evidenceKinds, trusteeConfigurations, verificationStatuses } from '../../../../lib/organization/operations/types';
+---
+
+<AdminLayout
+  title="Trustee settings"
+  description="Administrator-only lodge Trustee configuration. Leave the model unknown until verified evidence exists. Dependent seats stay blocked while unknown or unverified (General Laws §33.1 and §40.3)."
+>
+  <div class="max-w-3xl" data-admin-organization data-organization-surface="settings">
+    <nav aria-label="Organization sections" class="mb-6 flex flex-wrap gap-2">
+      <a class="btn btn-secondary text-sm" href="/admin/organization/">Overview</a>
+      <a class="btn btn-secondary text-sm" href="/admin/organization/groups/">Groups</a>
+      <a class="btn btn-secondary text-sm" href="/admin/organization/settings/" aria-current="page">Trustee settings</a>
+    </nav>
+
+    <p id="organization-admin-status" class="font-bold" role="status">Loading Trustee settings…</p>
+    <div id="organization-control-banner" class="callout mt-4" hidden></div>
+    <div id="organization-settings-denied" class="callout mt-4" hidden>
+      <p class="font-bold">Administrators only</p>
+      <p class="mt-1">Trustee configuration and settings evidence are not delegated.</p>
+    </div>
+
+    <form id="organization-settings-form" class="mt-6 grid gap-4 sm:grid-cols-2" novalidate hidden>
+      <div id="organization-settings-form-summary" class="form-summary sm:col-span-2" hidden></div>
+      <input type="hidden" id="org-settings-version" value="" />
+      <input type="hidden" id="org-settings-evidence-id" value="" />
+      <input type="hidden" id="org-settings-pending-evidence-id" value="" />
+
+      <p class="sm:col-span-2 text-sm text-muted dark:text-mist">
+        This site never guesses Lacey’s Trustee model. Both General Laws structures remain first-class.
+        Changing a known model requires zero current Trustee-dependent assignments.
+      </p>
+
+      <label class="field sm:col-span-2">
+        <span class="field-label field-required">Trustee model</span>
+        <select id="org-settings-model" class="field-control">
+          {trusteeConfigurations.map((value) => (
+            <option value={value}>{trusteeConfigurationLabels[value]}</option>
+          ))}
+        </select>
+      </label>
+
+      <label class="field">
+        <span class="field-label field-required">Verification</span>
+        <select id="org-settings-verification" class="field-control">
+          {verificationStatuses.map((value) => (
+            <option value={value}>{verificationStatusLabels[value]}</option>
+          ))}
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label field-optional">Verified date</span>
+        <input id="org-settings-verified-date" type="date" class="field-control" />
+      </label>
+      <label class="field">
+        <span class="field-label field-optional">Review by</span>
+        <input id="org-settings-review-by" type="date" class="field-control" />
+      </label>
+      <label class="inline-flex items-start gap-2 sm:col-span-2">
+        <input id="org-settings-reverify" type="checkbox" class="mt-1" />
+        <span>
+          <span class="font-bold">Re-verify this Trustee configuration revision</span>
+          <span class="block text-sm text-muted dark:text-mist">
+            Required to keep verification when the model or evidence changes. Leaving this unchecked lowers a previously verified record to needs-review.
+          </span>
+        </span>
+      </label>
+
+      <p class="sm:col-span-2 text-sm text-muted dark:text-mist" data-org-settings-dependents>
+        Dependent assignment count: unknown
+      </p>
+
+      <fieldset class="sm:col-span-2 rounded-xl border border-line p-4 dark:border-line-dark">
+        <legend class="px-1 font-bold">Settings evidence</legend>
+        <p class="text-sm text-muted dark:text-mist">
+          Required before a known Trustee model can be verified. Locator only — no scans or confidential records.
+        </p>
+        <div class="mt-3 grid gap-4 sm:grid-cols-2">
+          <label class="field">
+            <span class="field-label field-optional">Source kind</span>
+            <select id="org-settings-evidence-kind" class="field-control">
+              <option value="">Keep existing / none</option>
+              {evidenceKinds.map((value) => (
+                <option value={value}>{evidenceKindLabels[value]}</option>
+              ))}
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label field-optional">Observed date</span>
+            <input id="org-settings-evidence-observed" type="date" class="field-control" />
+          </label>
+          <label class="field sm:col-span-2">
+            <span class="field-label field-optional">Locator</span>
+            <input id="org-settings-evidence-locator" class="field-control" maxlength="200" autocomplete="off" />
+          </label>
+        </div>
+        <p class="mt-2 text-sm text-muted dark:text-mist" data-org-settings-current-evidence></p>
+        <div id="org-settings-evidence-recovery" class="mt-3 rounded-lg border border-line p-3 dark:border-line-dark" hidden>
+          <p class="text-sm" data-org-settings-evidence-recovery-text></p>
+          <div class="mt-2 flex flex-wrap gap-2">
+            <button type="button" id="org-settings-evidence-retry" class="btn btn-secondary text-sm">
+              Retry identical evidence attempt
+            </button>
+            <button type="button" id="org-settings-evidence-supersede" class="btn btn-secondary text-sm">
+              Start a new superseding locator
+            </button>
+            <button type="button" id="org-settings-evidence-clear-pending" class="btn btn-secondary text-sm">
+              Clear pending evidence attempt
+            </button>
+          </div>
+        </div>
+      </fieldset>
+
+      <div class="sm:col-span-2 flex flex-wrap gap-2">
+        <button type="submit" id="org-settings-save" class="btn btn-primary">Save Trustee settings</button>
+        <button type="button" id="org-settings-reload" class="btn btn-secondary">Reload</button>
+      </div>
+    </form>
+  </div>
+
+  <script>
+    import { initOrganizationSettingsPage } from '../../../../scripts/admin-organization-settings';
+    initOrganizationSettingsPage();
+  </script>
+</AdminLayout>
