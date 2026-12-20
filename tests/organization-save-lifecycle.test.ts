@@ -5,7 +5,6 @@ import {
   classifyTargetRevision,
   evidencePredecessorId,
   mergeAttemptAuditIds,
-  nextAttemptAuditId,
   presentSaveResult,
   safeEvidencePredecessor,
   saveAllowedIn,
@@ -14,6 +13,13 @@ import {
   type SaveState,
   type WriteAttempt,
 } from '../src/lib/organization/operations/save-lifecycle';
+import {
+  intentMatchesOperation,
+  operationKeyOf,
+  resolveSaveOperation,
+  settleBackgroundOutcome,
+  type SaveIntent,
+} from '../src/lib/organization/operations/operation-identity';
 import { FormLifecycle, reserveAuditId, reserveEvidenceId } from '../src/scripts/admin-organization-form-lifecycle';
 import type { OrganizationAccessSnapshot } from '../src/scripts/admin-organization-shared';
 
@@ -99,17 +105,164 @@ describe('B5a commit classification', () => {
   });
 });
 
-describe('B5a attempt identity', () => {
-  it('reuses the audit id only for an identical draft from the same base', () => {
+function intent(overrides: Partial<SaveIntent> = {}): SaveIntent {
+  return {
+    accountUid: 'u1',
+    target: GROUP,
+    baseVersion: 3,
+    baseAuditId: 'oa_base0000',
+    payload: { localSummary: 'Same visible text', evidenceId: 'ev_a', reviewBy: '2026-12-18' },
+    reasonCode: 'correction',
+    review: {},
+    evidence: {
+      id: 'ev_a',
+      record: {
+        groupId: 'g1',
+        targetType: 'group',
+        targetId: 'g1',
+        kind: 'minutes',
+        locator: 'Same locator text',
+        observedDate: '2026-12-01',
+        reviewBy: '2026-12-18',
+        supersedesEvidenceId: null,
+      },
+    },
+    ...overrides,
+  };
+}
+
+/** Intent B: same visible values as A, but a new reserved evidence id superseding A. */
+function supersedingIntent(base = intent()): SaveIntent {
+  return {
+    ...base,
+    payload: { ...base.payload, evidenceId: 'ev_b' },
+    evidence: { id: 'ev_b', record: { ...base.evidence!.record, supersedesEvidenceId: 'ev_a' } },
+  };
+}
+
+describe('B5a operation identity', () => {
+  const reserver = () => {
     let n = 0;
-    const reserve = () => `oa_new${++n}xxxxx`;
-    const previous = { auditId: 'oa_prev0001', fingerprint: 'draft-a', baseVersion: 3 };
-    expect(nextAttemptAuditId(previous, 'draft-a', 3, reserve)).toBe('oa_prev0001');
-    expect(nextAttemptAuditId(previous, 'draft-b', 3, reserve)).toBe('oa_new1xxxxx');
-    expect(nextAttemptAuditId(previous, 'draft-a', 4, reserve)).toBe('oa_new2xxxxx');
-    expect(nextAttemptAuditId(null, 'draft-a', 3, reserve)).toBe('oa_new3xxxxx');
+    return () => `oa_new${++n}xxxxx`;
+  };
+
+  it('an identical retry reuses its operation and audit id', () => {
+    const reserve = reserver();
+    const a = resolveSaveOperation(null, intent(), reserve);
+    expect(resolveSaveOperation(a, intent(), reserve)).toBe(a);
+    expect(Object.isFrozen(a)).toBe(true);
   });
 
+  it('the same visible text with a new evidence id and predecessor is a distinct operation (review finding)', () => {
+    const reserve = reserver();
+    const a = resolveSaveOperation(null, intent(), reserve);
+    const b = resolveSaveOperation(a, supersedingIntent(), reserve);
+    expect(b.auditId).not.toBe(a.auditId);
+    expect(b.evidenceId).toBe('ev_b');
+    expect(intentMatchesOperation(a, supersedingIntent())).toBe(false);
+  });
+
+  it('every part of the persistence intent separates operations', () => {
+    const base = intent();
+    const evidence = base.evidence!;
+    const variants: SaveIntent[] = [
+      intent({ evidence: { ...evidence, id: 'ev_other' } }),
+      intent({ evidence: { ...evidence, record: { ...evidence.record, supersedesEvidenceId: 'ev_prev' } } }),
+      intent({ evidence: { ...evidence, record: { ...evidence.record, locator: 'Changed locator' } } }),
+      intent({ evidence: null }),
+      intent({ payload: { ...base.payload, localSummary: 'Changed' } }),
+      intent({ review: { verify: true } }),
+      intent({ review: { approve: true } }),
+      intent({ reasonCode: 'routine-review' }),
+      intent({ baseVersion: 4 }),
+      intent({ baseAuditId: 'oa_other000' }),
+      intent({ accountUid: 'u2' }),
+      intent({ target: { targetType: 'group', targetId: 'g2', groupId: 'g2' } }),
+    ];
+    const keys = new Set([operationKeyOf(base), ...variants.map(operationKeyOf)]);
+    expect(keys.size).toBe(variants.length + 1);
+  });
+
+  it('keys are independent of property order and omit undefined members', () => {
+    const a = intent({ payload: { b: 1, a: 2 } });
+    const b = intent({ payload: { a: 2, b: 1, c: undefined } });
+    expect(operationKeyOf(a)).toBe(operationKeyOf(b));
+  });
+
+  it('an earlier commit never confirms the newer operation', () => {
+    const reserve = reserver();
+    const a = resolveSaveOperation(null, intent(), reserve);
+    const b = resolveSaveOperation(a, supersedingIntent(), reserve);
+    const earlier = settleBackgroundOutcome(
+      { kind: 'committed', auditId: a.auditId },
+      { operation: b, draftMatches: () => true },
+    );
+    expect(earlier).toEqual({ kind: 'report', result: { kind: 'committed-earlier', auditId: a.auditId }, evidenceId: null });
+    const changed = settleBackgroundOutcome(
+      { kind: 'committed-then-changed', auditId: a.auditId },
+      { operation: b, draftMatches: () => true },
+    );
+    expect(changed).toMatchObject({ result: { kind: 'committed-earlier' }, evidenceId: null });
+  });
+
+  it('a commit confirms the draft only when the draft still describes exactly that operation', () => {
+    const reserve = reserver();
+    const a = resolveSaveOperation(null, intent(), reserve);
+    expect(
+      settleBackgroundOutcome({ kind: 'committed', auditId: a.auditId }, { operation: a, draftMatches: () => true }),
+    ).toEqual({ kind: 'current-committed', auditId: a.auditId, evidenceId: 'ev_a' });
+    expect(
+      settleBackgroundOutcome({ kind: 'committed', auditId: a.auditId }, { operation: a, draftMatches: () => false }),
+    ).toMatchObject({ kind: 'report', result: { kind: 'committed-earlier' }, evidenceId: null });
+    expect(
+      settleBackgroundOutcome({ kind: 'committed', auditId: a.auditId }, { operation: null, draftMatches: () => true }),
+    ).toMatchObject({ kind: 'report', evidenceId: null });
+  });
+
+  it('conflicts and unknown outcomes clear no evidence reference', () => {
+    const op = resolveSaveOperation(null, intent(), reserver());
+    const context = { operation: op, draftMatches: () => true };
+    expect(settleBackgroundOutcome({ kind: 'conflict' }, context)).toEqual({
+      kind: 'report',
+      result: { kind: 'conflict' },
+      evidenceId: null,
+    });
+    expect(settleBackgroundOutcome({ kind: 'unknown', superseded: true }, context)).toMatchObject({ evidenceId: null });
+    expect(settleBackgroundOutcome({ kind: 'not-committed' }, context)).toEqual({ kind: 'not-committed' });
+  });
+
+  it('the form lifecycle reuses, separates and forgets operations under save ownership', () => {
+    const { env, lifecycle } = harness();
+    const save = lifecycle.begin('save', access())!;
+    const a = lifecycle.resolveSaveOperation(save, intent())!;
+    expect(lifecycle.resolveSaveOperation(save, intent())).toBe(a);
+    expect(lifecycle.isCurrentOperation(a.auditId, intent())).toBe(true);
+    expect(lifecycle.isCurrentOperation(a.auditId, supersedingIntent())).toBe(false);
+    expect(lifecycle.isCurrentOperation(a.auditId, null)).toBe(false);
+    const b = lifecycle.resolveSaveOperation(save, supersedingIntent())!;
+    expect(b.auditId).not.toBe(a.auditId);
+    expect(lifecycle.isCurrentOperation(a.auditId, intent())).toBe(false);
+    // An intent for another account, or a non-save ticket, never resolves.
+    expect(lifecycle.resolveSaveOperation(save, intent({ accountUid: 'u2' }))).toBeNull();
+    lifecycle.end(save);
+    const load = lifecycle.begin('load', access())!;
+    expect(lifecycle.resolveSaveOperation(load, intent())).toBeNull();
+    lifecycle.end(load);
+    // A routine same-access refresh keeps the operation; access loss forgets it.
+    expect(lifecycle.currentSaveOperation).toBe(b);
+    env.accessOk = true;
+    lifecycle.invalidate();
+    expect(lifecycle.currentSaveOperation).toBeNull();
+  });
+
+  it('identity keys stay in memory: the persisted journal and references carry opaque ids only', () => {
+    const op = resolveSaveOperation(null, intent(), reserver());
+    expect(op.key).toContain('Same locator text');
+    expect(Object.keys(op).sort()).toEqual(['auditId', 'baseVersion', 'evidenceId', 'key', 'target']);
+  });
+});
+
+describe('B5a attempt journal', () => {
   it('accumulates ids from one base without duplicates and drops ids from another base', () => {
     expect(mergeAttemptAuditIds({ baseVersion: 3, auditIds: ['oa_a', 'oa_b'] }, 3, 'oa_c')).toEqual(['oa_a', 'oa_b', 'oa_c']);
     expect(mergeAttemptAuditIds({ baseVersion: 3, auditIds: ['oa_a', 'oa_b'] }, 3, 'oa_a')).toEqual(['oa_b', 'oa_a']);

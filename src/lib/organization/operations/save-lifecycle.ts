@@ -95,18 +95,11 @@ export function auditProvesAttempt(audit: AuditEvidence, attempt: WriteAttempt, 
   );
 }
 
-/** Reuse the attempt's audit id only for an identical draft from the same base revision. */
-export function nextAttemptAuditId(
-  previous: { auditId: string; fingerprint: string; baseVersion: number | null } | null,
-  fingerprint: string,
-  baseVersion: number | null,
-  reserve: () => string,
-): string {
-  if (previous && previous.fingerprint === fingerprint && previous.baseVersion === baseVersion) return previous.auditId;
-  return reserve();
-}
-
-/** Accumulate audit ids sent from one base revision so a later read can recognise any of them. */
+/**
+ * Accumulate audit ids sent from one base revision so a later read can recognise any of them. Only
+ * the last id is the current operation; a commit by an earlier id is reported as an earlier
+ * operation, never as the current one (see `operation-identity.ts`).
+ */
 export function mergeAttemptAuditIds(
   stored: Pick<WriteAttempt, 'baseVersion' | 'auditIds'> | null,
   baseVersion: number | null,

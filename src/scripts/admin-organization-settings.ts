@@ -8,6 +8,7 @@ import {
   trusteeModelChangeAllowed,
 } from '../lib/organization/operations/lifecycle';
 import type {
+  AuditReasonCode,
   EvidenceKind,
   LodgeSettingsRecord,
   TrusteeConfiguration,
@@ -54,7 +55,6 @@ import {
   EvidenceDraftPanel,
   FormLifecycle,
   lifecycleAttributes,
-  reserveAuditId,
   reserveEvidenceId,
   restoreEvidenceAttempt,
   targetRevisionOf,
@@ -64,7 +64,6 @@ import {
 import {
   evidencePredecessorId,
   mergeAttemptAuditIds,
-  nextAttemptAuditId,
   presentSaveResult,
   safeEvidencePredecessor,
   type CommitOutcome,
@@ -73,6 +72,12 @@ import {
   type TrackedTarget,
   type WriteAttempt,
 } from '../lib/organization/operations/save-lifecycle';
+import {
+  settleBackgroundOutcome,
+  type EvidenceIntent,
+  type SaveIntent,
+} from '../lib/organization/operations/operation-identity';
+import type { ReviewIntent } from '../lib/organization/operations/lifecycle';
 
 type SettingsDoc = LodgeSettingsRecord & { id: string };
 
@@ -92,7 +97,6 @@ let runtime: OrganizationRuntimeState | null = null;
 let loaded: SettingsDoc | null = null;
 let formUi: FormController | null = null;
 let formReady = false;
-let lastAttempt: { auditId: string; fingerprint: string; baseVersion: number | null } | null = null;
 let lastStatus: { message: string; tone: OrganizationStatusTone } = { message: '', tone: 'info' };
 
 const panel = new EvidenceDraftPanel(
@@ -114,9 +118,9 @@ const lifecycle = new FormLifecycle({
   runtime: () => runtime,
   accessMatches: accessSnapshotMatches,
   waitForSettled: waitForSettledOrganizationAccess,
-  onChange: (state, operation) => {
+  onChange: (state, operation, attemptAuditId) => {
     const form = document.getElementById('organization-settings-form');
-    if (form) lifecycleAttributes(form)(state, operation);
+    if (form) lifecycleAttributes(form)(state, operation, attemptAuditId);
   },
 });
 
@@ -131,6 +135,7 @@ function setStatus(message: string, tone: OrganizationStatusTone = 'info'): void
   setOrganizationStatus(el('organization-admin-status'), message, tone);
 }
 
+/** Visible-field dirty state only. Never an operation identity (see `operation-identity.ts`). */
 function snapshot(): string {
   return JSON.stringify({
     model: el<HTMLSelectElement>('org-settings-model').value,
@@ -147,7 +152,7 @@ function snapshot(): string {
 function clearPrivateSettingsDom(): void {
   loaded = null;
   formReady = false;
-  lastAttempt = null;
+  lifecycle.forgetSaveOperation();
   clearFormControls(el<HTMLFormElement>('organization-settings-form'));
   clearDerivedOrganizationText();
   el<HTMLElement>('organization-settings-denied').hidden = true;
@@ -209,7 +214,7 @@ function restoreSettingsEvidence(ticket: OperationTicket, stored: OpaquePendingE
     pendingId: stored.pendingId,
     target: TARGET,
     canRead: () => Boolean(runtime) && canReadSettingsEvidence(runtime!),
-    clearRef: () => clearSettingsPendingRef(uid),
+    clearRef: () => clearSettingsPendingRef(uid, stored.pendingId),
     readTarget: readSettingsRevision,
     confirmAccess: () => confirmEvidenceAccess(ticket),
   });
@@ -244,7 +249,7 @@ async function settleStoredWrite(ticket: OperationTicket, record: SettingsDoc | 
   if (!ref) return null;
   const outcome = await reconcileSettingsWrite(ref, async () => targetRevisionOf(record));
   if (!(await lifecycle.stillOwns(ticket))) return 'abandoned';
-  if (outcome.kind !== 'unknown') clearPendingWriteRef(uid, 'settings', 'lodge');
+  if (outcome.kind !== 'unknown') clearPendingWriteRef(uid, 'settings', 'lodge', ref.auditIds[ref.auditIds.length - 1] ?? '');
   switch (outcome.kind) {
     case 'committed':
       return 'Your previous save of these settings was confirmed.';
@@ -309,7 +314,7 @@ function fillForm(record: SettingsDoc | null): void {
       ? `Current evidence id: ${record.evidenceId}`
       : 'No settings evidence linked yet.';
   }
-  lastAttempt = null;
+  lifecycle.forgetSaveOperation();
   formUi?.clearErrors();
   formUi?.markClean();
 }
@@ -403,6 +408,115 @@ async function loadSettings(state: OrganizationRuntimeState, ticket: OperationTi
   revealForm(note ? `${heading} ${note}` : heading, note ? 'warning' : 'info');
 }
 
+type SettingsEvidenceIntent = EvidenceIntent['record'] & {
+  groupId: null;
+  targetType: 'settings';
+  kind: EvidenceKind;
+};
+
+interface SettingsDraft {
+  base: SettingsDoc | null;
+  accountUid: string;
+  trusteeModel: TrusteeConfiguration;
+  verificationStatus: VerificationStatus;
+  verifiedDate: string | null;
+  reviewBy: string | null;
+  evidenceDrafted: boolean;
+  /** Null when no evidence is drafted, or when a drafted locator has no reserved id yet. */
+  pendingEvidenceId: string | null;
+  payload: {
+    trusteeModel: TrusteeConfiguration;
+    verificationStatus: VerificationStatus;
+    verifiedDate: string | null;
+    reviewBy: string | null;
+    evidenceId: string | null;
+  };
+  intent: ReviewIntent;
+  evidenceRecord: SettingsEvidenceIntent | null;
+  reasonCode: AuditReasonCode;
+}
+
+/**
+ * Resolve the normalized persistence intent of the current draft. The save path reserves an evidence
+ * id for a new locator; background matching never reserves. Both paths share this composition.
+ */
+function composeSettingsDraft(access: OrganizationAccessSnapshot, base: SettingsDoc | null, reserve: boolean): SettingsDraft {
+  const evidenceFields = panel.read();
+  const trusteeModel = el<HTMLSelectElement>('org-settings-model').value as TrusteeConfiguration;
+  const verificationStatus = el<HTMLSelectElement>('org-settings-verification').value as VerificationStatus;
+  const verifiedDate = el<HTMLInputElement>('org-settings-verified-date').value || null;
+  const reviewBy = el<HTMLInputElement>('org-settings-review-by').value || null;
+  const pendingEvidenceId = evidenceFields.complete
+    ? panel.pendingId || (reserve ? reserveEvidenceId() : null)
+    : null;
+  const existingPending = pendingEvidenceId ? matchingSettingsPendingRef(access.uid, pendingEvidenceId) : null;
+  const evidenceId = pendingEvidenceId ?? (el<HTMLInputElement>('org-settings-evidence-id').value || null);
+  const evidenceRecord: SettingsEvidenceIntent | null = pendingEvidenceId
+    ? {
+        groupId: null,
+        targetType: 'settings',
+        targetId: 'lodge',
+        kind: evidenceFields.kind as EvidenceKind,
+        locator: evidenceFields.locator,
+        observedDate: evidenceFields.observedDate,
+        reviewBy,
+        supersedesEvidenceId: safeEvidencePredecessor(
+          pendingEvidenceId,
+          evidencePredecessorId(existingPending, base?.evidenceId ?? null),
+        ),
+      }
+    : null;
+  return {
+    base,
+    accountUid: access.uid,
+    trusteeModel,
+    verificationStatus,
+    verifiedDate,
+    reviewBy,
+    evidenceDrafted: evidenceFields.complete,
+    pendingEvidenceId,
+    payload: {
+      trusteeModel,
+      verificationStatus,
+      verifiedDate: verificationStatus === 'verified' ? verifiedDate : null,
+      reviewBy,
+      evidenceId,
+    },
+    intent: deliberateReviewIntent({
+      nextVerification: verificationStatus,
+      beforeVerification: base?.verificationStatus ?? null,
+      reverify: el<HTMLInputElement>('org-settings-reverify').checked,
+    }),
+    evidenceRecord,
+    reasonCode: 'trustee-configuration',
+  };
+}
+
+/** The operation identity input; null when a drafted locator has no reserved evidence id. */
+function settingsSaveIntent(draft: SettingsDraft, uid: string): SaveIntent | null {
+  if (uid !== draft.accountUid) return null;
+  if (draft.evidenceDrafted && !draft.evidenceRecord) return null;
+  return {
+    accountUid: draft.accountUid,
+    target: TARGET,
+    baseVersion: draft.base?.version ?? null,
+    baseAuditId: draft.base?.lastAuditId ?? null,
+    payload: { ...draft.payload },
+    reasonCode: draft.reasonCode,
+    review: { ...draft.intent },
+    evidence:
+      draft.evidenceRecord && draft.pendingEvidenceId
+        ? { id: draft.pendingEvidenceId, record: { ...draft.evidenceRecord } }
+        : null,
+  };
+}
+
+/** The current draft's intent, without reserving anything. */
+function currentSettingsIntent(access: OrganizationAccessSnapshot): SaveIntent | null {
+  if (!formReady) return null;
+  return settingsSaveIntent(composeSettingsDraft(access, loaded, false), access.uid);
+}
+
 function blockedSaveMessage(): string {
   if (lifecycle.state === 'conflict') return STALE_MESSAGE;
   if (lifecycle.state === 'recovery-unverified') return RECOVERY_BLOCKED;
@@ -438,33 +552,14 @@ async function saveSettings(ticket: OperationTicket): Promise<void> {
     return;
   }
 
-  const trusteeModel = el<HTMLSelectElement>('org-settings-model').value as TrusteeConfiguration;
-  const verificationStatus = el<HTMLSelectElement>('org-settings-verification').value as VerificationStatus;
-  const verifiedDate = el<HTMLInputElement>('org-settings-verified-date').value || null;
-  const reviewBy = el<HTMLInputElement>('org-settings-review-by').value || null;
-
   if (evidenceFields.locator && containsContactDetails(evidenceFields.locator)) {
     formUi?.showFieldErrors([{ field: 'evidenceLocator', message: 'Do not put contact details in an evidence locator.' }]);
     return;
   }
 
-  const pendingEvidenceId = evidenceFields.complete ? panel.pendingId || reserveEvidenceId() : null;
-  const existingPending = pendingEvidenceId ? matchingSettingsPendingRef(uid, pendingEvidenceId) : null;
-  const evidenceId = pendingEvidenceId ?? (el<HTMLInputElement>('org-settings-evidence-id').value || null);
-
-  const payload = {
-    trusteeModel,
-    verificationStatus,
-    verifiedDate: verificationStatus === 'verified' ? verifiedDate : null,
-    reviewBy,
-    evidenceId,
-  };
-
-  const intent = deliberateReviewIntent({
-    nextVerification: verificationStatus,
-    beforeVerification: expectedLoaded?.verificationStatus ?? null,
-    reverify: el<HTMLInputElement>('org-settings-reverify').checked,
-  });
+  const draft = composeSettingsDraft(access, expectedLoaded, true);
+  const { trusteeModel, verificationStatus, verifiedDate, pendingEvidenceId, payload, intent, evidenceRecord } = draft;
+  const evidenceId = payload.evidenceId;
 
   if (
     expectedLoaded &&
@@ -493,22 +588,6 @@ async function saveSettings(ticket: OperationTicket): Promise<void> {
     notify('Trustee model change blocked by dependent seats.', 'error');
     return;
   }
-
-  const evidenceRecord = pendingEvidenceId
-    ? {
-        groupId: null as string | null,
-        targetType: 'settings' as const,
-        targetId: 'lodge',
-        kind: evidenceFields.kind as EvidenceKind,
-        locator: evidenceFields.locator,
-        observedDate: evidenceFields.observedDate,
-        reviewBy,
-        supersedesEvidenceId: safeEvidencePredecessor(
-          pendingEvidenceId,
-          evidencePredecessorId(existingPending, expectedLoaded?.evidenceId ?? null),
-        ),
-      }
-    : null;
 
   if (evidenceRecord) {
     const evidenceIssues = evidenceProblems(evidenceRecord as Parameters<typeof evidenceProblems>[0]);
@@ -563,14 +642,14 @@ async function saveSettings(ticket: OperationTicket): Promise<void> {
     return;
   }
 
-  const baseVersion = expectedLoaded?.version ?? null;
-  const auditId = nextAttemptAuditId(lastAttempt, snapshot(), baseVersion, reserveAuditId);
-  lastAttempt = { auditId, fingerprint: snapshot(), baseVersion };
+  const saveIntent = settingsSaveIntent(draft, uid);
+  const operation = saveIntent ? lifecycle.resolveSaveOperation(ticket, saveIntent) : null;
+  if (!operation) return;
   const attempt: WriteAttempt = {
-    target: TARGET,
-    baseVersion,
+    target: operation.target,
+    baseVersion: operation.baseVersion,
     baseAuditId: expectedLoaded?.lastAuditId ?? null,
-    auditIds: mergeAttemptAuditIds(readPendingWriteRef(uid, 'settings', 'lodge'), baseVersion, auditId),
+    auditIds: mergeAttemptAuditIds(readPendingWriteRef(uid, 'settings', 'lodge'), operation.baseVersion, operation.auditId),
   };
   lifecycle.transition('save-start', ticket);
 
@@ -595,7 +674,7 @@ async function saveSettings(ticket: OperationTicket): Promise<void> {
         actor,
         payload,
         expectedLoaded ? expectedLoaded.version : null,
-        'trustee-configuration',
+        draft.reasonCode,
         intent,
         { auditId: reservedAuditId },
       ),
@@ -624,10 +703,10 @@ async function saveSettings(ticket: OperationTicket): Promise<void> {
 
   const view = presentSaveResult(result, NOUNS);
   lifecycle.transition(view.event, ticket);
-  if (view.clearWriteRef) clearPendingWriteRef(uid, 'settings', 'lodge');
+  if (view.clearWriteRef) clearPendingWriteRef(uid, 'settings', 'lodge', operation.auditId);
   if (view.clearEvidenceRef && pendingEvidenceId) {
-    clearSettingsPendingRef(uid);
-    panel.pendingId = '';
+    clearSettingsPendingRef(uid, pendingEvidenceId);
+    if (panel.pendingId === pendingEvidenceId) panel.pendingId = '';
   }
   if (result.kind === 'evidence-rejected') {
     const stored = matchingSettingsPendingRef(uid, pendingEvidenceId ?? '');
@@ -647,7 +726,6 @@ async function saveSettings(ticket: OperationTicket): Promise<void> {
   panel.sync(lifecycle.state);
   if (!view.reload) return;
 
-  lastAttempt = null;
   el<HTMLInputElement>('org-settings-reverify').checked = false;
   lifecycle.end(ticket);
   if (runtime && accessSnapshotMatches(access)) await runLoad(runtime, access);
@@ -668,40 +746,44 @@ async function reconcileInBackground(state: OrganizationRuntimeState): Promise<v
     if (!ref) return;
     const outcome = await reconcileSettingsWrite(ref, readSettingsRevision, true);
     if (!(await lifecycle.stillOwns(ticket))) return;
-    await applyBackgroundOutcome(ticket, outcome, state.uid);
+    await applyBackgroundOutcome(ticket, outcome, ref);
   } finally {
     lifecycle.end(ticket);
   }
 }
 
-async function applyBackgroundOutcome(ticket: OperationTicket, outcome: CommitOutcome, uid: string): Promise<void> {
+/** Same exact-operation settlement as the group form (see `settleBackgroundOutcome`). */
+async function applyBackgroundOutcome(ticket: OperationTicket, outcome: CommitOutcome, ref: PendingWriteRef): Promise<void> {
   if (outcome.kind === 'unknown' && !outcome.superseded) return;
-  clearPendingWriteRef(uid, 'settings', 'lodge');
-  const draftIsAttempt =
-    outcome.kind === 'committed' && lastAttempt?.auditId === outcome.auditId && lastAttempt.fingerprint === snapshot();
-  if (draftIsAttempt) {
+  const uid = ticket.access.uid;
+  const decision = settleBackgroundOutcome(outcome, {
+    operation: lifecycle.currentSaveOperation,
+    draftMatches: (auditId) => lifecycle.isCurrentOperation(auditId, currentSettingsIntent(ticket.access)),
+  });
+  clearPendingWriteRef(uid, 'settings', 'lodge', ref.auditIds[ref.auditIds.length - 1] ?? '');
+  if (decision.kind === 'current-committed') {
     lifecycle.transition('committed', ticket);
-    if (panel.pendingId) clearSettingsPendingRef(uid);
-    panel.pendingId = '';
+    if (decision.evidenceId) {
+      clearSettingsPendingRef(uid, decision.evidenceId);
+      if (panel.pendingId === decision.evidenceId) panel.pendingId = '';
+    }
     notify(NOUNS.saved, 'success');
     setStatus(NOUNS.saved);
     lifecycle.end(ticket);
     if (runtime) await runLoad(runtime, ticket.access);
     return;
   }
-  if (outcome.kind === 'not-committed') {
+  if (decision.kind === 'not-committed') {
     lifecycle.transition('recovered', ticket);
     setStatus('The earlier save did not reach the server. Your draft is kept; save again to retry.', 'warning');
     return;
   }
-  const result =
-    outcome.kind === 'committed'
-      ? ({ kind: 'committed-earlier', auditId: outcome.auditId } as const)
-      : outcome.kind === 'committed-then-changed' || outcome.kind === 'conflict'
-        ? outcome
-        : ({ kind: 'unknown', superseded: true, error: null } as const);
-  const view = presentSaveResult(result, NOUNS);
+  const view = presentSaveResult(decision.result, NOUNS);
   lifecycle.transition(view.event, ticket);
+  if (view.clearEvidenceRef && decision.evidenceId) {
+    clearSettingsPendingRef(uid, decision.evidenceId);
+    if (panel.pendingId === decision.evidenceId) panel.pendingId = '';
+  }
   setStatus(view.message ?? STALE_MESSAGE, view.tone === 'success' ? 'info' : view.tone);
   panel.sync(lifecycle.state);
 }
@@ -786,7 +868,7 @@ export function initOrganizationSettingsPage(): void {
   if (!document.querySelector('[data-organization-surface="settings"]')) return;
   installOrganizationEvidenceDelayHook();
   const form = el<HTMLFormElement>('organization-settings-form');
-  lifecycleAttributes(form)(lifecycle.state, lifecycle.operation);
+  lifecycleAttributes(form)(lifecycle.state, lifecycle.operation, lifecycle.currentSaveOperation?.auditId ?? null);
 
   formUi = new FormController({
     form,
@@ -836,9 +918,10 @@ export function initOrganizationSettingsPage(): void {
   });
   el('org-settings-evidence-clear-pending').addEventListener('click', () => {
     if (opLock.isBusy || !lifecycle.preempt()) return;
+    const pendingId = panel.pendingId;
     panel.clearDraft();
     el<HTMLInputElement>('org-settings-evidence-id').value = loaded?.evidenceId ?? '';
-    if (runtime) clearSettingsPendingRef(runtime.uid);
+    if (runtime && pendingId) clearSettingsPendingRef(runtime.uid, pendingId);
     lifecycle.transition('cleared');
     panel.sync(lifecycle.state);
     setStatus('Cleared the pending evidence attempt. Save without a new locator, or enter a fresh complete draft.');

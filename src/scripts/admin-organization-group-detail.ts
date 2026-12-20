@@ -67,7 +67,6 @@ import {
   EvidenceDraftPanel,
   FormLifecycle,
   lifecycleAttributes,
-  reserveAuditId,
   reserveEvidenceId,
   restoreEvidenceAttempt,
   targetRevisionOf,
@@ -77,7 +76,6 @@ import {
 import {
   evidencePredecessorId,
   mergeAttemptAuditIds,
-  nextAttemptAuditId,
   presentSaveResult,
   safeEvidencePredecessor,
   type CommitOutcome,
@@ -86,6 +84,13 @@ import {
   type TrackedTarget,
   type WriteAttempt,
 } from '../lib/organization/operations/save-lifecycle';
+import {
+  settleBackgroundOutcome,
+  type EvidenceIntent,
+  type SaveIntent,
+} from '../lib/organization/operations/operation-identity';
+import type { ReviewIntent } from '../lib/organization/operations/lifecycle';
+import type { AuditReasonCode } from '../lib/organization/operations/types';
 
 type GroupDoc = OrganizationGroupRecord & { id: string };
 
@@ -105,8 +110,6 @@ let mode: 'standing-create' | 'standing-edit' | 'local-create' | 'local-edit' = 
 let formUi: FormController | null = null;
 /** True once a load finished and the form shows authoritative data for the current access. */
 let formReady = false;
-/** The in-memory identity of the latest attempt, so an identical retry reuses its audit id. */
-let lastAttempt: { auditId: string; fingerprint: string; baseVersion: number | null } | null = null;
 let lastStatus: { message: string; tone: OrganizationStatusTone } = { message: '', tone: 'info' };
 
 const panel = new EvidenceDraftPanel(
@@ -134,9 +137,9 @@ const lifecycle = new FormLifecycle({
   runtime: () => runtime,
   accessMatches: accessSnapshotMatches,
   waitForSettled: waitForSettledOrganizationAccess,
-  onChange: (state, operation) => {
+  onChange: (state, operation, attemptAuditId) => {
     const form = document.getElementById('organization-group-form');
-    if (form) lifecycleAttributes(form)(state, operation);
+    if (form) lifecycleAttributes(form)(state, operation, attemptAuditId);
   },
 });
 
@@ -166,6 +169,7 @@ function readModes(): RecruitmentMode[] {
   });
 }
 
+/** Visible-field dirty state only. Never an operation identity (see `operation-identity.ts`). */
 function snapshot(): string {
   return JSON.stringify({
     groupId: el<HTMLInputElement>('org-group-id').value,
@@ -198,7 +202,7 @@ function currentGroupTargetId(): string {
 function clearPrivateGroupDom(): void {
   loaded = null;
   formReady = false;
-  lastAttempt = null;
+  lifecycle.forgetSaveOperation();
   clearFormControls(el<HTMLFormElement>('organization-group-form'));
   clearDerivedOrganizationText();
   el<HTMLElement>('organization-group-denied').hidden = true;
@@ -276,7 +280,7 @@ function restoreGroupEvidence(
     pendingId: stored.pendingId,
     target: groupTarget(stored.targetId),
     canRead: () => Boolean(runtime) && canReadGroupEvidence(runtime!, stored.groupId ?? stored.targetId),
-    clearRef: () => clearGroupPendingRef(uid, stored.targetId),
+    clearRef: () => clearGroupPendingRef(uid, stored.targetId, stored.pendingId),
     readTarget: () => readGroupRevision(stored.targetId),
     confirmAccess: () => confirmEvidenceAccess(ticket, stored.targetId),
   });
@@ -317,7 +321,7 @@ async function settleStoredWrite(ticket: OperationTicket, record: GroupDoc | nul
   const outcome = await reconcileGroupWrite(ref, async () => targetRevisionOf(record));
   if (!(await lifecycle.stillOwns(ticket))) return 'abandoned';
   const keep = outcome.kind === 'unknown' && runtime?.role === 'administrator';
-  if (!keep) clearPendingWriteRef(uid, 'group', groupId);
+  if (!keep) clearPendingWriteRef(uid, 'group', groupId, ref.auditIds[ref.auditIds.length - 1] ?? '');
   switch (outcome.kind) {
     case 'committed':
       return 'Your previous save of this group was confirmed.';
@@ -470,7 +474,7 @@ function fillForm(record: GroupDoc | null, standingId: string | null): void {
   }
 
   loaded = record;
-  lastAttempt = null;
+  lifecycle.forgetSaveOperation();
   formUi?.clearErrors();
   formUi?.markClean();
 }
@@ -535,6 +539,102 @@ function buildInput(): { groupId: string; input: GroupInput; intent: { verify?: 
     }),
     evidenceDraft,
   };
+}
+
+type BuiltGroup = ReturnType<typeof buildInput>;
+
+interface GroupDraft {
+  built: BuiltGroup;
+  base: GroupDoc | null;
+  accountUid: string;
+  creatingLocal: boolean;
+  /** Null when no evidence is drafted, or when a drafted locator has no reserved id yet. */
+  pendingEvidenceId: string | null;
+  existingPending: OpaquePendingEvidenceRef | null;
+  evidenceRecord: GroupEvidenceIntent | null;
+  intent: ReviewIntent;
+  reasonCode: AuditReasonCode;
+}
+
+type GroupEvidenceIntent = EvidenceIntent['record'] & {
+  groupId: string;
+  targetType: 'group';
+  kind: EvidenceKind;
+};
+
+/**
+ * Resolve the normalized persistence intent of the current draft. The save path reserves an evidence
+ * id for a new locator; background matching never reserves, so an unreserved locator matches no
+ * earlier operation. Both paths use this one composition so they cannot disagree.
+ */
+function composeGroupDraft(
+  built: BuiltGroup,
+  access: OrganizationAccessSnapshot,
+  base: GroupDoc | null,
+  reserve: boolean,
+): GroupDraft {
+  const creatingLocal = mode === 'local-create';
+  const pendingEvidenceId = built.evidenceDraft
+    ? panel.pendingId || (reserve ? reserveEvidenceId() : null)
+    : null;
+  const existingPending = pendingEvidenceId
+    ? matchingGroupPendingRef(access.uid, built.groupId, pendingEvidenceId, creatingLocal)
+    : null;
+  if (pendingEvidenceId) built.input.evidenceId = pendingEvidenceId;
+  const evidenceRecord: GroupEvidenceIntent | null =
+    built.evidenceDraft && pendingEvidenceId
+      ? {
+          groupId: built.groupId,
+          targetType: 'group',
+          targetId: built.groupId,
+          kind: built.evidenceDraft.kind,
+          locator: built.evidenceDraft.locator,
+          observedDate: built.evidenceDraft.observedDate,
+          reviewBy: built.input.reviewBy,
+          supersedesEvidenceId: safeEvidencePredecessor(
+            pendingEvidenceId,
+            evidencePredecessorId(existingPending, base?.evidenceId ?? null),
+          ),
+        }
+      : null;
+  return {
+    built,
+    base,
+    accountUid: access.uid,
+    creatingLocal,
+    pendingEvidenceId,
+    existingPending,
+    evidenceRecord,
+    intent: access.role === 'administrator' ? built.intent : {},
+    reasonCode: base ? (built.evidenceDraft ? 'correction' : 'routine-review') : 'initial-record',
+  };
+}
+
+/** The operation identity input; null when a drafted locator has no reserved evidence id. */
+function groupSaveIntent(draft: GroupDraft, uid: string): SaveIntent | null {
+  if (uid !== draft.accountUid) return null;
+  if (draft.built.evidenceDraft && !draft.evidenceRecord) return null;
+  return {
+    accountUid: draft.accountUid,
+    target: groupTarget(draft.built.groupId),
+    baseVersion: draft.base?.version ?? null,
+    baseAuditId: draft.base?.lastAuditId ?? null,
+    payload: { ...draft.built.input },
+    reasonCode: draft.reasonCode,
+    review: { ...draft.intent },
+    evidence:
+      draft.evidenceRecord && draft.pendingEvidenceId
+        ? { id: draft.pendingEvidenceId, record: { ...draft.evidenceRecord } }
+        : null,
+  };
+}
+
+/** The current draft's intent, without reserving anything. */
+function currentGroupIntent(access: OrganizationAccessSnapshot): SaveIntent | null {
+  if (!formReady) return null;
+  const built = buildInput();
+  if (!built.groupId) return null;
+  return groupSaveIntent(composeGroupDraft(built, access, loaded, false), access.uid);
 }
 
 function warnOrdinaryReview(before: GroupDoc | null, after: GroupInput, intent: { verify?: boolean; approve?: boolean }): boolean {
@@ -670,7 +770,7 @@ async function loadGroup(state: OrganizationRuntimeState, ticket: OperationTicke
   if (stored && stored.targetType === 'group' && stored.targetId === groupId) {
     if ((await restoreGroupEvidence(ticket, stored)) === 'abandoned') return;
   } else {
-    if (stored) clearGroupPendingRef(state.uid, groupId);
+    if (stored) clearGroupPendingRef(state.uid, groupId, stored.pendingId);
     panel.sync(lifecycle.state);
   }
   if (!lifecycle.owns(ticket)) return;
@@ -729,27 +829,8 @@ async function saveGroup(ticket: OperationTicket): Promise<void> {
     return;
   }
 
-  const creatingLocal = mode === 'local-create';
-  const pendingEvidenceId = built.evidenceDraft ? panel.pendingId || reserveEvidenceId() : null;
-  const existingPending = pendingEvidenceId
-    ? matchingGroupPendingRef(uid, built.groupId, pendingEvidenceId, creatingLocal)
-    : null;
-  if (pendingEvidenceId) built.input.evidenceId = pendingEvidenceId;
-  const evidenceRecord = built.evidenceDraft && pendingEvidenceId
-    ? {
-        groupId: built.groupId,
-        targetType: 'group' as const,
-        targetId: built.groupId,
-        kind: built.evidenceDraft.kind,
-        locator: built.evidenceDraft.locator,
-        observedDate: built.evidenceDraft.observedDate,
-        reviewBy: built.input.reviewBy,
-        supersedesEvidenceId: safeEvidencePredecessor(
-          pendingEvidenceId,
-          evidencePredecessorId(existingPending, expectedLoaded?.evidenceId ?? null),
-        ),
-      }
-    : null;
+  const draft = composeGroupDraft(built, access, expectedLoaded, true);
+  const { creatingLocal, pendingEvidenceId, existingPending, evidenceRecord, intent } = draft;
 
   if (evidenceRecord) {
     const evidenceIssues = evidenceProblems(evidenceRecord as Parameters<typeof evidenceProblems>[0]);
@@ -776,7 +857,6 @@ async function saveGroup(ticket: OperationTicket): Promise<void> {
     }
   }
 
-  const intent = access.role === 'administrator' ? built.intent : {};
   const stamped = applyReviewStamps(
     expectedLoaded,
     {
@@ -838,14 +918,14 @@ async function saveGroup(ticket: OperationTicket): Promise<void> {
     return;
   }
 
-  const baseVersion = expectedLoaded?.version ?? null;
-  const auditId = nextAttemptAuditId(lastAttempt, snapshot(), baseVersion, reserveAuditId);
-  lastAttempt = { auditId, fingerprint: snapshot(), baseVersion };
+  const saveIntent = groupSaveIntent(draft, uid);
+  const operation = saveIntent ? lifecycle.resolveSaveOperation(ticket, saveIntent) : null;
+  if (!operation) return;
   const attempt: WriteAttempt = {
-    target: groupTarget(built.groupId),
-    baseVersion,
+    target: operation.target,
+    baseVersion: operation.baseVersion,
     baseAuditId: expectedLoaded?.lastAuditId ?? null,
-    auditIds: mergeAttemptAuditIds(readPendingWriteRef(uid, 'group', built.groupId), baseVersion, auditId),
+    auditIds: mergeAttemptAuditIds(readPendingWriteRef(uid, 'group', built.groupId), operation.baseVersion, operation.auditId),
   };
   lifecycle.transition('save-start', ticket);
 
@@ -875,11 +955,11 @@ async function saveGroup(ticket: OperationTicket): Promise<void> {
             built.groupId,
             expectedLoaded.version,
             built.input,
-            built.evidenceDraft ? 'correction' : 'routine-review',
+            draft.reasonCode,
             intent,
             { auditId: reservedAuditId },
           )
-        : adapter.createGroup(writeDb, actor, built.input, 'initial-record', { auditId: reservedAuditId }),
+        : adapter.createGroup(writeDb, actor, built.input, draft.reasonCode, { auditId: reservedAuditId }),
     readTarget: () => readGroupRevision(built.groupId),
     readAudit: access.role === 'administrator' ? saving.adminAuditReader(readDb) : undefined,
     owns: () => lifecycle.stillOwns(ticket),
@@ -907,10 +987,10 @@ async function saveGroup(ticket: OperationTicket): Promise<void> {
 
   const view = presentSaveResult(result, NOUNS);
   lifecycle.transition(view.event, ticket);
-  if (view.clearWriteRef) clearPendingWriteRef(uid, 'group', built.groupId);
+  if (view.clearWriteRef) clearPendingWriteRef(uid, 'group', built.groupId, operation.auditId);
   if (view.clearEvidenceRef && pendingEvidenceId) {
-    clearGroupPendingRef(uid, built.groupId);
-    panel.pendingId = '';
+    clearGroupPendingRef(uid, built.groupId, pendingEvidenceId);
+    if (panel.pendingId === pendingEvidenceId) panel.pendingId = '';
   }
   if (result.kind === 'evidence-rejected') {
     // Keep the original attempt: restore its authoritative payload instead of the edited fields.
@@ -931,7 +1011,6 @@ async function saveGroup(ticket: OperationTicket): Promise<void> {
   panel.sync(lifecycle.state);
   if (!view.reload) return;
 
-  lastAttempt = null;
   el<HTMLInputElement>('org-group-reverify').checked = false;
   el<HTMLInputElement>('org-group-reapprove').checked = false;
   lifecycle.end(ticket);
@@ -961,48 +1040,54 @@ async function reconcileInBackground(state: OrganizationRuntimeState): Promise<v
     if (!ref) return;
     const outcome = await reconcileGroupWrite(ref, () => readGroupRevision(groupId), true);
     if (!(await lifecycle.stillOwns(ticket))) return;
-    await applyBackgroundOutcome(ticket, outcome, state.uid, groupId);
+    await applyBackgroundOutcome(ticket, outcome, ref, groupId);
   } finally {
     lifecycle.end(ticket);
   }
 }
 
+/**
+ * Settle the reconciled journal against the exact operation the current draft describes. Only that
+ * operation's journal and evidence reference are cleared; an earlier operation's commit is reported
+ * as earlier, never as this draft's success, and newer drafts keep their references.
+ */
 async function applyBackgroundOutcome(
   ticket: OperationTicket,
   outcome: CommitOutcome,
-  uid: string,
+  ref: PendingWriteRef,
   groupId: string,
 ): Promise<void> {
   if (outcome.kind === 'unknown' && !outcome.superseded) return;
-  clearPendingWriteRef(uid, 'group', groupId);
-  const draftIsAttempt =
-    outcome.kind === 'committed' && lastAttempt?.auditId === outcome.auditId && lastAttempt.fingerprint === snapshot();
-  if (draftIsAttempt) {
-    const view = presentSaveResult({ kind: 'committed', auditId: outcome.auditId }, NOUNS);
+  const uid = ticket.access.uid;
+  const decision = settleBackgroundOutcome(outcome, {
+    operation: lifecycle.currentSaveOperation,
+    draftMatches: (auditId) => lifecycle.isCurrentOperation(auditId, currentGroupIntent(ticket.access)),
+  });
+  clearPendingWriteRef(uid, 'group', groupId, ref.auditIds[ref.auditIds.length - 1] ?? '');
+  if (decision.kind === 'current-committed') {
+    const view = presentSaveResult({ kind: 'committed', auditId: decision.auditId }, NOUNS);
     lifecycle.transition(view.event, ticket);
-    if (panel.pendingId) clearGroupPendingRef(uid, groupId);
-    panel.pendingId = '';
+    if (decision.evidenceId) {
+      clearGroupPendingRef(uid, groupId, decision.evidenceId);
+      if (panel.pendingId === decision.evidenceId) panel.pendingId = '';
+    }
     notify(NOUNS.saved, 'success');
     setStatus(NOUNS.saved);
     lifecycle.end(ticket);
     if (runtime) await runLoad(runtime, ticket.access);
     return;
   }
-  if (outcome.kind === 'not-committed') {
+  if (decision.kind === 'not-committed') {
     lifecycle.transition('recovered', ticket);
     setStatus('The earlier save did not reach the server. Your draft is kept; save again to retry.', 'warning');
     return;
   }
-  const result =
-    outcome.kind === 'committed'
-      ? ({ kind: 'committed-earlier', auditId: outcome.auditId } as const)
-      : outcome.kind === 'committed-then-changed'
-        ? outcome
-        : outcome.kind === 'conflict'
-          ? outcome
-          : ({ kind: 'unknown', superseded: true, error: null } as const);
-  const view = presentSaveResult(result, NOUNS);
+  const view = presentSaveResult(decision.result, NOUNS);
   lifecycle.transition(view.event, ticket);
+  if (view.clearEvidenceRef && decision.evidenceId) {
+    clearGroupPendingRef(uid, groupId, decision.evidenceId);
+    if (panel.pendingId === decision.evidenceId) panel.pendingId = '';
+  }
   setStatus(view.message ?? STALE_MESSAGE, view.tone === 'success' ? 'info' : view.tone);
   panel.sync(lifecycle.state);
 }
@@ -1096,7 +1181,7 @@ export function initOrganizationGroupDetailPage(): void {
   if (!document.querySelector('[data-organization-surface="group-detail"]')) return;
   installOrganizationEvidenceDelayHook();
   const form = el<HTMLFormElement>('organization-group-form');
-  lifecycleAttributes(form)(lifecycle.state, lifecycle.operation);
+  lifecycleAttributes(form)(lifecycle.state, lifecycle.operation, lifecycle.currentSaveOperation?.auditId ?? null);
 
   formUi = new FormController({
     form,
@@ -1154,9 +1239,10 @@ export function initOrganizationGroupDetailPage(): void {
   el('org-group-evidence-clear-pending').addEventListener('click', () => {
     if (opLock.isBusy || !lifecycle.preempt()) return;
     const groupId = currentGroupTargetId();
+    const pendingId = panel.pendingId;
     panel.clearDraft();
     el<HTMLInputElement>('org-group-evidence-id').value = loaded?.evidenceId ?? '';
-    if (runtime && groupId) clearGroupPendingRef(runtime.uid, groupId);
+    if (runtime && groupId && pendingId) clearGroupPendingRef(runtime.uid, groupId, pendingId);
     lifecycle.transition('cleared');
     panel.sync(lifecycle.state);
     setStatus('Cleared the pending evidence attempt. Save without a new locator, or enter a fresh complete draft.');

@@ -21,6 +21,13 @@ import {
   type SaveFaults,
 } from '../../src/lib/firebase/organization-save';
 import {
+  intentMatchesOperation,
+  resolveSaveOperation,
+  settleBackgroundOutcome,
+  type SaveIntent,
+} from '../../src/lib/organization/operations/operation-identity';
+import {
+  mergeAttemptAuditIds,
   presentSaveResult,
   type TargetRevision,
   type TrackedSaveResult,
@@ -431,6 +438,114 @@ describe('B5a tracked save lifecycle (emulator)', () => {
         expect(journal).toEqual([]);
         expect(await baseOf(target)).toEqual(base);
         expect(await auditExists('oa_abandon001')).toBe(false);
+      });
+
+      describe('operation identity (review finding: superseding B after an unknown commit of A)', () => {
+        let serial = 0;
+        const reserve = () => `oa_ident${target.targetType.slice(0, 3)}${String(++serial).padStart(4, '0')}`;
+
+        function intentFor(base: { version: number; lastAuditId: string }, evidence: { id: string; record: EvidenceInput }): SaveIntent {
+          return {
+            accountUid: ADMIN,
+            target,
+            baseVersion: base.version,
+            baseAuditId: base.lastAuditId,
+            payload: { localSummary: 'Same visible text', evidenceId: evidence.id },
+            reasonCode: 'correction',
+            review: {},
+            evidence: { id: evidence.id, record: { ...evidence.record } },
+          };
+        }
+
+        /** A commits, its response is lost and the immediate reconcile fails: the outcome is unknown. */
+        async function commitAWithUnknownOutcome() {
+          const base = await baseOf(target);
+          const auditsBefore = await auditsFor(target.targetId);
+          const evidenceA = { id: `ev_identA_${target.targetType}`, record: evidenceInput(target, 'Same locator text') };
+          const opA = resolveSaveOperation(null, intentFor(base, evidenceA), reserve);
+          const first = await save({
+            uid: ADMIN, target, base, auditIds: [opA.auditId], evidence: evidenceA,
+            change: target.targetType === 'group' ? { localSummary: 'Same visible text' } : {},
+            faults: { afterTargetWrite: failTimes(), beforeTargetRead: failTimes() },
+          });
+          expect(first.result).toMatchObject({ kind: 'unknown', superseded: false });
+          expect(await baseOf(target)).toEqual({ version: base.version + 1, lastAuditId: opA.auditId });
+          // B: a new reserved evidence id superseding A, with the same visible values.
+          const evidenceB = {
+            id: `ev_identB_${target.targetType}`,
+            record: evidenceInput(target, 'Same locator text', evidenceA.id),
+          };
+          const intentB = intentFor(base, evidenceB);
+          const opB = resolveSaveOperation(opA, intentB, reserve);
+          return { base, auditsBefore, evidenceA, evidenceB, opA, opB, intentB };
+        }
+
+        it('B never reuses A’s audit id', async () => {
+          const { opA, opB, intentB } = await commitAWithUnknownOutcome();
+          expect(opB.auditId).not.toBe(opA.auditId);
+          expect(resolveSaveOperation(opB, intentB, reserve)).toBe(opB);
+        });
+
+        it('background reconciliation confirms A as an earlier commit and leaves B’s draft and references alone', async () => {
+          const { base, opA, opB, intentB, evidenceB } = await commitAWithUnknownOutcome();
+          const db = as(ADMIN);
+          const outcome = await reconcileWriteAttempt({
+            attempt: { target, baseVersion: base.version, baseAuditId: base.lastAuditId, auditIds: [opA.auditId] },
+            actorUid: ADMIN,
+            readTarget: readTargetFor(target, db),
+            readAudit: adminAuditReader(db),
+          });
+          expect(outcome).toEqual({ kind: 'committed', auditId: opA.auditId });
+          const decision = settleBackgroundOutcome(outcome, {
+            operation: opB,
+            draftMatches: (auditId) => auditId === opB.auditId && intentMatchesOperation(opB, intentB),
+          });
+          expect(decision).toEqual({ kind: 'report', result: { kind: 'committed-earlier', auditId: opA.auditId }, evidenceId: null });
+          const view = presentSaveResult(
+            (decision as Extract<typeof decision, { kind: 'report' }>).result,
+            { subject: name, saved: 'Saved.', stale: 'Stale.' },
+          );
+          expect(view).toMatchObject({ event: 'conflict', reload: false, clearEvidenceRef: false });
+          expect(await raw(`${C.evidence}/${evidenceB.id}`)).toBeNull();
+        });
+
+        it('saving B before reconciliation reports the earlier commit, never success, and B recovers after reload', async () => {
+          const { base, auditsBefore, evidenceA, evidenceB, opA, opB } = await commitAWithUnknownOutcome();
+          const auditIds = mergeAttemptAuditIds({ baseVersion: base.version, auditIds: [opA.auditId] }, base.version, opB.auditId);
+          expect(auditIds).toEqual([opA.auditId, opB.auditId]);
+          const b = await save({
+            uid: ADMIN, target, base, auditIds, evidence: evidenceB,
+            change: target.targetType === 'group' ? { localSummary: 'Same visible text' } : {},
+          });
+          expect(b.result).toEqual({ kind: 'committed-earlier', auditId: opA.auditId });
+          const view = presentSaveResult(b.result as Exclude<TrackedSaveResult, { kind: 'abandoned' }>, {
+            subject: name, saved: 'Saved.', stale: 'Stale.',
+          });
+          expect(view).toMatchObject({ event: 'conflict', tone: 'warning', reload: false, clearEvidenceRef: false, markStale: true });
+          expect(await baseOf(target)).toEqual({ version: base.version + 1, lastAuditId: opA.auditId });
+          expect(await auditExists(opB.auditId)).toBe(false);
+          expect(await auditsFor(target.targetId)).toBe(auditsBefore + 1);
+          const storedB = await raw<{ supersedesEvidenceId: string | null }>(`${C.evidence}/${evidenceB.id}`);
+          expect(storedB?.supersedesEvidenceId).toBe(evidenceA.id);
+          expect(await evidenceFor(target.targetId)).toBe(2);
+          expect(await recover(ADMIN, target, evidenceB.id)).toMatchObject({ kind: 'restored', record: { id: evidenceB.id } });
+
+          // After reload B is a new operation on the new base; it links B without duplicating evidence.
+          const reloaded = await baseOf(target);
+          const opB2 = resolveSaveOperation(opB, intentFor(reloaded, evidenceB), reserve);
+          expect(opB2.auditId).not.toBe(opB.auditId);
+          const retry = await save({
+            uid: ADMIN, target, base: reloaded, auditIds: [opB2.auditId], evidence: evidenceB,
+            change: target.targetType === 'group' ? { localSummary: 'Same visible text' } : {},
+          });
+          expect(retry.result).toEqual({ kind: 'committed', auditId: opB2.auditId });
+          const after = target.targetType === 'group' ? await group() : await lodge();
+          expect(after).toMatchObject({ version: base.version + 2, lastAuditId: opB2.auditId, evidenceId: evidenceB.id });
+          expect(await evidenceFor(target.targetId)).toBe(2);
+          expect(await auditsFor(evidenceB.id)).toBe(1);
+          expect(await auditsFor(target.targetId)).toBe(auditsBefore + 2);
+          expect(await recover(ADMIN, target, evidenceB.id)).toEqual({ kind: 'linked' });
+        });
       });
 
       it('operational controls disabled: the write is refused and nothing is committed', async () => {

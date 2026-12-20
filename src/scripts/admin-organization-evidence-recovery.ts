@@ -70,7 +70,18 @@ export function writePendingWriteRef(uid: string, ref: PendingWriteRef): void {
   sessionStorage.setItem(writeKey(uid, ref.targetType, ref.targetId), JSON.stringify(ref));
 }
 
-export function clearPendingWriteRef(uid: string, targetType: TrackedTargetType, targetId: string): void {
+/**
+ * Clear the write journal only while its latest attempt is still `latestAuditId`. A journal that a
+ * newer operation has since extended belongs to that operation and is kept.
+ */
+export function clearPendingWriteRef(
+  uid: string,
+  targetType: TrackedTargetType,
+  targetId: string,
+  latestAuditId: string,
+): void {
+  const stored = readPendingWriteRef(uid, targetType, targetId);
+  if (!stored || stored.auditIds[stored.auditIds.length - 1] !== latestAuditId) return;
   sessionStorage.removeItem(writeKey(uid, targetType, targetId));
 }
 
@@ -188,12 +199,16 @@ export function writeSettingsPendingRef(uid: string, ref: OpaquePendingEvidenceR
   sessionStorage.setItem(key, JSON.stringify(ref));
 }
 
-export function clearGroupPendingRef(uid: string, groupId: string): void {
-  writeGroupPendingRef(uid, groupId, null);
+/** Clear a group evidence reference only when it still names `pendingId`. */
+export function clearGroupPendingRef(uid: string, groupId: string, pendingId: string): void {
+  if (readGroupPendingRef(uid, groupId)?.pendingId === pendingId) sessionStorage.removeItem(groupKey(uid, groupId));
+  const createRef = readCreatePendingRef(uid);
+  if (createRef?.targetId === groupId && createRef.pendingId === pendingId) sessionStorage.removeItem(createKey(uid));
 }
 
-export function clearSettingsPendingRef(uid: string): void {
-  writeSettingsPendingRef(uid, null);
+/** Clear the Trustee settings evidence reference only when it still names `pendingId`. */
+export function clearSettingsPendingRef(uid: string, pendingId: string): void {
+  if (readSettingsPendingRef(uid)?.pendingId === pendingId) writeSettingsPendingRef(uid, null);
 }
 
 /** Reuse a stored attempt only when target and pending id both match this save. */

@@ -6,6 +6,12 @@ import {
   type TargetRevision,
   type TrackedTarget,
 } from '../lib/organization/operations/save-lifecycle';
+import {
+  intentMatchesOperation,
+  resolveSaveOperation,
+  type SaveIntent,
+  type SaveOperation,
+} from '../lib/organization/operations/operation-identity';
 import type { EvidenceRecoveryResult } from '../lib/firebase/organization-save';
 import type { OrganizationEvidenceRecord } from '../lib/organization/operations/types';
 import type { OrganizationAccessSnapshot } from './admin-organization-shared';
@@ -42,13 +48,14 @@ export interface FormLifecycleDeps {
   runtime: () => { uid: string; accessKey: string } | null;
   accessMatches: (access: OrganizationAccessSnapshot) => boolean;
   waitForSettled: (access: OrganizationAccessSnapshot) => Promise<boolean>;
-  onChange?: (state: SaveState, operation: FormOperationKind | null) => void;
+  onChange?: (state: SaveState, operation: FormOperationKind | null, attemptAuditId: string | null) => void;
 }
 
 export class FormLifecycle {
   private serial = 0;
   private active: OperationTicket | null = null;
   private current: SaveState = 'idle';
+  private saveOperation: SaveOperation | null = null;
 
   constructor(private readonly deps: FormLifecycleDeps) {}
 
@@ -58,6 +65,34 @@ export class FormLifecycle {
 
   get operation(): FormOperationKind | null {
     return this.active?.kind ?? null;
+  }
+
+  /** The latest save operation started from this form, or null. In memory only. */
+  get currentSaveOperation(): SaveOperation | null {
+    return this.saveOperation;
+  }
+
+  /**
+   * Resolve the operation for a save ticket's intent. An identical intent keeps its audit id; any
+   * difference (including a new evidence id or predecessor) reserves a new one.
+   */
+  resolveSaveOperation(ticket: OperationTicket, intent: SaveIntent): SaveOperation | null {
+    if (ticket.kind !== 'save' || !this.owns(ticket) || intent.accountUid !== ticket.access.uid) return null;
+    this.saveOperation = resolveSaveOperation(this.saveOperation, intent, reserveAuditId);
+    this.emit();
+    return this.saveOperation;
+  }
+
+  /** True when `auditId` is the current operation and the draft still describes exactly it. */
+  isCurrentOperation(auditId: string, draft: SaveIntent | null): boolean {
+    return this.saveOperation?.auditId === auditId && intentMatchesOperation(this.saveOperation, draft);
+  }
+
+  /** Forget the operation once its outcome is final or its base is replaced by a reload. */
+  forgetSaveOperation(): void {
+    if (!this.saveOperation) return;
+    this.saveOperation = null;
+    this.emit();
   }
 
   /** Whether the current state permits writing (conflicts and unverified recovery block it). */
@@ -112,6 +147,7 @@ export class FormLifecycle {
   /** Access loss, sign-out or a private-state clear: retire every operation and fail closed. */
   invalidate(): void {
     this.active = null;
+    this.saveOperation = null;
     this.current = transitionSaveState(this.current, 'access-lost') ?? 'access-lost';
     this.emit();
   }
@@ -127,15 +163,18 @@ export class FormLifecycle {
   }
 
   private emit(): void {
-    this.deps.onChange?.(this.current, this.active?.kind ?? null);
+    this.deps.onChange?.(this.current, this.active?.kind ?? null, this.saveOperation?.auditId ?? null);
   }
 }
 
-/** Mirror the lifecycle onto the form so tests and assistive tooling can observe it. */
-export function lifecycleAttributes(form: HTMLElement): (state: SaveState, operation: FormOperationKind | null) => void {
-  return (state, operation) => {
+/** Mirror the lifecycle onto the form so tests can observe it. The attempt id is an opaque audit id. */
+export function lifecycleAttributes(
+  form: HTMLElement,
+): (state: SaveState, operation: FormOperationKind | null, attemptAuditId: string | null) => void {
+  return (state, operation, attemptAuditId) => {
     form.dataset.orgSaveState = state;
     form.dataset.orgOperation = operation ?? 'idle';
+    form.dataset.orgAttempt = attemptAuditId ?? '';
   };
 }
 

@@ -2947,6 +2947,8 @@ interface MatrixForm {
   pending: string;
   locator: string;
   retry: string;
+  supersede: string;
+  clearPending: string;
   recovery: string;
   docPath: string;
   targetId: string;
@@ -2970,6 +2972,8 @@ const MATRIX_FORMS: MatrixForm[] = [
     pending: '#org-group-pending-evidence-id',
     locator: '#org-evidence-locator',
     retry: '#org-group-evidence-retry',
+    supersede: '#org-group-evidence-supersede',
+    clearPending: '#org-group-evidence-clear-pending',
     recovery: '#org-group-evidence-recovery',
     docPath: 'organizationGroups/local-technology',
     targetId: 'local-technology',
@@ -3000,6 +3004,8 @@ const MATRIX_FORMS: MatrixForm[] = [
     pending: '#org-settings-pending-evidence-id',
     locator: '#org-settings-evidence-locator',
     retry: '#org-settings-evidence-retry',
+    supersede: '#org-settings-evidence-supersede',
+    clearPending: '#org-settings-evidence-clear-pending',
     recovery: '#org-settings-evidence-recovery',
     docPath: 'organizationSettings/lodge',
     targetId: 'lodge',
@@ -3136,6 +3142,8 @@ test.describe('B5a save lifecycle matrix (both forms)', () => {
       expect(await pendingWriteStorage(page)).toHaveLength(1);
       const pendingId = await page.locator(f.pending).inputValue();
       expect(pendingId).not.toBe('');
+      const attempt = await state(page).getAttribute('data-org-attempt');
+      expect(attempt).toMatch(/^oa_/);
 
       // The first retry commits the reserved attempt; a second identical click must not write again.
       await page.locator(f.save).click();
@@ -3143,6 +3151,7 @@ test.describe('B5a save lifecycle matrix (both forms)', () => {
       await expect(state(page)).toHaveAttribute('data-org-save-state', 'idle');
       await expect(state(page)).toHaveAttribute('aria-busy', 'false');
       const doc = await getDocument(f.docPath);
+      expect(doc?.lastAuditId).toBe(attempt);
       expect(doc?.evidenceId).toBe(pendingId);
       expect(Number(doc?.version)).toBe(version + 1);
       expect(await countAuditsForTarget(f.targetId)).toBe(audits + 1);
@@ -3281,6 +3290,168 @@ test.describe('B5a save lifecycle matrix (both forms)', () => {
       expect(await pendingWriteStorage(page)).toEqual([]);
       expect(await pendingEvidenceStorage(page)).toEqual([]);
       await expect(page.locator(f.locator)).toHaveValue('');
+    });
+
+    /** A appends evidence and commits; the response is lost and the immediate reconcile fails. */
+    async function commitAWithUnknownOutcome(page: Page, label: string) {
+      const version = await open(page, label);
+      const audits = await countAuditsForTarget(f.targetId);
+      const evidence = await countEvidenceForTarget(f.targetId);
+      await f.fillEvidence(page, 'identity');
+      const locatorText = await page.locator(f.locator).inputValue();
+      await armFault(page, 'targetWriteAfter');
+      await armFault(page, 'targetRead');
+      await page.locator(f.save).click();
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'outcome-unknown', { timeout: 20_000 });
+      const pendingA = await page.locator(f.pending).inputValue();
+      const attemptA = String(await state(page).getAttribute('data-org-attempt'));
+      expect(attemptA).toMatch(/^oa_/);
+      const committedA = await getDocument(f.docPath);
+      expect(committedA?.lastAuditId).toBe(attemptA);
+      expect(committedA?.evidenceId).toBe(pendingA);
+      expect(Number(committedA?.version)).toBe(version + 1);
+      return { version, audits, evidence, locatorText, pendingA, attemptA };
+    }
+
+    /** B: a new reserved evidence id superseding A, with exactly the same visible values. */
+    async function startSupersedingB(page: Page, pendingA: string, locatorText: string): Promise<string> {
+      await page.locator(f.supersede).click();
+      await expect(page.locator(f.pending)).not.toHaveValue(pendingA, { timeout: 15_000 });
+      await expect(status(page)).toContainText(/supersedes the previous attempt/i);
+      const pendingB = await page.locator(f.pending).inputValue();
+      expect(pendingB).toMatch(/^ev_/);
+      await f.fillEvidence(page, 'identity');
+      await expect(page.locator(f.locator)).toHaveValue(locatorText);
+      expect((await pendingEvidenceStorage(page)).some((row) => row.value.includes(pendingB))).toBe(true);
+      return pendingB;
+    }
+
+    test(`${f.name}: background reconciliation of committed A leaves superseding B’s draft and reference intact`, async ({ page }) => {
+      const a = await commitAWithUnknownOutcome(page, 'identity-bg');
+      const pendingB = await startSupersedingB(page, a.pendingA, a.locatorText);
+
+      await revalidateOrganizationAccess(page);
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'conflict', { timeout: 20_000 });
+      await expect(status(page)).toContainText(/earlier attempt of this .* save was applied/i);
+      await expect(status(page)).not.toContainText(/saved\./i);
+      await expect(state(page)).toHaveAttribute('aria-busy', 'false');
+      await expect(page.locator(f.pending)).toHaveValue(pendingB);
+      await expect(page.locator(f.locator)).toHaveValue(a.locatorText);
+      expect((await pendingEvidenceStorage(page)).some((row) => row.value.includes(pendingB))).toBe(true);
+      expect(await pendingWriteStorage(page)).toEqual([]);
+      const doc = await getDocument(f.docPath);
+      expect(doc?.lastAuditId).toBe(a.attemptA);
+      expect(doc?.evidenceId).toBe(a.pendingA);
+      expect(Number(doc?.version)).toBe(a.version + 1);
+      expect(await getDocument(`organizationEvidence/${pendingB}`)).toBeNull();
+      expect(await countAuditsForTarget(f.targetId)).toBe(a.audits + 1);
+      expect(await countEvidenceForTarget(f.targetId)).toBe(a.evidence + 1);
+
+      // Saving stays blocked on the moved base; after reload B is re-entered and links once.
+      await page.locator(f.save).click();
+      await expect(status(page)).toContainText(/changed since you opened/i);
+      await page.reload();
+      await expect(page.locator(f.form)).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator(f.pending)).toHaveValue(pendingB, { timeout: 15_000 });
+      await expect(page.locator(f.version)).toHaveValue(String(a.version + 1));
+      await f.fillEvidence(page, 'identity');
+      await page.locator(f.save).click();
+      await expect(page.locator(f.version)).toHaveValue(String(a.version + 2), { timeout: 20_000 });
+      const saved = await getDocument(f.docPath);
+      expect(saved?.evidenceId).toBe(pendingB);
+      expect(saved?.lastAuditId).not.toBe(a.attemptA);
+      expect((await getDocument(`organizationEvidence/${pendingB}`))?.supersedesEvidenceId).toBe(a.pendingA);
+      expect(await countEvidenceForTarget(f.targetId)).toBe(a.evidence + 2);
+      expect(await countAuditsForTarget(pendingB)).toBe(1);
+      expect(await countAuditsForTarget(f.targetId)).toBe(a.audits + 2);
+      expect(await pendingEvidenceStorage(page)).toEqual([]);
+      expect(await pendingWriteStorage(page)).toEqual([]);
+    });
+
+    test(`${f.name}: saving superseding B before reconciliation gets a new audit id and never reports success`, async ({ page }) => {
+      const a = await commitAWithUnknownOutcome(page, 'identity-save');
+      const pendingB = await startSupersedingB(page, a.pendingA, a.locatorText);
+
+      await page.locator(f.save).click();
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'conflict', { timeout: 20_000 });
+      await expect(status(page)).toContainText(/earlier attempt of this .* save was applied/i);
+      await expect(status(page)).not.toContainText(/saved\./i);
+      await expect(state(page)).toHaveAttribute('aria-busy', 'false');
+      const attemptB = String(await state(page).getAttribute('data-org-attempt'));
+      expect(attemptB).toMatch(/^oa_/);
+      expect(attemptB).not.toBe(a.attemptA);
+      const doc = await getDocument(f.docPath);
+      expect(doc?.lastAuditId).toBe(a.attemptA);
+      expect(doc?.evidenceId).toBe(a.pendingA);
+      expect(Number(doc?.version)).toBe(a.version + 1);
+      expect(await countAuditsForTarget(f.targetId)).toBe(a.audits + 1);
+      expect((await getDocument(`organizationEvidence/${pendingB}`))?.supersedesEvidenceId).toBe(a.pendingA);
+      expect(await countEvidenceForTarget(f.targetId)).toBe(a.evidence + 2);
+      expect(await countAuditsForTarget(pendingB)).toBe(1);
+      await expect(page.locator(f.pending)).toHaveValue(pendingB);
+      await expect(page.locator(f.locator)).toHaveValue(a.locatorText);
+      expect((await pendingEvidenceStorage(page)).some((row) => row.value.includes(pendingB))).toBe(true);
+      expect(await pendingWriteStorage(page)).toEqual([]);
+
+      // An explicit retry of B stays blocked rather than reporting A's commit as B's success.
+      await page.locator(f.save).click();
+      await expect(status(page)).toContainText(/changed since you opened/i);
+      expect(Number((await getDocument(f.docPath))?.version)).toBe(a.version + 1);
+
+      // After reload B is restored from the server and links without a duplicate append.
+      await page.reload();
+      await expect(page.locator(f.form)).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator(f.pending)).toHaveValue(pendingB, { timeout: 15_000 });
+      await expect(page.locator(f.locator)).toHaveValue(a.locatorText);
+      await page.locator(f.save).click();
+      await expect(page.locator(f.version)).toHaveValue(String(a.version + 2), { timeout: 20_000 });
+      const saved = await getDocument(f.docPath);
+      expect(saved?.evidenceId).toBe(pendingB);
+      expect(saved?.lastAuditId).not.toBe(a.attemptA);
+      expect(saved?.lastAuditId).not.toBe(attemptB);
+      expect(await countEvidenceForTarget(f.targetId)).toBe(a.evidence + 2);
+      expect(await countAuditsForTarget(pendingB)).toBe(1);
+      expect(await countAuditsForTarget(f.targetId)).toBe(a.audits + 2);
+      expect(await pendingEvidenceStorage(page)).toEqual([]);
+      expect(await pendingWriteStorage(page)).toEqual([]);
+    });
+
+    test(`${f.name}: a changed payload after an unknown commit is a distinct operation, never false success`, async ({ page }) => {
+      const a = await commitAWithUnknownOutcome(page, 'identity-payload');
+      await page.locator(f.clearPending).click();
+      await expect(page.locator(f.pending)).toHaveValue('');
+      await f.edit(page, 3);
+      await page.locator(f.save).click();
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'conflict', { timeout: 20_000 });
+      await expect(status(page)).toContainText(/earlier attempt of this .* save was applied/i);
+      expect(await state(page).getAttribute('data-org-attempt')).not.toBe(a.attemptA);
+      const doc = await getDocument(f.docPath);
+      expect(doc?.lastAuditId).toBe(a.attemptA);
+      expect(Number(doc?.version)).toBe(a.version + 1);
+      expect(await countAuditsForTarget(f.targetId)).toBe(a.audits + 1);
+      expect(await countEvidenceForTarget(f.targetId)).toBe(a.evidence + 1);
+    });
+
+    test(`${f.name}: a routine permission refresh keeps the operation; the identical retry commits once`, async ({ page }) => {
+      const version = await open(page, 'identity-refresh');
+      const audits = await countAuditsForTarget(f.targetId);
+      await f.fillEvidence(page, 'refresh');
+      await armFault(page, 'targetWriteBefore');
+      await armFault(page, 'targetRead', 2);
+      await page.locator(f.save).click();
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'outcome-unknown', { timeout: 20_000 });
+      const attempt = String(await state(page).getAttribute('data-org-attempt'));
+      // The background reconcile also fails transiently: the outcome stays unknown and nothing is cleared.
+      await revalidateOrganizationAccess(page);
+      await page.waitForFunction(() => (window.__1907OrganizationEvidenceDelay?.faults.targetRead ?? 0) === 0);
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'outcome-unknown');
+      await expect(state(page)).toHaveAttribute('data-org-attempt', attempt);
+      expect(await pendingWriteStorage(page)).toHaveLength(1);
+      await page.locator(f.save).click();
+      await expect(page.locator(f.version)).toHaveValue(String(version + 1), { timeout: 20_000 });
+      expect((await getDocument(f.docPath))?.lastAuditId).toBe(attempt);
+      expect(await countAuditsForTarget(f.targetId)).toBe(audits + 1);
+      expect(await pendingWriteStorage(page)).toEqual([]);
     });
 
     test(`${f.name}: disabling operational controls fails closed and purges recovery`, async ({ page }) => {
