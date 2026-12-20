@@ -216,15 +216,32 @@ interface MutationSpec<T> {
   reasonCode: AuditReasonCode;
 }
 
+/**
+ * Caller-reserved identity for one write attempt. The audit id lands in the target's `lastAuditId`
+ * in the same transaction, and rules refuse to create an audit id twice, so a later read that finds
+ * this id on the target proves that this attempt committed.
+ */
+export interface WriteAttemptOptions {
+  auditId?: string;
+}
+
+const AUDIT_ID_PATTERN = /^oa_[A-Za-z0-9]{8,40}$/;
+
+function attemptAuditId(options: WriteAttemptOptions): string {
+  if (options.auditId === undefined) return newOrganizationId('oa');
+  if (!AUDIT_ID_PATTERN.test(options.auditId)) throw new OrganizationValidationError(['The write attempt id is malformed.']);
+  return options.auditId;
+}
+
 function writeCreate<T>(
   tx: Transaction,
   db: Firestore,
   actor: OrganizationActor,
   spec: MutationSpec<T>,
   record: Stored<T>,
-  options: { withUpdatedAt?: boolean } = {},
+  options: { withUpdatedAt?: boolean; auditId?: string } = {},
 ): string {
-  const auditId = newOrganizationId('oa');
+  const auditId = options.auditId ?? newOrganizationId('oa');
   const data = record as Record<string, unknown>;
   tx.set(
     ref(db, C.audits, auditId),
@@ -259,8 +276,8 @@ function writeUpdate<T>(
   spec: MutationSpec<T>,
   before: T & { version: number },
   after: Stored<T>,
+  auditId: string = newOrganizationId('oa'),
 ): string {
-  const auditId = newOrganizationId('oa');
   const beforeStored = before as unknown as Stored<T>;
   tx.set(
     ref(db, C.audits, auditId),
@@ -330,7 +347,9 @@ export async function setTrusteeConfiguration(
   expectedVersion: number | null,
   reasonCode: AuditReasonCode = 'trustee-configuration',
   intent: ReviewIntent = {},
+  attempt: WriteAttemptOptions = {},
 ): Promise<void> {
+  const auditId = attemptAuditId(attempt);
   const spec: MutationSpec<LodgeSettingsRecord> = {
     targetType: 'settings',
     collectionName: C.settings,
@@ -357,7 +376,7 @@ export async function setTrusteeConfiguration(
         reviewIntent,
       );
       fail(trusteeConfigurationProblems(record));
-      writeCreate(tx, db, actor, spec, record);
+      writeCreate(tx, db, actor, spec, record, { auditId });
       return;
     }
     requireVersion(current, expectedVersion);
@@ -368,7 +387,7 @@ export async function setTrusteeConfiguration(
     }
     const next = applyReviewStamps(current!, merged(current!, input), { verification: lodgeVerificationFields }, reviewIntent);
     fail(trusteeConfigurationProblems(next));
-    writeUpdate(tx, db, actor, spec, current!, next);
+    writeUpdate(tx, db, actor, spec, current!, next, auditId);
   });
 }
 
@@ -393,14 +412,16 @@ export async function createGroup(
   actor: OrganizationActor,
   input: GroupInput,
   reasonCode: AuditReasonCode = 'initial-record',
+  attempt: WriteAttemptOptions = {},
 ): Promise<void> {
+  const auditId = attemptAuditId(attempt);
   const record = applyReviewStamps(null, { ...input, verifiedVersion: null, approvedVersion: null }, groupFields);
   fail(groupProblems(record as OrganizationGroupRecord, record.groupId));
   await runTransaction(db, async (tx) => {
     if (await readInTx(tx, db, C.groups, record.groupId)) {
       throw new OrganizationValidationError(['That group already exists.']);
     }
-    writeCreate(tx, db, actor, groupSpec(record.groupId, reasonCode), record);
+    writeCreate(tx, db, actor, groupSpec(record.groupId, reasonCode), record, { auditId });
   });
 }
 
@@ -416,13 +437,15 @@ export async function updateGroup(
   patch: Partial<GroupInput>,
   reasonCode: AuditReasonCode,
   intent: ReviewIntent = {},
+  attempt: WriteAttemptOptions = {},
 ): Promise<void> {
+  const auditId = attemptAuditId(attempt);
   await runTransaction(db, async (tx) => {
     const current = await readInTx<OrganizationGroupRecord>(tx, db, C.groups, groupId);
     requireVersion(current, expectedVersion);
     const next = applyReviewStamps(current!, merged(current!, patch), groupFields, intent);
     fail(groupUpdateProblems(current!, next as OrganizationGroupRecord));
-    writeUpdate(tx, db, actor, groupSpec(groupId, reasonCode), current!, next);
+    writeUpdate(tx, db, actor, groupSpec(groupId, reasonCode), current!, next, auditId);
   });
 }
 
@@ -1174,6 +1197,14 @@ export async function getOrganizationEvidenceFromServer(
   evidenceId: string,
 ): Promise<WithId<OrganizationEvidenceRecord> | null> {
   return getOrganizationRecordFromServer<OrganizationEvidenceRecord>(db, C.evidence, evidenceId);
+}
+
+/** Server-only audit read. Administrators only; rules refuse delegated audit reads. */
+export async function getOrganizationAuditFromServer(
+  db: Firestore,
+  auditId: string,
+): Promise<WithId<OrganizationAuditRecord> | null> {
+  return getOrganizationRecordFromServer<OrganizationAuditRecord>(db, C.audits, auditId);
 }
 
 export async function getOrganizationGroupFromServer(

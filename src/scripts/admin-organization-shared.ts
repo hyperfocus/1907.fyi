@@ -308,6 +308,18 @@ export function currentRuntimeGeneration(): number {
   return accessEpoch;
 }
 
+let revalidationHook: (() => void) | null = null;
+
+/**
+ * Start a fresh authoritative access lookup now. Callers then await
+ * `waitForSettledOrganizationAccess`; a changed fingerprint fails their snapshot closed.
+ */
+export function requestOrganizationRevalidation(): boolean {
+  if (!revalidationHook) return false;
+  revalidationHook();
+  return true;
+}
+
 export function currentLookupGeneration(): number {
   return lookupGeneration;
 }
@@ -569,11 +581,14 @@ export function subscribeOrganizationPage(onChange: OrganizationPageListener): (
 
   installOrganizationAccessDelayHook();
 
-  // Emulator/browser tests can force an access recheck without a focus event.
-  const testApi = window as Window & { __1907OrganizationRevalidate?: () => void };
-  testApi.__1907OrganizationRevalidate = () => {
+  const forceRevalidate = (): void => {
     if (lastSession) emitForSession(lastSession, true);
   };
+  revalidationHook = forceRevalidate;
+
+  // Emulator/browser tests can force an access recheck without a focus event.
+  const testApi = window as Window & { __1907OrganizationRevalidate?: () => void };
+  testApi.__1907OrganizationRevalidate = forceRevalidate;
 
   return () => {
     observer?.disconnect();
@@ -584,6 +599,7 @@ export function subscribeOrganizationPage(onChange: OrganizationPageListener): (
     clearExpiryTimer();
     clearPollTimer();
     loadToken += 1;
+    if (revalidationHook === forceRevalidate) revalidationHook = null;
     if (testApi.__1907OrganizationRevalidate) delete testApi.__1907OrganizationRevalidate;
     unsubscribe();
     void lastSettledGrants;

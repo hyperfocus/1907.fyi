@@ -1,10 +1,14 @@
 /**
- * Opaque evidence-recovery references for B5a. Private locator metadata must not live in
- * sessionStorage; restore only through authorized B4 evidence reads after the current access
- * fingerprint still permits evidence access.
+ * Opaque recovery references for B5a. Private locator metadata must not live in sessionStorage;
+ * restore only through authorized B4 reads after the current access fingerprint still permits them.
+ *
+ * A reference is removed only when its outcome is authoritative (linked, provably unused, or
+ * resolved), when the member clears it, or when access is lost. A failed read never removes one.
  */
 
 import { FIREBASE_USE_EMULATORS } from '../lib/firebase/config';
+import type { SaveFaults } from '../lib/firebase/organization-save';
+import type { TrackedTargetType } from '../lib/organization/operations/save-lifecycle';
 
 export type OpaquePendingEvidenceRef = {
   version: 2;
@@ -13,11 +17,62 @@ export type OpaquePendingEvidenceRef = {
   targetId: string;
   groupId: string | null;
   supersedesEvidenceId: string | null;
-  /** True only after recordEvidence confirmed this pending id exists. */
+  /** A hint only: restore reads the reserved id from the server whether or not this was set. */
   committed: boolean;
 };
 
+/** A target write whose outcome has not yet been read back. Ids and versions only. */
+export type PendingWriteRef = {
+  version: 1;
+  targetType: TrackedTargetType;
+  targetId: string;
+  groupId: string | null;
+  baseVersion: number | null;
+  baseAuditId: string | null;
+  auditIds: string[];
+};
+
 const STORAGE_PREFIX = '1907.org.pendingEvidence';
+const WRITE_PREFIX = '1907.org.pendingWrite';
+
+function writeKey(uid: string, targetType: TrackedTargetType, targetId: string): string {
+  return `${WRITE_PREFIX}.v1.${uid}.${targetType}.${targetId}`;
+}
+
+function parseWriteRef(raw: string | null): PendingWriteRef | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<PendingWriteRef>;
+    if (parsed.version !== 1 || (parsed.targetType !== 'group' && parsed.targetType !== 'settings')) return null;
+    if (typeof parsed.targetId !== 'string' || !Array.isArray(parsed.auditIds)) return null;
+    const auditIds = parsed.auditIds.filter((id): id is string => typeof id === 'string' && /^oa_[A-Za-z0-9]+$/.test(id));
+    if (!auditIds.length) return null;
+    return {
+      version: 1,
+      targetType: parsed.targetType,
+      targetId: parsed.targetId,
+      groupId: typeof parsed.groupId === 'string' ? parsed.groupId : null,
+      baseVersion: typeof parsed.baseVersion === 'number' ? parsed.baseVersion : null,
+      baseAuditId: typeof parsed.baseAuditId === 'string' ? parsed.baseAuditId : null,
+      auditIds,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function readPendingWriteRef(uid: string, targetType: TrackedTargetType, targetId: string): PendingWriteRef | null {
+  if (typeof sessionStorage === 'undefined') return null;
+  return parseWriteRef(sessionStorage.getItem(writeKey(uid, targetType, targetId)));
+}
+
+export function writePendingWriteRef(uid: string, ref: PendingWriteRef): void {
+  sessionStorage.setItem(writeKey(uid, ref.targetType, ref.targetId), JSON.stringify(ref));
+}
+
+export function clearPendingWriteRef(uid: string, targetType: TrackedTargetType, targetId: string): void {
+  sessionStorage.removeItem(writeKey(uid, targetType, targetId));
+}
 
 function groupKey(uid: string, groupId: string): string {
   return `${STORAGE_PREFIX}.v2.group.${uid}.${groupId}`;
@@ -58,13 +113,13 @@ function parseOpaque(raw: string | null): OpaquePendingEvidenceRef | null {
   }
 }
 
-/** Remove every pending-evidence key, including legacy locator payloads. */
+/** Remove every recovery key (evidence and write attempts), including legacy locator payloads. */
 export function purgeAllPendingEvidenceStorage(): void {
   if (typeof sessionStorage === 'undefined') return;
   const keys: string[] = [];
   for (let index = 0; index < sessionStorage.length; index += 1) {
     const key = sessionStorage.key(index);
-    if (key?.startsWith(STORAGE_PREFIX)) keys.push(key);
+    if (key?.startsWith(STORAGE_PREFIX) || key?.startsWith(WRITE_PREFIX)) keys.push(key);
   }
   for (const key of keys) sessionStorage.removeItem(key);
 }
@@ -75,9 +130,13 @@ export function purgeLegacyPendingEvidenceStorage(): void {
   const keys: string[] = [];
   for (let index = 0; index < sessionStorage.length; index += 1) {
     const key = sessionStorage.key(index);
-    if (key?.startsWith(STORAGE_PREFIX)) keys.push(key);
+    if (key?.startsWith(STORAGE_PREFIX) || key?.startsWith(WRITE_PREFIX)) keys.push(key);
   }
   for (const key of keys) {
+    if (key.startsWith(WRITE_PREFIX)) {
+      if (!parseWriteRef(sessionStorage.getItem(key))) sessionStorage.removeItem(key);
+      continue;
+    }
     if (!key.includes('.v2.')) {
       sessionStorage.removeItem(key);
       continue;
@@ -179,6 +238,7 @@ export function installOrganizationEvidenceDelayHook(): void {
       holdWrites: false,
       holdTargetWrites: false,
       holdTargetResponses: false,
+      faults: {},
       readWaiting: false,
       writeWaiting: false,
       targetWriteWaiting: false,
@@ -250,4 +310,56 @@ export async function waitForOrganizationTargetResponseDelay(): Promise<void> {
     gate.targetResponseWaiting = true;
     await new Promise<void>((resolve) => targetResponseWaiters.push(resolve));
   }
+}
+
+export type OrganizationFaultPoint =
+  | 'evidenceAppendBefore'
+  | 'evidenceAppendAfter'
+  | 'targetWriteBefore'
+  | 'targetWriteAfter'
+  | 'evidenceRead'
+  | 'targetRead';
+
+/** Emulator-only: throw a simulated transport failure when a test armed this fault point. */
+function injectFault(point: OrganizationFaultPoint): Promise<void> {
+  if (!FIREBASE_USE_EMULATORS || typeof window === 'undefined') return Promise.resolve();
+  const faults = window.__1907OrganizationEvidenceDelay?.faults;
+  const remaining = faults?.[point] ?? 0;
+  if (!faults || remaining <= 0) return Promise.resolve();
+  faults[point] = remaining - 1;
+  return Promise.reject(
+    Object.assign(new Error(`Simulated transport failure at ${point} (emulator fault injection).`), { code: 'unavailable' }),
+  );
+}
+
+/**
+ * Fault and delay points for the tracked save. Delays keep their existing order: the evidence write
+ * hold follows a committed append; the target hold precedes the transaction and the response hold
+ * follows it. Outside the emulator every point is a no-op.
+ */
+export function organizationSaveFaults(): SaveFaults {
+  installOrganizationEvidenceDelayHook();
+  return {
+    beforeEvidenceAppend: () => injectFault('evidenceAppendBefore'),
+    afterEvidenceAppend: async () => {
+      await waitForOrganizationEvidenceDelay('write');
+      await injectFault('evidenceAppendAfter');
+    },
+    beforeTargetWrite: async () => {
+      await waitForOrganizationTargetWriteDelay();
+      await injectFault('targetWriteBefore');
+    },
+    afterTargetWrite: async () => {
+      await waitForOrganizationTargetResponseDelay();
+      await injectFault('targetWriteAfter');
+    },
+    beforeEvidenceRead: async () => {
+      await waitForOrganizationEvidenceDelay('read');
+      await injectFault('evidenceRead');
+    },
+    beforeTargetRead: async () => {
+      await waitForOrganizationEvidenceDelay('read');
+      await injectFault('targetRead');
+    },
+  };
 }

@@ -1,0 +1,248 @@
+import type { Firestore } from 'firebase/firestore';
+import {
+  OrganizationValidationError,
+  evidencePayloadMatches,
+  getOrganizationAuditFromServer,
+  getOrganizationEvidenceFromServer,
+  recordEvidence,
+  type EvidenceInput,
+  type OrganizationActor,
+} from './organization';
+import {
+  auditProvesAttempt,
+  classifyReadFailure,
+  classifyTargetRevision,
+  type CommitOutcome,
+  type TargetRevision,
+  type TrackedSaveResult,
+  type TrackedTarget,
+  type WriteAttempt,
+} from '../organization/operations/save-lifecycle';
+import type { OrganizationEvidenceRecord } from '../organization/operations/types';
+
+/**
+ * Tracked save orchestration shared by the B5a group and Trustee forms. Each step re-checks
+ * operation ownership after every await through `owns`; a caller that lost ownership gets
+ * `abandoned` and must not touch drafts, recovery references or the lock. Outcomes come only from
+ * authoritative server reads: a write is ours when the target carries our reserved audit id.
+ */
+
+/** Deterministic fault points. Production passes none; emulator tests inject transport failures. */
+export interface SaveFaults {
+  beforeEvidenceAppend?: () => Promise<void>;
+  afterEvidenceAppend?: () => Promise<void>;
+  beforeTargetWrite?: () => Promise<void>;
+  afterTargetWrite?: () => Promise<void>;
+  beforeEvidenceRead?: () => Promise<void>;
+  beforeTargetRead?: () => Promise<void>;
+}
+
+export type EvidenceReadResult =
+  | { kind: 'found'; record: OrganizationEvidenceRecord & { id: string } }
+  | { kind: 'absent' }
+  | { kind: 'foreign' }
+  | { kind: 'retryable'; error: unknown }
+  | { kind: 'denied'; error: unknown };
+
+export interface OwnershipChecks {
+  /** Waits out an in-flight permission refresh, then reports whether this operation still owns its state. */
+  owns: () => Promise<boolean>;
+  /** Forces a fresh authorization lookup; true when the same access survives it. */
+  confirmAccess: () => Promise<boolean>;
+}
+
+export async function readEvidenceAttempt(
+  readDb: Firestore,
+  evidenceId: string,
+  target: TrackedTarget,
+  faults: SaveFaults = {},
+): Promise<EvidenceReadResult> {
+  try {
+    await faults.beforeEvidenceRead?.();
+    const record = await getOrganizationEvidenceFromServer(readDb, evidenceId);
+    if (!record) return { kind: 'absent' };
+    if (record.targetType !== target.targetType || record.targetId !== target.targetId) return { kind: 'foreign' };
+    return { kind: 'found', record };
+  } catch (error) {
+    return classifyReadFailure(error) === 'denied' ? { kind: 'denied', error } : { kind: 'retryable', error };
+  }
+}
+
+/**
+ * Delegated evidence `get` is denied for a missing document because the rule reads
+ * `resource.data`. After a fresh lookup confirms the same access still includes evidence reads, a
+ * denial therefore means the reserved id was never written.
+ */
+export async function readEvidenceAttemptConfirmed(
+  readDb: Firestore,
+  evidenceId: string,
+  target: TrackedTarget,
+  checks: OwnershipChecks,
+  faults: SaveFaults = {},
+): Promise<EvidenceReadResult | { kind: 'abandoned' }> {
+  const read = await readEvidenceAttempt(readDb, evidenceId, target, faults);
+  if (read.kind !== 'denied') return (await checks.owns()) ? read : { kind: 'abandoned' };
+  if (!(await checks.confirmAccess())) return { kind: 'abandoned' };
+  return { kind: 'absent' };
+}
+
+export interface ReconcileInput {
+  attempt: WriteAttempt;
+  actorUid: string;
+  readTarget: () => Promise<TargetRevision | null>;
+  /** Administrators only. Delegates cannot read audits, so a superseded attempt stays unknown. */
+  readAudit?: (auditId: string) => Promise<Awaited<ReturnType<typeof getOrganizationAuditFromServer>>>;
+  faults?: SaveFaults;
+}
+
+/** Establish what happened to a write attempt from authoritative reads. Never throws. */
+export async function reconcileWriteAttempt(input: ReconcileInput): Promise<CommitOutcome> {
+  let target: TargetRevision | null;
+  try {
+    await input.faults?.beforeTargetRead?.();
+    target = await input.readTarget();
+  } catch {
+    return { kind: 'unknown', superseded: false };
+  }
+  const classified = classifyTargetRevision(input.attempt, target);
+  if (classified.kind !== 'needs-audit-proof') return classified;
+  if (!input.readAudit) return { kind: 'unknown', superseded: true };
+  for (const auditId of input.attempt.auditIds) {
+    try {
+      const audit = await input.readAudit(auditId);
+      if (audit && auditProvesAttempt(audit, input.attempt, input.actorUid)) {
+        return { kind: 'committed-then-changed', auditId };
+      }
+    } catch {
+      return { kind: 'unknown', superseded: true };
+    }
+  }
+  return { kind: 'conflict' };
+}
+
+export function adminAuditReader(readDb: Firestore): NonNullable<ReconcileInput['readAudit']> {
+  return (auditId) => getOrganizationAuditFromServer(readDb, auditId);
+}
+
+export interface TrackedSaveInput extends OwnershipChecks {
+  actor: OrganizationActor;
+  writeDb: Firestore;
+  readDb: Firestore;
+  attempt: WriteAttempt;
+  evidence: { id: string; record: EvidenceInput } | null;
+  /** Runs the B4 transaction for the target with this attempt's reserved audit id. */
+  write: (auditId: string) => Promise<void>;
+  readTarget: () => Promise<TargetRevision | null>;
+  readAudit?: ReconcileInput['readAudit'];
+  /** Synchronous journal hooks, called only while the operation still owns its state. */
+  journal: {
+    evidenceAppended: () => void;
+    targetWriteStarting: () => void;
+  };
+  faults?: SaveFaults;
+}
+
+const MISMATCH_MESSAGE =
+  'That evidence id already exists with different immutable metadata. Reserve a new id or record a superseding locator.';
+
+export async function executeTrackedSave(input: TrackedSaveInput): Promise<TrackedSaveResult> {
+  const auditId = input.attempt.auditIds[input.attempt.auditIds.length - 1];
+  if (!auditId) throw new Error('A tracked save needs a reserved audit id.');
+  const faults = input.faults ?? {};
+
+  if (input.evidence) {
+    try {
+      await faults.beforeEvidenceAppend?.();
+      await recordEvidence(input.writeDb, input.actor, input.evidence.record, input.evidence.id);
+      await faults.afterEvidenceAppend?.();
+    } catch (error) {
+      if (!(await input.owns())) return { kind: 'abandoned' };
+      if (error instanceof OrganizationValidationError) return { kind: 'evidence-rejected', error };
+      const read = await readEvidenceAttemptConfirmed(input.readDb, input.evidence.id, input.attempt.target, input, faults);
+      if (read.kind === 'abandoned') return read;
+      if (read.kind === 'absent') return { kind: 'evidence-not-recorded', error };
+      if (read.kind !== 'found') return { kind: 'evidence-unverified', error };
+      if (!evidencePayloadMatches(read.record, input.evidence.record)) {
+        return { kind: 'evidence-rejected', error: new OrganizationValidationError([MISMATCH_MESSAGE]) };
+      }
+    }
+    if (!(await input.owns())) return { kind: 'abandoned' };
+    input.journal.evidenceAppended();
+  }
+
+  if (!(await input.owns())) return { kind: 'abandoned' };
+  input.journal.targetWriteStarting();
+  let writeError: unknown = null;
+  try {
+    await faults.beforeTargetWrite?.();
+    await input.write(auditId);
+    await faults.afterTargetWrite?.();
+  } catch (error) {
+    writeError = error ?? new Error('The write failed.');
+  }
+  if (!(await input.owns())) return { kind: 'abandoned' };
+  if (writeError === null) return { kind: 'committed', auditId };
+
+  const outcome = await reconcileWriteAttempt({
+    attempt: input.attempt,
+    actorUid: input.actor.uid,
+    readTarget: input.readTarget,
+    readAudit: input.readAudit,
+    faults,
+  });
+  if (!(await input.owns())) return { kind: 'abandoned' };
+  const validation = writeError instanceof OrganizationValidationError;
+  switch (outcome.kind) {
+    case 'committed':
+      return outcome.auditId === auditId ? { kind: 'committed', auditId } : { kind: 'committed-earlier', auditId: outcome.auditId };
+    case 'committed-then-changed':
+      return outcome.auditId === auditId ? outcome : { kind: 'committed-earlier', auditId: outcome.auditId };
+    case 'not-committed':
+      return validation ? { kind: 'rejected', error: writeError } : { kind: 'not-committed', error: writeError };
+    case 'conflict':
+      return validation ? { kind: 'rejected', error: writeError } : { kind: 'conflict' };
+    case 'unknown':
+      return validation && !outcome.superseded
+        ? { kind: 'rejected', error: writeError }
+        : { kind: 'unknown', superseded: outcome.superseded, error: writeError };
+  }
+}
+
+export type EvidenceRecoveryResult =
+  | { kind: 'abandoned' }
+  /** Authoritatively read; safe to show. */
+  | { kind: 'restored'; record: OrganizationEvidenceRecord & { id: string } }
+  /** The target already links this evidence; the attempt is complete. */
+  | { kind: 'linked' }
+  /** Never written; the reserved id stays reusable for an identical retry. */
+  | { kind: 'absent' }
+  /** The id names another record; it cannot belong to this attempt. */
+  | { kind: 'foreign' }
+  /** Transient failure; keep the opaque reference and show nothing unverified. */
+  | { kind: 'unverified'; error: unknown };
+
+/** Recover one reserved evidence attempt regardless of whether the local committed hint was set. */
+export async function recoverEvidenceAttempt(input: OwnershipChecks & {
+  readDb: Firestore;
+  evidenceId: string;
+  target: TrackedTarget;
+  readTarget: () => Promise<TargetRevision | null>;
+  faults?: SaveFaults;
+}): Promise<EvidenceRecoveryResult> {
+  const read = await readEvidenceAttemptConfirmed(input.readDb, input.evidenceId, input.target, input, input.faults);
+  if (read.kind === 'abandoned') return read;
+  if (read.kind === 'absent') return { kind: 'absent' };
+  if (read.kind === 'foreign') return { kind: 'foreign' };
+  if (read.kind !== 'found') return { kind: 'unverified', error: read.error };
+  let target: TargetRevision | null;
+  try {
+    await input.faults?.beforeTargetRead?.();
+    target = await input.readTarget();
+  } catch (error) {
+    if (!(await input.owns())) return { kind: 'abandoned' };
+    return { kind: 'unverified', error };
+  }
+  if (!(await input.owns())) return { kind: 'abandoned' };
+  if (target?.evidenceId === input.evidenceId) return { kind: 'linked' };
+  return { kind: 'restored', record: read.record };
+}

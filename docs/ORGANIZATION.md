@@ -296,6 +296,35 @@ Reuse: `AdminLayout`, `adminRoutes`, admin-gate/session, FormController, Operati
 
 Group detail and Trustee settings keep three tokens separate: the authorization identity (UID, access fingerprint, control, and access epoch), the permission-lookup generation that drops out-of-order checks, and the save/draft/attempt owner (`OperationLock` plus opaque pending id). A routine same-access poll or focus recheck increments only the lookup generation. After equivalent access is confirmed, the original save continues and reconciles the exact attempt from authoritative server reads of the target and evidence. A pending authorization check is not authorization to display private results, start additional writes, or restore data. Actual sign-out, account switch, grant/control loss, or unverified access fails closed immediately, clears private DOM, and purges recovery storage. A stored retry keeps its original predecessor, including an explicit null, so a reload of an already-linked id cannot self-supersede.
 
+### B5a save lifecycle
+
+The group and Trustee forms share one lifecycle. The pure model is `src/lib/organization/operations/save-lifecycle.ts`. The DOM-free orchestrator is `src/lib/firebase/organization-save.ts`. The form ownership and save states are `src/scripts/admin-organization-form-lifecycle.ts`, and the evidence draft and recovery panel is also shared there.
+
+**Eight identities, kept apart.**
+
+1. *Authorization identity:* UID, access fingerprint, control, and access epoch (`admin-organization-shared`).
+2. *Lookup generation:* only the newest permission lookup may settle. It never abandons work by itself.
+3. *Target identity and revision:* `TrackedTarget` (`group` or `settings`, with its id) and `TargetRevision` (`version`, `lastAuditId`, `evidenceId`).
+4. *Save attempt:* a caller-reserved `oa_…` audit id. The B4 transaction writes it to `lastAuditId` and to its audit record. `WriteAttempt` keeps every id sent from the same base revision.
+5. *Draft ownership:* one `OperationTicket` at a time (`load`, `save`, `restore`, `reconcile`, `supersede`).
+6. *Evidence persistence:* a reserved `ev_…` id, appended idempotently. A retry with a different payload under the same id is rejected.
+7. *Commit outcome:* `CommitOutcome`, decided only from authoritative reads. A version increase alone is never success.
+8. *Reconciliation and recovery:* opaque `PendingEvidenceRef` and `PendingWriteRef` (IDs and versions only) in session storage, under `1907.org.pendingEvidence` and `1907.org.pendingWrite`.
+
+**States and legal transitions.** `idle`, `loading`, `saving`, `conflict`, `outcome-unknown`, `recovery-unverified`, `access-lost`. Illegal transitions change nothing. `access-lost` wins from every state and only a load leaves it. Saving is allowed only from `idle` or `outcome-unknown`. A conflict blocks saving until a reload. Recovery that cannot be verified blocks saving until it is checked.
+
+**Invariants.**
+
+- Only the current ticket mutates drafts, refs, status, or save state. Ownership is checked synchronously before each effect and after each await (`owns`, then `stillOwns` after the settle wait).
+- A save is exclusive. Nothing but access loss preempts it. Background reconciliation starts only when the form is idle and the save lock is free. Member edits preempt background work.
+- A routine same-access refresh does not abandon a save. A failed settle does.
+- A reference is removed only for an authoritative reason: the target links it, it names another record, the user clears it, the form is not readable, the attempt is confirmed or provably never committed, or access is lost (purge).
+- A transient read failure keeps the reference and hides unverified contents. The original payload and predecessor are kept. A delegated `get` that is denied is treated as absent only after a forced revalidation confirms the same access still includes evidence reads.
+- Commit proof: a target carrying our reserved audit id at exactly base+1 is success. Another audit at base+1 is a conflict. A later revision needs the audit record, which only an administrator can read. A delegate gets `unknown` (superseded), never success.
+- Retries of an identical draft from the same base reuse the audit id. The rules refuse to reuse an audit id, so a retry cannot write twice.
+
+**Test coverage.** Unit tests in `tests/organization-save-lifecycle.test.ts` cover classification, transitions, read-failure classes, result presentation, audit id reuse, and ticket ownership (29). The emulator suite `tests/rules/organization-save-lifecycle.test.ts` runs the real orchestrator and adapter against the real rules for both targets: normal save, failure before and after commit, another editor, audit proof, repeated retries, interrupted evidence append, transient read failure, superseding predecessor, ownership loss, delegated revocation, and controls disabled (25). The browser matrix in `tests/browser/organization-admin.spec.ts` ("B5a save lifecycle matrix") runs both forms through the same scenarios with fault injection and checks `data-org-save-state`, lock state, status, storage, evidence and audit counts (20). Earlier browser races are preserved.
+
 ### Release controls (unchanged)
 
 `PUBLIC_ORGANIZATION_OPERATIONS` stays default-off. `organizationSettings/control.enabled` stays absent/false fail-closed. Preview may show disabled controls; it must not enable production or fake working mutations. Emulator fixtures only for mutation demos.

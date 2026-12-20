@@ -36,7 +36,19 @@ interface Window {
     releaseReads: () => void;
     releaseWrites: () => void;
     releaseTargetWrites: () => void;
-    releaseTargetResponses: () => void;
+      releaseTargetResponses: () => void;
+      /** Remaining simulated transport failures per fault point (emulator builds only). */
+      faults: Partial<
+        Record<
+          | 'evidenceAppendBefore'
+          | 'evidenceAppendAfter'
+          | 'targetWriteBefore'
+          | 'targetWriteAfter'
+          | 'evidenceRead'
+          | 'targetRead',
+          number
+        >
+      >;
   };
   __1907AuthSession?: {
     configured: boolean;

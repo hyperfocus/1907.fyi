@@ -26,22 +26,23 @@ import type { GroupInput } from '../lib/firebase/organization';
 import { FormController } from '../lib/ui/form-controller';
 import { createAsyncAction } from '../lib/ui/async-action';
 import { OperationLock } from '../lib/ui/operation-lock';
-import { StaleEditorGuard } from '../lib/ui/stale-editor';
 import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
 import {
   clearGroupPendingRef,
+  clearPendingWriteRef,
   matchingGroupPendingRef,
+  organizationSaveFaults,
   purgeAllPendingEvidenceStorage,
   purgeLegacyPendingEvidenceStorage,
   installOrganizationEvidenceDelayHook,
   readCreatePendingRef,
   readGroupPendingRef,
-  waitForOrganizationEvidenceDelay,
-  waitForOrganizationTargetResponseDelay,
-  waitForOrganizationTargetWriteDelay,
+  readPendingWriteRef,
   writeGroupPendingRef,
+  writePendingWriteRef,
   type OpaquePendingEvidenceRef,
+  type PendingWriteRef,
 } from './admin-organization-evidence-recovery';
 import {
   accessSnapshotMatches,
@@ -52,6 +53,7 @@ import {
   createLatestRefreshQueue,
   deliberateReviewIntent,
   readStandingLabels,
+  requestOrganizationRevalidation,
   setOrganizationStatus,
   snapshotAccess,
   subscribeOrganizationPage,
@@ -59,24 +61,84 @@ import {
   writeBlockedReason,
   type OrganizationAccessSnapshot,
   type OrganizationRuntimeState,
+  type OrganizationStatusTone,
 } from './admin-organization-shared';
-import { classifyTargetSaveOutcome, evidencePredecessorId } from '../lib/organization/operations/save-lifecycle';
+import {
+  EvidenceDraftPanel,
+  FormLifecycle,
+  lifecycleAttributes,
+  reserveAuditId,
+  reserveEvidenceId,
+  restoreEvidenceAttempt,
+  targetRevisionOf,
+  type OperationTicket,
+  type RestoreOutcome,
+} from './admin-organization-form-lifecycle';
+import {
+  evidencePredecessorId,
+  mergeAttemptAuditIds,
+  nextAttemptAuditId,
+  presentSaveResult,
+  safeEvidencePredecessor,
+  type CommitOutcome,
+  type SaveNouns,
+  type TargetRevision,
+  type TrackedTarget,
+  type WriteAttempt,
+} from '../lib/organization/operations/save-lifecycle';
 
 type GroupDoc = OrganizationGroupRecord & { id: string };
 
 const STALE_MESSAGE =
   'This group changed since you opened it. Your edits are preserved, but saving stays blocked until you reload it.';
 
+const NOUNS: SaveNouns = { subject: 'group', saved: 'Group saved.', stale: STALE_MESSAGE };
+
+const RECOVERY_BLOCKED =
+  'The reserved evidence attempt has not been confirmed. Use “Retry identical evidence attempt” to check it again, or clear the pending attempt.';
+
 const opLock = new OperationLock();
-const staleEditor = new StaleEditorGuard();
 const refreshQueue = createLatestRefreshQueue();
 let runtime: OrganizationRuntimeState | null = null;
 let loaded: GroupDoc | null = null;
 let mode: 'standing-create' | 'standing-edit' | 'local-create' | 'local-edit' = 'local-create';
 let formUi: FormController | null = null;
-let pageGeneration = 0;
-/** Invalidates in-flight restore/save/supersede work when Clear, replace, or target change happens. */
-let evidenceOpGeneration = 0;
+/** True once a load finished and the form shows authoritative data for the current access. */
+let formReady = false;
+/** The in-memory identity of the latest attempt, so an identical retry reuses its audit id. */
+let lastAttempt: { auditId: string; fingerprint: string; baseVersion: number | null } | null = null;
+let lastStatus: { message: string; tone: OrganizationStatusTone } = { message: '', tone: 'info' };
+
+const panel = new EvidenceDraftPanel(
+  {
+    pending: 'org-group-pending-evidence-id',
+    kind: 'org-evidence-kind',
+    observed: 'org-evidence-observed',
+    locator: 'org-evidence-locator',
+    reviewBy: 'org-group-review-by',
+    box: 'org-group-evidence-recovery',
+    text: '[data-org-evidence-recovery-text]',
+  },
+  'evidence',
+);
+
+/** The page's target: the URL's group, or the create draft. Fixed for the life of a ticket. */
+function pageTargetKey(): string {
+  const search = params();
+  return search.get('new') === '1' ? 'new' : (search.get('id')?.trim() ?? '');
+}
+
+const lifecycle = new FormLifecycle({
+  lock: opLock,
+  targetKey: pageTargetKey,
+  runtime: () => runtime,
+  accessMatches: accessSnapshotMatches,
+  waitForSettled: waitForSettledOrganizationAccess,
+  onChange: (state, operation) => {
+    const form = document.getElementById('organization-group-form');
+    if (form) lifecycleAttributes(form)(state, operation);
+  },
+});
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -86,6 +148,11 @@ function el<T extends HTMLElement>(id: string): T {
 
 function params(): URLSearchParams {
   return new URLSearchParams(window.location.search);
+}
+
+function setStatus(message: string, tone: OrganizationStatusTone = 'info'): void {
+  lastStatus = { message, tone };
+  setOrganizationStatus(el('organization-admin-status'), message, tone);
 }
 
 function emptyRecruitment() {
@@ -124,41 +191,26 @@ function snapshot(): string {
   });
 }
 
-function clearEvidenceDraftFields(): void {
-  el<HTMLSelectElement>('org-evidence-kind').value = '';
-  el<HTMLInputElement>('org-evidence-observed').value = '';
-  el<HTMLInputElement>('org-evidence-locator').value = '';
-  el<HTMLInputElement>('org-group-pending-evidence-id').value = '';
-}
-
-function invalidateEvidenceOperations(): void {
-  evidenceOpGeneration += 1;
-}
-
 function currentGroupTargetId(): string {
   return (el<HTMLInputElement>('org-group-id').value || el<HTMLInputElement>('org-group-id-input').value).trim();
 }
 
-function currentGroupEvidenceAttempt(): string {
-  return el<HTMLInputElement>('org-group-pending-evidence-id').value || loaded?.evidenceId || '';
-}
-
 function clearPrivateGroupDom(): void {
   loaded = null;
-  pageGeneration += 1;
-  invalidateEvidenceOperations();
+  formReady = false;
+  lastAttempt = null;
   clearFormControls(el<HTMLFormElement>('organization-group-form'));
   clearDerivedOrganizationText();
   el<HTMLElement>('organization-group-denied').hidden = true;
   el<HTMLElement>('organization-control-banner').hidden = true;
   formUi?.clearErrors();
   formUi?.markClean();
-  staleEditor.clear();
 }
 
-/** Clear private DOM. Purge opaque recovery only when a settled session is actually lost. */
+/** Retire every operation and clear private DOM. Purge recovery only when a settled session is lost. */
 function clearPrivateGroupState(options: { purgeRecovery?: boolean } = {}): void {
   const purgeRecovery = options.purgeRecovery ?? Boolean(runtime);
+  lifecycle.invalidate();
   clearPrivateGroupDom();
   runtime = null;
   if (purgeRecovery) purgeAllPendingEvidenceStorage();
@@ -170,175 +222,112 @@ function hidePrivateGroupForm(): void {
   el<HTMLElement>('organization-control-banner').hidden = true;
 }
 
-function syncEvidenceRecoveryUi(): void {
-  const pendingId = el<HTMLInputElement>('org-group-pending-evidence-id').value;
-  const box = document.getElementById('org-group-evidence-recovery');
-  const text = document.querySelector('[data-org-evidence-recovery-text]');
-  if (!(box instanceof HTMLElement)) return;
-  box.hidden = !pendingId;
-  if (text) {
-    text.textContent = pendingId
-      ? `A reserved evidence attempt ${pendingId} is outstanding. Retry the identical locator, start a new superseding locator, or clear the pending attempt. The current persisted evidence id is left unchanged until the group save succeeds.`
-      : '';
-  }
-}
-
 function canReadGroupEvidence(state: OrganizationRuntimeState, groupId: string | null): boolean {
   if (!groupId) return state.role === 'administrator';
   return actorCan(state, 'read-evidence', groupId);
 }
 
-async function waitForEvidenceDelay(kind: 'read' | 'write'): Promise<void> {
-  installOrganizationEvidenceDelayHook();
-  await waitForOrganizationEvidenceDelay(kind);
+async function readGroupRevision(groupId: string): Promise<TargetRevision | null> {
+  const { organizationClientDb, getOrganizationGroupFromServer } = await import('../lib/firebase/organization');
+  return targetRevisionOf(await getOrganizationGroupFromServer(organizationClientDb(), groupId));
 }
 
-function groupAccessStillCurrent(access: OrganizationAccessSnapshot, generation: number): boolean {
-  if (generation !== pageGeneration || !accessSnapshotMatches(access) || !runtime) return false;
-  return runtime.uid === access.uid && runtime.accessKey === access.accessKey;
+/** Force a fresh authorization lookup; true when this ticket survives it with evidence access. */
+async function confirmEvidenceAccess(ticket: OperationTicket, groupId: string): Promise<boolean> {
+  requestOrganizationRevalidation();
+  if (!(await lifecycle.stillOwns(ticket))) return false;
+  return Boolean(runtime) && canReadGroupEvidence(runtime!, groupId);
 }
 
-async function groupAccessStillCurrentAfterSettle(
-  access: OrganizationAccessSnapshot,
-  generation: number,
-): Promise<boolean> {
-  if (!(await waitForSettledOrganizationAccess(access))) return false;
-  return groupAccessStillCurrent(access, generation);
+function groupTarget(groupId: string): TrackedTarget {
+  return { targetType: 'group', targetId: groupId, groupId };
 }
 
-async function groupAttemptStillAuthorizedAfterSettle(
-  access: OrganizationAccessSnapshot,
-  generation: number,
+function rememberEvidenceRef(
+  uid: string,
   groupId: string,
-): Promise<boolean> {
-  return (
-    (await groupAccessStillCurrentAfterSettle(access, generation)) &&
-    Boolean(runtime) &&
-    canReadGroupEvidence(runtime!, groupId)
-  );
-}
-
-function groupAttemptStillAuthorized(
-  access: OrganizationAccessSnapshot,
-  generation: number,
-  groupId: string,
-): boolean {
-  return groupAccessStillCurrent(access, generation) && Boolean(runtime) && canReadGroupEvidence(runtime!, groupId);
-}
-
-function groupSupersedeStillCurrent(
-  access: OrganizationAccessSnapshot,
-  generation: number,
-  groupId: string,
-  previousPending: string,
-  opGeneration: number,
-  expectedUid: string,
-): boolean {
-  return (
-    groupAttemptStillAuthorized(access, generation, groupId) &&
-    runtime?.uid === expectedUid &&
-    evidenceOpGeneration === opGeneration &&
-    currentGroupTargetId() === groupId &&
-    currentGroupEvidenceAttempt() === previousPending
-  );
-}
-
-function groupSaveAttemptStillCurrent(pendingEvidenceId: string | null, groupId: string, creating: boolean): boolean {
-  if (!runtime) return false;
-  if (!pendingEvidenceId) return currentGroupTargetId() === groupId || creating;
-  const currentPending = el<HTMLInputElement>('org-group-pending-evidence-id').value;
-  if (currentPending && currentPending !== pendingEvidenceId) return false;
-  const stored = matchingGroupPendingRef(runtime.uid, groupId, pendingEvidenceId, creating);
-  return currentPending === pendingEvidenceId || Boolean(stored);
-}
-
-function groupSaveStillOwnsCompletion(
-  access: OrganizationAccessSnapshot,
-  generation: number,
-  opGeneration: number,
-  groupId: string,
-  pendingEvidenceId: string | null,
+  pendingId: string,
+  supersedesEvidenceId: string | null,
+  committed: boolean,
   creating: boolean,
-): boolean {
-  return (
-    groupAccessStillCurrent(access, generation) &&
-    evidenceOpGeneration === opGeneration &&
-    (currentGroupTargetId() === groupId || creating) &&
-    groupSaveAttemptStillCurrent(pendingEvidenceId, groupId, creating)
-  );
+): void {
+  const existing = matchingGroupPendingRef(uid, groupId, pendingId, creating);
+  const ref: OpaquePendingEvidenceRef = {
+    version: 2,
+    pendingId,
+    targetType: 'group',
+    targetId: groupId,
+    groupId,
+    supersedesEvidenceId: existing ? existing.supersedesEvidenceId : supersedesEvidenceId,
+    committed: committed || existing?.committed === true,
+  };
+  writeGroupPendingRef(uid, groupId, ref, { creating });
 }
 
-async function groupSaveStillOwnsCompletionAfterSettle(
-  access: OrganizationAccessSnapshot,
-  generation: number,
-  opGeneration: number,
-  groupId: string,
-  pendingEvidenceId: string | null,
-  creating: boolean,
-): Promise<boolean> {
-  if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return false;
-  return groupSaveStillOwnsCompletion(access, generation, opGeneration, groupId, pendingEvidenceId, creating);
+function restoreGroupEvidence(
+  ticket: OperationTicket,
+  stored: OpaquePendingEvidenceRef,
+): Promise<RestoreOutcome> {
+  const uid = ticket.access.uid;
+  return restoreEvidenceAttempt({
+    lifecycle,
+    ticket,
+    panel,
+    pendingId: stored.pendingId,
+    target: groupTarget(stored.targetId),
+    canRead: () => Boolean(runtime) && canReadGroupEvidence(runtime!, stored.groupId ?? stored.targetId),
+    clearRef: () => clearGroupPendingRef(uid, stored.targetId),
+    readTarget: () => readGroupRevision(stored.targetId),
+    confirmAccess: () => confirmEvidenceAccess(ticket, stored.targetId),
+  });
 }
 
-function saveOperationBusy(): boolean {
-  return opLock.isBusy;
+function attemptFromRef(ref: PendingWriteRef): WriteAttempt {
+  return {
+    target: { targetType: ref.targetType, targetId: ref.targetId, groupId: ref.groupId },
+    baseVersion: ref.baseVersion,
+    baseAuditId: ref.baseAuditId,
+    auditIds: ref.auditIds,
+  };
 }
 
-async function reconcileOutstandingGroupSave(
-  state: OrganizationRuntimeState,
-  access: OrganizationAccessSnapshot,
-  generation: number,
-): Promise<void> {
-  if (opLock.isBusy) return;
-  if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return;
-  const groupId = currentGroupTargetId();
-  if (!groupId || !state.persistenceAvailable) return;
-  const stored = readGroupPendingRef(state.uid, groupId) ?? (mode === 'local-create' ? readCreatePendingRef(state.uid) : null);
-  if (!stored || stored.targetId !== groupId) return;
-  try {
-    const { organizationClientDb, getOrganizationEvidenceFromServer, getOrganizationGroupFromServer } =
-      await import('../lib/firebase/organization');
-    const target = await getOrganizationGroupFromServer(organizationClientDb(), groupId);
-    if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return;
-    const evidence = stored.committed
-      ? await getOrganizationEvidenceFromServer(organizationClientDb(), stored.pendingId)
-      : null;
-    if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return;
-    const outcome = classifyTargetSaveOutcome({
-      previousVersion: loaded?.version ?? null,
-      previousEvidenceId: loaded?.evidenceId ?? null,
-      pendingEvidenceId: stored.pendingId,
-      targetVersion: target?.version ?? null,
-      targetEvidenceId: target?.evidenceId ?? null,
-    });
-    if (outcome === 'committed') {
-      el<HTMLInputElement>('org-group-pending-evidence-id').value = '';
-      clearGroupPendingRef(state.uid, groupId);
-      syncEvidenceRecoveryUi();
-      if (runtime) await loadGroup(runtime, access);
-      return;
-    }
-    if (outcome === 'conflict') {
-      staleEditor.markStale();
-      setOrganizationStatus(el('organization-admin-status'), STALE_MESSAGE, 'error');
-      syncEvidenceRecoveryUi();
-      return;
-    }
-    if (evidence) {
-      setOrganizationStatus(
-        el('organization-admin-status'),
-        'Evidence was recorded, but the group save is incomplete. Retry the identical attempt or reload.',
-        'warning',
-      );
-    }
-    syncEvidenceRecoveryUi();
-  } catch {
-    if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return;
-    setOrganizationStatus(
-      el('organization-admin-status'),
-      'The group save outcome is unknown. Retry the identical attempt or reload after access is confirmed.',
-      'warning',
-    );
+async function reconcileGroupWrite(
+  ref: PendingWriteRef,
+  readTarget: () => Promise<TargetRevision | null>,
+): Promise<CommitOutcome> {
+  const [{ reconcileWriteAttempt, adminAuditReader }, { organizationClientDb }] = await Promise.all([
+    import('../lib/firebase/organization-save'),
+    import('../lib/firebase/organization'),
+  ]);
+  return reconcileWriteAttempt({
+    attempt: attemptFromRef(ref),
+    actorUid: runtime?.uid ?? '',
+    readTarget,
+    readAudit: runtime?.role === 'administrator' ? adminAuditReader(organizationClientDb()) : undefined,
+    faults: organizationSaveFaults(),
+  });
+}
+
+/** Explain a persisted write attempt against the freshly loaded record. Returns a status note. */
+async function settleStoredWrite(ticket: OperationTicket, record: GroupDoc | null, groupId: string): Promise<string | null | 'abandoned'> {
+  const uid = ticket.access.uid;
+  const ref = readPendingWriteRef(uid, 'group', groupId);
+  if (!ref) return null;
+  const outcome = await reconcileGroupWrite(ref, async () => targetRevisionOf(record));
+  if (!(await lifecycle.stillOwns(ticket))) return 'abandoned';
+  const keep = outcome.kind === 'unknown' && runtime?.role === 'administrator';
+  if (!keep) clearPendingWriteRef(uid, 'group', groupId);
+  switch (outcome.kind) {
+    case 'committed':
+      return 'Your previous save of this group was confirmed.';
+    case 'committed-then-changed':
+      return 'Your previous save was applied, and the group has changed since.';
+    case 'not-committed':
+      return 'Your previous save did not reach the server; re-enter those changes to save them.';
+    case 'conflict':
+      return 'Your previous save was not applied because another change was saved first.';
+    case 'unknown':
+      return 'Whether your previous save was applied could not be confirmed. Review the record before saving again.';
   }
 }
 
@@ -359,141 +348,6 @@ function applySaveLockChrome(busy: boolean): void {
   if (!runtime || form.hidden) return;
   const groupId = currentGroupTargetId() || null;
   applyCapabilityChrome(runtime, groupId);
-}
-
-async function restorePendingAttempt(
-  state: OrganizationRuntimeState,
-  groupId: string,
-  options: {
-    creating?: boolean;
-    access?: OrganizationAccessSnapshot;
-    generation?: number;
-    opGeneration?: number;
-  } = {},
-): Promise<boolean> {
-  const access = options.access ?? snapshotAccess(state);
-  const generation = options.generation ?? pageGeneration;
-  const opGeneration = options.opGeneration ?? evidenceOpGeneration;
-  if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return false;
-  if (evidenceOpGeneration !== opGeneration) return true;
-
-  purgeLegacyPendingEvidenceStorage();
-  const stored =
-    (options.creating ? readCreatePendingRef(state.uid) : null) ?? readGroupPendingRef(state.uid, groupId);
-  if (!stored || stored.targetType !== 'group') {
-    if (groupAccessStillCurrent(access, generation)) syncEvidenceRecoveryUi();
-    return groupAccessStillCurrent(access, generation);
-  }
-  if (stored.targetId !== groupId) {
-    if (groupAccessStillCurrent(access, generation) && !options.creating) {
-      clearGroupPendingRef(state.uid, groupId);
-      syncEvidenceRecoveryUi();
-    }
-    return groupAccessStillCurrent(access, generation);
-  }
-  if (!canReadGroupEvidence(state, stored.groupId ?? stored.targetId)) {
-    if (groupAccessStillCurrent(access, generation)) {
-      clearGroupPendingRef(state.uid, stored.targetId);
-      clearEvidenceDraftFields();
-      syncEvidenceRecoveryUi();
-    }
-    return groupAccessStillCurrent(access, generation);
-  }
-
-  if (!groupAttemptStillAuthorized(access, generation, stored.targetId)) return false;
-  el<HTMLInputElement>('org-group-pending-evidence-id').value = stored.pendingId;
-  if (options.creating) {
-    el<HTMLInputElement>('org-group-id-input').value = stored.targetId;
-    el<HTMLInputElement>('org-group-id').value = stored.targetId;
-  }
-
-  if (!stored.committed || !state.persistenceAvailable) {
-    if (groupAccessStillCurrent(access, generation)) syncEvidenceRecoveryUi();
-    return groupAccessStillCurrent(access, generation);
-  }
-
-  try {
-    const { organizationClientDb, getOrganizationEvidenceFromServer, getOrganizationGroupFromServer } =
-      await import('../lib/firebase/organization');
-    await waitForEvidenceDelay('read');
-    const evidence = await getOrganizationEvidenceFromServer(organizationClientDb(), stored.pendingId);
-    if (!(await groupAttemptStillAuthorizedAfterSettle(access, generation, stored.targetId))) return false;
-    if (evidenceOpGeneration !== opGeneration) return groupAccessStillCurrent(access, generation);
-    const current = matchingGroupPendingRef(state.uid, stored.targetId, stored.pendingId, Boolean(options.creating));
-    if (!current || current.pendingId !== stored.pendingId) {
-      syncEvidenceRecoveryUi();
-      return true;
-    }
-    if (!evidence || evidence.targetType !== 'group' || evidence.targetId !== stored.targetId) {
-      syncEvidenceRecoveryUi();
-      return true;
-    }
-    const target = await getOrganizationGroupFromServer(organizationClientDb(), stored.targetId);
-    if (!(await groupAttemptStillAuthorizedAfterSettle(access, generation, stored.targetId))) return false;
-    if (evidenceOpGeneration !== opGeneration) return groupAccessStillCurrent(access, generation);
-    if (target?.evidenceId === stored.pendingId) {
-      el<HTMLInputElement>('org-group-pending-evidence-id').value = '';
-      clearGroupPendingRef(state.uid, stored.targetId);
-      syncEvidenceRecoveryUi();
-      return true;
-    }
-    el<HTMLSelectElement>('org-evidence-kind').value = evidence.kind;
-    el<HTMLInputElement>('org-evidence-observed').value = evidence.observedDate;
-    el<HTMLInputElement>('org-evidence-locator').value = evidence.locator;
-    if (evidence.reviewBy) el<HTMLInputElement>('org-group-review-by').value = evidence.reviewBy;
-  } catch {
-    if (!(await groupAttemptStillAuthorizedAfterSettle(access, generation, stored.targetId))) return false;
-    if (evidenceOpGeneration !== opGeneration) return groupAccessStillCurrent(access, generation);
-    const current = matchingGroupPendingRef(state.uid, stored.targetId, stored.pendingId, Boolean(options.creating));
-    if (!current) {
-      syncEvidenceRecoveryUi();
-      return true;
-    }
-    clearGroupPendingRef(state.uid, stored.targetId);
-    clearEvidenceDraftFields();
-  }
-  if (!groupAccessStillCurrent(access, generation)) return false;
-  if (evidenceOpGeneration !== opGeneration) return true;
-  syncEvidenceRecoveryUi();
-  return true;
-}
-
-function rememberOpaquePending(
-  uid: string,
-  groupId: string,
-  pendingId: string,
-  supersedesEvidenceId: string | null,
-  committed: boolean,
-  creating: boolean,
-): OpaquePendingEvidenceRef | null {
-  if (!runtime || runtime.uid !== uid) return null;
-  const existing = matchingGroupPendingRef(uid, groupId, pendingId, creating);
-  const ref: OpaquePendingEvidenceRef = {
-    version: 2,
-    pendingId,
-    targetType: 'group',
-    targetId: groupId,
-    groupId,
-    supersedesEvidenceId: existing ? existing.supersedesEvidenceId : supersedesEvidenceId,
-    committed: committed || existing?.committed === true,
-  };
-  writeGroupPendingRef(uid, groupId, ref, { creating });
-  return ref;
-}
-
-function readEvidenceDraftFields(): {
-  kind: string;
-  locator: string;
-  observedDate: string;
-  partial: boolean;
-  complete: boolean;
-} {
-  const kind = el<HTMLSelectElement>('org-evidence-kind').value;
-  const locator = el<HTMLInputElement>('org-evidence-locator').value.trim();
-  const observedDate = el<HTMLInputElement>('org-evidence-observed').value;
-  const any = Boolean(kind || locator || observedDate);
-  const complete = Boolean(kind && locator && observedDate);
-  return { kind, locator, observedDate, partial: any && !complete, complete };
 }
 
 function setFieldEnabled(node: Element | null, enabled: boolean): void {
@@ -544,8 +398,7 @@ function applyCapabilityChrome(state: OrganizationRuntimeState, groupId: string 
   if (opLock.isBusy) disableGroupFormControls();
 }
 
-function fillForm(record: GroupDoc | null, standingId: string | null, creatingLocal: boolean): void {
-  invalidateEvidenceOperations();
+function fillForm(record: GroupDoc | null, standingId: string | null): void {
   const standing = standingId && isStandingGroupId(standingId);
   mode = standing
     ? record
@@ -580,7 +433,7 @@ function fillForm(record: GroupDoc | null, standingId: string | null, creatingLo
   el<HTMLInputElement>('org-group-id').value = record?.groupId ?? standingId ?? '';
   el<HTMLInputElement>('org-group-version').value = record ? String(record.version) : '';
   el<HTMLInputElement>('org-group-evidence-id').value = record?.evidenceId ?? '';
-  el<HTMLInputElement>('org-group-pending-evidence-id').value = '';
+  panel.pendingId = '';
   el<HTMLInputElement>('org-group-id-input').value = record?.groupId ?? '';
   el<HTMLInputElement>('org-group-id-input').disabled = Boolean(record) || Boolean(standing);
   el<HTMLSelectElement>('org-group-classification').value =
@@ -607,9 +460,7 @@ function fillForm(record: GroupDoc | null, standingId: string | null, creatingLo
   el<HTMLSelectElement>('org-group-publication').value = record?.publication ?? 'private';
   el<HTMLInputElement>('org-group-reverify').checked = false;
   el<HTMLInputElement>('org-group-reapprove').checked = false;
-  el<HTMLSelectElement>('org-evidence-kind').value = '';
-  el<HTMLInputElement>('org-evidence-observed').value = '';
-  el<HTMLInputElement>('org-evidence-locator').value = '';
+  panel.hideUnverified();
   const evidenceNote = document.querySelector('[data-org-current-evidence]');
   if (evidenceNote) {
     evidenceNote.textContent = record?.evidenceId
@@ -617,9 +468,8 @@ function fillForm(record: GroupDoc | null, standingId: string | null, creatingLo
       : 'No evidence linked yet.';
   }
 
-  void creatingLocal;
   loaded = record;
-  staleEditor.clear();
+  lastAttempt = null;
   formUi?.clearErrors();
   formUi?.markClean();
 }
@@ -641,7 +491,7 @@ function buildInput(): { groupId: string; input: GroupInput; intent: { verify?: 
   const verificationStatus = el<HTMLSelectElement>('org-group-verification').value as VerificationStatus;
   const publication = el<HTMLSelectElement>('org-group-publication').value as PublicationStatus;
   const verifiedDate = el<HTMLInputElement>('org-group-verified-date').value || null;
-  const evidenceFields = readEvidenceDraftFields();
+  const evidenceFields = panel.read();
   const evidenceDraft =
     evidenceFields.complete
       ? {
@@ -709,134 +559,151 @@ function warnOrdinaryReview(before: GroupDoc | null, after: GroupInput, intent: 
   return true;
 }
 
-async function loadGroup(state: OrganizationRuntimeState, access: OrganizationAccessSnapshot): Promise<void> {
+function showDenied(reason: string): void {
+  const denied = el<HTMLElement>('organization-group-denied');
+  denied.hidden = false;
+  denied.querySelector('[data-organization-group-denied-reason]')!.textContent = reason;
+}
+
+function revealForm(message: string, tone: OrganizationStatusTone = 'info'): void {
+  el<HTMLFormElement>('organization-group-form').hidden = false;
+  formReady = true;
+  setStatus(message, tone);
+}
+
+/** Run one load under its own ticket. A newer load, a save or access loss retires it. */
+async function runLoad(state: OrganizationRuntimeState, access: OrganizationAccessSnapshot): Promise<void> {
+  const ticket = lifecycle.begin('load', access);
+  if (!ticket) return;
+  formReady = false;
+  lifecycle.transition('load-start', ticket);
+  try {
+    await loadGroup(state, ticket);
+  } catch (loadError) {
+    if (lifecycle.owns(ticket)) {
+      // A failed read is not access loss: hide private data but keep opaque recovery references.
+      clearPrivateGroupDom();
+      setStatus(humanizeError(loadError), 'error');
+    }
+  } finally {
+    lifecycle.end(ticket);
+  }
+}
+
+async function loadGroup(state: OrganizationRuntimeState, ticket: OperationTicket): Promise<void> {
   const search = params();
   const creating = search.get('new') === '1';
   const groupId = search.get('id')?.trim() || '';
   const form = el<HTMLFormElement>('organization-group-form');
-  const denied = el<HTMLElement>('organization-group-denied');
 
   form.hidden = true;
-  denied.hidden = true;
+  el<HTMLElement>('organization-group-denied').hidden = true;
   loaded = null;
-  const generation = pageGeneration;
 
-  if (!(await waitForSettledOrganizationAccess(access))) return;
+  if (!(await lifecycle.stillOwns(ticket))) return;
+  purgeLegacyPendingEvidenceStorage();
 
   if (!groupId && !creating) {
-    denied.hidden = false;
-    denied.querySelector('[data-organization-group-denied-reason]')!.textContent =
-      'Choose a group from the list, or create a local group.';
+    showDenied('Choose a group from the list, or create a local group.');
     return;
   }
-
   if (creating && state.role !== 'administrator') {
-    denied.hidden = false;
-    denied.querySelector('[data-organization-group-denied-reason]')!.textContent =
-      'Only administrators may create local groups.';
+    showDenied('Only administrators may create local groups.');
     return;
   }
-
   if (groupId && !actorCan(state, 'read-group-config', groupId) && state.role !== 'administrator') {
-    denied.hidden = false;
-    denied.querySelector('[data-organization-group-denied-reason]')!.textContent =
-      'This account has no grant for that group.';
+    showDenied('This account has no grant for that group.');
     return;
   }
 
   if (creating) {
-    if (!accessSnapshotMatches(access) || generation !== pageGeneration) return;
-    fillForm(null, null, true);
+    fillForm(null, null);
     applyCapabilityChrome(state, null);
+    lifecycle.transition('loaded', ticket);
     const createRef = readCreatePendingRef(state.uid);
-    if (createRef?.targetType === 'group' && createRef.targetId) {
-      const restored = await restorePendingAttempt(state, createRef.targetId, {
-        creating: true,
-        access,
-        generation,
-      });
-      if (!restored || !accessSnapshotMatches(access) || generation !== pageGeneration) return;
+    if (createRef?.targetType === 'group' && createRef.targetId && state.persistenceAvailable) {
+      el<HTMLInputElement>('org-group-id-input').value = createRef.targetId;
+      el<HTMLInputElement>('org-group-id').value = createRef.targetId;
+      if ((await restoreGroupEvidence(ticket, createRef)) === 'abandoned') return;
       applyCapabilityChrome(state, createRef.targetId);
     } else {
-      syncEvidenceRecoveryUi();
+      panel.sync(lifecycle.state);
     }
-    if (!accessSnapshotMatches(access) || generation !== pageGeneration) return;
-    form.hidden = false;
-    setOrganizationStatus(el('organization-admin-status'), 'New local group draft.');
+    if (!lifecycle.owns(ticket)) return;
+    revealForm('New local group draft.');
     return;
   }
 
   if (!state.persistenceAvailable) {
     if (groupId && isStandingGroupId(groupId)) {
-      if (!accessSnapshotMatches(access)) return;
-      fillForm(null, groupId, false);
+      fillForm(null, groupId);
       applyCapabilityChrome(state, groupId);
-      form.hidden = false;
-      setOrganizationStatus(
-        el('organization-admin-status'),
-        'Standing definition only — organization persistence is off in this build.',
-        'warning',
-      );
+      lifecycle.transition('loaded', ticket);
+      panel.sync(lifecycle.state);
+      revealForm('Standing definition only — organization persistence is off in this build.', 'warning');
       return;
     }
-    denied.hidden = false;
-    denied.querySelector('[data-organization-group-denied-reason]')!.textContent =
-      'Organization persistence is not enabled in this build.';
+    showDenied('Organization persistence is not enabled in this build.');
     return;
   }
 
   const { organizationClientDb, getOrganizationGroupFromServer } = await import('../lib/firebase/organization');
   const record = await getOrganizationGroupFromServer(organizationClientDb(), groupId);
-  if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return;
+  if (!(await lifecycle.stillOwns(ticket))) return;
 
   if (state.role !== 'administrator' && !record) {
-    denied.hidden = false;
-    denied.querySelector('[data-organization-group-denied-reason]')!.textContent =
-      'That group is unavailable for this account.';
+    showDenied('That group is unavailable for this account.');
     return;
   }
-  if (!record && isStandingGroupId(groupId)) {
-    fillForm(null, groupId, false);
-    applyCapabilityChrome(state, groupId);
-    const restored = await restorePendingAttempt(state, groupId, { access, generation });
-    if (!restored || !accessSnapshotMatches(access) || generation !== pageGeneration) return;
-    form.hidden = false;
-    setOrganizationStatus(el('organization-admin-status'), 'No local configuration — ready to create standing overlay.');
+  if (!record && !isStandingGroupId(groupId)) {
+    showDenied('Group not found.');
     return;
   }
-  if (!record) {
-    denied.hidden = false;
-    denied.querySelector('[data-organization-group-denied-reason]')!.textContent = 'Group not found.';
-    return;
-  }
-  fillForm(record, isStandingGroupId(groupId) ? groupId : null, false);
+  fillForm(record, isStandingGroupId(groupId) ? groupId : null);
   applyCapabilityChrome(state, groupId);
-  const restored = await restorePendingAttempt(state, groupId, { access, generation });
-  if (!restored || !accessSnapshotMatches(access) || generation !== pageGeneration) return;
-  form.hidden = false;
-  setOrganizationStatus(el('organization-admin-status'), `Editing ${record.name ?? groupId}.`);
+  lifecycle.transition('loaded', ticket);
+
+  const note = await settleStoredWrite(ticket, record, groupId);
+  if (note === 'abandoned') return;
+  const stored = readGroupPendingRef(state.uid, groupId);
+  if (stored && stored.targetType === 'group' && stored.targetId === groupId) {
+    if ((await restoreGroupEvidence(ticket, stored)) === 'abandoned') return;
+  } else {
+    if (stored) clearGroupPendingRef(state.uid, groupId);
+    panel.sync(lifecycle.state);
+  }
+  if (!lifecycle.owns(ticket)) return;
+  const heading = record
+    ? `Editing ${record.name ?? groupId}.`
+    : 'No local configuration — ready to create standing overlay.';
+  revealForm(note ? `${heading} ${note}` : heading, note ? 'warning' : 'info');
 }
 
-async function saveGroup(): Promise<void> {
+function blockedSaveMessage(): string {
+  if (lifecycle.state === 'conflict') return STALE_MESSAGE;
+  if (lifecycle.state === 'recovery-unverified') return RECOVERY_BLOCKED;
+  return 'Another operation is still running. Wait for it to finish, then save again.';
+}
+
+async function saveGroup(ticket: OperationTicket): Promise<void> {
   if (!runtime) return;
-  const access = snapshotAccess(runtime);
-  const generation = pageGeneration;
-  const opGeneration = evidenceOpGeneration;
+  const access = ticket.access;
   const expectedLoaded = loaded;
-  const expectedUid = access.uid;
-  if (staleEditor.needsReconcile) {
-    notify(STALE_MESSAGE, 'error');
-    setOrganizationStatus(el('organization-admin-status'), STALE_MESSAGE, 'error');
+  const uid = access.uid;
+  if (!lifecycle.saveAllowed) {
+    const message = blockedSaveMessage();
+    notify(message, 'error');
+    setStatus(message, 'error');
     return;
   }
   const blocked = writeBlockedReason(runtime);
   if (blocked) {
     notify(blocked, 'error');
-    setOrganizationStatus(el('organization-admin-status'), blocked, 'error');
+    setStatus(blocked, 'error');
     return;
   }
 
-  const evidenceFields = readEvidenceDraftFields();
+  const evidenceFields = panel.read();
   if (evidenceFields.partial) {
     formUi?.showFieldErrors([
       {
@@ -861,29 +728,13 @@ async function saveGroup(): Promise<void> {
     return;
   }
 
-  // Reserve a stable evidence id in memory before validation — do not mutate the live form yet.
-  let pendingEvidenceId: string | null = null;
-  if (built.evidenceDraft) {
-    pendingEvidenceId =
-      el<HTMLInputElement>('org-group-pending-evidence-id').value ||
-      `ev_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
-    built.input.evidenceId = pendingEvidenceId;
-  }
-
-  const pendingHint =
-    el<HTMLInputElement>('org-group-pending-evidence-id').value || pendingEvidenceId || '';
-  const existingPending = pendingHint
-    ? matchingGroupPendingRef(expectedUid, built.groupId, pendingHint, mode === 'local-create')
-    : mode === 'local-create'
-      ? (() => {
-          const createRef = readCreatePendingRef(expectedUid);
-          return createRef?.targetType === 'group' && createRef.targetId === built.groupId ? createRef : null;
-        })()
-      : (() => {
-          const groupRef = readGroupPendingRef(expectedUid, built.groupId);
-          return groupRef?.targetType === 'group' && groupRef.targetId === built.groupId ? groupRef : null;
-        })();
-  const evidencePayload = built.evidenceDraft
+  const creatingLocal = mode === 'local-create';
+  const pendingEvidenceId = built.evidenceDraft ? panel.pendingId || reserveEvidenceId() : null;
+  const existingPending = pendingEvidenceId
+    ? matchingGroupPendingRef(uid, built.groupId, pendingEvidenceId, creatingLocal)
+    : null;
+  if (pendingEvidenceId) built.input.evidenceId = pendingEvidenceId;
+  const evidenceRecord = built.evidenceDraft && pendingEvidenceId
     ? {
         groupId: built.groupId,
         targetType: 'group' as const,
@@ -892,12 +743,15 @@ async function saveGroup(): Promise<void> {
         locator: built.evidenceDraft.locator,
         observedDate: built.evidenceDraft.observedDate,
         reviewBy: built.input.reviewBy,
-        supersedesEvidenceId: evidencePredecessorId(existingPending, expectedLoaded?.evidenceId ?? null),
+        supersedesEvidenceId: safeEvidencePredecessor(
+          pendingEvidenceId,
+          evidencePredecessorId(existingPending, expectedLoaded?.evidenceId ?? null),
+        ),
       }
     : null;
 
-  if (evidencePayload) {
-    const evidenceIssues = evidenceProblems(evidencePayload as Parameters<typeof evidenceProblems>[0]);
+  if (evidenceRecord) {
+    const evidenceIssues = evidenceProblems(evidenceRecord as Parameters<typeof evidenceProblems>[0]);
     if (evidenceIssues.length) {
       formUi?.showFailure(new Error(evidenceIssues.join(' ')));
       notify(evidenceIssues[0] ?? 'Evidence validation failed.', 'error');
@@ -905,7 +759,7 @@ async function saveGroup(): Promise<void> {
     }
     if (
       built.input.verificationStatus === 'verified' &&
-      !evidenceSupports(evidencePayload, {
+      !evidenceSupports(evidenceRecord, {
         targetType: 'group',
         targetId: built.groupId,
         groupId: built.groupId,
@@ -916,7 +770,7 @@ async function saveGroup(): Promise<void> {
         'Evidence observed date must be on or before the verified date, and must target this group.';
       formUi?.showFailure(new Error(message));
       notify('Evidence does not support this verification date.', 'error');
-      setOrganizationStatus(el('organization-admin-status'), message, 'error');
+      setStatus(message, 'error');
       return;
     }
   }
@@ -970,266 +824,281 @@ async function saveGroup(): Promise<void> {
     return;
   }
 
-  if (!(await groupAccessStillCurrentAfterSettle(access, generation)) || loaded !== expectedLoaded) {
-    const message = 'Your organization access changed. The save was cancelled; reload and try again.';
-    notify(message, 'error');
-    setOrganizationStatus(el('organization-admin-status'), message, 'error');
-    return;
-  }
-
-  const {
-    organizationDb,
-    createGroup,
-    updateGroup,
-    recordEvidence,
-    isStaleOrganizationRecordError,
-    OrganizationValidationError,
-    organizationClientDb,
-    getOrganizationEvidenceFromServer,
-    getOrganizationGroupFromServer,
-  } = await import('../lib/firebase/organization');
-
-  if (!(await groupAccessStillCurrentAfterSettle(access, generation)) || loaded !== expectedLoaded) {
-    const message = 'Your organization access changed. The save was cancelled; reload and try again.';
-    notify(message, 'error');
-    setOrganizationStatus(el('organization-admin-status'), message, 'error');
-    return;
-  }
-
-  // Keep the reserved id in the DOM after validation, but only persist an opaque reference. Never
-  // overwrite a committed attempt with an edited payload before recordEvidence reconciles it.
-  if (pendingEvidenceId) {
-    el<HTMLInputElement>('org-group-pending-evidence-id').value = pendingEvidenceId;
-    if (!existingPending || existingPending.pendingId === pendingEvidenceId) {
-      rememberOpaquePending(
-        expectedUid,
-        built.groupId,
-        pendingEvidenceId,
-        evidencePayload?.supersedesEvidenceId ?? null,
-        existingPending?.committed === true,
-        mode === 'local-create',
-      );
-    }
-    syncEvidenceRecoveryUi();
-  }
-
-  const db = organizationDb();
-  const actor = { uid: expectedUid };
-  const creatingLocal = mode === 'local-create';
-
-  if (evidencePayload && pendingEvidenceId) {
-    try {
-      const evidenceId = await recordEvidence(db, actor, evidencePayload, pendingEvidenceId);
-      await waitForEvidenceDelay('write');
-      if (
-        !(await groupAttemptStillAuthorizedAfterSettle(access, generation, built.groupId)) ||
-        loaded !== expectedLoaded
-      ) {
-        // Evidence may already exist, but a lost session must not recreate purged recovery refs.
-        if (groupAccessStillCurrent(access, generation)) {
-          notify(
-            'Evidence may have been recorded, but access changed before the group save. Use the evidence recovery actions after access is restored.',
-            'error',
-          );
-        }
-        return;
-      }
-      if (!groupSaveAttemptStillCurrent(pendingEvidenceId, built.groupId, creatingLocal)) {
-        return;
-      }
-      built.input.evidenceId = evidenceId;
-      rememberOpaquePending(
-        expectedUid,
-        built.groupId,
-        evidenceId,
-        evidencePayload.supersedesEvidenceId,
-        true,
-        creatingLocal,
-      );
-    } catch (error) {
-      if (!(await groupAttemptStillAuthorizedAfterSettle(access, generation, built.groupId))) return;
-      if (!groupSaveAttemptStillCurrent(pendingEvidenceId, built.groupId, creatingLocal)) return;
-      if (error instanceof OrganizationValidationError) {
-        const message = `${humanizeError(error)} Use “Start a new superseding locator” for a changed payload, or “Retry identical evidence attempt” if the locator is unchanged.`;
-        formUi?.showFailure(error);
-        notify(message, 'error');
-        setOrganizationStatus(el('organization-admin-status'), message, 'error');
-        // Preserve the original opaque attempt; restore locator fields from authorized B4 reads.
-        if (runtime) {
-          await restorePendingAttempt(runtime, built.groupId, {
-            creating: creatingLocal,
-            access,
-            generation,
-          });
-        }
-        return;
-      }
-      throw error;
-    }
-  }
-
-  await waitForOrganizationTargetWriteDelay();
-  if (
-    !(await groupSaveStillOwnsCompletionAfterSettle(
-      access,
-      generation,
-      opGeneration,
-      built.groupId,
-      pendingEvidenceId,
-      creatingLocal,
-    ))
-  ) {
-    if (groupAccessStillCurrent(access, generation)) {
-      notify(
-        'The group save finished after this draft changed. Reload to reconcile the saved version with the current form.',
-        'error',
-      );
-    }
-    return;
-  }
-
-  try {
-    if (expectedLoaded) {
-      await updateGroup(
-        db,
-        actor,
-        built.groupId,
-        expectedLoaded.version,
-        built.input,
-        built.evidenceDraft ? 'correction' : 'routine-review',
-        intent,
-      );
-    } else {
-      await createGroup(db, actor, built.input, 'initial-record');
-    }
-    await waitForOrganizationTargetResponseDelay();
-  } catch (error) {
-    if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return;
-    if (
-      !(await groupSaveStillOwnsCompletionAfterSettle(
-        access,
-        generation,
-        opGeneration,
-        built.groupId,
-        pendingEvidenceId,
-        creatingLocal,
-      ))
-    ) {
-      notify(
-        'The group save did not finish on the current draft. Reload to reconcile the saved version if needed.',
-        'error',
-      );
-      return;
-    }
-    if (isStaleOrganizationRecordError(error)) {
-      staleEditor.markStale();
-      notify(STALE_MESSAGE, 'error');
-      setOrganizationStatus(el('organization-admin-status'), STALE_MESSAGE, 'error');
-      syncEvidenceRecoveryUi();
-      return;
-    }
-    if (error instanceof OrganizationValidationError) {
-      formUi?.showFailure(error);
-      notify(humanizeError(error), 'error');
-      setOrganizationStatus(el('organization-admin-status'), humanizeError(error), 'error');
-      syncEvidenceRecoveryUi();
-      return;
-    }
-    try {
-      const target = await getOrganizationGroupFromServer(organizationClientDb(), built.groupId);
-      if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return;
-      const evidence = pendingEvidenceId
-        ? await getOrganizationEvidenceFromServer(organizationClientDb(), pendingEvidenceId)
-        : null;
-      if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return;
-      const outcome = classifyTargetSaveOutcome({
-        previousVersion: expectedLoaded?.version ?? null,
-        previousEvidenceId: expectedLoaded?.evidenceId ?? null,
-        pendingEvidenceId,
-        targetVersion: target?.version ?? null,
-        targetEvidenceId: target?.evidenceId ?? null,
-      });
-      if (outcome === 'committed') {
-        el<HTMLInputElement>('org-group-pending-evidence-id').value = '';
-        clearGroupPendingRef(expectedUid, built.groupId);
-        syncEvidenceRecoveryUi();
-        notify('Group saved.', 'success');
-        setOrganizationStatus(el('organization-admin-status'), 'Group saved.');
-        if (runtime) await loadGroup(runtime, access);
-        return;
-      }
-      if (outcome === 'conflict') {
-        staleEditor.markStale();
-        notify(STALE_MESSAGE, 'error');
-        setOrganizationStatus(el('organization-admin-status'), STALE_MESSAGE, 'error');
-        syncEvidenceRecoveryUi();
-        return;
-      }
-      const message = evidence
-        ? 'Evidence was recorded, but the group save is incomplete. Retry the identical attempt.'
-        : 'The group save outcome is unknown. Retry the identical attempt or reload.';
+  const [adapter, saving] = await Promise.all([
+    import('../lib/firebase/organization'),
+    import('../lib/firebase/organization-save'),
+  ]);
+  if (!(await lifecycle.stillOwns(ticket)) || loaded !== expectedLoaded) {
+    if (runtime) {
+      const message = 'Your organization access changed. The save was cancelled; reload and try again.';
       notify(message, 'error');
-      setOrganizationStatus(el('organization-admin-status'), message, 'error');
-      syncEvidenceRecoveryUi();
-      return;
-    } catch {
-      if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return;
-      syncEvidenceRecoveryUi();
-      throw error;
+      setStatus(message, 'error');
     }
-  }
-
-  if (!(await groupAccessStillCurrentAfterSettle(access, generation))) {
-    // Do not clear a newer authorized page owned by a later generation.
-    return;
-  }
-  if (
-    !(await groupSaveStillOwnsCompletionAfterSettle(
-      access,
-      generation,
-      opGeneration,
-      built.groupId,
-      pendingEvidenceId,
-      creatingLocal,
-    ))
-  ) {
-    notify(
-      'The group was saved, but this form now has a newer draft. Reload to reconcile the saved version.',
-      'error',
-    );
     return;
   }
 
-  const confirmed = await getOrganizationGroupFromServer(organizationClientDb(), built.groupId);
-  if (!(await groupAccessStillCurrentAfterSettle(access, generation))) return;
-  if (pendingEvidenceId && confirmed?.evidenceId !== pendingEvidenceId) {
-    const message = 'Evidence was recorded, but the group save is incomplete. Retry the identical attempt.';
+  const baseVersion = expectedLoaded?.version ?? null;
+  const auditId = nextAttemptAuditId(lastAttempt, snapshot(), baseVersion, reserveAuditId);
+  lastAttempt = { auditId, fingerprint: snapshot(), baseVersion };
+  const attempt: WriteAttempt = {
+    target: groupTarget(built.groupId),
+    baseVersion,
+    baseAuditId: expectedLoaded?.lastAuditId ?? null,
+    auditIds: mergeAttemptAuditIds(readPendingWriteRef(uid, 'group', built.groupId), baseVersion, auditId),
+  };
+  lifecycle.transition('save-start', ticket);
+
+  // Persist only the opaque reservation before writing; locator text never enters storage.
+  if (pendingEvidenceId) {
+    panel.pendingId = pendingEvidenceId;
+    if (!existingPending || existingPending.pendingId === pendingEvidenceId) {
+      rememberEvidenceRef(uid, built.groupId, pendingEvidenceId, evidenceRecord?.supersedesEvidenceId ?? null, false, creatingLocal);
+    }
+    panel.sync(lifecycle.state);
+  }
+
+  const writeDb = adapter.organizationDb();
+  const readDb = adapter.organizationClientDb();
+  const actor = { uid };
+  const result = await saving.executeTrackedSave({
+    actor,
+    writeDb,
+    readDb,
+    attempt,
+    evidence: evidenceRecord && pendingEvidenceId ? { id: pendingEvidenceId, record: evidenceRecord } : null,
+    write: (reservedAuditId) =>
+      expectedLoaded
+        ? adapter.updateGroup(
+            writeDb,
+            actor,
+            built.groupId,
+            expectedLoaded.version,
+            built.input,
+            built.evidenceDraft ? 'correction' : 'routine-review',
+            intent,
+            { auditId: reservedAuditId },
+          )
+        : adapter.createGroup(writeDb, actor, built.input, 'initial-record', { auditId: reservedAuditId }),
+    readTarget: () => readGroupRevision(built.groupId),
+    readAudit: access.role === 'administrator' ? saving.adminAuditReader(readDb) : undefined,
+    owns: () => lifecycle.stillOwns(ticket),
+    confirmAccess: () => confirmEvidenceAccess(ticket, built.groupId),
+    journal: {
+      evidenceAppended: () => {
+        if (pendingEvidenceId) {
+          rememberEvidenceRef(uid, built.groupId, pendingEvidenceId, evidenceRecord?.supersedesEvidenceId ?? null, true, creatingLocal);
+        }
+      },
+      targetWriteStarting: () =>
+        writePendingWriteRef(uid, {
+          version: 1,
+          targetType: 'group',
+          targetId: built.groupId,
+          groupId: built.groupId,
+          baseVersion: attempt.baseVersion,
+          baseAuditId: attempt.baseAuditId,
+          auditIds: [...attempt.auditIds],
+        }),
+    },
+    faults: organizationSaveFaults(),
+  });
+  if (result.kind === 'abandoned' || !lifecycle.owns(ticket)) return;
+
+  const view = presentSaveResult(result, NOUNS);
+  lifecycle.transition(view.event, ticket);
+  if (view.clearWriteRef) clearPendingWriteRef(uid, 'group', built.groupId);
+  if (view.clearEvidenceRef && pendingEvidenceId) {
+    clearGroupPendingRef(uid, built.groupId);
+    panel.pendingId = '';
+  }
+  if (result.kind === 'evidence-rejected') {
+    // Keep the original attempt: restore its authoritative payload instead of the edited fields.
+    const stored = matchingGroupPendingRef(uid, built.groupId, pendingEvidenceId ?? '', creatingLocal);
+    if (stored && (await restoreGroupEvidence(ticket, stored)) === 'abandoned') return;
+    if (!lifecycle.owns(ticket)) return;
+    const message = `${humanizeError(result.error)} Use “Start a new superseding locator” for a changed payload, or “Retry identical evidence attempt” if the locator is unchanged.`;
+    formUi?.showFailure(result.error);
     notify(message, 'error');
-    setOrganizationStatus(el('organization-admin-status'), message, 'warning');
-    syncEvidenceRecoveryUi();
+    setStatus(message, 'error');
+    panel.sync(lifecycle.state);
     return;
   }
+  const message = view.message ?? humanizeError('error' in result ? result.error : null);
+  if (result.kind === 'rejected') formUi?.showFailure(result.error);
+  notify(message, view.tone === 'success' ? 'success' : 'error');
+  setStatus(message, view.tone === 'success' ? 'info' : view.tone);
+  panel.sync(lifecycle.state);
+  if (!view.reload) return;
 
-  el<HTMLInputElement>('org-group-pending-evidence-id').value = '';
-  clearGroupPendingRef(expectedUid, built.groupId);
-  syncEvidenceRecoveryUi();
+  lastAttempt = null;
   el<HTMLInputElement>('org-group-reverify').checked = false;
   el<HTMLInputElement>('org-group-reapprove').checked = false;
-  notify('Group saved.', 'success');
-  setOrganizationStatus(el('organization-admin-status'), 'Group saved.');
+  lifecycle.end(ticket);
   if (!params().get('id')) {
     window.history.replaceState({}, '', `/admin/organization/group/?id=${encodeURIComponent(built.groupId)}`);
   }
-  if (!runtime || !(await groupAccessStillCurrentAfterSettle(access, generation))) return;
-  await loadGroup(runtime, access);
+  if (runtime && accessSnapshotMatches(access)) await runLoad(runtime, access);
+}
+
+/** Same-access refresh: settle an unknown outcome or an unverified recovery without touching newer work. */
+async function reconcileInBackground(state: OrganizationRuntimeState): Promise<void> {
+  if (!formReady || !state.persistenceAvailable) return;
+  if (lifecycle.state !== 'outcome-unknown' && lifecycle.state !== 'recovery-unverified') return;
+  const groupId = currentGroupTargetId();
+  if (!groupId) return;
+  const ticket = lifecycle.begin('reconcile', snapshotAccess(state));
+  if (!ticket) return;
+  try {
+    if (lifecycle.state === 'recovery-unverified') {
+      const stored = panel.pendingId
+        ? matchingGroupPendingRef(state.uid, groupId, panel.pendingId, mode === 'local-create')
+        : null;
+      if (stored) await restoreGroupEvidence(ticket, stored);
+      return;
+    }
+    const ref = readPendingWriteRef(state.uid, 'group', groupId);
+    if (!ref) return;
+    const outcome = await reconcileGroupWrite(ref, () => readGroupRevision(groupId));
+    if (!(await lifecycle.stillOwns(ticket))) return;
+    await applyBackgroundOutcome(ticket, outcome, state.uid, groupId);
+  } finally {
+    lifecycle.end(ticket);
+  }
+}
+
+async function applyBackgroundOutcome(
+  ticket: OperationTicket,
+  outcome: CommitOutcome,
+  uid: string,
+  groupId: string,
+): Promise<void> {
+  if (outcome.kind === 'unknown' && !outcome.superseded) return;
+  clearPendingWriteRef(uid, 'group', groupId);
+  const draftIsAttempt =
+    outcome.kind === 'committed' && lastAttempt?.auditId === outcome.auditId && lastAttempt.fingerprint === snapshot();
+  if (draftIsAttempt) {
+    const view = presentSaveResult({ kind: 'committed', auditId: outcome.auditId }, NOUNS);
+    lifecycle.transition(view.event, ticket);
+    if (panel.pendingId) clearGroupPendingRef(uid, groupId);
+    panel.pendingId = '';
+    notify(NOUNS.saved, 'success');
+    setStatus(NOUNS.saved);
+    lifecycle.end(ticket);
+    if (runtime) await runLoad(runtime, ticket.access);
+    return;
+  }
+  if (outcome.kind === 'not-committed') {
+    lifecycle.transition('recovered', ticket);
+    setStatus('The earlier save did not reach the server. Your draft is kept; save again to retry.', 'warning');
+    return;
+  }
+  const result =
+    outcome.kind === 'committed'
+      ? ({ kind: 'committed-earlier', auditId: outcome.auditId } as const)
+      : outcome.kind === 'committed-then-changed'
+        ? outcome
+        : outcome.kind === 'conflict'
+          ? outcome
+          : ({ kind: 'unknown', superseded: true, error: null } as const);
+  const view = presentSaveResult(result, NOUNS);
+  lifecycle.transition(view.event, ticket);
+  setStatus(view.message ?? STALE_MESSAGE, view.tone === 'success' ? 'info' : view.tone);
+  panel.sync(lifecycle.state);
+}
+
+async function retryEvidenceRecovery(): Promise<void> {
+  if (!runtime || opLock.isBusy) return;
+  const groupId = currentGroupTargetId();
+  const stored = panel.pendingId
+    ? matchingGroupPendingRef(runtime.uid, groupId, panel.pendingId, mode === 'local-create')
+    : null;
+  if (!stored) return;
+  const ticket = lifecycle.begin('restore', snapshotAccess(runtime));
+  if (!ticket) return;
+  try {
+    setStatus('Checking the reserved evidence attempt…');
+    const outcome = await restoreGroupEvidence(ticket, stored);
+    if (outcome === 'abandoned' || !lifecycle.owns(ticket)) return;
+    setStatus(
+      outcome === 'unverified'
+        ? 'The reserved evidence attempt still could not be confirmed. Nothing was discarded; try again shortly.'
+        : 'The reserved evidence attempt was checked against the server.',
+      outcome === 'unverified' ? 'warning' : 'info',
+    );
+  } finally {
+    lifecycle.end(ticket);
+  }
+}
+
+async function startSupersede(): Promise<void> {
+  if (opLock.isBusy || !runtime) return;
+  const groupId = currentGroupTargetId();
+  const previousPending = panel.pendingId || loaded?.evidenceId || null;
+  if (!previousPending) {
+    notify('There is no confirmed evidence attempt to supersede.', 'error');
+    return;
+  }
+  if (!canReadGroupEvidence(runtime, groupId)) {
+    notify('Current access cannot read evidence, so a superseding locator cannot start.', 'error');
+    return;
+  }
+  const ticket = lifecycle.begin('supersede', snapshotAccess(runtime));
+  if (!ticket) return;
+  try {
+    const [{ readEvidenceAttemptConfirmed }, { organizationClientDb }] = await Promise.all([
+      import('../lib/firebase/organization-save'),
+      import('../lib/firebase/organization'),
+    ]);
+    const read = await readEvidenceAttemptConfirmed(
+      organizationClientDb(),
+      previousPending,
+      groupTarget(groupId),
+      { owns: () => lifecycle.stillOwns(ticket), confirmAccess: () => confirmEvidenceAccess(ticket, groupId) },
+      organizationSaveFaults(),
+    );
+    if (read.kind === 'abandoned' || !lifecycle.owns(ticket)) return;
+    if (read.kind !== 'found') {
+      notify(
+        read.kind === 'retryable'
+          ? 'The previous evidence could not be read. Nothing changed; try again once the connection recovers.'
+          : 'Only a confirmed existing evidence locator can be superseded.',
+        'error',
+      );
+      return;
+    }
+    const pending = reserveEvidenceId();
+    panel.clearDraft();
+    panel.pendingId = pending;
+    writeGroupPendingRef(
+      ticket.access.uid,
+      groupId,
+      {
+        version: 2,
+        pendingId: pending,
+        targetType: 'group',
+        targetId: groupId,
+        groupId,
+        supersedesEvidenceId: previousPending,
+        committed: false,
+      },
+      { creating: mode === 'local-create' },
+    );
+    lifecycle.transition('cleared', ticket);
+    panel.sync(lifecycle.state);
+    setStatus('Enter a new locator that supersedes the previous attempt, then save.');
+  } finally {
+    lifecycle.end(ticket);
+  }
 }
 
 export function initOrganizationGroupDetailPage(): void {
   if (!document.querySelector('[data-organization-surface="group-detail"]')) return;
   installOrganizationEvidenceDelayHook();
+  const form = el<HTMLFormElement>('organization-group-form');
+  lifecycleAttributes(form)(lifecycle.state, lifecycle.operation);
 
   formUi = new FormController({
-    form: el('organization-group-form'),
+    form,
     summary: el('organization-group-form-summary'),
     fieldMap: {
       groupIdInput: 'org-group-id-input',
@@ -1243,120 +1112,63 @@ export function initOrganizationGroupDetailPage(): void {
 
   const saveAction = createAsyncAction(el<HTMLButtonElement>('org-group-save'), { busy: 'Saving…' }, opLock);
   opLock.subscribe((busy) => applySaveLockChrome(busy));
-  el<HTMLFormElement>('organization-group-form').addEventListener('submit', (event) => {
+  form.addEventListener('submit', (event) => {
     event.preventDefault();
-    if (saveOperationBusy()) return;
+    if (opLock.isBusy) return;
     void saveAction.run(async () => {
-      invalidateEvidenceOperations();
-      const accessAtStart = runtime ? snapshotAccess(runtime) : null;
-      const generationAtStart = pageGeneration;
+      if (!runtime) return;
+      const ticket = lifecycle.begin('save', snapshotAccess(runtime));
+      if (!ticket) return;
       try {
-        await saveGroup();
+        await saveGroup(ticket);
       } catch (error) {
-        if (accessAtStart && !(await waitForSettledOrganizationAccess(accessAtStart))) return;
-        if (generationAtStart !== pageGeneration) return;
+        if (!lifecycle.owns(ticket)) return;
+        // An unexpected failure after the save started may have reached the server.
+        if (lifecycle.state === 'saving') lifecycle.transition('unknown', ticket);
         formUi?.showFailure(error);
         notify(humanizeError(error), 'error');
-        setOrganizationStatus(el('organization-admin-status'), humanizeError(error), 'error');
-        syncEvidenceRecoveryUi();
+        setStatus(humanizeError(error), 'error');
+        panel.sync(lifecycle.state);
+      } finally {
+        lifecycle.end(ticket);
       }
     });
   });
+  // Any edit retires background reconciliation or a pending supersede read; it never touches a save.
+  form.addEventListener('input', () => {
+    lifecycle.preempt();
+  });
 
   el('org-group-evidence-retry').addEventListener('click', () => {
-    if (saveOperationBusy()) return;
-    el<HTMLFormElement>('organization-group-form').requestSubmit();
+    if (opLock.isBusy) return;
+    if (lifecycle.state === 'recovery-unverified') {
+      void retryEvidenceRecovery();
+      return;
+    }
+    form.requestSubmit();
   });
   el('org-group-evidence-supersede').addEventListener('click', () => {
-    void (async () => {
-      if (saveOperationBusy() || !runtime) return;
-      const groupId = el<HTMLInputElement>('org-group-id').value || el<HTMLInputElement>('org-group-id-input').value;
-      const previousPending =
-        el<HTMLInputElement>('org-group-pending-evidence-id').value || loaded?.evidenceId || null;
-      if (!previousPending) {
-        notify('There is no confirmed evidence attempt to supersede.', 'error');
-        return;
-      }
-      if (!canReadGroupEvidence(runtime, groupId)) {
-        notify('Current access cannot read evidence, so a superseding locator cannot start.', 'error');
-        return;
-      }
-      invalidateEvidenceOperations();
-      const access = snapshotAccess(runtime);
-      const generation = pageGeneration;
-      const opGeneration = evidenceOpGeneration;
-      const expectedUid = runtime.uid;
-      try {
-        const { organizationClientDb, getOrganizationEvidenceFromServer } = await import('../lib/firebase/organization');
-        await waitForEvidenceDelay('read');
-        if (!(await waitForSettledOrganizationAccess(access))) return;
-        const existing = await getOrganizationEvidenceFromServer(organizationClientDb(), previousPending);
-        if (!(await waitForSettledOrganizationAccess(access))) return;
-        if (!groupSupersedeStillCurrent(access, generation, groupId, previousPending, opGeneration, expectedUid)) {
-          return;
-        }
-        if (!existing || existing.targetType !== 'group' || existing.targetId !== groupId) {
-          notify('Only a confirmed existing evidence locator can be superseded.', 'error');
-          return;
-        }
-        const pending = `ev_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
-        clearEvidenceDraftFields();
-        el<HTMLInputElement>('org-group-pending-evidence-id').value = pending;
-        writeGroupPendingRef(
-          expectedUid,
-          groupId,
-          {
-            version: 2,
-            pendingId: pending,
-            targetType: 'group',
-            targetId: groupId,
-            groupId,
-            supersedesEvidenceId: previousPending,
-            committed: false,
-          },
-          { creating: mode === 'local-create' },
-        );
-        syncEvidenceRecoveryUi();
-        setOrganizationStatus(
-          el('organization-admin-status'),
-          'Enter a new locator that supersedes the previous attempt, then save.',
-        );
-      } catch (error) {
-        if (!(await waitForSettledOrganizationAccess(access))) return;
-        if (!groupSupersedeStillCurrent(access, generation, groupId, previousPending, opGeneration, expectedUid)) {
-          return;
-        }
-        notify(humanizeError(error), 'error');
-      }
-    })();
+    void startSupersede();
   });
   el('org-group-evidence-clear-pending').addEventListener('click', () => {
-    if (saveOperationBusy()) return;
-    invalidateEvidenceOperations();
-    const groupId = el<HTMLInputElement>('org-group-id').value || el<HTMLInputElement>('org-group-id-input').value;
-    clearEvidenceDraftFields();
+    if (opLock.isBusy || !lifecycle.preempt()) return;
+    const groupId = currentGroupTargetId();
+    panel.clearDraft();
     el<HTMLInputElement>('org-group-evidence-id').value = loaded?.evidenceId ?? '';
     if (runtime && groupId) clearGroupPendingRef(runtime.uid, groupId);
-    syncEvidenceRecoveryUi();
-    setOrganizationStatus(
-      el('organization-admin-status'),
-      'Cleared the pending evidence attempt. Save without a new locator, or enter a fresh complete draft.',
-    );
+    lifecycle.transition('cleared');
+    panel.sync(lifecycle.state);
+    setStatus('Cleared the pending evidence attempt. Save without a new locator, or enter a fresh complete draft.');
   });
 
-  el('org-group-id-input').addEventListener('input', () => {
-    if (saveOperationBusy()) return;
-    if (mode === 'local-create') invalidateEvidenceOperations();
-  });
   el('org-group-reload').addEventListener('click', () => {
-    if (saveOperationBusy()) return;
+    if (opLock.isBusy) return;
     if (formUi?.isDirty() && !window.confirm('Reload and discard unsaved edits?')) return;
-    invalidateEvidenceOperations();
-    if (!runtime) return;
+    if (!runtime || !lifecycle.preempt()) return;
     const access = snapshotAccess(runtime);
     refreshQueue.schedule(async () => {
-      if (!accessSnapshotMatches(access) || !runtime) return;
-      await loadGroup(runtime, access);
+      if (!runtime || runtime.accessKey !== access.accessKey || !accessSnapshotMatches(access)) return;
+      await runLoad(runtime, access);
     });
   });
 
@@ -1373,75 +1185,46 @@ export function initOrganizationGroupDetailPage(): void {
       // Auth initializing on reload emits null without pending; keep opaque refs for B4 restore.
       // Purge only after a settled runtime is lost (sign-out / account change) or on hard error.
       clearPrivateGroupState({ purgeRecovery: Boolean(runtime) || Boolean(meta?.error) });
-      setOrganizationStatus(
-        el('organization-admin-status'),
-        meta?.error || 'Waiting for administrative access…',
-        meta?.error ? 'error' : 'info',
-      );
+      setStatus(meta?.error || 'Waiting for administrative access…', meta?.error ? 'error' : 'info');
       banner.hidden = true;
       return;
     }
 
-    // Same access revalidated: keep dirty drafts and reserved evidence retry ids.
-    if (meta?.sameAccess && formUi?.isDirty()) {
+    const sameAccess =
+      Boolean(meta?.sameAccess) && runtime !== null && runtime.uid === state.uid && runtime.accessKey === state.accessKey;
+    if (sameAccess && (formReady || lifecycle.operation !== null)) {
+      // A routine refresh keeps drafts, reservations and any running operation.
       runtime = state;
       banner.hidden = false;
       banner.textContent = controlBannerText(state);
-      el<HTMLFormElement>('organization-group-form').hidden = false;
-      applyCapabilityChrome(state, currentGroupTargetId() || null);
+      form.hidden = !formReady;
+      if (formReady) applyCapabilityChrome(state, currentGroupTargetId() || null);
       if (opLock.isBusy) {
         applySaveLockChrome(true);
-      } else {
-        setOrganizationStatus(el('organization-admin-status'), 'Access revalidated. Unsaved edits were kept.');
-        void reconcileOutstandingGroupSave(state, snapshotAccess(state), pageGeneration);
+        return;
       }
-      return;
-    }
-    if (meta?.sameAccess && !formUi?.isDirty() && loaded) {
-      runtime = state;
-      banner.hidden = false;
-      banner.textContent = controlBannerText(state);
-      el<HTMLFormElement>('organization-group-form').hidden = false;
-      applyCapabilityChrome(state, loaded.groupId);
-      if (opLock.isBusy) {
-        applySaveLockChrome(true);
-      } else {
-        // Restore a readable status after the pending “Checking…” flash on same-access polls.
-        setOrganizationStatus(el('organization-admin-status'), `Editing ${loaded.name ?? loaded.groupId}.`);
-        void reconcileOutstandingGroupSave(state, snapshotAccess(state), pageGeneration);
+      if (formReady) {
+        setOrganizationStatus(el('organization-admin-status'), lastStatus.message, lastStatus.tone);
+        void reconcileInBackground(state);
       }
       return;
     }
 
-    const previousRuntime = runtime;
+    const accessChanged = runtime !== null && (runtime.uid !== state.uid || runtime.accessKey !== state.accessKey);
+    lifecycle.invalidate();
+    if (accessChanged) {
+      purgeAllPendingEvidenceStorage();
+      clearPrivateGroupDom();
+    }
     runtime = state;
-    const access = snapshotAccess(state);
-    pageGeneration += 1;
-    const generation = pageGeneration;
+    formReady = false;
     banner.hidden = false;
     banner.textContent = controlBannerText(state);
-    el<HTMLFormElement>('organization-group-form').hidden = true;
-    // Purge opaque recovery only when access actually changes on an already-settled page.
-    // First settle after reload keeps sessionStorage so authorized B4 restore can run.
-    if (
-      meta?.accessChanged &&
-      previousRuntime &&
-      previousRuntime.accessKey !== state.accessKey
-    ) {
-      loaded = null;
-      purgeAllPendingEvidenceStorage();
-      clearFormControls(el<HTMLFormElement>('organization-group-form'));
-      clearDerivedOrganizationText();
-    }
+    form.hidden = true;
+    const access = snapshotAccess(state);
     refreshQueue.schedule(async () => {
-      if (generation !== pageGeneration || !accessSnapshotMatches(access)) return;
-      try {
-        await loadGroup(state, access);
-      } catch (loadError) {
-        if (generation !== pageGeneration || !accessSnapshotMatches(access)) return;
-        clearPrivateGroupState();
-        setOrganizationStatus(el('organization-admin-status'), humanizeError(loadError), 'error');
-      }
+      if (!runtime || runtime.accessKey !== access.accessKey || !accessSnapshotMatches(access)) return;
+      await runLoad(runtime, access);
     });
   });
 }

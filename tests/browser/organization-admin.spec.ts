@@ -2912,3 +2912,393 @@ test.describe('B5a save and permission-revalidation races', () => {
   });
 });
 
+
+type FaultPoint = 'evidenceAppendBefore' | 'evidenceAppendAfter' | 'targetWriteBefore' | 'targetWriteAfter' | 'evidenceRead' | 'targetRead';
+
+async function armFault(page: Page, point: FaultPoint, times = 1) {
+  await page.waitForFunction(() => Boolean(window.__1907OrganizationEvidenceDelay));
+  await page.evaluate(
+    ({ which, count }) => {
+      const gate = window.__1907OrganizationEvidenceDelay;
+      if (!gate) throw new Error('evidence delay hook missing');
+      gate.faults[which] = count;
+    },
+    { which: point, count: times },
+  );
+}
+
+async function pendingWriteStorage(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    for (let index = 0; index < sessionStorage.length; index += 1) {
+      const key = sessionStorage.key(index);
+      if (key?.startsWith('1907.org.pendingWrite')) out.push(key);
+    }
+    return out;
+  });
+}
+
+interface MatrixForm {
+  name: string;
+  url: string;
+  form: string;
+  save: string;
+  version: string;
+  pending: string;
+  locator: string;
+  retry: string;
+  recovery: string;
+  docPath: string;
+  targetId: string;
+  ready: RegExp;
+  seed: () => Promise<void>;
+  /** Draft with a new evidence locator. */
+  fillEvidence: (page: Page, tag: string) => Promise<void>;
+  /** Draft without evidence. */
+  edit: (page: Page, step: number) => Promise<void>;
+  /** Another editor commits the next revision. */
+  concurrentEdit: (version: number) => Promise<void>;
+}
+
+const MATRIX_FORMS: MatrixForm[] = [
+  {
+    name: 'group configuration',
+    url: '/admin/organization/group/?id=local-technology',
+    form: '#organization-group-form',
+    save: '#org-group-save',
+    version: '#org-group-version',
+    pending: '#org-group-pending-evidence-id',
+    locator: '#org-evidence-locator',
+    retry: '#org-group-evidence-retry',
+    recovery: '#org-group-evidence-recovery',
+    docPath: 'organizationGroups/local-technology',
+    targetId: 'local-technology',
+    ready: /saved|Editing/i,
+    seed: seedSyntheticGroups,
+    fillEvidence: (page, tag) => fillGroupEvidenceSave(page, `Matrix summary ${tag}.`, `Matrix locator ${tag}.`),
+    edit: (page, step) => page.fill('#org-group-summary', `Matrix edit ${step}.`),
+    concurrentEdit: (version) =>
+      patchDocument('organizationGroups/local-technology', {
+        ...groupFields({
+          groupId: 'local-technology',
+          classification: 'local-committee',
+          name: 'Technology',
+          recognition: 'proposed',
+          operatingStatus: 'inactive',
+          localSummary: 'Another editor saved this revision.',
+        }),
+        version,
+        lastAuditId: 'oa_concurrentwriter',
+      }),
+  },
+  {
+    name: 'Trustee settings',
+    url: '/admin/organization/settings/',
+    form: '#organization-settings-form',
+    save: '#org-settings-save',
+    version: '#org-settings-version',
+    pending: '#org-settings-pending-evidence-id',
+    locator: '#org-settings-evidence-locator',
+    retry: '#org-settings-evidence-retry',
+    recovery: '#org-settings-evidence-recovery',
+    docPath: 'organizationSettings/lodge',
+    targetId: 'lodge',
+    ready: /saved|Trustee model/i,
+    seed: async () => {
+      await seedSyntheticGroups();
+      await seedLodgeSettings();
+    },
+    fillEvidence: (page, tag) => fillSettingsEvidenceSave(page, `Matrix Trustee locator ${tag}.`),
+    edit: (page, step) => page.fill('#org-settings-review-by', `2027-0${step}-15`),
+    concurrentEdit: (version) =>
+      patchDocument('organizationSettings/lodge', {
+        trusteeModel: 'unknown',
+        verificationStatus: 'unverified',
+        verifiedDate: null,
+        verifiedVersion: null,
+        evidenceId: null,
+        reviewBy: '2027-09-30',
+        activeDependentAssignments: 0,
+        lastDependentAssignmentId: null,
+        lastDependentAction: null,
+        version,
+        lastAuditId: 'oa_concurrentwriter',
+        createdAt: { timestampValue: new Date().toISOString() },
+        updatedAt: { timestampValue: new Date().toISOString() },
+      }),
+  },
+];
+
+test.describe('B5a save lifecycle matrix (both forms)', () => {
+  test.beforeAll(async () => {
+    requireEmulators();
+    for (const existing of getApps()) await deleteApp(existing);
+    app = initializeApp({ apiKey: 'demo', projectId: PROJECT_ID, appId: '1:demo:web:org-save-matrix' });
+    auth = getAuth(app);
+    connectAuthEmulator(auth, `http://${AUTH_HOST}`, { disableWarnings: true });
+  });
+
+  test.afterAll(async () => {
+    if (app) await deleteApp(app);
+  });
+
+  test.beforeEach(() => {
+    requireEmulators();
+  });
+
+  for (const f of MATRIX_FORMS) {
+    const slug = f.targetId;
+
+    async function open(page: Page, label: string): Promise<number> {
+      await f.seed();
+      await signInWithRole(page, `org-matrix-${label}-${slug}-${Date.now()}@example.com`, `Matrix ${label}`, 'administrator');
+      await page.goto(f.url);
+      await expect(page.locator(f.form)).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator(f.form)).toHaveAttribute('data-org-save-state', 'idle', { timeout: 15_000 });
+      return Number((await getDocument(f.docPath))?.version ?? 0);
+    }
+
+    const state = (page: Page) => page.locator(f.form);
+    const status = (page: Page) => page.locator('#organization-admin-status');
+
+    test(`${f.name}: concurrent edit plus a lost write is a conflict, never false success`, async ({ page }) => {
+      const version = await open(page, 'conflict');
+      const audits = await countAuditsForTarget(f.targetId);
+      await f.fillEvidence(page, 'conflict');
+      await f.concurrentEdit(version + 1);
+      await armFault(page, 'targetWriteBefore');
+      await page.locator(f.save).click();
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'conflict', { timeout: 20_000 });
+      await expect(status(page)).toContainText(/changed since you opened/i);
+      await expect(status(page)).not.toContainText(/saved\./i);
+      await expect(state(page)).toHaveAttribute('aria-busy', 'false');
+      await expect(page.locator(f.locator)).not.toHaveValue('');
+      await expect(page.locator(f.version)).toHaveValue(String(version));
+      const doc = await getDocument(f.docPath);
+      expect(doc?.lastAuditId).toBe('oa_concurrentwriter');
+      expect(Number(doc?.version)).toBe(version + 1);
+      expect(await countAuditsForTarget(f.targetId)).toBe(audits);
+      await page.locator(f.save).click();
+      await expect(status(page)).toContainText(/changed since you opened/i);
+      expect(Number((await getDocument(f.docPath))?.version)).toBe(version + 1);
+    });
+
+    test(`${f.name}: transport failure before commit keeps the draft and an identical retry commits once`, async ({ page }) => {
+      const version = await open(page, 'before');
+      const audits = await countAuditsForTarget(f.targetId);
+      const evidence = await countEvidenceForTarget(f.targetId);
+      await f.fillEvidence(page, 'before');
+      await armFault(page, 'targetWriteBefore');
+      await page.locator(f.save).click();
+      await expect(status(page)).toContainText(/did not reach the server/i, { timeout: 20_000 });
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'idle');
+      await expect(page.locator(f.locator)).not.toHaveValue('');
+      const pendingId = await page.locator(f.pending).inputValue();
+      expect(pendingId).not.toBe('');
+      expect(Number((await getDocument(f.docPath))?.version)).toBe(version);
+
+      await page.locator(f.save).click();
+      await expect(page.locator(f.version)).toHaveValue(String(version + 1), { timeout: 20_000 });
+      await expect(status(page)).toContainText(f.ready);
+      expect((await getDocument(f.docPath))?.evidenceId).toBe(pendingId);
+      expect(await countAuditsForTarget(f.targetId)).toBe(audits + 1);
+      expect(await countEvidenceForTarget(f.targetId)).toBe(evidence + 1);
+      expect(await countAuditsForTarget(pendingId)).toBe(1);
+      expect(await pendingEvidenceStorage(page)).toEqual([]);
+      expect(await pendingWriteStorage(page)).toEqual([]);
+    });
+
+    test(`${f.name}: transport failure after commit is confirmed by authoritative reconciliation`, async ({ page }) => {
+      const version = await open(page, 'after');
+      const audits = await countAuditsForTarget(f.targetId);
+      await f.fillEvidence(page, 'after');
+      await armFault(page, 'targetWriteAfter');
+      await page.locator(f.save).click();
+      await expect(page.locator(f.version)).toHaveValue(String(version + 1), { timeout: 20_000 });
+      await expect(status(page)).toContainText(f.ready);
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'idle');
+      expect(await countAuditsForTarget(f.targetId)).toBe(audits + 1);
+      expect(await pendingEvidenceStorage(page)).toEqual([]);
+      expect(await pendingWriteStorage(page)).toEqual([]);
+    });
+
+    test(`${f.name}: unknown outcome keeps refs and repeated identical retries create no duplicates`, async ({ page }) => {
+      const version = await open(page, 'unknown');
+      const audits = await countAuditsForTarget(f.targetId);
+      const evidence = await countEvidenceForTarget(f.targetId);
+      await f.fillEvidence(page, 'unknown');
+      await armFault(page, 'targetWriteAfter');
+      await armFault(page, 'targetRead');
+      await page.locator(f.save).click();
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'outcome-unknown', { timeout: 20_000 });
+      await expect(status(page)).toContainText(/outcome is unknown/i);
+      await expect(state(page)).toHaveAttribute('aria-busy', 'false');
+      expect(await pendingWriteStorage(page)).toHaveLength(1);
+      const pendingId = await page.locator(f.pending).inputValue();
+      expect(pendingId).not.toBe('');
+
+      // The first retry commits the reserved attempt; a second identical click must not write again.
+      await page.locator(f.save).click();
+      await expect(page.locator(f.version)).toHaveValue(String(version + 1), { timeout: 20_000 });
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'idle');
+      await expect(state(page)).toHaveAttribute('aria-busy', 'false');
+      const doc = await getDocument(f.docPath);
+      expect(doc?.evidenceId).toBe(pendingId);
+      expect(Number(doc?.version)).toBe(version + 1);
+      expect(await countAuditsForTarget(f.targetId)).toBe(audits + 1);
+      expect(await countEvidenceForTarget(f.targetId)).toBe(evidence + 1);
+      expect(await countAuditsForTarget(pendingId)).toBe(1);
+      expect(await pendingWriteStorage(page)).toEqual([]);
+    });
+
+    test(`${f.name}: reload after an ambiguous commit confirms the revision and clears recovery`, async ({ page }) => {
+      const version = await open(page, 'reload');
+      const audits = await countAuditsForTarget(f.targetId);
+      await f.fillEvidence(page, 'reload');
+      await armFault(page, 'targetWriteAfter');
+      await armFault(page, 'targetRead');
+      await page.locator(f.save).click();
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'outcome-unknown', { timeout: 20_000 });
+      expect(await pendingWriteStorage(page)).toHaveLength(1);
+      await page.reload();
+      await expect(page.locator(f.form)).toBeVisible({ timeout: 15_000 });
+      await expect(status(page)).toContainText(/previous save of .* was confirmed/i, { timeout: 15_000 });
+      await expect(page.locator(f.version)).toHaveValue(String(version + 1));
+      await expect(page.locator(f.pending)).toHaveValue('');
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'idle');
+      expect(await pendingWriteStorage(page)).toEqual([]);
+      expect(await pendingEvidenceStorage(page)).toEqual([]);
+      expect(await countAuditsForTarget(f.targetId)).toBe(audits + 1);
+    });
+
+    test(`${f.name}: an older reconciliation completing during a newer save leaves the newer save intact`, async ({ page }) => {
+      const version = await open(page, 'stale-reconcile');
+      await f.edit(page, 1);
+      await armFault(page, 'targetWriteBefore');
+      await armFault(page, 'targetRead');
+      await page.locator(f.save).click();
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'outcome-unknown', { timeout: 20_000 });
+      expect(Number((await getDocument(f.docPath))?.version)).toBe(version);
+
+      await armEvidenceDelay(page, 'reads');
+      await revalidateOrganizationAccess(page);
+      await waitForEvidenceDelayArmed(page, 'reads');
+      await expect(state(page)).toHaveAttribute('data-org-operation', 'reconcile');
+
+      await f.edit(page, 2);
+      await expect(state(page)).toHaveAttribute('data-org-operation', 'idle');
+      await page.locator(f.save).click();
+      await expect(page.locator(f.version)).toHaveValue(String(version + 1), { timeout: 20_000 });
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'idle');
+      const committed = await getDocument(f.docPath);
+
+      await releaseEvidenceDelay(page, 'reads');
+      await page.waitForFunction(() => window.__1907OrganizationEvidenceDelay?.readWaiting === false);
+      await page.waitForTimeout(0);
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'idle');
+      await expect(state(page)).toHaveAttribute('aria-busy', 'false');
+      await expect(status(page)).not.toContainText(/changed since you opened|changed again/i);
+      await expect(page.locator(f.version)).toHaveValue(String(version + 1));
+      expect((await getDocument(f.docPath))?.lastAuditId).toBe(committed?.lastAuditId);
+      expect(await pendingWriteStorage(page)).toEqual([]);
+    });
+
+    test(`${f.name}: transient evidence read failure keeps the reference; retry recovers without duplicates`, async ({ page }) => {
+      const version = await open(page, 'transient');
+      const evidence = await countEvidenceForTarget(f.targetId);
+      await f.fillEvidence(page, 'transient');
+      const locatorText = await page.locator(f.locator).inputValue();
+      await armFault(page, 'evidenceAppendAfter');
+      await armFault(page, 'evidenceRead');
+      await page.locator(f.save).click();
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'recovery-unverified', { timeout: 20_000 });
+      await expect(page.locator(f.recovery)).toBeVisible();
+      await expect(page.locator(f.recovery)).toContainText(/could not be confirmed/i);
+      const pendingId = await page.locator(f.pending).inputValue();
+      expect(pendingId).not.toBe('');
+      expect((await pendingEvidenceStorage(page)).some((row) => row.value.includes(pendingId))).toBe(true);
+      expect(Number((await getDocument(f.docPath))?.version)).toBe(version);
+      expect(await countEvidenceForTarget(f.targetId)).toBe(evidence + 1);
+
+      await page.locator(f.save).click();
+      await expect(status(page)).toContainText(/has not been confirmed/i);
+
+      await armFault(page, 'evidenceRead');
+      await page.locator(f.retry).click();
+      await expect(status(page)).toContainText(/still could not be confirmed/i, { timeout: 20_000 });
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'recovery-unverified');
+      await expect(page.locator(f.locator)).toHaveValue('');
+      expect((await pendingEvidenceStorage(page)).some((row) => row.value.includes(pendingId))).toBe(true);
+
+      await page.locator(f.retry).click();
+      await expect(status(page)).toContainText(/checked against the server/i, { timeout: 20_000 });
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'idle');
+      await expect(page.locator(f.locator)).toHaveValue(locatorText);
+      await expect(page.locator(f.pending)).toHaveValue(pendingId);
+
+      await page.locator(f.save).click();
+      await expect(page.locator(f.version)).toHaveValue(String(version + 1), { timeout: 20_000 });
+      expect((await getDocument(f.docPath))?.evidenceId).toBe(pendingId);
+      expect(await countEvidenceForTarget(f.targetId)).toBe(evidence + 1);
+      expect(await countAuditsForTarget(pendingId)).toBe(1);
+      expect(await pendingEvidenceStorage(page)).toEqual([]);
+    });
+
+    test(`${f.name}: evidence committed before an interrupted response is recovered after reload`, async ({ page }) => {
+      const version = await open(page, 'interrupted');
+      const evidence = await countEvidenceForTarget(f.targetId);
+      await f.fillEvidence(page, 'interrupted');
+      const locatorText = await page.locator(f.locator).inputValue();
+      await armFault(page, 'evidenceAppendAfter');
+      await armFault(page, 'evidenceRead');
+      await page.locator(f.save).click();
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'recovery-unverified', { timeout: 20_000 });
+      const pendingId = await page.locator(f.pending).inputValue();
+
+      await page.reload();
+      await expect(page.locator(f.form)).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator(f.pending)).toHaveValue(pendingId, { timeout: 15_000 });
+      await expect(page.locator(f.locator)).toHaveValue(locatorText);
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'idle');
+      await page.locator(f.save).click();
+      await expect(page.locator(f.version)).toHaveValue(String(version + 1), { timeout: 20_000 });
+      expect((await getDocument(f.docPath))?.evidenceId).toBe(pendingId);
+      expect(await countEvidenceForTarget(f.targetId)).toBe(evidence + 1);
+      expect(await countAuditsForTarget(pendingId)).toBe(1);
+    });
+
+    test(`${f.name}: sign-out during an unknown outcome purges every recovery reference`, async ({ page }) => {
+      await open(page, 'signout');
+      await f.fillEvidence(page, 'signout');
+      await armFault(page, 'targetWriteAfter');
+      await armFault(page, 'targetRead');
+      await page.locator(f.save).click();
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'outcome-unknown', { timeout: 20_000 });
+      expect(await pendingWriteStorage(page)).toHaveLength(1);
+      await signOut(page);
+      await expect(page.locator(f.form)).toBeHidden({ timeout: 15_000 });
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'access-lost');
+      expect(await pendingWriteStorage(page)).toEqual([]);
+      expect(await pendingEvidenceStorage(page)).toEqual([]);
+      await expect(page.locator(f.locator)).toHaveValue('');
+    });
+
+    test(`${f.name}: disabling operational controls fails closed and purges recovery`, async ({ page }) => {
+      await open(page, 'controls');
+      await f.fillEvidence(page, 'controls');
+      await armFault(page, 'targetWriteAfter');
+      await armFault(page, 'targetRead');
+      await page.locator(f.save).click();
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'outcome-unknown', { timeout: 20_000 });
+      await patchDocument('organizationSettings/control', { enabled: false });
+      try {
+        await revalidateOrganizationAccess(page);
+        await expect(page.locator(f.save)).toBeDisabled({ timeout: 15_000 });
+        expect(await pendingWriteStorage(page)).toEqual([]);
+        expect(await pendingEvidenceStorage(page)).toEqual([]);
+      } finally {
+        await patchDocument('organizationSettings/control', { enabled: true });
+      }
+    });
+  }
+});

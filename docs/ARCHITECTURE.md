@@ -67,7 +67,8 @@ Pages and components should depend on plain TypeScript contracts, not on a stora
 | `src/lib/schemas.ts` / content collections | Front-matter validation for Markdown educational and demonstration operational files |
 | `src/lib/organization/*` | Educational organization model: standing committees, offices, relationships, verified citations, and the chart graph. See [ORGANIZATION.md](ORGANIZATION.md) |
 | `src/lib/organization/operations/*` | Phase B4/B5a operational contracts: collection names, record types, ids, lifecycle transitions, validation mirrored by the rules, scoped grant evaluation, admin-path helpers, and directory merge for standing overlays |
-| `src/lib/firebase/organization.ts` | Transactional adapter for organization records: stale-version checks, paired audits, review stamps, seat locks, position and Trustee counters, bounded group list/detail reads, and reserved evidence ids |
+| `src/lib/firebase/organization.ts` | Transactional adapter for organization records: stale-version checks, paired audits, review stamps, seat locks, position and Trustee counters, bounded group list/detail reads, reserved evidence ids, and caller-reserved write audit ids |
+| `src/lib/firebase/organization-save.ts`, `src/scripts/admin-organization-form-lifecycle.ts` | B5a tracked save orchestration and the shared form lifecycle (ticket ownership, save states, evidence recovery) used by both the group and Trustee forms. See [ORGANIZATION.md](ORGANIZATION.md#b5a-save-lifecycle) |
 
 `src/lib/firebase/calendar-events.ts` and `src/lib/firebase/volunteer-opportunities.ts` map Firestore documents into calendar and board shapes so boards, cards, and ICS downloads reuse existing UI. Markdown-backed educational routes continue to use Astro content collections and never go through those adapters.
 
