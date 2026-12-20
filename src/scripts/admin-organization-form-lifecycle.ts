@@ -14,7 +14,19 @@ import {
 } from '../lib/organization/operations/operation-identity';
 import type { EvidenceRecoveryResult } from '../lib/firebase/organization-save';
 import type { OrganizationEvidenceRecord } from '../lib/organization/operations/types';
+import type { TrackedSaveResult } from '../lib/organization/operations/save-lifecycle';
+import { humanizeError } from '../lib/ui/errors';
 import type { OrganizationAccessSnapshot } from './admin-organization-shared';
+
+/**
+ * The status line for a presented save result. A refused invocation whose earlier attempts are
+ * unresolved shows its validation message and that the earlier outcome is still being confirmed.
+ */
+export function saveResultMessage(result: TrackedSaveResult, presented: string | null): string {
+  const error = 'error' in result ? result.error : null;
+  if (result.kind === 'rejected-unresolved') return `${humanizeError(error)} ${presented ?? ''}`.trim();
+  return presented ?? humanizeError(error);
+}
 
 /**
  * Operation ownership and save state for the B5a group and Trustee forms.

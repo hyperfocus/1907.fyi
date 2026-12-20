@@ -2982,6 +2982,27 @@ async function pendingWriteStorage(page: Page): Promise<string[]> {
   });
 }
 
+/** The audit ids named by this tab's write journal (opaque ids only). */
+async function journalIds(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    for (let index = 0; index < sessionStorage.length; index += 1) {
+      const key = sessionStorage.key(index);
+      if (key?.startsWith('1907.org.pendingWrite.v1.')) {
+        return (JSON.parse(sessionStorage.getItem(key) ?? '{}') as { auditIds?: string[] }).auditIds ?? [];
+      }
+    }
+    return [];
+  });
+}
+
+/** Wait until an armed fault was consumed and the save lock released. */
+async function settleArmedSave(page: Page, form: string, point: FaultPoint) {
+  await page.waitForFunction((which) => (window.__1907OrganizationEvidenceDelay?.faults[which] ?? 0) === 0, point, {
+    timeout: 20_000,
+  });
+  await expect(page.locator(form)).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
+}
+
 interface MatrixForm {
   name: string;
   url: string;
@@ -3229,6 +3250,61 @@ test.describe('B5a save lifecycle matrix (both forms)', () => {
       expect(await pendingWriteStorage(page)).toEqual([]);
       expect(await pendingEvidenceStorage(page)).toEqual([]);
       expect(await countAuditsForTarget(f.targetId)).toBe(audits + 1);
+    });
+
+    test(`${f.name}: more than eight distinct attempts never evict the earliest commit; capacity refuses before writing`, async ({ page }) => {
+      const version = await open(page, 'capacity');
+      const audits = await countAuditsForTarget(f.targetId);
+      const evidence = await countEvidenceForTarget(f.targetId);
+      await f.edit(page, 1);
+      await armFault(page, 'targetWriteAfter');
+      await armFault(page, 'targetRead');
+      await page.locator(f.save).click();
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'outcome-unknown', { timeout: 20_000 });
+      const first = String(await state(page).getAttribute('data-org-attempt'));
+      expect((await getDocument(f.docPath))?.lastAuditId).toBe(first);
+
+      for (let step = 2; step <= 8; step += 1) {
+        await f.edit(page, step);
+        await armFault(page, 'targetRead');
+        await page.locator(f.save).click();
+        await expect.poll(() => journalIds(page), { timeout: 20_000 }).toHaveLength(step);
+        await settleArmedSave(page, f.form, 'targetRead');
+        await expect(state(page)).toHaveAttribute('data-org-save-state', 'outcome-unknown');
+      }
+      const full = await journalIds(page);
+      expect(full[0]).toBe(first);
+      expect(new Set(full).size).toBe(8);
+
+      // An identical retry at capacity is still admitted and adds nothing.
+      await armFault(page, 'targetRead');
+      await page.locator(f.save).click();
+      await settleArmedSave(page, f.form, 'targetRead');
+      expect(await journalIds(page)).toEqual(full);
+
+      // A distinct ninth attempt is refused before its evidence or target write.
+      await f.fillEvidence(page, 'capacity');
+      await armFault(page, 'targetRead');
+      await page.locator(f.save).click();
+      await expect(status(page)).toContainText(/too many earlier attempts/i, { timeout: 20_000 });
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'outcome-unknown');
+      await expect(state(page)).toHaveAttribute('aria-busy', 'false');
+      expect(await journalIds(page)).toEqual(full);
+      expect(await countEvidenceForTarget(f.targetId)).toBe(evidence);
+      expect(await countAuditsForTarget(f.targetId)).toBe(audits + 1);
+
+      // Connectivity returns: admission recognises the earliest commit and keeps the newer draft.
+      await page.locator(f.save).click();
+      await expect(status(page)).toContainText(/earlier attempt of this .* save was applied/i, { timeout: 20_000 });
+      await expect(state(page)).toHaveAttribute('data-org-save-state', 'conflict');
+      await expect(state(page)).toHaveAttribute('aria-busy', 'false');
+      await expect(page.locator(f.locator)).not.toHaveValue('');
+      expect(await pendingWriteStorage(page)).toEqual([]);
+      const doc = await getDocument(f.docPath);
+      expect(doc?.lastAuditId).toBe(first);
+      expect(Number(doc?.version)).toBe(version + 1);
+      expect(await countAuditsForTarget(f.targetId)).toBe(audits + 1);
+      expect(await countEvidenceForTarget(f.targetId)).toBe(evidence);
     });
 
     test(`${f.name}: an older reconciliation completing during a newer save leaves the newer save intact`, async ({ page }) => {
@@ -3839,7 +3915,83 @@ test.describe('B5a local group creation recovery', () => {
       await page.locator('#org-group-save').click();
       await expectAdopted(page, groupId, withEvidence);
     });
+
+    test(`a duplicate-create refusal during failed reconciliation (${label}) keeps the journal and pointer until recovery`, async ({ page }) => {
+      const { groupId, attempt } = await ambiguousCommittedCreate(page, `dup-${label}`, withEvidence);
+      // Identical retry: the adapter refuses the duplicate and the reconciliation read fails again.
+      await armFault(page, 'targetRead');
+      await page.locator('#org-group-save').click();
+      await expect(status(page)).toContainText(/already exists/i, { timeout: 20_000 });
+      await expect(status(page)).toContainText(/could not be confirmed yet/i);
+      await expect(form(page)).toHaveAttribute('data-org-save-state', 'outcome-unknown');
+      await expect(form(page)).toHaveAttribute('aria-busy', 'false');
+      await expect(form(page)).toHaveAttribute('data-org-attempt', attempt);
+      await expect(page).toHaveURL(/\?new=1$/);
+      expect(await pendingWriteStorage(page)).toHaveLength(2);
+      expect(await journalIds(page)).toEqual([attempt]);
+
+      if (!withEvidence) {
+        // Modified retry: a new attempt joins the journal; the committed one is kept.
+        await page.fill('#org-group-summary', `Modified dup-${label}.`);
+        await armFault(page, 'targetRead');
+        await page.locator('#org-group-save').click();
+        await expect.poll(() => journalIds(page), { timeout: 20_000 }).toHaveLength(2);
+        await settleArmedSave(page, '#organization-group-form', 'targetRead');
+        expect((await journalIds(page))[0]).toBe(attempt);
+        await expect(status(page)).toContainText(/already exists/i);
+        await expect(form(page)).toHaveAttribute('data-org-save-state', 'outcome-unknown');
+        expect(await pendingWriteStorage(page)).toHaveLength(2);
+      }
+      expect(await countAuditsForTarget(groupId)).toBe(1);
+      expect(await countEvidenceForTarget(groupId)).toBe(withEvidence ? 1 : 0);
+
+      // Reload while still unresolved: the create stays recoverable.
+      await armFaultOnNextLoad(page, 'targetRead', 1);
+      await page.reload();
+      await expect(form(page)).toBeVisible({ timeout: 15_000 });
+      await expect(status(page)).toContainText(/could not be confirmed yet/i, { timeout: 15_000 });
+      await expect(page).toHaveURL(/\?new=1$/);
+      expect(await pendingWriteStorage(page)).toHaveLength(2);
+      expect((await journalIds(page))[0]).toBe(attempt);
+
+      // Connectivity returns: background reconciliation adopts the earliest, committed create.
+      await disarmFault(page, 'targetRead');
+      await revalidateOrganizationAccess(page);
+      await expectAdopted(page, groupId, withEvidence);
+      expect((await getDocument(`organizationGroups/${groupId}`))?.lastAuditId).toBe(attempt);
+    });
   }
+
+  test('account switching after a refused create retry purges recovery; the other account never adopts it', async ({ page }) => {
+    const { groupId } = await ambiguousCommittedCreate(page, 'dup-switch', false);
+    await armFault(page, 'targetRead');
+    await page.locator('#org-group-save').click();
+    await expect(status(page)).toContainText(/already exists/i, { timeout: 20_000 });
+    expect(await pendingWriteStorage(page)).toHaveLength(2);
+    await signOut(page);
+    await expect(form(page)).toBeHidden({ timeout: 15_000 });
+    expect(await pendingWriteStorage(page)).toEqual([]);
+    await signInWithRole(page, `org-create-dupother-${Date.now()}@example.com`, 'Create Dup Other', 'administrator');
+    await page.goto('/admin/organization/group/?new=1');
+    await expect(form(page)).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(/\?new=1$/);
+    await expect(page.locator('#org-group-id-input')).toHaveValue('');
+    expect(await countAuditsForTarget(groupId)).toBe(1);
+  });
+
+  test('revocation after a refused create retry fails closed and purges recovery', async ({ page }) => {
+    const { uid } = await ambiguousCommittedCreate(page, 'dup-revoke', false);
+    await armFault(page, 'targetRead');
+    await page.locator('#org-group-save').click();
+    await expect(status(page)).toContainText(/already exists/i, { timeout: 20_000 });
+    await setRoleViaEmulator(uid, 'member');
+    await page.evaluate(async () => {
+      await window.__1907TestAuth?.refreshAuthProfile();
+    });
+    await expect(form(page)).toBeHidden({ timeout: 15_000 });
+    await expect.poll(() => pendingWriteStorage(page), { timeout: 15_000 }).toEqual([]);
+    expect(await pendingEvidenceStorage(page)).toEqual([]);
+  });
 
   test('edits after an ambiguous create are kept; the page points at the created group without replacing them', async ({ page }) => {
     const { groupId } = await ambiguousCommittedCreate(page, 'edited', false);

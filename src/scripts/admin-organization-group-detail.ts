@@ -73,6 +73,7 @@ import {
   lifecycleAttributes,
   reserveEvidenceId,
   restoreEvidenceAttempt,
+  saveResultMessage,
   targetRevisionOf,
   type OperationTicket,
   type RestoreOutcome,
@@ -1072,12 +1073,16 @@ async function saveGroup(ticket: OperationTicket): Promise<void> {
   const saveIntent = groupSaveIntent(draft, uid);
   const operation = saveIntent ? lifecycle.resolveSaveOperation(ticket, saveIntent) : null;
   if (!operation) return;
+  const storedJournal = readPendingWriteRef(uid, 'group', built.groupId);
   const attempt: WriteAttempt = {
     target: operation.target,
     baseVersion: operation.baseVersion,
     baseAuditId: expectedLoaded?.lastAuditId ?? null,
-    auditIds: mergeAttemptAuditIds(readPendingWriteRef(uid, 'group', built.groupId), operation.baseVersion, operation.auditId),
+    auditIds: mergeAttemptAuditIds(storedJournal, operation.baseVersion, operation.auditId),
   };
+  // The journal an authoritative result may clear: this attempt's once written, else the stored one
+  // its admission reconciled.
+  let journalLatest = storedJournal?.baseVersion === operation.baseVersion ? latestAuditId(storedJournal) : null;
   lifecycle.transition('save-start', ticket);
 
   // Persist only the opaque reservation before writing; locator text never enters storage.
@@ -1122,7 +1127,7 @@ async function saveGroup(ticket: OperationTicket): Promise<void> {
           rememberEvidenceRef(uid, built.groupId, pendingEvidenceId, evidenceRecord?.supersedesEvidenceId ?? null, true, creatingLocal);
         }
       },
-      targetWriteStarting: () => {
+      targetWriteStarting: (auditIds) => {
         writePendingWriteRef(uid, {
           version: 1,
           targetType: 'group',
@@ -1130,8 +1135,9 @@ async function saveGroup(ticket: OperationTicket): Promise<void> {
           groupId: built.groupId,
           baseVersion: attempt.baseVersion,
           baseAuditId: attempt.baseAuditId,
-          auditIds: [...attempt.auditIds],
+          auditIds: [...auditIds],
         });
+        journalLatest = operation.auditId;
         if (creatingFromNew) writePendingCreate(uid, built.groupId);
       },
     },
@@ -1146,7 +1152,7 @@ async function saveGroup(ticket: OperationTicket): Promise<void> {
     result.kind === 'committed' && !draftOwned ? { kind: 'committed-draft-changed', auditId: result.auditId } : result;
   const view = presentSaveResult(settledResult, NOUNS);
   lifecycle.transition(view.event, ticket);
-  if (view.clearWriteRef) clearPendingWriteRef(uid, 'group', built.groupId, operation.auditId);
+  if (view.clearWriteRef && journalLatest) clearPendingWriteRef(uid, 'group', built.groupId, journalLatest);
   if (view.clearEvidenceRef && pendingEvidenceId) {
     clearGroupPendingRef(uid, built.groupId, pendingEvidenceId);
     if (draftOwned && panel.pendingId === pendingEvidenceId) panel.pendingId = '';
@@ -1170,8 +1176,8 @@ async function saveGroup(ticket: OperationTicket): Promise<void> {
     panel.sync(lifecycle.state);
     return;
   }
-  const message = view.message ?? humanizeError('error' in result ? result.error : null);
-  if (result.kind === 'rejected') formUi?.showFailure(result.error);
+  const message = saveResultMessage(result, view.message);
+  if (result.kind === 'rejected' || result.kind === 'rejected-unresolved') formUi?.showFailure(result.error);
   notify(message, view.tone === 'success' ? 'success' : 'error');
   setStatus(message, view.tone === 'success' ? 'info' : view.tone);
   panel.sync(lifecycle.state);

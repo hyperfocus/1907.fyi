@@ -57,6 +57,7 @@ import {
   lifecycleAttributes,
   reserveEvidenceId,
   restoreEvidenceAttempt,
+  saveResultMessage,
   targetRevisionOf,
   type OperationTicket,
   type RestoreOutcome,
@@ -693,12 +694,16 @@ async function saveSettings(ticket: OperationTicket): Promise<void> {
   const saveIntent = settingsSaveIntent(draft, uid);
   const operation = saveIntent ? lifecycle.resolveSaveOperation(ticket, saveIntent) : null;
   if (!operation) return;
+  const storedJournal = readPendingWriteRef(uid, 'settings', 'lodge');
   const attempt: WriteAttempt = {
     target: operation.target,
     baseVersion: operation.baseVersion,
     baseAuditId: expectedLoaded?.lastAuditId ?? null,
-    auditIds: mergeAttemptAuditIds(readPendingWriteRef(uid, 'settings', 'lodge'), operation.baseVersion, operation.auditId),
+    auditIds: mergeAttemptAuditIds(storedJournal, operation.baseVersion, operation.auditId),
   };
+  // The journal an authoritative result may clear: this attempt's once written, else the stored one
+  // its admission reconciled.
+  let journalLatest = storedJournal?.baseVersion === operation.baseVersion ? latestAuditId(storedJournal) : null;
   lifecycle.transition('save-start', ticket);
 
   if (pendingEvidenceId) {
@@ -735,7 +740,7 @@ async function saveSettings(ticket: OperationTicket): Promise<void> {
       evidenceAppended: () => {
         if (pendingEvidenceId) rememberEvidenceRef(uid, pendingEvidenceId, evidenceRecord?.supersedesEvidenceId ?? null, true);
       },
-      targetWriteStarting: () =>
+      targetWriteStarting: (auditIds) => {
         writePendingWriteRef(uid, {
           version: 1,
           targetType: 'settings',
@@ -743,8 +748,10 @@ async function saveSettings(ticket: OperationTicket): Promise<void> {
           groupId: null,
           baseVersion: attempt.baseVersion,
           baseAuditId: attempt.baseAuditId,
-          auditIds: [...attempt.auditIds],
-        }),
+          auditIds: [...auditIds],
+        });
+        journalLatest = operation.auditId;
+      },
     },
     faults: organizationSaveFaults(),
   });
@@ -755,7 +762,7 @@ async function saveSettings(ticket: OperationTicket): Promise<void> {
     result.kind === 'committed' && !draftOwned ? { kind: 'committed-draft-changed', auditId: result.auditId } : result;
   const view = presentSaveResult(settledResult, NOUNS);
   lifecycle.transition(view.event, ticket);
-  if (view.clearWriteRef) clearPendingWriteRef(uid, 'settings', 'lodge', operation.auditId);
+  if (view.clearWriteRef && journalLatest) clearPendingWriteRef(uid, 'settings', 'lodge', journalLatest);
   if (view.clearEvidenceRef && pendingEvidenceId) {
     clearSettingsPendingRef(uid, pendingEvidenceId);
     if (draftOwned && panel.pendingId === pendingEvidenceId) panel.pendingId = '';
@@ -771,8 +778,8 @@ async function saveSettings(ticket: OperationTicket): Promise<void> {
     panel.sync(lifecycle.state);
     return;
   }
-  const message = view.message ?? humanizeError('error' in result ? result.error : null);
-  if (result.kind === 'rejected') formUi?.showFailure(result.error);
+  const message = saveResultMessage(result, view.message);
+  if (result.kind === 'rejected' || result.kind === 'rejected-unresolved') formUi?.showFailure(result.error);
   notify(message, view.tone === 'success' ? 'success' : 'error');
   setStatus(message, view.tone === 'success' ? 'info' : view.tone);
   panel.sync(lifecycle.state);

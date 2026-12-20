@@ -111,9 +111,17 @@ export function auditProvesAttempt(audit: AuditEvidence, attempt: WriteAttempt, 
 }
 
 /**
+ * Distinct unresolved attempts one journal may name. A new distinct attempt beyond this is admitted
+ * only after the earlier ones are reconciled (see `executeTrackedSave`); none is ever evicted.
+ */
+export const MAX_JOURNAL_ATTEMPTS = 8;
+
+/**
  * Accumulate audit ids sent from one base revision so a later read can recognise any of them. Only
  * the last id is the current operation; a commit by an earlier id is reported as an earlier
- * operation, never as the current one (see `operation-identity.ts`).
+ * operation, never as the current one (see `operation-identity.ts`). Nothing is dropped: a result
+ * longer than `MAX_JOURNAL_ATTEMPTS` must pass admission before it is journalled. A journal from
+ * another base must already have been settled by the caller.
  */
 export function mergeAttemptAuditIds(
   stored: Pick<WriteAttempt, 'baseVersion' | 'auditIds'> | null,
@@ -121,7 +129,7 @@ export function mergeAttemptAuditIds(
   auditId: string,
 ): string[] {
   const earlier = stored && stored.baseVersion === baseVersion ? stored.auditIds.filter((id) => id !== auditId) : [];
-  return [...earlier.slice(-7), auditId];
+  return [...earlier, auditId];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -269,7 +277,17 @@ export type TrackedSaveResult =
   | { kind: 'committed-draft-changed'; auditId: string }
   | { kind: 'committed-then-changed'; auditId: string }
   | { kind: 'conflict' }
-  | { kind: 'unknown'; superseded: boolean; proof: UnknownProof; error: unknown };
+  | { kind: 'unknown'; superseded: boolean; proof: UnknownProof; error: unknown }
+  /**
+   * This invocation was refused by validation, but whether an earlier journalled attempt committed
+   * is still unproven. The refusal is shown; the journal is kept.
+   */
+  | { kind: 'rejected-unresolved'; superseded: boolean; proof: UnknownProof; error: unknown }
+  /**
+   * The journal already names `MAX_JOURNAL_ATTEMPTS` unresolved attempts and they could not be
+   * reconciled, so this distinct attempt was refused before any evidence or target write.
+   */
+  | { kind: 'journal-full'; superseded: boolean; proof: UnknownProof };
 
 export interface SavePresentation {
   event: SaveEvent;
@@ -347,6 +365,24 @@ export function presentSaveResult(result: Exclude<TrackedSaveResult, { kind: 'ab
           : result.proof === 'audit-unavailable'
             ? `The ${nouns.subject} changed again before this save could be confirmed, and its audit record could not be read yet. Your draft is kept and the outcome will be checked again; reload to review the latest version.`
             : `The ${nouns.subject} changed again before this save could be confirmed. Your draft is kept; reload to review the latest version.`,
+        markStale: result.superseded,
+        clearWriteRef: false,
+      };
+    case 'rejected-unresolved':
+      return {
+        ...base,
+        event: result.superseded ? 'conflict' : 'unknown',
+        tone: 'error',
+        message: `This attempt was refused, and whether an earlier attempt of this ${nouns.subject} save was applied could not be confirmed yet. Your draft and its recovery are kept; it will be checked again, or reload once the connection recovers.`,
+        markStale: result.superseded,
+        clearWriteRef: false,
+      };
+    case 'journal-full':
+      return {
+        ...base,
+        event: result.superseded ? 'conflict' : 'unknown',
+        tone: 'error',
+        message: `Too many earlier attempts of this ${nouns.subject} save are still unconfirmed, so this one was not sent. Your draft is kept; save again once the connection recovers so the earlier attempts can be confirmed first.`,
         markStale: result.superseded,
         clearWriteRef: false,
       };

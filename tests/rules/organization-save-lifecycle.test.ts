@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { Timestamp, collection, doc, getDoc, getDocs, query, setDoc, where, type Firestore } from 'firebase/firestore';
+import { Timestamp, collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, where, type Firestore } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
+  OrganizationValidationError,
   createGroup,
   getLodgeSettingsFromServer,
   getOrganizationGroupFromServer,
@@ -28,6 +29,7 @@ import {
 } from '../../src/lib/organization/operations/operation-identity';
 import {
   journalRetainable,
+  MAX_JOURNAL_ATTEMPTS,
   mergeAttemptAuditIds,
   presentSaveResult,
   type TargetRevision,
@@ -791,6 +793,354 @@ describe('B5a tracked save lifecycle (emulator)', () => {
       await updateGroup(as(ADMIN_TWO), { uid: ADMIN_TWO }, LOCAL_ID, 1, { localSummary: 'Changed after create.' }, 'routine-review', {}, { auditId: 'oa_crlater001' });
       expect(await reconcileCreate(ADMIN, auditIds)).toEqual({ kind: 'committed-then-changed', auditId: 'oa_crchanged1' });
       expect(await reconcileCreate(ADMIN, ['oa_crnevermine'])).toEqual({ kind: 'conflict' });
+    });
+  });
+
+  /**
+   * Review 6432225618: an unresolved transaction stays recoverable until an authoritative read
+   * establishes its outcome. `journalled` runs the production merge, orchestrator and presentation
+   * exactly as the forms do, against one persisted journal.
+   */
+  describe('unresolved journal integrity', () => {
+    const down = async () => {
+      throw transportError();
+    };
+    const NOUNS = { subject: 'record', saved: 'Saved.', stale: 'Stale.' };
+
+    interface Journal {
+      baseVersion: number | null;
+      auditIds: string[];
+    }
+
+    interface Spec {
+      uid: string;
+      target: TrackedTarget;
+      base: { version: number | null; lastAuditId: string | null };
+      write: (db: Firestore, auditId: string) => Promise<void>;
+      readTarget: (db: Firestore) => () => Promise<TargetRevision | null>;
+    }
+
+    async function journalled(
+      store: { journal: Journal | null },
+      spec: Spec,
+      auditId: string,
+      options: { evidence?: { id: string; record: EvidenceInput } | null; faults?: SaveFaults } = {},
+    ): Promise<TrackedSaveResult> {
+      const db = as(spec.uid);
+      const stored = store.journal;
+      let journalLatest = stored?.baseVersion === spec.base.version ? stored.auditIds[stored.auditIds.length - 1] : null;
+      const result = await executeTrackedSave({
+        actor: { uid: spec.uid },
+        writeDb: db,
+        readDb: db,
+        attempt: {
+          target: spec.target,
+          baseVersion: spec.base.version,
+          baseAuditId: spec.base.lastAuditId,
+          auditIds: mergeAttemptAuditIds(stored, spec.base.version, auditId),
+        },
+        evidence: options.evidence ?? null,
+        write: (id) => spec.write(db, id),
+        readTarget: spec.readTarget(db),
+        readAudit: spec.uid === COORDINATOR ? undefined : adminAuditReader(db),
+        owns: async () => true,
+        confirmAccess: async () => true,
+        journal: {
+          evidenceAppended: () => undefined,
+          targetWriteStarting: (ids) => {
+            store.journal = { baseVersion: spec.base.version, auditIds: [...ids] };
+            journalLatest = auditId;
+          },
+        },
+        faults: options.faults,
+      });
+      if (result.kind !== 'abandoned') {
+        const view = presentSaveResult(result, NOUNS);
+        const current = store.journal;
+        if (view.clearWriteRef && current && current.auditIds[current.auditIds.length - 1] === journalLatest) {
+          store.journal = null;
+        }
+      }
+      return result;
+    }
+
+    function reconcileJournal(spec: Spec, journal: Journal) {
+      const db = as(spec.uid);
+      return reconcileWriteAttempt({
+        attempt: { target: spec.target, baseVersion: journal.baseVersion, baseAuditId: spec.base.lastAuditId, auditIds: journal.auditIds },
+        actorUid: spec.uid,
+        readTarget: spec.readTarget(db),
+        readAudit: spec.uid === COORDINATOR ? undefined : adminAuditReader(db),
+      });
+    }
+
+    const groupReader = (id: string) => (db: Firestore) => async () => revisionOf(await getOrganizationGroupFromServer(db, id));
+    const settingsReader = (db: Firestore) => async () => revisionOf(await getLodgeSettingsFromServer(db));
+
+    function localCreateSpec(uid: string, id = 'local-integrity'): Spec & { summary: (s: string) => Spec } {
+      const target: TrackedTarget = { targetType: 'group', targetId: id, groupId: id };
+      const make = (summary: string | null): Spec => ({
+        uid,
+        target,
+        base: { version: null, lastAuditId: null },
+        write: (db, auditId) =>
+          createGroup(
+            db,
+            { uid },
+            standingGroup({ groupId: id, classification: 'local-committee', name: 'Integrity working group', recognition: 'proposed', operatingStatus: 'inactive', localSummary: summary }),
+            'initial-record',
+            { auditId },
+          ),
+        readTarget: groupReader(id),
+      });
+      return { ...make(null), summary: (s) => make(s) };
+    }
+
+    function standingCreateSpec(uid: string): Spec & { summary: (s: string) => Spec } {
+      const target: TrackedTarget = { targetType: 'group', targetId: 'membership', groupId: 'membership' };
+      const make = (summary: string | null): Spec => ({
+        uid,
+        target,
+        base: { version: null, lastAuditId: null },
+        write: (db, auditId) =>
+          createGroup(db, { uid }, standingGroup({ groupId: 'membership', localSummary: summary }), 'initial-record', { auditId }),
+        readTarget: groupReader('membership'),
+      });
+      return { ...make(null), summary: (s) => make(s) };
+    }
+
+    for (const [label, specOf] of [
+      ['local group creation', (uid: string) => localCreateSpec(uid)],
+      ['standing overlay creation', (uid: string) => standingCreateSpec(uid)],
+    ] as const) {
+      for (const withEvidence of [false, true]) {
+        it(`${label} ${withEvidence ? 'with' : 'without'} evidence: a real duplicate-create refusal during failed reconciliation keeps the journal until recovery`, async () => {
+          const spec = specOf(ADMIN);
+          const targetId = spec.target.targetId;
+          const evidence = withEvidence
+            ? { id: `ev_integrity_${targetId.slice(0, 8)}`, record: evidenceInput(spec.target, 'Integrity locator') }
+            : null;
+          const store: { journal: Journal | null } = { journal: null };
+          // 1-3. The create commits, its response is lost and the immediate reconciliation read fails.
+          const first = await journalled(store, spec, 'oa_intA0001', { evidence, faults: { afterTargetWrite: failTimes(), beforeTargetRead: down } });
+          expect(first).toMatchObject({ kind: 'unknown', superseded: false, proof: 'target-unavailable' });
+          expect(store.journal).toEqual({ baseVersion: null, auditIds: ['oa_intA0001'] });
+
+          // 4-6. Identical retry: the adapter's real duplicate-create refusal, then the read fails again.
+          const identical = await journalled(store, spec, 'oa_intA0001', { evidence, faults: { beforeTargetRead: down } });
+          expect(identical).toMatchObject({ kind: 'rejected-unresolved', superseded: false, proof: 'target-unavailable' });
+          expect((identical as { error: unknown }).error).toBeInstanceOf(OrganizationValidationError);
+          expect(String((identical as { error: Error }).error.message)).toContain('That group already exists.');
+          expect(presentSaveResult(identical as never, NOUNS)).toMatchObject({ event: 'unknown', clearWriteRef: false, clearEvidenceRef: false });
+          expect(store.journal).toEqual({ baseVersion: null, auditIds: ['oa_intA0001'] });
+
+          // Modified retry: a new audit id joins the journal; the earliest id is never lost.
+          const modified = await journalled(store, spec.summary('Modified retry'), 'oa_intB0001', { faults: { beforeTargetRead: down } });
+          expect(modified.kind).toBe('rejected-unresolved');
+          expect(store.journal).toEqual({ baseVersion: null, auditIds: ['oa_intA0001', 'oa_intB0001'] });
+
+          // Repeated identical retries never duplicate audits or evidence.
+          await journalled(store, spec.summary('Modified retry'), 'oa_intB0001', { faults: { beforeTargetRead: down } });
+          expect(store.journal?.auditIds).toEqual(['oa_intA0001', 'oa_intB0001']);
+          expect(await auditsFor(targetId)).toBe(1);
+          expect(await evidenceFor(targetId)).toBe(withEvidence ? 1 : 0);
+          expect(await auditExists('oa_intB0001')).toBe(false);
+          expect(await raw(`${C.groups}/${targetId}`)).toMatchObject({ version: 1, lastAuditId: 'oa_intA0001' });
+
+          // Reload while unresolved: the journal still proves the earliest commit once reads recover.
+          expect(await reconcileJournal(spec, store.journal!)).toEqual({ kind: 'committed', auditId: 'oa_intA0001' });
+          // Connectivity returns during a save: the earlier commit is reported and only then settled.
+          const recovered = await journalled(store, spec.summary('Modified retry'), 'oa_intB0001');
+          expect(recovered).toEqual({ kind: 'committed-earlier', auditId: 'oa_intA0001' });
+          expect(store.journal).toBeNull();
+          expect(await auditsFor(targetId)).toBe(1);
+          expect(await evidenceFor(targetId)).toBe(withEvidence ? 1 : 0);
+        });
+      }
+    }
+
+    it('an identical create retry whose read recovers proves its own commit', async () => {
+      const spec = localCreateSpec(ADMIN);
+      const store: { journal: Journal | null } = { journal: null };
+      await journalled(store, spec, 'oa_intOwn001', { faults: { afterTargetWrite: failTimes(), beforeTargetRead: down } });
+      expect(await journalled(store, spec, 'oa_intOwn001')).toEqual({ kind: 'committed', auditId: 'oa_intOwn001' });
+      expect(store.journal).toBeNull();
+      expect(await auditsFor(spec.target.targetId)).toBe(1);
+    });
+
+    it('a validation refusal with a readable target that proves nothing committed is an ordinary rejection', async () => {
+      await createGroup(as(ADMIN_TWO), { uid: ADMIN_TWO }, standingGroup({ groupId: 'membership' }), 'initial-record', { auditId: 'oa_intOther1' });
+      const spec = standingCreateSpec(ADMIN);
+      const store: { journal: Journal | null } = { journal: null };
+      const result = await journalled(store, spec, 'oa_intMine01');
+      expect(result.kind).toBe('rejected');
+      expect(store.journal).toBeNull();
+      expect(await auditExists('oa_intMine01')).toBe(false);
+    });
+
+    it('Trustee settings initialization: a duplicate initialization during failed reconciliation stays unresolved', async () => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await deleteDoc(doc(context.firestore() as unknown as Firestore, `${C.settings}/lodge`));
+      });
+      const settingsCreate = (reviewBy: string): Spec => ({
+        uid: ADMIN,
+        target: SETTINGS,
+        base: { version: null, lastAuditId: null },
+        write: (db, auditId) =>
+          setTrusteeConfiguration(
+            db,
+            { uid: ADMIN },
+            { trusteeModel: 'unknown', verificationStatus: 'unverified', verifiedDate: null, reviewBy, evidenceId: null } as never,
+            null,
+            'trustee-configuration',
+            {},
+            { auditId },
+          ),
+        readTarget: settingsReader,
+      });
+      const auditsBefore = await auditsFor('lodge');
+      const store: { journal: Journal | null } = { journal: null };
+      const first = await journalled(store, settingsCreate('2027-06-01'), 'oa_intSet001', {
+        faults: { afterTargetWrite: failTimes(), beforeTargetRead: down },
+      });
+      expect(first).toMatchObject({ kind: 'unknown', proof: 'target-unavailable' });
+      for (const [auditId, reviewBy] of [['oa_intSet001', '2027-06-01'], ['oa_intSet002', '2027-07-01']] as const) {
+        const retry = await journalled(store, settingsCreate(reviewBy), auditId, { faults: { beforeTargetRead: down } });
+        expect(['unknown', 'rejected-unresolved']).toContain(retry.kind);
+        expect(presentSaveResult(retry as never, NOUNS).clearWriteRef).toBe(false);
+      }
+      expect(store.journal).toEqual({ baseVersion: null, auditIds: ['oa_intSet001', 'oa_intSet002'] });
+      expect(await auditsFor('lodge')).toBe(auditsBefore + 1);
+      expect(await reconcileJournal(settingsCreate('2027-07-01'), store.journal!)).toEqual({ kind: 'committed', auditId: 'oa_intSet001' });
+      expect(await journalled(store, settingsCreate('2027-07-01'), 'oa_intSet002')).toEqual({ kind: 'committed-earlier', auditId: 'oa_intSet001' });
+      expect(store.journal).toBeNull();
+      expect((await lodge())?.lastAuditId).toBe('oa_intSet001');
+    });
+
+    const updateSpec = (uid: string, target: TrackedTarget, base: { version: number; lastAuditId: string }, n: number): Spec => ({
+      uid,
+      target,
+      base,
+      write: (db, auditId) =>
+        target.targetType === 'group'
+          ? updateGroup(db, { uid }, 'activities', base.version, { localSummary: `Attempt ${n}` }, 'routine-review', {}, { auditId })
+          : setTrusteeConfiguration(
+              db,
+              { uid },
+              { trusteeModel: 'unknown', verificationStatus: 'unverified', verifiedDate: null, reviewBy: `2027-0${(n % 9) + 1}-01`, evidenceId: null } as never,
+              base.version,
+              'trustee-configuration',
+              {},
+              { auditId },
+            ),
+      readTarget: target.targetType === 'group' ? groupReader('activities') : settingsReader,
+    });
+
+    for (const [label, uid, target] of [
+      ['administrator group update', ADMIN, GROUP],
+      ['administrator Trustee settings update', ADMIN, SETTINGS],
+      ['delegated coordinator group update', COORDINATOR, GROUP],
+    ] as const) {
+      it(`${label}: more than ${MAX_JOURNAL_ATTEMPTS} distinct attempts never evict the earliest commit; capacity refuses safely`, async () => {
+        const base = await baseOf(target);
+        const auditsBefore = await auditsFor(target.targetId);
+        const evidenceBefore = await evidenceFor(target.targetId);
+        const store: { journal: Journal | null } = { journal: null };
+        const first = await journalled(store, updateSpec(uid, target, base, 0), 'oa_capA00000', {
+          faults: { afterTargetWrite: failTimes(), beforeTargetRead: down },
+        });
+        expect(first).toMatchObject({ kind: 'unknown', proof: 'target-unavailable' });
+        const ids = ['oa_capA00000'];
+        for (let n = 1; n < MAX_JOURNAL_ATTEMPTS; n += 1) {
+          const id = `oa_capB0000${n}`;
+          const result = await journalled(store, updateSpec(uid, target, base, n), id, { faults: { beforeTargetRead: down } });
+          expect(result.kind).toBe('unknown');
+          ids.push(id);
+          expect(store.journal?.auditIds).toEqual(ids);
+        }
+        expect(store.journal?.auditIds).toHaveLength(MAX_JOURNAL_ATTEMPTS);
+
+        // At capacity a distinct attempt is refused before any evidence or target write.
+        const evidence = { id: `ev_capacity_${target.targetType}`, record: evidenceInput(target, 'Capacity locator') };
+        const refused = await journalled(store, updateSpec(uid, target, base, 9), 'oa_capOver01', {
+          evidence,
+          faults: { beforeTargetRead: down },
+        });
+        expect(refused).toEqual({ kind: 'journal-full', superseded: false, proof: 'target-unavailable' });
+        expect(presentSaveResult(refused as never, NOUNS)).toMatchObject({ event: 'unknown', clearWriteRef: false });
+        expect(store.journal?.auditIds).toEqual(ids);
+        expect(await raw(`${C.evidence}/${evidence.id}`)).toBeNull();
+        expect(await auditExists('oa_capOver01')).toBe(false);
+
+        // An identical retry of a journalled attempt stays possible at capacity.
+        const identical = await journalled(store, updateSpec(uid, target, base, 3), 'oa_capB00003', { faults: { beforeTargetRead: down } });
+        expect(identical.kind).toBe('unknown');
+        expect(store.journal?.auditIds).toHaveLength(MAX_JOURNAL_ATTEMPTS);
+        expect(store.journal?.auditIds[0]).toBe('oa_capA00000');
+
+        // Connectivity returns: admission reconciles first and recognises the earliest commit.
+        const recovered = await journalled(store, updateSpec(uid, target, base, 9), 'oa_capOver01', { evidence });
+        expect(recovered).toEqual({ kind: 'committed-earlier', auditId: 'oa_capA00000' });
+        expect(store.journal).toBeNull();
+        expect(await baseOf(target)).toEqual({ version: base.version + 1, lastAuditId: 'oa_capA00000' });
+        expect(await auditsFor(target.targetId)).toBe(auditsBefore + 1);
+        expect(await evidenceFor(target.targetId)).toBe(evidenceBefore);
+        for (const id of ids.slice(1)) expect(await auditExists(id)).toBe(false);
+      });
+    }
+
+    it('admission that proves no earlier attempt committed restarts the journal with the new attempt alone', async () => {
+      const base = await baseOf(GROUP);
+      const store: { journal: Journal | null } = { journal: null };
+      for (let n = 0; n < MAX_JOURNAL_ATTEMPTS; n += 1) {
+        const result = await journalled(store, updateSpec(ADMIN, GROUP, base, n), `oa_capNone0${n}`, {
+          faults: { beforeTargetWrite: failTimes(), beforeTargetRead: down },
+        });
+        expect(result.kind).toBe('unknown');
+      }
+      expect(store.journal?.auditIds).toHaveLength(MAX_JOURNAL_ATTEMPTS);
+      const next = await journalled(store, updateSpec(ADMIN, GROUP, base, 9), 'oa_capNone99');
+      expect(next).toEqual({ kind: 'committed', auditId: 'oa_capNone99' });
+      expect(store.journal).toBeNull();
+      expect(await baseOf(GROUP)).toEqual({ version: base.version + 1, lastAuditId: 'oa_capNone99' });
+    });
+
+    it('local creation at capacity: duplicate-create refusals accumulate and the earliest create is still adopted', async () => {
+      const spec = localCreateSpec(ADMIN, 'local-capacity');
+      const store: { journal: Journal | null } = { journal: null };
+      await journalled(store, spec, 'oa_ccA000000', { faults: { afterTargetWrite: failTimes(), beforeTargetRead: down } });
+      for (let n = 1; n < MAX_JOURNAL_ATTEMPTS; n += 1) {
+        const result = await journalled(store, spec.summary(`Attempt ${n}`), `oa_ccB00000${n}`, { faults: { beforeTargetRead: down } });
+        expect(result.kind).toBe('rejected-unresolved');
+      }
+      const refused = await journalled(store, spec.summary('Over capacity'), 'oa_ccOver001', { faults: { beforeTargetRead: down } });
+      expect(refused.kind).toBe('journal-full');
+      expect(store.journal?.auditIds[0]).toBe('oa_ccA000000');
+      expect(await journalled(store, spec.summary('Over capacity'), 'oa_ccOver001')).toEqual({ kind: 'committed-earlier', auditId: 'oa_ccA000000' });
+      expect(store.journal).toBeNull();
+      expect(await auditsFor('local-capacity')).toBe(1);
+    });
+
+    it('a revoked delegate at capacity is refused without writing evidence or the target', async () => {
+      const base = await baseOf(GROUP);
+      const store: { journal: Journal | null } = { journal: null };
+      for (let n = 0; n < MAX_JOURNAL_ATTEMPTS; n += 1) {
+        await journalled(store, updateSpec(COORDINATOR, GROUP, base, n), `oa_revCap0${n}`, {
+          faults: { beforeTargetWrite: failTimes(), beforeTargetRead: down },
+        });
+      }
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        const db = context.firestore() as unknown as Firestore;
+        const grants = await getDocs(query(collection(db, C.grants), where('uid', '==', COORDINATOR)));
+        for (const grant of grants.docs) await setDoc(grant.ref, { ...grant.data(), status: 'revoked' });
+      });
+      const evidence = { id: 'ev_revoked_capacity', record: evidenceInput(GROUP, 'Revoked capacity locator') };
+      const result = await journalled(store, updateSpec(COORDINATOR, GROUP, base, 9), 'oa_revCap99', { evidence });
+      expect(['journal-full', 'unknown', 'evidence-not-recorded', 'evidence-unverified']).toContain(result.kind);
+      expect(store.journal?.auditIds).toHaveLength(MAX_JOURNAL_ATTEMPTS);
+      expect(await raw(`${C.evidence}/${evidence.id}`)).toBeNull();
+      expect(await auditExists('oa_revCap99')).toBe(false);
+      expect(await baseOf(GROUP)).toEqual(base);
     });
   });
 });

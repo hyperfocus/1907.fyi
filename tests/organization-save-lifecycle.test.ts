@@ -5,6 +5,7 @@ import {
   classifyTargetRevision,
   evidencePredecessorId,
   journalRetainable,
+  MAX_JOURNAL_ATTEMPTS,
   mergeAttemptAuditIds,
   presentSaveResult,
   safeEvidencePredecessor,
@@ -21,7 +22,12 @@ import {
   settleBackgroundOutcome,
   type SaveIntent,
 } from '../src/lib/organization/operations/operation-identity';
-import { FormLifecycle, reserveAuditId, reserveEvidenceId } from '../src/scripts/admin-organization-form-lifecycle';
+import {
+  FormLifecycle,
+  reserveAuditId,
+  reserveEvidenceId,
+  saveResultMessage,
+} from '../src/scripts/admin-organization-form-lifecycle';
 import type { OrganizationAccessSnapshot } from '../src/scripts/admin-organization-shared';
 
 const GROUP = { targetType: 'group' as const, targetId: 'g1', groupId: 'g1' };
@@ -313,8 +319,39 @@ describe('B5a attempt journal', () => {
     expect(mergeAttemptAuditIds({ baseVersion: 3, auditIds: ['oa_a', 'oa_b'] }, 3, 'oa_c')).toEqual(['oa_a', 'oa_b', 'oa_c']);
     expect(mergeAttemptAuditIds({ baseVersion: 3, auditIds: ['oa_a', 'oa_b'] }, 3, 'oa_a')).toEqual(['oa_b', 'oa_a']);
     expect(mergeAttemptAuditIds({ baseVersion: 2, auditIds: ['oa_a'] }, 3, 'oa_c')).toEqual(['oa_c']);
-    const many = Array.from({ length: 12 }, (_, i) => `oa_${i}`);
-    expect(mergeAttemptAuditIds({ baseVersion: 3, auditIds: many }, 3, 'oa_z')).toHaveLength(8);
+  });
+
+  it('never evicts an unresolved id: a merge past the bound keeps every id for admission to settle', () => {
+    const full = Array.from({ length: MAX_JOURNAL_ATTEMPTS }, (_, i) => `oa_${i}`);
+    const merged = mergeAttemptAuditIds({ baseVersion: 3, auditIds: full }, 3, 'oa_z');
+    expect(merged).toEqual([...full, 'oa_z']);
+    expect(merged[0]).toBe('oa_0');
+    // An identical retry of any journalled id never grows the journal.
+    expect(mergeAttemptAuditIds({ baseVersion: 3, auditIds: full }, 3, 'oa_0')).toEqual([...full.slice(1), 'oa_0']);
+    expect(mergeAttemptAuditIds({ baseVersion: 3, auditIds: full }, 3, 'oa_0')).toHaveLength(MAX_JOURNAL_ATTEMPTS);
+  });
+
+  it('a refused invocation with unresolved earlier attempts, and a refused admission, keep the journal', () => {
+    for (const result of [
+      { kind: 'rejected-unresolved', superseded: false, proof: 'target-unavailable', error: new Error('x') },
+      { kind: 'journal-full', superseded: false, proof: 'target-unavailable' },
+    ] as const) {
+      const view = presentSaveResult(result, NOUNS);
+      expect(view).toMatchObject({ event: 'unknown', clearWriteRef: false, clearEvidenceRef: false, reload: false, markStale: false });
+      expect(transitionSaveState('saving', view.event)).toBe('outcome-unknown');
+      expect(saveAllowedIn('outcome-unknown')).toBe(true);
+    }
+    const superseded = presentSaveResult({ kind: 'rejected-unresolved', superseded: true, proof: 'audit-unavailable', error: null }, NOUNS);
+    expect(superseded).toMatchObject({ event: 'conflict', markStale: true, clearWriteRef: false });
+    // Only an authoritative rejection clears it.
+    expect(presentSaveResult({ kind: 'rejected', error: null }, NOUNS).clearWriteRef).toBe(true);
+  });
+
+  it('the status line keeps the validation message of a refused invocation with unresolved earlier attempts', () => {
+    const result = { kind: 'rejected-unresolved', superseded: false, proof: 'target-unavailable', error: new Error('That group already exists.') } as const;
+    const message = saveResultMessage(result, presentSaveResult(result, NOUNS).message);
+    expect(message).toContain('That group already exists.');
+    expect(message).toContain('could not be confirmed yet');
   });
 
   it('reserves ids in the shapes the rules and adapter accept', () => {

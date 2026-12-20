@@ -12,6 +12,8 @@ import {
   auditProvesAttempt,
   classifyReadFailure,
   classifyTargetRevision,
+  journalRetainable,
+  MAX_JOURNAL_ATTEMPTS,
   type CommitOutcome,
   type TargetRevision,
   type TrackedSaveResult,
@@ -145,7 +147,8 @@ export interface TrackedSaveInput extends OwnershipChecks {
   /** Synchronous journal hooks, called only while the operation still owns its state. */
   journal: {
     evidenceAppended: () => void;
-    targetWriteStarting: () => void;
+    /** Persist exactly these audit ids (the admitted attempt) before the target write starts. */
+    targetWriteStarting: (auditIds: readonly string[]) => void;
   };
   faults?: SaveFaults;
 }
@@ -153,10 +156,50 @@ export interface TrackedSaveInput extends OwnershipChecks {
 const MISMATCH_MESSAGE =
   'That evidence id already exists with different immutable metadata. Reserve a new id or record a superseding locator.';
 
+type Admission = { kind: 'admitted'; attempt: WriteAttempt } | { kind: 'settled'; result: TrackedSaveResult };
+
+/**
+ * A distinct attempt beyond `MAX_JOURNAL_ATTEMPTS` is admitted only after the earlier attempts are
+ * reconciled: proven not committed, the journal restarts with this attempt alone; otherwise the
+ * proven outcome is reported, or the attempt is refused while proof is unavailable. Runs before any
+ * evidence or target side effect, so a refusal writes nothing.
+ */
+async function admitAttempt(input: TrackedSaveInput, auditId: string): Promise<Admission> {
+  if (input.attempt.auditIds.length <= MAX_JOURNAL_ATTEMPTS) return { kind: 'admitted', attempt: input.attempt };
+  const outcome = await reconcileWriteAttempt({
+    attempt: { ...input.attempt, auditIds: input.attempt.auditIds.slice(0, -1) },
+    actorUid: input.actor.uid,
+    readTarget: input.readTarget,
+    readAudit: input.readAudit,
+    faults: input.faults,
+  });
+  if (!(await input.owns())) return { kind: 'settled', result: { kind: 'abandoned' } };
+  switch (outcome.kind) {
+    case 'not-committed':
+      return { kind: 'admitted', attempt: { ...input.attempt, auditIds: [auditId] } };
+    case 'committed':
+    case 'committed-then-changed':
+      return { kind: 'settled', result: { kind: 'committed-earlier', auditId: outcome.auditId } };
+    case 'conflict':
+      return { kind: 'settled', result: { kind: 'conflict' } };
+    case 'unknown':
+      return {
+        kind: 'settled',
+        result: journalRetainable(outcome)
+          ? { kind: 'journal-full', superseded: outcome.superseded, proof: outcome.proof }
+          : { kind: 'unknown', superseded: outcome.superseded, proof: outcome.proof, error: null },
+      };
+  }
+}
+
 export async function executeTrackedSave(input: TrackedSaveInput): Promise<TrackedSaveResult> {
   const auditId = input.attempt.auditIds[input.attempt.auditIds.length - 1];
   if (!auditId) throw new Error('A tracked save needs a reserved audit id.');
   const faults = input.faults ?? {};
+
+  const admission = await admitAttempt(input, auditId);
+  if (admission.kind === 'settled') return admission.result;
+  const attempt = admission.attempt;
 
   if (input.evidence) {
     try {
@@ -179,7 +222,7 @@ export async function executeTrackedSave(input: TrackedSaveInput): Promise<Track
   }
 
   if (!(await input.owns())) return { kind: 'abandoned' };
-  input.journal.targetWriteStarting();
+  input.journal.targetWriteStarting(attempt.auditIds);
   let writeError: unknown = null;
   try {
     await faults.beforeTargetWrite?.();
@@ -192,13 +235,16 @@ export async function executeTrackedSave(input: TrackedSaveInput): Promise<Track
   if (writeError === null) return { kind: 'committed', auditId };
 
   const outcome = await reconcileWriteAttempt({
-    attempt: input.attempt,
+    attempt,
     actorUid: input.actor.uid,
     readTarget: input.readTarget,
     readAudit: input.readAudit,
     faults,
   });
   if (!(await input.owns())) return { kind: 'abandoned' };
+  // A validation error proves only that this invocation did not write. An earlier invocation of the
+  // same journal (including an identical retry's first send) may still have committed, so only a
+  // reconciled outcome may settle the journal.
   const validation = writeError instanceof OrganizationValidationError;
   switch (outcome.kind) {
     case 'committed':
@@ -210,8 +256,8 @@ export async function executeTrackedSave(input: TrackedSaveInput): Promise<Track
     case 'conflict':
       return validation ? { kind: 'rejected', error: writeError } : { kind: 'conflict' };
     case 'unknown':
-      return validation && !outcome.superseded
-        ? { kind: 'rejected', error: writeError }
+      return validation
+        ? { kind: 'rejected-unresolved', superseded: outcome.superseded, proof: outcome.proof, error: writeError }
         : { kind: 'unknown', superseded: outcome.superseded, proof: outcome.proof, error: writeError };
   }
 }
