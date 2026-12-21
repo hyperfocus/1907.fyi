@@ -1,0 +1,42 @@
+import { FIREBASE_USE_EMULATORS } from '../lib/firebase/config';
+
+/**
+ * Emulator-only: lets browser tests hold an interest operation after its server response arrives and
+ * before the page handles it, so account changes and access checks can be placed in between. Does
+ * nothing in production builds.
+ */
+
+export type InterestDelayPoint = 'member-load' | 'submit' | 'withdraw' | 'my-committees' | 'admin-review';
+
+const waiters = new Map<InterestDelayPoint, Array<() => void>>();
+
+/** A test may preset `{ hold: { … } }` in an init script to hold the first load after navigation. */
+export function installInterestTestDelay(): void {
+  if (!FIREBASE_USE_EMULATORS || typeof window === 'undefined') return;
+  const preset = window.__1907InterestDelay;
+  if (typeof preset?.release === 'function') return;
+  const gate: NonNullable<Window['__1907InterestDelay']> = {
+    hold: { ...(preset?.hold ?? {}) },
+    waiting: {},
+    release(point) {
+      gate.hold[point] = false;
+      gate.waiting[point] = 0;
+      const pending = waiters.get(point) ?? [];
+      waiters.delete(point);
+      for (const resolve of pending) resolve();
+    },
+  };
+  window.__1907InterestDelay = gate;
+}
+
+export async function interestTestPause(point: InterestDelayPoint): Promise<void> {
+  if (!FIREBASE_USE_EMULATORS || typeof window === 'undefined') return;
+  const gate = window.__1907InterestDelay;
+  if (!gate?.hold[point]) return;
+  gate.waiting[point] = (gate.waiting[point] ?? 0) + 1;
+  await new Promise<void>((resolve) => {
+    const pending = waiters.get(point) ?? [];
+    pending.push(resolve);
+    waiters.set(point, pending);
+  });
+}

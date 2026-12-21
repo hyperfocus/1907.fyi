@@ -1835,8 +1835,19 @@ service cloud.firestore {
         && existsAfter(orgGroupPath(groupId));
     }
 
+    // A display is public only through its review date, read against server time. Directory queries
+    // must filter on visibleUntil so the rule can prove every result is current. Administrators and
+    // the group's configuration managers can still read an expired display to replace or remove it.
+    // Kept to a single comparison: the rules engine must be able to match it to the query's filter.
+    function orgPublicDisplayCurrent(p) {
+      return p.visibleUntil >= lodgeTodayLatest();
+    }
+
     match /organizationPublicGroups/{groupId} {
-      allow get, list: if true;
+      allow get: if orgPublicDisplayCurrent(resource.data)
+        || isAdministrator()
+        || hasOrgCapability(groupId, 'manage-group-config');
+      allow list: if orgPublicDisplayCurrent(resource.data) || isAdministrator();
       allow create, update: if orgPublicDisplayWriter(groupId)
         && orgPublicDisplayDerived(groupId, request.resource.data, getAfter(orgGroupPath(groupId)).data);
       allow delete: if orgPublicDisplayWriter(groupId)

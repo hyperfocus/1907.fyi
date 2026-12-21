@@ -1,5 +1,5 @@
 import { organizationPersistenceAvailable } from '../lib/access';
-import { subscribeToAuthSession } from '../lib/firebase/session';
+import { subscribeToAuthSession, type AuthSession } from '../lib/firebase/session';
 import { operationalMutationsAllowed } from '../lib/firebase/write-env';
 import type { InterestWithId } from '../lib/firebase/organization-interest';
 import {
@@ -8,17 +8,18 @@ import {
   interestHref,
   interestModeLabels,
   interestStatusLabels,
-  publicGroupCurrent,
 } from '../lib/organization/operations/interest';
 import type { OrganizationPublicGroupRecord } from '../lib/organization/operations/types';
 import { createAsyncAction } from '../lib/ui/async-action';
 import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
 import { OperationLock } from '../lib/ui/operation-lock';
+import { installInterestTestDelay, interestTestPause } from './interest-test-delay';
 
 /**
- * My committees: the signed-in account's own expressions of interest. The list clears on sign-out and
- * whenever the account changes, and late results for an earlier account are dropped.
+ * My committees: the signed-in account's own expressions of interest. Every change to the ready account
+ * (sign-in, sign-out, switch, a failed or reloading profile) starts a new epoch that clears the list at
+ * once. Work from an earlier epoch cannot render, notify or hold the new account's lock.
  */
 
 function standingNames(): Map<string, string> {
@@ -36,25 +37,26 @@ function dateOf(value: unknown): string {
   return date ? date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : '';
 }
 
+function readyUid(session: AuthSession): string | null {
+  return session.status === 'ready' && session.user && session.profile ? session.user.uid : null;
+}
+
 export function initMyCommittees(root: HTMLElement): void {
   const status = root.querySelector<HTMLElement>('[data-my-committees-status]');
   const list = root.querySelector<HTMLElement>('[data-my-committees-list]');
   const empty = root.querySelector<HTMLElement>('[data-my-committees-empty]');
   if (!status || !list || !empty) return;
+  installInterestTestDelay();
 
   const names = standingNames();
-  const lock = new OperationLock();
   let uid: string | null = null;
-  let generation = 0;
+  let epoch = 0;
+  let loadToken = 0;
+  let lock = new OperationLock();
 
-  const clear = (text = '') => {
-    generation += 1;
-    list.replaceChildren();
-    empty.hidden = true;
-    status.textContent = text;
-  };
+  const current = (token: number, forUid: string) => token === epoch && uid === forUid;
 
-  const row = (interest: InterestWithId, display: OrganizationPublicGroupRecord | null, token: number): HTMLLIElement => {
+  const row = (interest: InterestWithId, display: OrganizationPublicGroupRecord | null, token: number, forUid: string): HTMLLIElement => {
     const item = document.createElement('li');
     item.className = 'rounded-xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2';
     item.dataset.myCommittee = interest.groupId;
@@ -90,6 +92,7 @@ export function initMyCommittees(root: HTMLElement): void {
       button.dataset.withdrawInterest = interest.groupId;
       const action = createAsyncAction(button, { busy: 'Withdrawing…' }, lock);
       button.addEventListener('click', () => {
+        if (!current(token, forUid)) return;
         if (!window.confirm(`Withdraw your interest${name ? ` in the ${name}` : ''}?`)) return;
         void action.run(async () => {
           try {
@@ -97,13 +100,16 @@ export function initMyCommittees(root: HTMLElement): void {
               import('../lib/firebase/organization-interest'),
               import('../lib/firebase/organization'),
             ]);
-            if (token !== generation || !uid) return;
-            await withdrawInterest(organizationDb(), uid, interest.groupId);
+            if (!current(token, forUid)) return;
+            await withdrawInterest(organizationDb(), forUid, interest.groupId);
+            await interestTestPause('withdraw');
+            if (!current(token, forUid)) return;
             notify('Your interest was withdrawn.', 'success');
           } catch (error) {
+            if (!current(token, forUid)) return;
             notify(humanizeError(error), 'error');
           }
-          if (token === generation && uid) await load(uid);
+          await load(token, forUid);
         });
       });
       actions.append(button);
@@ -119,44 +125,49 @@ export function initMyCommittees(root: HTMLElement): void {
     return item;
   };
 
-  const load = async (forUid: string) => {
-    const token = ++generation;
+  const load = async (token: number, forUid: string) => {
+    if (!current(token, forUid)) return;
+    const mine = ++loadToken;
     status.textContent = 'Loading your requests…';
+    const fresh = () => mine === loadToken && current(token, forUid);
     try {
       const [{ listMyInterests }, { listPublicGroups, organizationClientDb }] = await Promise.all([
         import('../lib/firebase/organization-interest'),
         import('../lib/firebase/organization'),
       ]);
       const db = organizationClientDb();
-      const [mine, displays] = await Promise.all([
+      // Names and "express interest again" come only from current public displays read from the server.
+      const [interests, displays] = await Promise.all([
         listMyInterests(db, forUid),
         listPublicGroups(db).catch(() => [] as OrganizationPublicGroupRecord[]),
       ]);
-      if (token !== generation || forUid !== uid) return;
-      const now = new Date();
-      const byId = new Map(displays.filter((row) => publicGroupCurrent(row, now)).map((row) => [row.groupId, row]));
-      list.replaceChildren(...mine.map((interest) => row(interest, byId.get(interest.groupId) ?? null, token)));
-      empty.hidden = mine.length > 0;
+      await interestTestPause('my-committees');
+      if (!fresh()) return;
+      const byId = new Map(displays.map((display) => [display.groupId, display]));
+      list.replaceChildren(...interests.map((interest) => row(interest, byId.get(interest.groupId) ?? null, token, forUid)));
+      empty.hidden = interests.length > 0;
       status.textContent = '';
     } catch (error) {
-      if (token !== generation) return;
+      if (!fresh()) return;
       list.replaceChildren();
+      empty.hidden = true;
       status.textContent = humanizeError(error);
     }
   };
 
   subscribeToAuthSession((session) => {
-    if (session.status === 'initializing' || session.status === 'idle') return;
-    const next = session.user?.uid ?? null;
-    if (!next || session.status === 'error' || !session.profile) {
-      uid = null;
-      clear();
-      return;
+    const next = readyUid(session);
+    if (next === uid && next) return;
+    if (next !== uid) {
+      epoch += 1;
+      uid = next;
+      lock = new OperationLock();
     }
-    if (next === uid) return;
-    uid = next;
-    clear('Loading your requests…');
-    void load(next);
+    list.replaceChildren();
+    empty.hidden = true;
+    status.textContent = '';
+    if (!next) return;
+    void load(epoch, next);
   });
 }
 

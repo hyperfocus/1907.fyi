@@ -351,6 +351,130 @@ describe('milestone 1A: public group display and expressions of interest', () =>
     });
   });
 
+  describe('publication expiry, enforced by the rules', () => {
+    const expire = (groupId: string, version: number) =>
+      updateGroup(as(ADMIN), A, groupId, version, { reviewBy: lodgeDay(-2) }, 'correction');
+
+    it('refuses direct anonymous and member reads of an expired display', async () => {
+      await publishStanding('communications');
+      await expire('communications', 3);
+      expect((await read<OrganizationPublicGroupRecord>(`${C.publicGroups}/communications`))!.visibleUntil).toBe(lodgeDay(-2));
+      const path = `${C.publicGroups}/communications`;
+      await assertFails(getDoc(doc(anon(), path)));
+      await assertFails(getDoc(doc(as(MEMBER), path)));
+      expect(await getPublicGroup(anon(), 'communications')).toBeNull();
+      expect(await getPublicGroup(as(MEMBER), 'communications')).toBeNull();
+    });
+
+    it('lists only current displays, and refuses queries that could return expired ones', async () => {
+      await publishStanding('communications');
+      await publishStanding('membership');
+      await expire('membership', 3);
+      expect((await listPublicGroups(anon())).map((row) => row.groupId)).toEqual(['communications']);
+      expect((await listPublicGroups(as(MEMBER))).map((row) => row.groupId)).toEqual(['communications']);
+
+      const groups = collection(anon(), C.publicGroups);
+      await assertFails(getDocs(groups));
+      await assertFails(getDocs(query(groups, where('visibleUntil', '>=', lodgeDay(-10)))));
+      await assertFails(getDocs(query(groups, where('groupId', '==', 'membership'))));
+      const today = lodgeDateBounds(new Date()).latest;
+      const current = await getDocs(query(groups, where('visibleUntil', '>=', today)));
+      expect(current.docs.map((row) => row.id)).toEqual(['communications']);
+
+      const all = await getDocs(collection(as(ADMIN), C.publicGroups));
+      expect(all.docs.map((row) => row.id).sort()).toEqual(['communications', 'membership']);
+    });
+
+    it('still lists current displays when this device’s clock trails the server by a day', async () => {
+      await publishStanding('communications');
+      const behind = () => new Date(Date.now() - 86_400_000);
+      expect((await listPublicGroups(anon(), 50, behind)).map((row) => row.groupId)).toEqual(['communications']);
+    });
+
+    it('reads the server, not an earlier answer, after approval is withdrawn', async () => {
+      await publishStanding('communications');
+      const reader = anon();
+      expect(await getPublicGroup(reader, 'communications')).not.toBeNull();
+      expect((await listPublicGroups(reader)).map((row) => row.groupId)).toEqual(['communications']);
+      await updateGroup(as(ADMIN), A, 'communications', 3, { localSummary: 'Changed and not yet approved.' }, 'correction');
+      expect(await read(`${C.publicGroups}/communications`)).toBeUndefined();
+      expect(await getPublicGroup(reader, 'communications')).toBeNull();
+      expect(await listPublicGroups(reader)).toEqual([]);
+    });
+
+    it('lets administrators and configuration managers maintain an expired display', async () => {
+      await publishStanding('communications');
+      await grantGroupAccess(as(ADMIN), A, { uid: COORDINATOR, groupId: 'communications', capabilities: ['manage-group-config', 'read-group-config'] });
+      await grantGroupAccess(as(ADMIN), A, { uid: OTHER, groupId: 'communications', capabilities: ['read-group-config'] });
+      await expire('communications', 3);
+      const path = `${C.publicGroups}/communications`;
+      await assertSucceeds(getDoc(doc(as(ADMIN), path)));
+      await assertSucceeds(getDoc(doc(as(COORDINATOR), path)));
+      await assertFails(getDoc(doc(as(OTHER), path)));
+
+      // A new review date keeps approval, so the coordinator's save replaces the expired display in place.
+      await updateGroup(as(COORDINATOR), { uid: COORDINATOR }, 'communications', 4, { reviewBy: lodgeDay(90) }, 'correction');
+      expect((await getPublicGroup(anon(), 'communications'))!.visibleUntil).toBe(lodgeDay(90));
+
+      // Expired again, a recruitment change withdraws approval and removes the display in the same write.
+      await expire('communications', 5);
+      await updateGroup(as(COORDINATOR), { uid: COORDINATOR }, 'communications', 6, {
+        recruitment: openRecruitment({ status: 'closed' }),
+      }, 'correction');
+      expect(await read(path)).toBeUndefined();
+      expect((await read<Record<string, unknown>>(`${C.groups}/communications`))!.publication).toBe('withdrawn');
+    });
+
+    it('lets an administrator extend an expired display in place', async () => {
+      await publishStanding('communications');
+      await expire('communications', 3);
+      await updateGroup(as(ADMIN), A, 'communications', 4, { reviewBy: lodgeDay(120) }, 'correction');
+      expect((await getPublicGroup(anon(), 'communications'))!.visibleUntil).toBe(lodgeDay(120));
+    });
+
+    it('refuses submissions to an expired display and still lets members withdraw', async () => {
+      await publishStanding('communications');
+      await submitInterest(as(MEMBER), MEMBER, 'communications', 'serve');
+      await expire('communications', 3);
+      await expect(submitInterest(as(OTHER), OTHER, 'communications', 'serve')).rejects.toBeInstanceOf(OrganizationValidationError);
+      expect(await read(interestPath(OTHER, 'communications'))).toBeUndefined();
+      expect((await withdrawInterest(as(MEMBER), MEMBER, 'communications')).outcome).toBe('withdrawn');
+      expect((await read<OrganizationInterestRecord>(interestPath(MEMBER, 'communications')))!.status).toBe('withdrawn');
+    });
+
+    it('lets members withdraw after publication is withdrawn', async () => {
+      await publishStanding('communications');
+      await submitInterest(as(MEMBER), MEMBER, 'communications', 'serve');
+      await updateGroup(as(ADMIN), A, 'communications', 3, { localSummary: 'Changed and not yet approved.' }, 'correction');
+      expect(await read(`${C.publicGroups}/communications`)).toBeUndefined();
+      expect((await withdrawInterest(as(MEMBER), MEMBER, 'communications')).outcome).toBe('withdrawn');
+      expect((await listMyInterests(as(MEMBER), MEMBER))[0]).toMatchObject({ groupId: 'communications', status: 'withdrawn', version: 2 });
+    });
+  });
+
+  describe('administrator review paging', () => {
+    it('returns every request across pages instead of silently stopping at the limit', async () => {
+      await publishStanding('communications');
+      for (let index = 0; index < 5; index += 1) {
+        await seed(interestPath(`int-paged-${index}`, 'communications'), {
+          ...rawInterest(`int-paged-${index}`, 'communications'),
+          createdAt: Timestamp.fromMillis(1_800_000_000_000 + index),
+          updatedAt: Timestamp.fromMillis(1_800_000_000_000 + index),
+          submittedAt: Timestamp.fromMillis(1_800_000_000_000 + index),
+        });
+      }
+      const first = await listGroupInterests(as(ADMIN), 'communications', null, 2);
+      expect(first.items).toHaveLength(2);
+      expect(first.nextCursor).not.toBeNull();
+      const second = await listGroupInterests(as(ADMIN), 'communications', first.nextCursor, 2);
+      const third = await listGroupInterests(as(ADMIN), 'communications', second.nextCursor, 2);
+      expect(third.nextCursor).toBeNull();
+      const uids = [...first.items, ...second.items, ...third.items].map((row) => row.uid);
+      expect(uids).toEqual([4, 3, 2, 1, 0].map((index) => `int-paged-${index}`));
+      await assertFails(getDocs(query(collection(as(MEMBER), C.interests), where('groupId', '==', 'communications'))));
+    });
+  });
+
   describe('expressions of interest', () => {
     beforeEach(async () => {
       await publishStanding('communications');
@@ -393,7 +517,8 @@ describe('milestone 1A: public group display and expressions of interest', () =>
       const other = (await read<OrganizationInterestRecord>(interestPath(OTHER, 'communications')))!;
       expect(other.version).toBe(1);
       const all = await listGroupInterests(as(ADMIN), 'communications');
-      expect(all.map((row) => row.uid).sort()).toEqual([MEMBER, OTHER]);
+      expect(all.items.map((row) => row.uid).sort()).toEqual([MEMBER, OTHER]);
+      expect(all.nextCursor).toBeNull();
     });
 
     it('refuses a duplicate create over an existing record', async () => {
@@ -500,7 +625,7 @@ describe('milestone 1A: public group display and expressions of interest', () =>
       await submitInterest(as(MEMBER), MEMBER, 'communications', 'serve');
       await submitInterest(as(OTHER), OTHER, 'local-kitchen', 'help-occasionally');
       const reviewed = await listGroupInterests(as(ADMIN), 'communications');
-      expect(reviewed.map((row) => row.uid)).toEqual([MEMBER]);
+      expect(reviewed.items.map((row) => row.uid)).toEqual([MEMBER]);
       await assertSucceeds(getDoc(doc(as(ADMIN), interestPath(OTHER, 'local-kitchen'))));
       expect((await listMyInterests(as(MEMBER), MEMBER)).map((row) => row.groupId)).toEqual(['communications']);
       await assertSucceeds(getDoc(doc(as(MEMBER), interestPath(MEMBER, 'membership'))));

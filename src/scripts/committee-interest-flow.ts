@@ -15,9 +15,10 @@ import { createAsyncAction } from '../lib/ui/async-action';
 import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
 import { OperationLock } from '../lib/ui/operation-lock';
+import { installInterestTestDelay, interestTestPause } from './interest-test-delay';
 import { consumeReturnPath, rememberReturnPath } from './volunteer-ui';
 
-type Step = 'unavailable' | 'signin' | 'already' | 'choose' | 'review' | 'done';
+type Step = 'unavailable' | 'signin' | 'checking' | 'already' | 'choose' | 'review' | 'done';
 
 function standingNames(): Map<string, string> {
   const node = document.getElementById('committee-names');
@@ -29,7 +30,18 @@ function standingNames(): Map<string, string> {
   }
 }
 
+async function readDisplay(groupId: string): Promise<OrganizationPublicGroupRecord | null> {
+  const { getPublicGroup, organizationClientDb } = await import('../lib/firebase/organization');
+  return getPublicGroup(organizationClientDb(), groupId);
+}
+
+/** The account whose private state the page may show: signed in, with a loaded profile. */
+function readyUid(session: AuthSession): string | null {
+  return session.status === 'ready' && session.user && session.profile ? session.user.uid : null;
+}
+
 export async function initInterestFlow(root: HTMLElement): Promise<void> {
+  installInterestTestDelay();
   const q = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector);
   const message = q('[data-interest-message]');
   const steps = [...root.querySelectorAll<HTMLElement>('[data-interest-step]')];
@@ -76,8 +88,7 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
 
   let display: OrganizationPublicGroupRecord | null;
   try {
-    const { getPublicGroup, organizationClientDb } = await import('../lib/firebase/organization');
-    display = await getPublicGroup(organizationClientDb(), groupId);
+    display = await readDisplay(groupId);
   } catch {
     unavailable('This group could not be loaded. Try again in a moment.');
     return;
@@ -92,17 +103,26 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
   if (heading && name) heading.textContent = ` in the ${name}`;
   if (name) document.title = `Express interest · ${name}`;
 
-  const availability: InterestAvailabilityResult = interestAvailability(display, new Date());
+  let availability: InterestAvailabilityResult = interestAvailability(display, new Date());
   if (availability.state !== 'open' || !name) {
     unavailable(interestAvailabilityMessages[availability.state]);
     return;
   }
 
+  /**
+   * Every change to the ready account (sign-in, sign-out, switch, a failed or reloading profile) starts
+   * a new epoch. Private state is cleared at once, and work begun in an earlier epoch may not touch the
+   * page, its confirmations or notifications. Loading never waits on the operation lock, so an earlier
+   * account's submission cannot keep the new account from loading.
+   */
   let session: AuthSession | null = null;
-  let uid: string | null = null;
-  let loadedFor: string | null = null;
-  let generation = 0;
+  let activeUid: string | null = null;
+  let epoch = 0;
+  let loaded = false;
+  let closed = false;
   let chosen: InterestMode | null = null;
+
+  const current = (token: number, uid: string) => token === epoch && activeUid === uid && !closed;
 
   const renderModes = () => {
     if (!modesHost) return;
@@ -134,21 +154,42 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
   const resetPrivate = () => {
     chosen = null;
     form?.reset();
+    modesHost?.replaceChildren();
+    if (chooseError) chooseError.hidden = true;
     for (const selector of ['[data-interest-review-account]', '[data-interest-review-mode]', '[data-interest-done-summary]']) {
       const node = q(selector);
       if (node) node.textContent = '';
     }
   };
 
-  const loadForUser = async (current: AuthSession) => {
-    const user = current.user!;
-    const token = ++generation;
-    setMessage('Checking for an earlier request…');
+  /** Recruitment can close while the page is open; a refusal re-checks the server before explaining. */
+  const closeIfNoLongerOpen = async (token: number, uid: string): Promise<boolean> => {
+    let latest: OrganizationPublicGroupRecord | null;
     try {
-      const { getMyInterest } = await import('../lib/firebase/organization-interest');
-      const { organizationClientDb } = await import('../lib/firebase/organization');
-      const mine = await getMyInterest(organizationClientDb(), user.uid, groupId);
-      if (token !== generation) return;
+      latest = await readDisplay(groupId);
+    } catch {
+      return false;
+    }
+    if (!current(token, uid)) return true;
+    availability = interestAvailability(latest, new Date());
+    if (availability.state === 'open') return false;
+    closed = true;
+    resetPrivate();
+    unavailable(interestAvailabilityMessages[availability.state]);
+    return true;
+  };
+
+  const loadForUser = async (token: number, uid: string) => {
+    setMessage('Checking for an earlier request…');
+    show('checking');
+    try {
+      const [{ getMyInterest }, { organizationClientDb }] = await Promise.all([
+        import('../lib/firebase/organization-interest'),
+        import('../lib/firebase/organization'),
+      ]);
+      const mine = await getMyInterest(organizationClientDb(), uid, groupId);
+      await interestTestPause('member-load');
+      if (!current(token, uid)) return;
       if (mine?.status === 'submitted') {
         setMessage('');
         show('already');
@@ -162,13 +203,15 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
       renderModes();
       show('choose');
     } catch (error) {
-      if (token !== generation) return;
+      if (!current(token, uid)) return;
+      loaded = false;
       setMessage(humanizeError(error), true);
     }
   };
 
   form?.addEventListener('submit', (event) => {
     event.preventDefault();
+    if (!activeUid || closed) return;
     const picked = form.querySelector<HTMLInputElement>('input[name="interest-mode"]:checked');
     if (!picked) {
       if (chooseError) chooseError.hidden = false;
@@ -192,23 +235,26 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
   });
 
   editButton?.addEventListener('click', () => {
+    if (!activeUid || closed) return;
     renderModes();
     show('choose');
   });
 
   submitButton?.addEventListener('click', () => {
-    const user = session?.user;
+    const uid = activeUid;
     const mode = chosen;
-    if (!user || !mode) return;
-    const token = generation;
+    const token = epoch;
+    if (!uid || !mode || closed) return;
     void submitAction?.run(async () => {
       try {
         const [{ submitInterest }, { organizationDb }] = await Promise.all([
           import('../lib/firebase/organization-interest'),
           import('../lib/firebase/organization'),
         ]);
-        const result = await submitInterest(organizationDb(), user.uid, groupId, mode);
-        if (token !== generation) return;
+        if (!current(token, uid)) return;
+        const result = await submitInterest(organizationDb(), uid, groupId, mode);
+        await interestTestPause('submit');
+        if (!current(token, uid)) return;
         if (result.outcome === 'already-submitted') {
           setMessage('');
           show('already');
@@ -220,7 +266,8 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
         show('done', true);
         notify('Your interest was submitted.', 'success');
       } catch (error) {
-        if (token !== generation) return;
+        if (!current(token, uid)) return;
+        if (await closeIfNoLongerOpen(token, uid)) return;
         const text = humanizeError(error);
         setMessage(text, true);
         notify(text, 'error');
@@ -229,6 +276,7 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
   });
 
   signInButton?.addEventListener('click', () => {
+    const token = epoch;
     void signInAction?.run(async () => {
       rememberReturnPath();
       try {
@@ -236,6 +284,7 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
         const back = consumeReturnPath();
         if (back && back !== `${location.pathname}${location.search}`) location.assign(back);
       } catch (error) {
+        if (token !== epoch || activeUid) return;
         setMessage(humanizeError(error), true);
       }
     });
@@ -243,34 +292,37 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
 
   subscribeToAuthSession((next) => {
     session = next;
+    const uid = readyUid(next);
+    if (uid !== activeUid || !uid) {
+      if (uid !== activeUid) epoch += 1;
+      activeUid = uid;
+      loaded = false;
+      resetPrivate();
+    }
+    if (closed) return;
     if (next.status === 'initializing' || next.status === 'idle') {
       setMessage('Checking your account…');
+      show('checking');
       return;
     }
     if (!next.configured) {
       unavailable('Sign-in is not configured in this build.');
       return;
     }
-    const nextUid = next.user?.uid ?? null;
-    if (nextUid !== uid) {
-      generation += 1;
-      uid = nextUid;
-      loadedFor = null;
-      resetPrivate();
-    }
     if (!next.user) {
       setMessage('Sign in to express interest. You can browse committees without signing in.');
       show('signin');
       return;
     }
-    if (next.status === 'error' || !next.profile) {
-      setMessage(next.error || 'Your profile could not be loaded. Sign out and sign in again.', true);
-      show('unavailable');
+    if (!uid) {
+      const text = next.error || 'Your profile could not be loaded. Sign out and sign in again.';
+      unavailable(text);
+      setMessage(text, true);
       return;
     }
-    if (loadedFor === next.user.uid || lock.isBusy) return;
-    loadedFor = next.user.uid;
-    void loadForUser(next);
+    if (loaded) return;
+    loaded = true;
+    void loadForUser(epoch, uid);
   });
 }
 

@@ -420,10 +420,10 @@ Members browse committees, say they would like to help, and manage those request
 
 | Collection | Holds | Read | Write |
 | --- | --- | --- | --- |
-| `organizationPublicGroups/{groupId}` | The only public view of a group: `groupId`, `classification`, `name`, `localSummary`, `recognition`, `operatingStatus`, `recruitment` (without the `chair` mode), `approvedVersion`, `visibleUntil` (the group’s review date), `updatedAt`. No evidence, audit, verification, assignment, grant or account fields. | Everyone | Administrators and `manage-group-config` holders, only as an exact copy of the approved group (see below) |
+| `organizationPublicGroups/{groupId}` | The only public view of a group: `groupId`, `classification`, `name`, `localSummary`, `recognition`, `operatingStatus`, `recruitment` (without the `chair` mode), `approvedVersion`, `visibleUntil` (the group’s review date), `updatedAt`. No evidence, audit, verification, assignment, grant or account fields. | Everyone, through `visibleUntil` (server time); afterwards administrators and the group’s `manage-group-config` holders only | Administrators and `manage-group-config` holders, only as an exact copy of the approved group (see below) |
 | `organizationInterests/{uid}__{groupId}` | `uid`, `groupId`, `mode` (`serve` or `help-occasionally`), `status` (`submitted` or `withdrawn`), `version`, `createdAt`, `updatedAt`, `submittedAt`, `withdrawnAt` | The owning account; administrators | The owning account only. Never deleted. |
 
-Pure rules live in `src/lib/organization/operations/interest.ts` (`publicGroupFor`, `interestAvailability`, `lodgeDateBounds`, labels and notices). The adapters are `updateGroup` and `listPublicGroups`/`getPublicGroup` in `src/lib/firebase/organization.ts`, and `submitInterest`, `withdrawInterest`, `getMyInterest`, `listMyInterests` and `listGroupInterests` in `src/lib/firebase/organization-interest.ts`. Two composite indexes cover `uid` + `updatedAt` and `groupId` + `submittedAt`.
+Pure rules live in `src/lib/organization/operations/interest.ts` (`publicGroupFor`, `interestAvailability`, `lodgeDateBounds`, labels and notices). The adapters are `updateGroup` and `listPublicGroups`/`getPublicGroup` in `src/lib/firebase/organization.ts`, and `submitInterest`, `withdrawInterest`, `getMyInterest`, `listMyInterests` and `listGroupInterests` in `src/lib/firebase/organization-interest.ts`. Two composite indexes cover `uid` + `updatedAt` and `groupId` + `submittedAt`; the public directory query uses the automatic single-field index on `visibleUntil`.
 
 ### When a group is shown
 
@@ -432,7 +432,10 @@ A group has a public display only while it is approved, verified, has a review d
 - The display’s rule requires every field to equal the approved group record after the write, so it cannot carry anything an administrator did not approve.
 - A group save is refused if it would leave a display whose `approvedVersion` or `visibleUntil` no longer matches. Withdrawing approval nulls `approvedVersion` and any material change replaces it, so a stale summary, name or recruitment setting cannot stay public. The check runs in the rule for the audit that every group save must create in the same write, because the group rule itself is at Firestore’s 1,000-expression limit for coordinator saves. It checks only this direction; the adapter creates the display when a group becomes publishable.
 - A display may be deleted only when its group may no longer be shown.
-- Readers ignore a display after `visibleUntil`, and the interest rules refuse it.
+- Expiry is enforced by the rules, not the browser. A display is publicly readable only while `visibleUntil` is on or after the lodge date read from server time at UTC−4 (the same bound the interest rules use). After that, a direct read is refused for everyone except administrators and the group’s `manage-group-config` holders, who still need it to replace or remove the display in the same transaction as the group save and its audit.
+- Directory queries must filter `visibleUntil >= <lodge date>` so the rules can prove every result is current; an unfiltered or earlier-dated query is refused. If the device clock trails the server, `listPublicGroups` retries once with the next date. Any other refusal fails closed and the page keeps its educational content.
+- Public reads use `getDocFromServer`/`getDocsFromServer`, never the cache, and the adapters also drop anything past `visibleUntil`. A missing, expired or refused display reads as “not listed”, so expired or withdrawn local names, summaries and recruitment do not appear on directory cards, profile pages, `/group/?id=…`, the interest flow or My committees.
+- No scheduled cleanup is involved; an expired display stays private until an administrator or coordinator saves the group again.
 - A coordinator who changes recruitment withdraws approval (B4), so the display disappears until an administrator approves the change.
 
 ### Submitting and withdrawing
@@ -447,7 +450,14 @@ A group has a public display only while it is approved, verified, has a review d
 
 - Anonymous visitors and other members cannot read or list any request. Organization grants, including every capability on the same group, give no access.
 - The member sees their own requests in **My committees** on `/account/`. The list clears on sign-out or account change.
-- Administrators review one group at a time at `/admin/organization/interest/` (administrator-only path; grant holders are refused). Rows show the account’s name and email from `users/{uid}`, the preference, status and dates.
+- Administrators review one group at a time at `/admin/organization/interest/` (administrator-only path; grant holders are refused). Rows show the account’s name and email from `users/{uid}`, the preference, status and dates. Requests load 100 at a time, newest first; the status says when more are available and **Load more requests** reads the next page.
+
+### Session and access lifecycle
+
+- **Sign-up flow and My committees.** Both track the *ready* account (signed in with a loaded profile). Any change to it — sign-in, sign-out, switching accounts, a failed or reloading profile — starts a new epoch that clears private state immediately. Responses, confirmations and notifications from an earlier epoch are dropped. Loading the new account never waits on the operation lock, and My committees gives each epoch its own lock, so an earlier account’s submission or withdrawal cannot hold up the new account. Locks are released in `finally` on success and failure. A recovered profile reloads the account’s request.
+- **Recruitment closing during submission.** A refused submission re-reads the display from the server; if recruitment is no longer open, the flow shows why instead of leaving the review screen up. Retries go through the same `{uid}__{groupId}` transaction, so they still produce one record.
+- **Interest review.** A pending access check hides the review and cancels any read in flight. If the check settles with unchanged administrator access, the interrupted read (or group list) starts again from its first page. A different signed-in account, lost administrator access or any other access change purges every row first. Responses are dropped unless they match the current access check and the selected group, and each read ends in a final status.
+- Emulator builds expose `window.__1907InterestDelay` so browser tests can hold a response at a named point; `scripts/assert-firebase-build.mjs` fails a production build that contains it.
 - Before submitting, the member sees exactly what administrators can see, and that interest is not an appointment, does not establish Moose membership or eligibility, is not a volunteer commitment and gives no website permissions. The flow collects nothing the account already holds.
 
 ### Pages
@@ -463,7 +473,7 @@ All public reads go to `organizationPublicGroups` only, and only when the build 
 
 ### Tests
 
-`tests/rules/organization-interest.test.ts` runs the real adapters and direct writes against the emulator rules. `tests/browser/committee-interest.spec.ts` covers anonymous browsing, the full member flow, administrator review, refusals, the disabled control, another member’s view and a phone-sized screen, using the fictional Kitchen Committee (`local-kitchen`) and emulator-only displays. `tests/organization-interest.test.ts` covers the pure rules.
+`tests/rules/organization-interest.test.ts` runs the real adapters and direct writes against the emulator rules, including expired displays (direct reads, mixed directory queries, a trailing device clock, withdrawn publication, maintenance by administrators and coordinators, withdrawal afterwards) and paged administrator reads. `tests/browser/committee-interest.spec.ts` covers anonymous browsing, the full member flow, administrator review, refusals, the disabled control, another member’s view and a phone-sized screen, plus expired and withdrawn displays on every public page, recruitment closing mid-submission, account switching and sign-out during submission, withdrawal and loading, a same-account profile failure and recovery, concurrent submissions from two tabs, and administrator permission refresh, group changes, paging and revocation during outstanding reads. It uses the fictional Kitchen and Garden Committees (`local-kitchen`, `local-garden`) and emulator-only displays. `tests/organization-interest.test.ts` covers the pure rules.
 
 ### Not in 1A
 

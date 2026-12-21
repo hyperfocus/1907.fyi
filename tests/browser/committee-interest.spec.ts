@@ -15,7 +15,7 @@ const PROJECT_ID = BROWSER_EMULATOR_PROJECT_ID;
 const AUTH_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9099';
 const FIRESTORE_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
 const ARTIFACTS = path.resolve('tmp/1a-screenshots');
-const SEEDED_DISPLAYS = ['membership', 'communications', 'local-kitchen'];
+const SEEDED_DISPLAYS = ['membership', 'communications', 'local-kitchen', 'local-garden'];
 
 let app: FirebaseApp;
 let auth: Auth;
@@ -179,6 +179,105 @@ async function seedFictionalGroups() {
     }),
   );
   await deleteDocument('organizationPublicGroups/activities');
+}
+
+type DelayPoint = 'member-load' | 'submit' | 'withdraw' | 'my-committees' | 'admin-review';
+
+/** Holds an interest operation after its server response and before the page handles it. */
+async function hold(page: Page, point: DelayPoint) {
+  await page.waitForFunction(() => typeof window.__1907InterestDelay?.release === 'function');
+  await page.evaluate((name) => {
+    window.__1907InterestDelay!.hold[name] = true;
+  }, point);
+}
+
+/** Holds the first matching operation after the next navigation. */
+async function holdOnLoad(page: Page, point: DelayPoint) {
+  await page.addInitScript((name) => {
+    (window as unknown as { __1907InterestDelay: unknown }).__1907InterestDelay = { hold: { [name]: true }, waiting: {} };
+  }, point);
+}
+
+async function waitHeld(page: Page, point: DelayPoint, count = 1) {
+  await page.waitForFunction(
+    ({ name, expected }) => (window.__1907InterestDelay?.waiting[name] ?? 0) >= expected,
+    { name: point, expected: count },
+    { timeout: 15_000 },
+  );
+}
+
+async function release(page: Page, point: DelayPoint) {
+  await page.evaluate((name) => window.__1907InterestDelay!.release(name), point);
+}
+
+async function signInHere(page: Page, email: string, displayName: string) {
+  await page.evaluate(
+    async ({ em, name }) => {
+      await window.__1907TestAuth!.signInWithEmulatorGoogle(em, name);
+    },
+    { em: email, name: displayName },
+  );
+}
+
+async function seedInterest(uid: string, groupId: string, overrides: Record<string, unknown> = {}) {
+  const at = { timestampValue: new Date().toISOString() };
+  await patchDocument(`organizationInterests/${uid}__${groupId}`, {
+    uid,
+    groupId,
+    mode: 'serve',
+    status: 'submitted',
+    version: 1,
+    createdAt: at,
+    updatedAt: at,
+    submittedAt: at,
+    withdrawnAt: null,
+    ...overrides,
+  });
+}
+
+const kitchen = {
+  classification: 'local-committee',
+  name: 'Kitchen Committee',
+  recognition: 'recognized',
+  localSummary: 'Fictional example: helps plan and staff the lodge kitchen.',
+  recruitment: { status: 'open', modes: ['help-occasionally'], opensOn: null, closesOn: null },
+};
+
+async function expectNoSuccessToast(page: Page) {
+  await expect(page.locator('#app-notifications .app-toast-success')).toHaveCount(0);
+}
+
+/** Records every notice added from now on, including ones that have already faded. */
+async function recordToasts(page: Page) {
+  await page.evaluate(() => {
+    const store = window as unknown as { __1907Toasts: string[] };
+    store.__1907Toasts = [];
+    new MutationObserver((changes) => {
+      for (const change of changes) {
+        for (const node of change.addedNodes) {
+          if (node instanceof HTMLElement && node.classList.contains('app-toast')) {
+            store.__1907Toasts.push(`${node.className}: ${node.textContent ?? ''}`);
+          }
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+}
+
+/** Released work finishes in microtasks; one timer turn later, anything it would show is on the page. */
+async function recordedToasts(page: Page): Promise<string[]> {
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  return page.evaluate(() => (window as unknown as { __1907Toasts?: string[] }).__1907Toasts ?? []);
+}
+
+async function reachKitchenReview(page: Page) {
+  await page.goto('/get-involved/committees/interest/?group=local-kitchen');
+  const flow = page.locator('[data-interest-flow]');
+  await expect(flow.locator('[data-interest-step="choose"]')).toBeVisible();
+  await flow.getByLabel(/Help occasionally/).check();
+  await flow.getByRole('button', { name: 'Review' }).click();
+  await expect(flow.locator('[data-interest-step="review"]')).toBeVisible();
+  return flow;
 }
 
 async function expectNoHorizontalOverflow(page: Page) {
@@ -393,5 +492,291 @@ test.describe('committee sign-ups (1A)', () => {
     await page.goto('/account/');
     await expect(page.locator('[data-my-committee="local-kitchen"]')).toContainText('Kitchen Committee');
     await expectNoHorizontalOverflow(page);
+  });
+
+  test('expired and withdrawn displays stay off public pages and direct reads', async ({ page }) => {
+    await patchDocument('organizationPublicGroups/local-kitchen', display('local-kitchen', { ...kitchen, visibleUntil: '2020-01-01' }));
+    await patchDocument(
+      'organizationPublicGroups/membership',
+      display('membership', { localSummary: 'Fictional expired note.', visibleUntil: '2020-01-01' }),
+    );
+    await patchDocument(
+      'organizationPublicGroups/local-garden',
+      display('local-garden', { ...kitchen, name: 'Garden Committee', localSummary: 'Fictional example: tends the lodge garden.' }),
+    );
+
+    // Anonymous REST reads go through the rules: expired displays are refused, current ones are not.
+    expect((await fetch(documentUrl('organizationPublicGroups/local-kitchen'))).status).toBe(403);
+    expect((await fetch(documentUrl('organizationPublicGroups/membership'))).status).toBe(403);
+    expect((await fetch(documentUrl('organizationPublicGroups/local-garden'))).status).toBe(200);
+
+    await page.goto('/get-involved/committees/');
+    await expect(page.locator('[data-local-group-card="local-garden"]')).toBeVisible();
+    await expect(page.locator('[data-local-group-card="local-kitchen"]')).toHaveCount(0);
+    await expect(page.locator('[data-committee-card="membership"] [data-accepting-interest]')).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText('Kitchen Committee');
+
+    await page.goto('/get-involved/committees/membership/');
+    await expect(page.locator('[data-committee-profile-interest] [data-interest-status]')).toContainText('not taking expressions of interest');
+    await expect(page.locator('[data-committee-local-summary]')).toBeHidden();
+    await expect(page.locator('main')).not.toContainText('Fictional expired note');
+    await expect(page.locator('h1')).toContainText('Membership Committee');
+
+    await page.goto('/get-involved/committees/group/?id=local-kitchen');
+    await expect(page.locator('[data-local-group-missing]')).toBeVisible();
+    await expect(page.locator('main')).not.toContainText('Kitchen Committee');
+    await page.goto('/get-involved/committees/interest/?group=local-kitchen');
+    await expect(page.locator('[data-interest-step="unavailable"]')).toContainText('not taking expressions of interest');
+    await expect(page.locator('main')).not.toContainText('Kitchen Committee');
+
+    // Withdrawn publication: the page reads the server again instead of reusing what it saw.
+    await page.goto('/get-involved/committees/group/?id=local-garden');
+    await expect(page.locator('[data-local-group-name]')).toHaveText('Garden Committee');
+    await deleteDocument('organizationPublicGroups/local-garden');
+    await page.reload();
+    await expect(page.locator('[data-local-group-missing]')).toBeVisible();
+    await expect(page.locator('main')).not.toContainText('Garden Committee');
+  });
+
+  test('recruitment closing during submission returns the member to an explanation', async ({ page }) => {
+    const email = `interest-closing-${Date.now()}@example.com`;
+    await signInAs(page, email, 'Fictional Closing');
+    const uid = await uidFor(email, 'Fictional Closing');
+    const flow = await reachKitchenReview(page);
+    await patchDocument('organizationPublicGroups/local-kitchen', display('local-kitchen', {
+      ...kitchen,
+      recruitment: { status: 'closed', modes: ['help-occasionally'], opensOn: null, closesOn: null },
+    }));
+    await flow.locator('[data-interest-submit]').click();
+    await expect(flow.locator('[data-interest-step="unavailable"]')).toContainText('closed');
+    await expect(flow.locator('[data-interest-step="review"]')).toBeHidden();
+    await expectNoSuccessToast(page);
+    expect(await getDocument(`organizationInterests/${uid}__local-kitchen`)).toBeNull();
+  });
+
+  test('an account switch during submission cannot confirm for, or block, the new account', async ({ page }) => {
+    const stamp = Date.now();
+    const firstEmail = `interest-switch-a-${stamp}@example.com`;
+    const secondEmail = `interest-switch-b-${stamp}@example.com`;
+    await signInAs(page, firstEmail, 'Fictional First');
+    const firstUid = await uidFor(firstEmail, 'Fictional First');
+    const flow = await reachKitchenReview(page);
+    await expect(flow.locator('[data-interest-review-account]')).toContainText(firstEmail);
+
+    await hold(page, 'submit');
+    await flow.locator('[data-interest-submit]').click();
+    await waitHeld(page, 'submit');
+    await signOut(page);
+    await expect(flow.locator('[data-interest-step="signin"]')).toBeVisible();
+    await expect(flow.locator('[data-interest-review-account]')).toHaveText('');
+
+    await signInHere(page, secondEmail, 'Fictional Second');
+    const secondUid = await uidFor(secondEmail, 'Fictional Second');
+    await expect(flow.locator('[data-interest-step="choose"]')).toBeVisible();
+    await recordToasts(page);
+    await release(page, 'submit');
+    expect(await recordedToasts(page)).toEqual([]);
+    await expect(flow.locator('[data-interest-step="choose"]')).toBeVisible();
+    await expect(flow.locator('[data-interest-step="done"]')).toBeHidden();
+
+    expect(await getDocument(`organizationInterests/${firstUid}__local-kitchen`)).toMatchObject({ status: 'submitted', version: 1 });
+    expect(await getDocument(`organizationInterests/${secondUid}__local-kitchen`)).toBeNull();
+
+    await flow.getByLabel(/Help occasionally/).check();
+    await flow.getByRole('button', { name: 'Review' }).click();
+    await expect(flow.locator('[data-interest-review-account]')).toContainText(secondEmail);
+    await flow.locator('[data-interest-submit]').click();
+    await expect(flow.locator('[data-interest-step="done"]')).toBeVisible();
+    expect(await getDocument(`organizationInterests/${secondUid}__local-kitchen`)).toMatchObject({ status: 'submitted', version: 1 });
+  });
+
+  test('signing out while a request check is pending leaves nothing private on screen', async ({ page }) => {
+    const email = `interest-pending-${Date.now()}@example.com`;
+    await signInAs(page, email, 'Fictional Pending');
+    const uid = await uidFor(email, 'Fictional Pending');
+    await seedInterest(uid, 'local-kitchen', { mode: 'help-occasionally' });
+    await holdOnLoad(page, 'member-load');
+    await page.goto('/get-involved/committees/interest/?group=local-kitchen');
+    const flow = page.locator('[data-interest-flow]');
+    await waitHeld(page, 'member-load');
+    await signOut(page);
+    await expect(flow.locator('[data-interest-step="signin"]')).toBeVisible();
+    await release(page, 'member-load');
+    await expect(flow.locator('[data-interest-step="signin"]')).toBeVisible();
+    await expect(flow.locator('[data-interest-step="already"]')).toBeHidden();
+    await expect(flow.locator('[data-interest-step="choose"]')).toBeHidden();
+  });
+
+  test('a same-account profile failure clears the flow, and recovery reloads it', async ({ page }) => {
+    const email = `interest-recover-${Date.now()}@example.com`;
+    await signInAs(page, email, 'Fictional Recover');
+    const uid = await uidFor(email, 'Fictional Recover');
+    const flow = await reachKitchenReview(page);
+
+    await setRole(uid, 'not-a-role');
+    await expect(flow.locator('[data-interest-step="unavailable"]')).toBeVisible({ timeout: 15_000 });
+    await expect(flow.locator('[data-interest-step="review"]')).toBeHidden();
+    await expect(flow.locator('[data-interest-review-account]')).toHaveText('');
+
+    await setRole(uid, 'member');
+    await page.evaluate(async () => {
+      await window.__1907TestAuth!.refreshAuthProfile();
+    });
+    await expect(flow.locator('[data-interest-step="choose"]')).toBeVisible({ timeout: 15_000 });
+    await flow.getByLabel(/Help occasionally/).check();
+    await flow.getByRole('button', { name: 'Review' }).click();
+    await flow.locator('[data-interest-submit]').click();
+    await expect(flow.locator('[data-interest-step="done"]')).toBeVisible();
+    expect(await getDocument(`organizationInterests/${uid}__local-kitchen`)).toMatchObject({ status: 'submitted', version: 1 });
+  });
+
+  test('duplicate and concurrent submissions from two tabs leave one record', async ({ page, context }) => {
+    const email = `interest-concurrent-${Date.now()}@example.com`;
+    await signInAs(page, email, 'Fictional Concurrent');
+    const uid = await uidFor(email, 'Fictional Concurrent');
+    const second = await context.newPage();
+    const flows = [await reachKitchenReview(page), await reachKitchenReview(second)];
+    await Promise.all(flows.map((flow) => flow.locator('[data-interest-submit]').click()));
+    for (const flow of flows) {
+      await expect(flow).toHaveAttribute('data-interest-current', /^(done|already)$/);
+    }
+    const mine = (await listInterests()).filter((row) => row.uid === uid);
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ id: `${uid}__local-kitchen`, status: 'submitted', version: 1 });
+    await second.close();
+  });
+
+  test('my committees: withdrawal after publication ends, and account changes mid-request', async ({ page }) => {
+    const stamp = Date.now();
+    const firstEmail = `interest-mine-a-${stamp}@example.com`;
+    const secondEmail = `interest-mine-b-${stamp}@example.com`;
+    await signInAs(page, firstEmail, 'Fictional Mine');
+    const firstUid = await uidFor(firstEmail, 'Fictional Mine');
+    await seedInterest(firstUid, 'local-kitchen', { mode: 'help-occasionally' });
+    await seedInterest(firstUid, 'membership');
+    await patchDocument('organizationPublicGroups/local-kitchen', display('local-kitchen', { ...kitchen, visibleUntil: '2020-01-01' }));
+    await deleteDocument('organizationPublicGroups/membership');
+
+    await page.goto('/account/');
+    const kitchenRow = page.locator('[data-my-committee="local-kitchen"]');
+    await expect(kitchenRow).toContainText('A group no longer listed on this site');
+    await expect(page.locator('[data-my-committees]')).not.toContainText('Kitchen Committee');
+    await kitchenRow.locator('[data-withdraw-interest]').click();
+    await expect(kitchenRow).toHaveAttribute('data-interest-status', 'withdrawn');
+    expect(await getDocument(`organizationInterests/${firstUid}__local-kitchen`)).toMatchObject({ status: 'withdrawn', version: 2 });
+
+    // Account switch while a withdrawal is in flight: no notice for the old account, nothing left behind.
+    const membershipRow = page.locator('[data-my-committee="membership"]');
+    await expect(membershipRow).toContainText('Membership Committee');
+    await hold(page, 'withdraw');
+    await membershipRow.locator('[data-withdraw-interest]').click();
+    await waitHeld(page, 'withdraw');
+    await signOut(page);
+    await expect(page.locator('[data-my-committees-list] li')).toHaveCount(0);
+    await signInHere(page, secondEmail, 'Fictional Mine Two');
+    await expect(page.locator('[data-my-committees-empty]')).toBeVisible();
+    await recordToasts(page);
+    await release(page, 'withdraw');
+    expect(await recordedToasts(page)).toEqual([]);
+    await expect(page.locator('[data-my-committees-list] li')).toHaveCount(0);
+    await expect(page.locator('[data-my-committees-empty]')).toBeVisible();
+    expect(await getDocument(`organizationInterests/${firstUid}__membership`)).toMatchObject({ status: 'withdrawn', version: 2 });
+    await signOut(page);
+
+    // Sign-out while the list is loading: the late result is dropped.
+    await signInAs(page, firstEmail, 'Fictional Mine');
+    await holdOnLoad(page, 'my-committees');
+    await page.goto('/account/');
+    await waitHeld(page, 'my-committees');
+    await signOut(page);
+    await release(page, 'my-committees');
+    await expect(page.locator('[data-my-committees-list] li')).toHaveCount(0);
+    await expect(page.locator('[data-my-committees-status]')).toHaveText('');
+  });
+
+  test('administrator review survives permission refresh, drops stale reads, pages and purges on revocation', async ({ page }) => {
+    const stamp = Date.now();
+    const memberUid = `fictional-member-${stamp}`;
+    const seededGroup = 'heart-of-the-community';
+    await seedInterest(memberUid, seededGroup);
+    const pagedGroup = 'ritual';
+    const paged = Array.from({ length: 101 }, (_, index) => `fictional-paged-${stamp}-${String(index).padStart(3, '0')}`);
+    for (let start = 0; start < paged.length; start += 25) {
+      await Promise.all(paged.slice(start, start + 25).map((uid) => seedInterest(uid, pagedGroup)));
+    }
+
+    try {
+      const adminEmail = `interest-admin-review-${stamp}@example.com`;
+      const adminUid = await signInWithRole(page, adminEmail, 'Fictional Reviewer', 'administrator');
+      await page.goto('/admin/organization/interest/');
+      const review = page.locator('[data-interest-review]');
+      const select = page.locator('[data-interest-group]');
+      const rows = page.locator('[data-interest-rows] tr');
+      const reviewStatus = page.locator('[data-interest-review-status]');
+      await expect(review).toBeVisible({ timeout: 15_000 });
+
+      // A permission check that starts during a read hides the review; unchanged access resumes the read.
+      await page.waitForFunction(() => Boolean(window.__1907OrganizationAccessDelay));
+      await hold(page, 'admin-review');
+      await select.selectOption(seededGroup);
+      await waitHeld(page, 'admin-review');
+      await page.evaluate(() => {
+        window.__1907OrganizationAccessDelay!.holdChecks = true;
+        window.__1907OrganizationRevalidate!();
+      });
+      await expect(review).toBeHidden();
+      await release(page, 'admin-review');
+      await expect(rows).toHaveCount(0);
+      await page.evaluate(() => window.__1907OrganizationAccessDelay!.releaseChecks());
+      await expect(review).toBeVisible();
+      await expect(page.locator(`[data-interest-row="${memberUid}"]`)).toBeVisible();
+      await expect(reviewStatus).toHaveText('1 request shown.');
+
+      // Changing the group during an outstanding read shows only the newer group's rows.
+      await hold(page, 'admin-review');
+      await select.selectOption('communications');
+      await waitHeld(page, 'admin-review');
+      await select.selectOption(seededGroup);
+      await waitHeld(page, 'admin-review', 2);
+      await select.selectOption('communications');
+      await waitHeld(page, 'admin-review', 3);
+      await release(page, 'admin-review');
+      await expect(reviewStatus).toHaveText('No expressions of interest for this group.');
+      await expect(rows).toHaveCount(0);
+
+      // More than one page: the first page says more are available, and the rest can be loaded.
+      await select.selectOption(pagedGroup);
+      await expect(reviewStatus).toHaveText('100 requests shown. More are available.');
+      await expect(rows).toHaveCount(100);
+      await page.locator('[data-interest-more]').click();
+      await expect(reviewStatus).toHaveText('101 requests shown.');
+      await expect(rows).toHaveCount(101);
+      await expect(page.locator('[data-interest-more]')).toBeHidden();
+
+      // Revocation during an outstanding read purges everything, and the late result is dropped.
+      await select.selectOption(seededGroup);
+      await expect(page.locator(`[data-interest-row="${memberUid}"]`)).toBeVisible();
+      await hold(page, 'admin-review');
+      await select.selectOption(pagedGroup);
+      await waitHeld(page, 'admin-review');
+      await setRole(adminUid, 'member');
+      await page.evaluate(async () => {
+        await window.__1907TestAuth!.refreshAuthProfile();
+      });
+      await expect(rows).toHaveCount(0);
+      await expect(review).toBeHidden();
+      await page.waitForFunction(() => window.__1907AuthSession?.role === 'member');
+      await release(page, 'admin-review');
+      await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      await expect(rows).toHaveCount(0);
+      await expect(review).toBeHidden();
+      await expect(page.locator('#organization-admin-status')).not.toHaveText('Interest review ready.');
+      await expect(page.locator('main')).not.toContainText('fictional-paged');
+    } finally {
+      await deleteDocument(`organizationInterests/${memberUid}__${seededGroup}`);
+      for (let start = 0; start < paged.length; start += 25) {
+        await Promise.all(paged.slice(start, start + 25).map((uid) => deleteDocument(`organizationInterests/${uid}__${pagedGroup}`)));
+      }
+    }
   });
 });

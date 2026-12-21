@@ -2,15 +2,18 @@ import {
   collection,
   doc,
   getDocFromServer,
-  getDocs,
   getDocsFromServer,
   limit,
   orderBy,
   query,
   runTransaction,
   serverTimestamp,
+  startAfter,
   where,
+  type DocumentData,
   type Firestore,
+  type QueryConstraint,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import {
   interestAvailability,
@@ -25,7 +28,7 @@ import {
   type OrganizationInterestRecord,
   type OrganizationPublicGroupRecord,
 } from '../organization/operations/types';
-import { OrganizationValidationError } from './organization';
+import { OrganizationValidationError, isPermissionDenied } from './organization';
 
 /**
  * Milestone 1A: one interest record per account and group at `{uid}__{groupId}`. Every write runs in a
@@ -67,11 +70,15 @@ export async function submitInterest(
     const current = existing.exists() ? (existing.data() as OrganizationInterestRecord) : null;
     if (current?.status === 'submitted') return { outcome: 'already-submitted' as const, record: current };
 
-    const display = await tx.get(doc(db, C.publicGroups, groupId));
-    const availability = interestAvailability(
-      display.exists() ? (display.data() as OrganizationPublicGroupRecord) : null,
-      now(),
-    );
+    // Rules refuse reads of a missing or expired display; both mean the group is not listed.
+    let display: OrganizationPublicGroupRecord | null = null;
+    try {
+      const snap = await tx.get(doc(db, C.publicGroups, groupId));
+      display = snap.exists() ? (snap.data() as OrganizationPublicGroupRecord) : null;
+    } catch (error) {
+      if (!isPermissionDenied(error)) throw error;
+    }
+    const availability = interestAvailability(display, now());
     if (availability.state !== 'open') {
       throw new OrganizationValidationError([interestAvailabilityMessages[availability.state]]);
     }
@@ -135,14 +142,29 @@ export async function listMyInterests(db: Firestore, uid: string): Promise<Inter
   return snap.docs.map((row) => ({ id: row.id, ...(row.data() as OrganizationInterestRecord) }));
 }
 
-/** Administrators only. Rules refuse this query for anyone else, including grant holders. */
-export async function listGroupInterests(db: Firestore, groupId: string, fromServer = true): Promise<InterestWithId[]> {
-  const q = query(
-    collection(db, C.interests),
-    where('groupId', '==', groupId),
-    orderBy('submittedAt', 'desc'),
-    limit(INTEREST_QUERY_LIMIT),
-  );
-  const snap = fromServer ? await getDocsFromServer(q) : await getDocs(q);
-  return snap.docs.map((row) => ({ id: row.id, ...(row.data() as OrganizationInterestRecord) }));
+export type InterestCursor = QueryDocumentSnapshot<DocumentData>;
+
+export interface InterestPage {
+  items: InterestWithId[];
+  /** Set when the page was full; pass it back to read the next page. */
+  nextCursor: InterestCursor | null;
+}
+
+/**
+ * One page of a group's requests, newest first, from the server. Administrators only: rules refuse this
+ * query for anyone else, including grant holders.
+ */
+export async function listGroupInterests(
+  db: Firestore,
+  groupId: string,
+  cursor: InterestCursor | null = null,
+  pageSize = INTEREST_QUERY_LIMIT,
+): Promise<InterestPage> {
+  const constraints: QueryConstraint[] = [where('groupId', '==', groupId), orderBy('submittedAt', 'desc')];
+  if (cursor) constraints.push(startAfter(cursor));
+  const snap = await getDocsFromServer(query(collection(db, C.interests), ...constraints, limit(pageSize)));
+  return {
+    items: snap.docs.map((row) => ({ id: row.id, ...(row.data() as OrganizationInterestRecord) })),
+    nextCursor: snap.docs.length === pageSize ? (snap.docs[snap.docs.length - 1] ?? null) : null,
+  };
 }

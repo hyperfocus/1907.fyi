@@ -44,7 +44,13 @@ import {
   vacancyVerificationFields,
   type ReviewIntent,
 } from '../organization/operations/lifecycle';
-import { publicGroupFor, publicGroupMatches, type PublicGroupFields } from '../organization/operations/interest';
+import {
+  lodgeDateBounds,
+  publicGroupCurrent,
+  publicGroupFor,
+  publicGroupMatches,
+  type PublicGroupFields,
+} from '../organization/operations/interest';
 import { grantCapabilityProblems } from '../organization/operations/permissions';
 import {
   DEFAULT_GRANT_DAYS,
@@ -470,15 +476,73 @@ function syncPublicGroup(
   else tx.delete(target);
 }
 
-/** Public, approved group displays. Readable by everyone; bounded. */
-export async function listPublicGroups(db: Firestore, pageSize = ORGANIZATION_QUERY_LIMIT): Promise<OrganizationPublicGroupRecord[]> {
-  const snap = await getDocs(query(collection(db, C.publicGroups), orderBy('groupId'), limit(pageSize)));
-  return snap.docs.map((row) => row.data() as OrganizationPublicGroupRecord);
+export function isPermissionDenied(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === 'permission-denied';
 }
 
-export async function getPublicGroup(db: Firestore, groupId: string): Promise<OrganizationPublicGroupRecord | null> {
-  const snap = await getDoc(ref(db, C.publicGroups, groupId));
-  return snap.exists() ? (snap.data() as OrganizationPublicGroupRecord) : null;
+function nextIsoDate(date: string): string {
+  const day = new Date(`${date}T12:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + 1);
+  return day.toISOString().slice(0, 10);
+}
+
+const PUBLIC_GROUP_MAX_PAGES = 10;
+
+/**
+ * Current public group displays, read from the server (never the cache), sorted by group id. Rules let
+ * anyone list only displays through their review date, so the query filters on `visibleUntil`. If this
+ * device's clock trails the server's lodge date, the first floor is refused and the next day is tried;
+ * any other refusal or failure propagates so callers fail closed.
+ */
+export async function listPublicGroups(
+  db: Firestore,
+  pageSize = ORGANIZATION_QUERY_LIMIT,
+  now: () => Date = () => new Date(),
+): Promise<OrganizationPublicGroupRecord[]> {
+  const readFrom = async (floor: string) => {
+    const rows: OrganizationPublicGroupRecord[] = [];
+    let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+    for (let page = 0; page < PUBLIC_GROUP_MAX_PAGES; page += 1) {
+      const constraints: QueryConstraint[] = [where('visibleUntil', '>=', floor), orderBy('visibleUntil')];
+      if (cursor) constraints.push(startAfter(cursor));
+      const snap = await getDocsFromServer(query(collection(db, C.publicGroups), ...constraints, limit(pageSize)));
+      rows.push(...snap.docs.map((row) => row.data() as OrganizationPublicGroupRecord));
+      if (snap.docs.length < pageSize) break;
+      cursor = snap.docs[snap.docs.length - 1] ?? null;
+    }
+    return rows;
+  };
+  const floor = lodgeDateBounds(now()).latest;
+  let rows: OrganizationPublicGroupRecord[];
+  try {
+    rows = await readFrom(floor);
+  } catch (error) {
+    if (!isPermissionDenied(error)) throw error;
+    rows = await readFrom(nextIsoDate(floor));
+  }
+  const at = now();
+  return rows.filter((row) => publicGroupCurrent(row, at)).sort((a, b) => a.groupId.localeCompare(b.groupId));
+}
+
+/**
+ * One current public display from the server, or null when there is none to show: missing, past its
+ * review date, or refused by the rules. Other failures propagate so callers fail closed.
+ */
+export async function getPublicGroup(
+  db: Firestore,
+  groupId: string,
+  now: () => Date = () => new Date(),
+): Promise<OrganizationPublicGroupRecord | null> {
+  let snap;
+  try {
+    snap = await getDocFromServer(ref(db, C.publicGroups, groupId));
+  } catch (error) {
+    if (isPermissionDenied(error)) return null;
+    throw error;
+  }
+  if (!snap.exists()) return null;
+  const display = snap.data() as OrganizationPublicGroupRecord;
+  return publicGroupCurrent(display, now()) ? display : null;
 }
 
 const positionSpec = (

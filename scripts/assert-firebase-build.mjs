@@ -44,6 +44,7 @@ function assertNoEmulatorLeak() {
   if (blob.includes('__1907TestAuth')) leaks.push('__1907TestAuth');
   if (blob.includes('__1907OrganizationEvidenceDelay')) leaks.push('__1907OrganizationEvidenceDelay');
   if (blob.includes('__1907OrganizationAccessDelay')) leaks.push('__1907OrganizationAccessDelay');
+  if (blob.includes('__1907InterestDelay')) leaks.push('__1907InterestDelay');
   if (blob.includes('demo-browser-test-api-key')) leaks.push('demo-browser-test-api-key');
   if (blob.includes('1:1234567890:web:browser-emulator')) leaks.push('browser-emulator app id');
   if (blob.includes('http://127.0.0.1:9099')) leaks.push('auth emulator host');
