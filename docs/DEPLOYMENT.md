@@ -101,13 +101,13 @@ Never deploy from a laptop to work around a refusal, and never edit or re-upload
 
 ### Run attempts and reruns
 
-A rerun keeps the artifacts of earlier attempts on the same workflow run. So every bundle is named after the attempt that uploaded it, and every consumer asks for exactly one name:
+A rerun keeps, on the same workflow run, the artifacts that earlier attempts uploaded from jobs it does not re-run. (Observed on this repository: a job that is re-run loses the artifact it uploaded in the earlier attempt.) Nothing depends on either behavior. Every bundle is named after the attempt that uploaded it, and every consumer asks for exactly one name:
 
 - `verify.yml`'s static job uploads `site-release-attempt-<n>` and reports that name as the `artifact_name` output.
 - The preview downloads exactly `needs.verify.outputs.artifact_name`.
 - Promotion reads the latest execution of each job (`jobs?filter=latest`). It takes the static job's attempt. It requires that the static job succeeded and that `verify / verify` succeeded at that attempt or later, and it requires exactly one artifact with that attempt's name and a manifest recording the same attempt. Anything else is refused: no artifact for that attempt, two with the same name, a manifest from another attempt, an incomplete listing, a legacy name without an attempt, or a run whose latest attempt failed.
 - Promotion uploads `verified-release-attempt-<n>` and reports the name as `release_artifact`. Production downloads exactly that name and unpacks only an archive with promotion's SHA-256.
-- Downloads go through the run's artifact API (`run-id` and `github-token`, with `actions: read`), which also lists earlier attempts' artifacts. A partial rerun that reuses an earlier job's outputs therefore still finds the bundle those outputs name.
+- Downloads go through the run's artifact API (`run-id` and `github-token`, with `actions: read`), which also lists the artifacts that earlier attempts' jobs uploaded and that were not re-run. A partial rerun that reuses an earlier job's outputs therefore still finds the bundle those outputs name.
 
 | Rerun | What is used |
 | --- | --- |

@@ -13,7 +13,7 @@ name: Verify
 #            configured and unconfigured production builds, deploy-artifact assertions, link and header checks.
 #            Packs the deploy build with its provenance manifest as the site-release-attempt-<run attempt> artifact
 #            (scripts/release-provenance.mjs), which preview and production deploy without rebuilding. The name
-#            carries the run attempt because a rerun keeps earlier attempts' artifacts on the same run; promotion
+#            carries the run attempt because a rerun can keep earlier attempts' artifacts on the same run; promotion
 #            takes only the attempt of the latest successful static job (output artifact_name).
 #   rules    Firebase Emulator Suite rules tests.
 #   browser  Playwright browser suite against Auth/Firestore emulators (the long pole).

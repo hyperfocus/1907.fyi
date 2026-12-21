@@ -21,7 +21,7 @@
  * rebase merge differs again. What must match is the source tree: the tree of the main commit has to equal the
  * tree that was tested. A pull request head match alone is not enough, because main may have moved since.
  *
- * Run attempts: a rerun keeps earlier attempts' artifacts on the run, so bundles are named site-release-attempt-<n>.
+ * Run attempts: a rerun can leave earlier attempts' artifacts on the run, so bundles are named site-release-attempt-<n>.
  * Promotion takes the attempt of the latest static job execution, requires the aggregate to have passed at that
  * attempt or later, exactly one artifact of that name, and a manifest recording that attempt.
  *
@@ -52,7 +52,7 @@ import { pathToFileURL } from 'node:url';
 import { createTarGz, extractEntries, readArtifactZip, readTarGz } from './release-archive.mjs';
 
 export const MANIFEST_SCHEMA = '1907.fyi/site-release@1';
-/** Release bundles are named per run attempt: a rerun keeps earlier attempts' artifacts on the same run. */
+/** Release bundles are named per run attempt: a rerun can leave earlier attempts' artifacts on the same run. */
 export const ARTIFACT_PREFIX = 'site-release-attempt-';
 export const STATIC_JOB_NAME = 'verify / Static checks and builds';
 export const ARCHIVE_FILE = 'site-dist.tar.gz';

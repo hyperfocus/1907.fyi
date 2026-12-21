@@ -272,7 +272,7 @@ describe('merge into main promotes the verified artifact', () => {
 });
 
 describe('run attempts: every artifact handoff names exactly one attempt', () => {
-  // A rerun keeps earlier attempts' artifacts on the same run. Every upload carries its run attempt, and every
+  // A rerun keeps the artifacts of jobs it does not re-run on the same run. Every upload carries its run attempt, and every
   // download asks for the exact name the producing job reported, through the run's artifact API (which also sees
   // artifacts of earlier attempts, so a partial rerun still finds the bundle its reused outputs describe).
   type Step = { name?: string; uses?: string; with?: Record<string, string> };

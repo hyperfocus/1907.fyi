@@ -25,7 +25,7 @@ name: Firebase Hosting
 # Active production deploys are never cancelled.
 #
 # Artifacts are named per run attempt (site-release-attempt-<n>, verified-release-attempt-<n>), because a rerun
-# keeps the artifacts of earlier attempts on the same run. Downloads use the exact name from the producing job's
+# keeps the artifacts of jobs it does not re-run on the same run. Downloads use the exact name from the producing job's
 # output, through the run's artifact API, so a full rerun, a partial rerun and a recovery dispatch each get the
 # bundle their own checks verified, never an earlier attempt's.
 #

@@ -217,7 +217,7 @@ describe('verified artifact promotion', () => {
     });
   });
 
-  describe('run attempts: reruns keep earlier attempts’ artifacts on the same run', () => {
+  describe('run attempts: reruns can leave earlier attempts’ artifacts on the same run', () => {
     const bundle = (attempt: number, id: number) => ({
       id,
       name: artifactName(attempt),
