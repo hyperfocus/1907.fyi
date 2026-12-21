@@ -11,7 +11,7 @@ import { humanizeError } from '../lib/ui/errors';
 import { computeDashboardStats, type DashboardStats } from '../lib/volunteers/dashboard-stats';
 import { loadedRecordsStatsNote, mergeById } from '../lib/volunteers/paging';
 import {
-  opportunityRoles,
+  hasNamedRoles,
   registrationRoleId,
   roleNameFor,
   type VolunteerOpportunityDoc,
@@ -23,7 +23,7 @@ import { h, opportunityWhen, rolesList, setHidden, statusLabel } from './volunte
 export type { DashboardStats };
 
 function rosterEntry(opportunity: VolunteerOpportunityDoc, registration: VolunteerRegistrationDoc): string {
-  if (opportunityRoles(opportunity).length < 2) return registration.displayName;
+  if (!hasNamedRoles(opportunity)) return registration.displayName;
   const role = roleNameFor(opportunity, registrationRoleId(registration));
   return role ? `${registration.displayName} — ${role}` : registration.displayName;
 }

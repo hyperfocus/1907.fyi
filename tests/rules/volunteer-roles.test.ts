@@ -376,6 +376,97 @@ describe('volunteer roles and sponsors', () => {
       await assertFails(create(organizer, 'details-key', opportunity({ details: { notes: 'x' } })));
       await assertSucceeds(create(organizer, 'details-none', opportunity({ details: null, serviceScope: null })));
     });
+
+    it('accepts the largest save: six roles and every detail at their limits, with a local sponsor', async () => {
+      const roles = Object.fromEntries(
+        Array.from({ length: 6 }, (_, i) => [
+          `role-${i}-${'x'.repeat(31)}`,
+          { name: `${i}${'n'.repeat(79)}`, description: 'd'.repeat(500), capacity: i === 0 ? 495 : 1, order: 5 - i },
+        ]),
+      );
+      const details = Object.fromEntries(
+        ['tasks', 'physical', 'age', 'supplies', 'dress', 'instructions'].map((key) => [key, 'v'.repeat(1000)]),
+      );
+      const largest = opportunity({ volunteersRequested: 500, roles, details, groupId: 'local-kitchen-crew' });
+      const before = await seed('largest', largest);
+      await assertSucceeds(update(as('organizer'), 'largest', before, { ...largest, title: 'Friday Night Kitchen (revised)' }));
+    });
+
+    it('refuses role ids that are not lowercase words joined by hyphens', async () => {
+      const organizer = as('organizer');
+      const single = (id: string) =>
+        opportunity({ volunteersRequested: 1, roles: { [id]: { name: 'Cook', description: null, capacity: 1, order: 0 } } });
+      await assertFails(create(organizer, 'id-upper', single('Cook')));
+      await assertFails(create(organizer, 'id-underscore', single('cook_1')));
+      await assertFails(create(organizer, 'id-leading', single('-cook')));
+      await assertFails(create(organizer, 'id-proto', single('proto__')));
+      await assertFails(create(organizer, 'id-long', single('c'.repeat(41))));
+      await assertSucceeds(create(organizer, 'id-ok', single('c'.repeat(40))));
+    });
+
+    it('refuses role fields of the wrong type or length', async () => {
+      const organizer = as('organizer');
+      const single = (role: Data) => opportunity({ volunteersRequested: 1, roles: { cook: role } });
+      const base = { name: 'Cook', description: null, capacity: 1, order: 0 };
+      await assertFails(create(organizer, 'name-empty', single({ ...base, name: '' })));
+      await assertFails(create(organizer, 'name-long', single({ ...base, name: 'n'.repeat(81) })));
+      await assertFails(create(organizer, 'desc-long', single({ ...base, description: 'd'.repeat(501) })));
+      await assertFails(create(organizer, 'desc-type', single({ ...base, description: 7 })));
+      await assertFails(create(organizer, 'cap-type', single({ ...base, capacity: 1.5 })));
+      await assertFails(create(organizer, 'cap-string', single({ ...base, capacity: '1' })));
+      await assertFails(create(organizer, 'cap-zero', opportunity({ volunteersRequested: 1, roles: {
+        cook: { ...base, capacity: 0 },
+        prep: { ...base, name: 'Prep', capacity: 1, order: 1 },
+      } })));
+      await assertFails(create(organizer, 'role-type', opportunity({ volunteersRequested: 1, roles: { cook: 'Cook' } })));
+      await assertFails(
+        create(organizer, 'cap-high', opportunity({
+          volunteersRequested: 500,
+          roles: { cook: { ...base, capacity: 501 }, prep: { ...base, name: 'Prep', capacity: -1, order: 1 } },
+        })),
+      );
+    });
+
+    it('refuses role orders that are missing, fractional or outside 0..n-1', async () => {
+      const organizer = as('organizer');
+      const pair = (cookOrder: unknown, prepOrder: unknown) =>
+        opportunity({
+          volunteersRequested: 2,
+          roles: {
+            cook: { name: 'Cook', description: null, capacity: 1, order: cookOrder },
+            prep: { name: 'Prep', description: null, capacity: 1, order: prepOrder },
+          },
+        });
+      await assertFails(create(organizer, 'order-range', pair(0, 2)));
+      await assertFails(create(organizer, 'order-negative', pair(-1, 0)));
+      await assertFails(create(organizer, 'order-wrapped', pair(-6, 0)));
+      await assertFails(create(organizer, 'order-fraction', pair(0.5, 1)));
+      await assertFails(create(organizer, 'order-type', pair('0', 1)));
+      const { order: _omitted, ...noOrder } = { name: 'Cook', description: null, capacity: 1, order: 0 };
+      await assertFails(create(organizer, 'order-missing', opportunity({ volunteersRequested: 1, roles: { cook: noOrder } })));
+      await assertSucceeds(create(organizer, 'order-ok', pair(1, 0)));
+    });
+
+    it('refuses an organizer update with a malformed role', async () => {
+      const before = await seed('kitchen', opportunity());
+      const outOfRange = kitchenRoles();
+      outOfRange.server = { ...outOfRange.server, order: 4 };
+      await assertFails(update(as('organizer'), 'kitchen', before, { ...before, roles: outOfRange }));
+      const longName = kitchenRoles();
+      longName.cook = { ...longName.cook, name: 'n'.repeat(81) };
+      await assertFails(update(as('organizer'), 'kitchen', before, { ...before, roles: longName }));
+      await assertFails(
+        update(as('organizer'), 'kitchen', before, { ...before, details: { tasks: 'v'.repeat(1001) } }),
+      );
+    });
+
+    it('refuses details that are not short text', async () => {
+      const organizer = as('organizer');
+      await assertFails(create(organizer, 'detail-long', opportunity({ details: { tasks: 'v'.repeat(1001) } })));
+      await assertFails(create(organizer, 'detail-number', opportunity({ details: { age: 18 } })));
+      await assertFails(create(organizer, 'detail-map', opportunity({ details: { dress: { shoes: 'closed' } } })));
+      await assertFails(create(organizer, 'details-type', opportunity({ details: 'Cook and serve.' })));
+    });
   });
 
   describe('sponsors', () => {

@@ -55,13 +55,20 @@ Each milestone is a product outcome, not necessarily one pull request. Deliver t
 | 3 | 1A Committee page association and private interest | Committee sign-ups merged, PR #27 (`1ff99ee`); C7 volunteer associations delivered with 2A; event and announcement associations not started |
 | 4 | 1B Group-scoped coordinator work queue | Done, PR #28 (`64c86bd`) |
 | 5 | 2A Group-linked opportunities with task and role capacity | Implemented in a draft PR, pending review |
-| 6 | 2B Recurring per-occurrence signup | Next |
-| 7 | 3A Opt-in skills profile and contact preferences | Not started |
-| 8 | 3B Authorized skills search and private invitations | Not started |
-| 9 | 4B Attendance and actual volunteer hours | Not started |
-| 10 | Incremental committee tools and reporting enhancements | As needs arise |
+| 6 | CI/CD optimization | Planned, before 2B; not started |
+| 7 | Content usability cleanup | Planned, before 2B; not started |
+| 8 | 2B Recurring per-occurrence signup | After the two planned items above |
+| 9 | 3A Opt-in skills profile and contact preferences | Not started |
+| 10 | 3B Authorized skills search and private invitations | Not started |
+| 11 | 4B Attendance and actual volunteer hours | Not started |
+| 12 | Incremental committee tools and reporting enhancements | As needs arise |
 
 Milestone 4A (educational toolkit and official reporting link) runs first because the member-first plan allows an approved standalone slice of it to move earlier. Milestone numbers below follow that plan.
+
+Two planned enhancements come after 2A and before recurring volunteer shifts (2B). Neither was implemented in 2A; each needs Scott's approval of its own scope.
+
+- **CI/CD optimization.** A separate workflow change that shortens the feedback loop of the CI and preview pipelines without weakening any gate. Measure the current run times first, then redesign. The Firestore-before-Hosting production order, preview isolation from production Firestore, and the requirement to verify the exact commit stay unchanged.
+- **Content usability cleanup.** A pass over existing member-facing pages and copy for plain language, consistent labels, and easier navigation, before 2B adds more volunteer screens. Use only verified sources, keep drafts unpublished, and keep the permanent election editorial policy. This is not new educational content.
 
 #### 4A(i). Volunteer hours guide and official reporting link
 

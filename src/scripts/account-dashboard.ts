@@ -653,20 +653,19 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
   });
 
   subscribeToAuthSession((session) => {
+    const uid = session.user?.uid ?? null;
+    // A different account (or none), even one still starting: drop the previous account's data at once.
+    if (actorUid && actorUid !== uid) clearDashboard();
     if (session.status === 'initializing' || session.status === 'idle') return;
-    if (!session.user) {
+    if (!uid || session.status === 'error' || !session.profile) {
       clearDashboard();
       return;
     }
-    const uid = session.user.uid;
     // Same account: refresh greeting/actions for live role changes without tearing down lists.
     if (actorUid === uid) {
       paintGreeting(session);
       paintActions(session.role);
       return;
-    }
-    if (actorUid && actorUid !== uid) {
-      clearDashboard();
     }
     void boot(session);
   });

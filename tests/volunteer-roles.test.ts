@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   GENERAL_ROLE_ID,
   VOLUNTEER_TIMEZONE,
+  hasNamedRoles,
+  isVolunteerRoleId,
   opportunityRoles,
   registrationRoleId,
   roleNameFor,
@@ -13,6 +15,7 @@ import {
   normalizeVolunteerDetails,
   parseVolunteerOpportunityInput,
   planOpportunityRoles,
+  roleIdFromName,
   toOpportunityFirestorePayload,
 } from '../src/lib/volunteers/validate';
 
@@ -249,5 +252,74 @@ describe('volunteer roles: views and staffing', () => {
     expect(summary.fullyStaffed.map((role) => role.id)).toEqual(['cook']);
     expect(summary.understaffed.map((role) => role.id)).toEqual(['food-preparation', 'server', 'cleanup']);
     expect(JSON.stringify(summary)).not.toMatch(/uid|displayName|email/i);
+  });
+
+  it('shows role names for several roles or one named role, but not for the general role', () => {
+    expect(hasNamedRoles(existing())).toBe(true);
+    expect(hasNamedRoles({ volunteersRequested: 4, confirmedCount: 0 })).toBe(false);
+    const single = (id: string, name: string): RoleCountsSource => ({
+      volunteersRequested: 4,
+      confirmedCount: 0,
+      roles: { [id]: { name, description: null, capacity: 4, order: 0 } },
+      roleConfirmed: {},
+    });
+    expect(hasNamedRoles(single('general', 'General volunteer'))).toBe(false);
+    expect(hasNamedRoles(single('general-volunteer', ' general Volunteer '))).toBe(false);
+    expect(hasNamedRoles(single('grill-cook', 'Grill cook'))).toBe(true);
+    expect(hasNamedRoles(single('general', 'Helpers'))).toBe(true);
+  });
+
+  it('leaves out malformed roles and never reads inherited keys', () => {
+    const roles = JSON.parse(
+      '{"__proto__": {"name": "Injected", "description": null, "capacity": 9, "order": 0},' +
+        ' "Cook": {"name": "Upper", "description": null, "capacity": 1, "order": 0},' +
+        ' "server": {"name": "Server", "description": null, "capacity": 2, "order": 1},' +
+        ' "cook": {"name": "Cook", "description": null, "capacity": 2, "order": "0"},' +
+        ' "prep": {"name": "Prep", "description": 5, "capacity": 2, "order": 0},' +
+        ' "dishes": {"name": "Dishes", "description": null, "capacity": 1.5, "order": 2},' +
+        ' "bar": "Bar"}',
+    ) as RoleCountsSource['roles'];
+    const roleConfirmed = JSON.parse('{"__proto__": 5, "server": 1, "cook": -2}') as Record<string, number>;
+    const view = opportunityRoles({ volunteersRequested: 4, confirmedCount: 1, roles, roleConfirmed });
+    expect(view.map((role) => [role.id, role.confirmed])).toEqual([
+      ['server', 1],
+      ['cook', 0],
+    ]);
+    expect(opportunityRoles({ volunteersRequested: 4, confirmedCount: 1, roles: { constructor: {} } as never })).toEqual([
+      { id: 'general', name: 'General volunteer', description: null, capacity: 4, confirmed: 1, remaining: 3, full: false },
+    ]);
+    expect(roleNameFor(existing(), 'constructor')).toBeNull();
+    expect(roleNameFor(existing(), '__proto__')).toBeNull();
+  });
+});
+
+describe('volunteer roles: ids', () => {
+  it('accepts lowercase words joined by hyphens within 40 characters', () => {
+    expect(isVolunteerRoleId('food-preparation')).toBe(true);
+    expect(isVolunteerRoleId('c'.repeat(40))).toBe(true);
+    for (const bad of ['c'.repeat(41), 'Cook', 'cook_1', '-cook', 'cook-', 'a--b', '__proto__', 'constructor ', '', 7]) {
+      expect(isVolunteerRoleId(bad)).toBe(false);
+    }
+  });
+
+  it('always generates a valid, unused id', () => {
+    const taken = new Set(['server']);
+    expect(roleIdFromName('Server', taken, () => '')).toBe('server-1');
+    taken.add('server-1');
+    expect(roleIdFromName('Server', taken, () => '')).toBe('server-2');
+    expect(roleIdFromName('Server', taken, () => '.A_')).toBe('server-a');
+    expect(roleIdFromName('!!!', new Set(), () => 'x')).toBe('role');
+    const long = roleIdFromName('x'.repeat(80), new Set(['x'.repeat(30)]), () => 'abcdefghijklmnop');
+    expect(isVolunteerRoleId(long)).toBe(true);
+    expect(long).toBe(`${'x'.repeat(30)}-abcdefgh`);
+  });
+
+  it('refuses a malformed role id when planning a save', () => {
+    expect(() =>
+      planOpportunityRoles({ volunteersRequested: 1, roles: [{ id: '__proto__', name: 'Cook', capacity: 1 }] }, null),
+    ).toThrow(VolunteerRoleChangeError);
+    expect(() =>
+      parseVolunteerOpportunityInput(baseInput({ volunteersRequested: 1, roles: [{ id: 'C'.repeat(3), name: 'Cook', capacity: 1 }] })),
+    ).toThrow();
   });
 });

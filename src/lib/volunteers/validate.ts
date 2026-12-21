@@ -8,9 +8,11 @@ import { registrationClosesAtDate } from './schedule';
 import {
   GENERAL_ROLE_ID,
   GENERAL_ROLE_NAME,
+  MAX_VOLUNTEER_ROLE_ID_LENGTH,
   MAX_VOLUNTEER_ROLES,
   VOLUNTEER_ROLE_ID_PATTERN,
   VOLUNTEER_TIMEZONE,
+  isVolunteerRoleId,
   opportunityRoles,
   opportunityStatuses,
   type RoleCountsSource,
@@ -69,7 +71,7 @@ const detailText = z.string().max(1000).nullable().optional();
 
 export const volunteerRoleInputSchema = z.object({
   /** Present for a role that already exists; a new role gets an id when it is saved. */
-  id: z.string().max(40).regex(VOLUNTEER_ROLE_ID_PATTERN).optional(),
+  id: z.string().max(MAX_VOLUNTEER_ROLE_ID_LENGTH).regex(VOLUNTEER_ROLE_ID_PATTERN).optional(),
   name: z.string().trim().min(1, 'Give the role a name').max(80),
   description: z.string().max(500).nullable().optional(),
   capacity: z.number().int().min(1, 'Each role needs at least 1 volunteer').max(500),
@@ -270,7 +272,8 @@ export class VolunteerRoleChangeError extends Error {
   }
 }
 
-function roleIdFromName(name: string, taken: Set<string>, random: () => string): string {
+/** A new role's id: its name as lowercase words joined by hyphens, made unique with a short suffix. */
+export function roleIdFromName(name: string, taken: Set<string>, random: () => string): string {
   const base =
     name
       .toLowerCase()
@@ -279,7 +282,10 @@ function roleIdFromName(name: string, taken: Set<string>, random: () => string):
       .slice(0, 30)
       .replace(/-+$/g, '') || 'role';
   let id = base;
-  while (taken.has(id)) id = `${base}-${random()}`;
+  for (let attempt = 1; taken.has(id); attempt += 1) {
+    const suffix = random().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || String(attempt);
+    id = `${base}-${suffix}`;
+  }
   return id;
 }
 
@@ -321,6 +327,9 @@ export function planOpportunityRoles(
   const taken = new Set<string>([...current.map((role) => role.id), ...requested.flatMap((role) => (role.id ? [role.id] : []))]);
   const roles: Record<string, VolunteerRoleRecord> = {};
   requested.forEach((role, order) => {
+    if (role.id !== undefined && !isVolunteerRoleId(role.id)) {
+      throw new VolunteerRoleChangeError('A role is not valid. Reload the opportunity and try again.');
+    }
     if (role.id && !currentById.has(role.id) && existing) {
       throw new VolunteerRoleChangeError('A role changed since you opened this opportunity. Reload it and try again.');
     }

@@ -16,6 +16,7 @@ import { OperationLock } from '../lib/ui/operation-lock';
 import { volunteerDetailLabels, volunteerServiceScopeLabels } from '../lib/site';
 import { safeSourceHref } from '../lib/volunteers/validate';
 import {
+  hasNamedRoles,
   opportunityRoles,
   registrationRoleId,
   roleNameFor,
@@ -107,6 +108,11 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
 
   let current: VolunteerOpportunityDoc = opportunity;
   let myRegistration: VolunteerRegistrationDoc | null = null;
+  /** The account `myRegistration` belongs to; null when signed out. */
+  let registrationOwner: string | null = null;
+  /** Changes with every account change, so work started for another account is ignored. */
+  let registrationEpoch = 0;
+  let registrationLoaded = false;
   let latestSession: AuthSession | null = null;
 
   const renderDetails = () => {
@@ -153,12 +159,14 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     setText(root, '[data-opp-scope]', item.serviceScope ? volunteerServiceScopeLabels[item.serviceScope] : '');
 
     const roles = opportunityRoles(item);
+    const namedRoles = hasNamedRoles(item);
     const rolesHost = query(root, '[data-opp-roles]');
-    setHidden(query(root, '[data-opp-roles-row]'), roles.length < 2);
+    setHidden(query(root, '[data-opp-roles-row]'), !namedRoles);
+    setText(root, '[data-opp-roles-label]', roles.length > 1 ? 'Roles' : 'Role');
     if (rolesHost) {
       const list = h('ul', 'grid gap-2');
       list.setAttribute('data-role-list', '');
-      if (roles.length > 1) {
+      if (namedRoles) {
         for (const role of roles) {
           const entry = h('li');
           entry.setAttribute('data-role', role.id);
@@ -293,9 +301,9 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     if (target instanceof HTMLInputElement && target.name === 'opp-role') chosenRoleId = target.value;
   });
 
-  /** “ as Cook” on a multi-role opportunity; empty otherwise. */
+  /** “ as Cook” on an opportunity with named roles; empty for the general role. */
   const asRole = (roleId: string | null | undefined): string => {
-    if (opportunityRoles(current).length < 2) return '';
+    if (!hasNamedRoles(current)) return '';
     const name = roleNameFor(current, registrationRoleId({ roleId }));
     return name ? ` as ${name}` : '';
   };
@@ -333,6 +341,10 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     }
     if (!operationalMutationsAllowed()) {
       setMessage('Sign-up is disabled on Hosting preview domains. It works on the live site and the emulators.');
+      return;
+    }
+    if (session.user.uid !== registrationOwner || !registrationLoaded) {
+      setMessage('Checking your registration…');
       return;
     }
 
@@ -375,48 +387,70 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     showRoleChoice();
   };
 
+  const ownsRegistration = (epoch: number) => epoch === registrationEpoch;
+
+  /** Renders now, or once the running sign-up or cancellation has finished. */
+  let renderPending = false;
+  const requestRender = () => {
+    if (lock.isBusy) {
+      renderPending = true;
+      return;
+    }
+    renderRegistration();
+  };
+  lock.subscribe((busy) => {
+    if (busy || !renderPending) return;
+    renderPending = false;
+    renderRegistration();
+  });
+
   /**
-   * Refresh opportunity + registration. When `preserveRegistration` is set, a failed or
-   * empty registration read keeps that committed value instead of clearing the UI.
+   * Refresh opportunity + registration for the account that started the work (`epoch`). When
+   * `preserveRegistration` is set, a failed or empty registration read keeps that committed value
+   * instead of clearing the UI. After an account change only the public details are refreshed.
    */
   const reload = async (
-    uid: string | null,
+    uid: string,
+    epoch: number,
     options: { preserveRegistration?: VolunteerRegistrationDoc } = {},
   ): Promise<{ refreshError?: string }> => {
     let refreshError: string | undefined;
-    let nextRegistration: VolunteerRegistrationDoc | null = uid ? myRegistration : null;
+    const fallback = options.preserveRegistration ?? myRegistration;
+    let nextRegistration: VolunteerRegistrationDoc | null = myRegistration;
 
     const freshPromise = readOpportunity(id).catch((error: unknown) => {
       refreshError = humanizeError(error);
       return null;
     });
 
-    const minePromise = uid
-      ? readMyRegistration(id, uid)
-          .then((registration) => {
-            if (registration) {
-              nextRegistration = registration;
-              return;
-            }
-            if (options.preserveRegistration) {
-              nextRegistration = options.preserveRegistration;
-              refreshError =
-                refreshError || 'Could not re-read your registration after the write succeeded.';
-            } else {
-              nextRegistration = null;
-            }
-          })
-          .catch((error: unknown) => {
-            nextRegistration = options.preserveRegistration ?? myRegistration;
-            refreshError = humanizeError(error);
-          })
-      : Promise.resolve();
+    const minePromise = readMyRegistration(id, uid)
+      .then((registration) => {
+        if (registration) {
+          nextRegistration = registration;
+          return;
+        }
+        if (options.preserveRegistration) {
+          nextRegistration = options.preserveRegistration;
+          refreshError = refreshError || 'Could not re-read your registration after the write succeeded.';
+        } else {
+          nextRegistration = null;
+        }
+      })
+      .catch((error: unknown) => {
+        nextRegistration = fallback;
+        refreshError = humanizeError(error);
+      });
 
     const fresh = await freshPromise;
     await minePromise;
     if (fresh) current = fresh;
-    myRegistration = nextRegistration;
     renderDetails();
+    if (!ownsRegistration(epoch)) {
+      requestRender();
+      return {};
+    }
+    myRegistration = nextRegistration;
+    registrationLoaded = true;
     renderRegistration();
     return refreshError ? { refreshError } : {};
   };
@@ -438,8 +472,10 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
   volunteerButton?.addEventListener('click', () => {
     const session = latestSession;
     const user = session?.user;
-    if (!user || !current) return;
-    const multiRole = opportunityRoles(current).length > 1;
+    if (!user || !current || user.uid !== registrationOwner || !registrationLoaded) return;
+    const epoch = registrationEpoch;
+    const roles = opportunityRoles(current);
+    const multiRole = roles.length > 1;
     if (multiRole && !chosenRoleId) {
       setMessage('Choose a role first.', true);
       roleOptions?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus();
@@ -449,7 +485,7 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     const when = opportunityWhen(current);
     if (
       !window.confirm(
-        `Volunteer${asRole(roleId)} for “${current.title}” on ${when}?\n\nChoose OK to create your registration, or Cancel to leave without writing anything.`,
+        `Volunteer${asRole(roleId ?? roles[0]?.id)} for “${current.title}” on ${when}?\n\nChoose OK to create your registration, or Cancel to leave without writing anything.`,
       )
     ) {
       return;
@@ -458,12 +494,14 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
       try {
         const name = session?.profile?.displayName || user.displayName || 'Member';
         const result = await registerForOpportunity(id, user.uid, name, roleId ?? undefined);
+        if (!ownsRegistration(epoch)) return;
         myRegistration = result.value;
         renderRegistration();
         const done = `You're signed up${asRole(result.value.roleId)} for this opportunity.`;
         notify(done, 'success');
         setMessage(done);
-        const followUp = await reload(user.uid, { preserveRegistration: result.value });
+        const followUp = await reload(user.uid, epoch, { preserveRegistration: result.value });
+        if (!ownsRegistration(epoch)) return;
         const refreshError = followUp.refreshError || result.refreshError;
         if (refreshError) {
           myRegistration = result.value;
@@ -475,10 +513,12 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
           notify("You're signed up, but the page could not refresh. Do not duplicate the registration.", 'error');
         }
       } catch (error) {
+        if (!ownsRegistration(epoch)) return;
         const text = humanizeError(error);
         setMessage(text, true);
         notify(text, 'error');
-        await reload(user.uid).catch(() => undefined);
+        await reload(user.uid, epoch).catch(() => undefined);
+        if (!ownsRegistration(epoch)) return;
         setMessage(text, true);
       }
     });
@@ -486,7 +526,8 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
 
   cancelButton?.addEventListener('click', () => {
     const user = latestSession?.user;
-    if (!user || !current) return;
+    if (!user || !current || user.uid !== registrationOwner || !registrationLoaded) return;
+    const epoch = registrationEpoch;
     if (
       !window.confirm(
         `Cancel your registration for “${current.title}” on ${opportunityWhen(current)}?\n\nChoose OK to release your place, or Cancel to keep your registration.`,
@@ -497,11 +538,13 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     void cancelAction?.run(async () => {
       try {
         const result = await cancelOpportunityRegistration(id, user.uid);
+        if (!ownsRegistration(epoch)) return;
         myRegistration = result.value;
         renderRegistration();
         notify('Your registration was cancelled.', 'success');
         setMessage('Your registration was cancelled.');
-        const followUp = await reload(user.uid, { preserveRegistration: result.value });
+        const followUp = await reload(user.uid, epoch, { preserveRegistration: result.value });
+        if (!ownsRegistration(epoch)) return;
         const refreshError = followUp.refreshError || result.refreshError;
         if (refreshError) {
           myRegistration = result.value;
@@ -513,6 +556,7 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
           notify('Cancelled, but the page could not refresh.', 'error');
         }
       } catch (error) {
+        if (!ownsRegistration(epoch)) return;
         const text = humanizeError(error);
         setMessage(text, true);
         notify(text, 'error');
@@ -525,25 +569,31 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
   setHidden(missing, true);
   setHidden(ready, false);
 
-  let lastUid: string | null | undefined;
+  let loadingEpoch = -1;
   subscribeToAuthSession((session) => {
     latestSession = session;
     const uid = session.user?.uid ?? null;
-    if (session.status === 'ready' && uid && session.profile) {
-      if (uid !== lastUid) {
-        lastUid = uid;
-        void readMyRegistration(id, uid)
-          .catch(() => null)
-          .then((registration) => {
-            myRegistration = registration;
-            renderRegistration();
-          });
-      }
-    } else if (!uid) {
-      lastUid = null;
+    if (uid !== registrationOwner) {
+      // A different account (or none): forget everything shown for the previous one at once.
+      registrationOwner = uid;
+      registrationEpoch += 1;
+      registrationLoaded = false;
       myRegistration = null;
+      chosenRoleId = null;
     }
-    if (!lock.isBusy) renderRegistration();
+    if (uid && session.status === 'ready' && session.profile && !registrationLoaded && loadingEpoch !== registrationEpoch) {
+      const epoch = registrationEpoch;
+      loadingEpoch = epoch;
+      void readMyRegistration(id, uid)
+        .catch(() => null)
+        .then((registration) => {
+          if (!ownsRegistration(epoch) || registrationLoaded) return;
+          myRegistration = registration;
+          registrationLoaded = true;
+          requestRender();
+        });
+    }
+    requestRender();
   });
 }
 

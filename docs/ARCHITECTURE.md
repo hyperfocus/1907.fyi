@@ -39,7 +39,7 @@ Verified educational and governance Markdown stays source-controlled forever. Op
 ## Authentication, roles, and `/admin`
 
 - **Public access.** Educational pages and published calendar events remain readable while signed out.
-- **Firebase Authentication.** Google sign-in with `browserLocalPersistence`. Sign-in unlocks `/admin` and write actions. It is not lodge membership verification and must not copy membership rolls. Client session startup in `src/lib/firebase/session.ts` uses a bootstrap epoch so `retryAuthInitialization()` invalidates in-flight startup work; a superseded attempt must not emit session state or register another `onAuthStateChanged` listener after a retry.
+- **Firebase Authentication.** Google sign-in with `browserLocalPersistence` as the primary store from the moment Auth is created (`initializeAuth` in `src/lib/firebase/client.ts`), so the `setPersistence` call at each page load changes nothing. With the SDK default (IndexedDB first), that call moved the session between stores and briefly removed it, and leaving a page during that gap signed the member out. Sign-in unlocks `/admin` and write actions. It is not lodge membership verification and must not copy membership rolls. Client session startup in `src/lib/firebase/session.ts` uses a bootstrap epoch so `retryAuthInitialization()` invalidates in-flight startup work; a superseded attempt must not emit session state or register another `onAuthStateChanged` listener after a retry.
 - **Profiles.** `users/{uid}` documents hold `uid`, `email`, `displayName`, `photoURL`, `role`, `createdAt`, and `updatedAt`. First sign-in creates `role: "member"` only.
 - **Roles.** Map through `src/lib/access.ts`: registered user → `member`, organizer → `volunteer-organizer`, editor → `event-publisher`, administrator → `administrator`. UI asks permission helpers; Firestore rules enforce the same boundaries.
 - **Bootstrap.** `scripts/bootstrap-admin.mjs` promotes an existing profile to administrator using Application Default Credentials or the Auth/Firestore emulators. There is no self-service elevation in the browser. Browser clients cannot grant or remove `administrator`.
@@ -155,7 +155,22 @@ Opportunities carry optional fields, all absent on older records:
 
 Registrations carry `roleId`. A record without `roles` has one implicit general role (`general`, “General volunteer”); a registration without `roleId` counts against it. The first organizer save converts such a record, counting its existing volunteers in the general role. Renaming or resizing a role keeps its id and its volunteers; a role with volunteers cannot be removed or set below them, and a role change by another organizer since the editor loaded is refused.
 
-Rules enforce per-role capacity in the same transaction as the overall count: a sign-up moves exactly one role's count by one, within that role's capacity, and a cancellation releases the role the registration names. Organizer-save checks for roles, sponsor, scope and details run in the paired `volunteerOpportunityPrivate` rule (via `get`/`getAfter` of the opportunity) because the opportunity rule is close to Firestore's 1,000-expression limit; every manager save writes the private document, so the checks always run. The six-role cap keeps the largest case within that limit, and a rules test exercises it. Staffing summaries (needed, confirmed and remaining by role) appear in the admin editor and the organizer dashboard; rosters show role names to managers only. Public pages show counts, never names. A sign-up is a commitment, not proof of attendance or hours.
+Members see role names (`hasNamedRoles`) when an opportunity has several roles or a single role with any name other than “General volunteer”. The details page, the sign-up confirmation, My commitments, My 1907 and the organizer rosters all use that one test. A single general role keeps the plain sign-up without role labels.
+
+Role ids are lowercase words joined by hyphens, at most 40 characters (`isVolunteerRoleId`), so a stored id can never be an object key such as `__proto__`. `opportunityRoles` skips entries with an invalid id or malformed fields, and reads confirmed counts only from the record's own keys.
+
+Rules enforce per-role capacity in the same transaction as the overall count: a sign-up moves exactly one role's count by one, within that role's capacity, and a cancellation releases the role the registration names. Organizer-save checks for roles, sponsor, scope and details run in the paired `volunteerOpportunityPrivate` rule (via `get`/`getAfter` of the opportunity) because the opportunity rule is close to Firestore's 1,000-expression limit; every manager save writes the private document, so the checks always run.
+
+Those checks mirror the client schema:
+
+- Role ids follow the pattern above.
+- Each role has exactly a name (1 to 80 characters), a description (null, or up to 500 characters), a whole-number capacity of at least 1 that holds its confirmed volunteers, and a whole-number order from 0 to n−1.
+- Capacities add up to `volunteersRequested`.
+- Details use only the six known keys, each text of up to 1,000 characters.
+
+Rules do not check that orders are unique, because the expression budget does not allow it. The client always writes 0 to n−1, and `opportunityRoles` breaks ties by role id.
+
+Details, and roles with an unchanged total, that a save leaves as they were are not checked again. The matching audit's details (author, time, opportunity) are enforced once, by the audit's own rule. The six-role cap keeps the largest case (six roles and all details at their limits, with a local sponsor) within that limit, and rules tests exercise it. Staffing summaries (needed, confirmed and remaining by role) appear in the admin editor and the organizer dashboard; rosters show role names to managers only. Public pages show counts, never names. A sign-up is a commitment, not proof of attendance or hours.
 
 Hours tracking, waitlists, recurring per-occurrence registration, email and SMS reminders, and member-submitted opportunity moderation remain deferred. Web inbox reminders and optional browser push are the Cloud Run worker below.
 

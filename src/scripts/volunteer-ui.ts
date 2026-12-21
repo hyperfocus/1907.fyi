@@ -7,6 +7,7 @@ import {
   todayEastern,
 } from '../lib/volunteers/schedule';
 import {
+  hasNamedRoles,
   opportunityRoles,
   registrationRoleId,
   roleNameFor,
@@ -19,12 +20,12 @@ import {
 
 export { isOpportunityOver, opportunityLastDate, todayEastern };
 
-/** The role a member signed up for, named only when the opportunity has more than one. */
+/** The role a member signed up for, named only when the opportunity has named roles. */
 export function commitmentRoleName(
   opportunity: RoleCountsSource,
   registration: Pick<VolunteerRegistrationDoc, 'roleId'>,
 ): string | null {
-  if (opportunityRoles(opportunity).length < 2) return null;
+  if (!hasNamedRoles(opportunity)) return null;
   return roleNameFor(opportunity, registrationRoleId(registration));
 }
 
@@ -35,12 +36,12 @@ export function roleAvailability(role: VolunteerRoleView): string {
 }
 
 /**
- * Public list of roles with availability. Counts only; never names. Returns null for an
- * opportunity with a single role, where the overall capacity line already says everything.
+ * Public list of roles with availability. Counts only; never names. Returns null for the general
+ * role, where the overall capacity line already says everything.
  */
 export function rolesList(opportunity: RoleCountsSource, className = 'grid gap-1 text-sm'): HTMLUListElement | null {
+  if (!hasNamedRoles(opportunity)) return null;
   const roles = opportunityRoles(opportunity);
-  if (roles.length < 2) return null;
   const list = h('ul', className);
   list.setAttribute('data-role-list', '');
   for (const role of roles) {

@@ -16,6 +16,7 @@ import { listPublicGroups, organizationClientDb } from '../lib/firebase/organiza
 import {
   GENERAL_ROLE_NAME,
   MAX_VOLUNTEER_ROLES,
+  hasNamedRoles,
   opportunityRoles,
   registrationRoleId,
   roleNameFor,
@@ -444,7 +445,7 @@ function paintStaffing(opportunity: VolunteerOpportunityDoc | null) {
 }
 
 function paintRoster(registrations: VolunteerRegistrationDoc[], opportunity: VolunteerOpportunityDoc | null) {
-  const showRoles = opportunity !== null && opportunityRoles(opportunity).length > 1;
+  const showRoles = opportunity !== null && hasNamedRoles(opportunity);
   const box = el<HTMLElement>('volunteer-roster-list');
   box.replaceChildren();
   if (registrations.length === 0) {

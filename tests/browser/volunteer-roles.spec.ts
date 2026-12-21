@@ -207,6 +207,9 @@ test.describe('volunteer roles and committee sponsors (2A)', () => {
     await expect(memberA.locator('[data-opp-detail="dress"]')).toContainText('Closed-toe shoes.');
     await expect(memberA.locator('[data-opp-roles] [data-role]')).toHaveCount(4);
 
+    await expect(memberA.locator('[data-opp-reg-message]')).toHaveText(
+      'You are not signed up yet. Choose a role, then select Volunteer.',
+    );
     await expect(memberA.locator('[data-opp-role-choice]')).toBeVisible();
     await memberA.locator('[data-opp-volunteer]').click();
     await expect(memberA.locator('[data-opp-reg-message]')).toHaveText('Choose a role first.');

@@ -175,7 +175,10 @@ function initVolunteerMine(root: HTMLElement) {
   };
 
   const cancel = async (entry: Entry) => {
-    if (!uid) return;
+    const owner = uid;
+    const generation = loadGeneration;
+    if (!owner) return;
+    const ownsList = () => uid === owner && loadGeneration === generation;
     const title = entry.opportunity?.title ?? 'this opportunity';
     const when = entry.opportunity ? opportunityWhen(entry.opportunity) : 'the scheduled date';
     if (
@@ -186,15 +189,16 @@ function initVolunteerMine(root: HTMLElement) {
       return;
     }
     await lock.run(async () => {
+      if (!ownsList()) return;
       for (const button of root.querySelectorAll<HTMLButtonElement>('[data-mine-cancel]')) button.disabled = true;
       try {
-        const result = await cancelOpportunityRegistration(entry.registration.opportunityId, uid!);
+        const result = await cancelOpportunityRegistration(entry.registration.opportunityId, owner);
+        if (!ownsList()) return;
         notify('Your registration was cancelled.', 'success');
         setStatus('Your registration was cancelled.');
-        const generation = loadGeneration;
-        const expectedUid = uid;
         try {
-          if (expectedUid) await load(expectedUid, generation, false);
+          await load(owner, generation, false);
+          if (!ownsList()) return;
           if (result.refreshError) {
             setStatus(
               `Your registration was cancelled. The list could not refresh (${result.refreshError}). Do not cancel again.`,
@@ -203,6 +207,7 @@ function initVolunteerMine(root: HTMLElement) {
             notify('Cancelled, but the list could not refresh.', 'error');
           }
         } catch (refreshError) {
+          if (!ownsList()) return;
           setStatus(
             `Your registration was cancelled. The list could not refresh (${humanizeError(refreshError)}). Do not cancel again.`,
             true,
@@ -210,6 +215,7 @@ function initVolunteerMine(root: HTMLElement) {
           notify('Cancelled, but the list could not refresh.', 'error');
         }
       } catch (error) {
+        if (!ownsList()) return;
         const text = humanizeError(error);
         setStatus(text, true);
         notify(text, 'error');
@@ -233,35 +239,39 @@ function initVolunteerMine(root: HTMLElement) {
     return;
   }
 
-  let lastUid: string | null | undefined;
+  /** True once the list for `uid` has been requested; reset whenever the account changes. */
+  let requested = false;
   subscribeToAuthSession((session) => {
+    const nextUid = session.user?.uid ?? null;
+    if (nextUid !== uid) {
+      // A different account (or none): never leave the previous account's commitments on screen.
+      uid = nextUid;
+      requested = false;
+      loadGeneration += 1;
+      clearLists();
+      setHidden(ready, true);
+    }
     if (session.status === 'initializing' || session.status === 'idle') {
       setStatus('Checking your account…');
       return;
     }
     if (!session.user) {
-      uid = null;
-      lastUid = null;
-      loadGeneration += 1;
-      clearLists();
-      setHidden(ready, true);
       setHidden(signedOut, false);
       setStatus('You are signed out.');
       return;
     }
     if (session.status === 'error' || !session.profile) {
+      requested = false;
+      loadGeneration += 1;
       setHidden(ready, true);
       clearLists();
       setStatus(session.error || 'Your profile could not be loaded. Sign out and sign in again.', true);
       return;
     }
     setHidden(signedOut, true);
-    uid = session.user.uid;
-    if (uid !== lastUid) {
-      lastUid = uid;
-      loadGeneration += 1;
-      clearLists();
-      void load(uid, loadGeneration, false).catch(() => undefined);
+    if (!requested) {
+      requested = true;
+      void load(session.user.uid, loadGeneration, false).catch(() => undefined);
     }
   });
 }

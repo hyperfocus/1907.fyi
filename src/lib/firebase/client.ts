@@ -1,8 +1,11 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import {
   browserLocalPersistence,
+  browserPopupRedirectResolver,
   connectAuthEmulator,
   getAuth,
+  indexedDBLocalPersistence,
+  initializeAuth,
   setPersistence,
   type Auth,
 } from 'firebase/auth';
@@ -25,11 +28,29 @@ export function getFirebaseApp(): FirebaseApp | null {
   return app;
 }
 
+/**
+ * Local storage is the primary store so `setPersistence(browserLocalPersistence)` is a no-op.
+ * With the SDK default (IndexedDB first), every page load moved the signed-in user between
+ * stores, and `setPersistence` deletes before it writes: leaving a page inside that gap signed
+ * the member out. IndexedDB stays in the list only so a user stored there migrates (write, then
+ * delete).
+ */
+function createAuth(firebaseApp: FirebaseApp): Auth {
+  try {
+    return initializeAuth(firebaseApp, {
+      persistence: [browserLocalPersistence, indexedDBLocalPersistence],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    return getAuth(firebaseApp);
+  }
+}
+
 export function getFirebaseAuth(): Auth | null {
   const firebaseApp = getFirebaseApp();
   if (!firebaseApp) return null;
   if (!auth) {
-    auth = getAuth(firebaseApp);
+    auth = createAuth(firebaseApp);
     connectEmulatorsIfNeeded(auth, getFirestore(firebaseApp));
   }
   return auth;
@@ -39,8 +60,9 @@ export function getFirestoreDb(): Firestore | null {
   const firebaseApp = getFirebaseApp();
   if (!firebaseApp) return null;
   if (!db) {
+    const authInstance = getFirebaseAuth();
     db = getFirestore(firebaseApp);
-    connectEmulatorsIfNeeded(getAuth(firebaseApp), db);
+    if (authInstance) connectEmulatorsIfNeeded(authInstance, db);
   }
   return db;
 }

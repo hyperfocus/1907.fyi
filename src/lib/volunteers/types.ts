@@ -33,6 +33,12 @@ export const GENERAL_ROLE_ID = 'general';
 export const GENERAL_ROLE_NAME = 'General volunteer';
 export const MAX_VOLUNTEER_ROLES = 6;
 export const VOLUNTEER_ROLE_ID_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+export const MAX_VOLUNTEER_ROLE_ID_LENGTH = 40;
+
+/** Lowercase words joined by hyphens, as firestore.rules requires; never an object key such as `__proto__`. */
+export function isVolunteerRoleId(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= MAX_VOLUNTEER_ROLE_ID_LENGTH && VOLUNTEER_ROLE_ID_PATTERN.test(value);
+}
 
 /**
  * One role (or task) on an opportunity, keyed by a stable id in `roles`. Organizers edit it; its
@@ -178,7 +184,29 @@ export type RoleCountsSource = Pick<
   'roles' | 'roleConfirmed' | 'volunteersRequested' | 'confirmedCount'
 >;
 
-/** Roles in display order. A record without roles has one general role covering its whole capacity. */
+function isRoleRecord(role: unknown): role is VolunteerRoleRecord {
+  if (typeof role !== 'object' || role === null) return false;
+  const { name, description, capacity } = role as Record<string, unknown>;
+  return (
+    typeof name === 'string' &&
+    name.trim().length > 0 &&
+    (description === undefined || description === null || typeof description === 'string') &&
+    Number.isInteger(capacity) &&
+    (capacity as number) >= 1
+  );
+}
+
+function confirmedFor(counts: Record<string, number>, id: string): number {
+  if (!Object.prototype.hasOwnProperty.call(counts, id)) return 0;
+  const value = counts[id];
+  return Number.isInteger(value) && value > 0 ? value : 0;
+}
+
+/**
+ * Roles in display order. A record without roles has one general role covering its whole capacity.
+ * Entries with an invalid id or malformed fields are left out, and counts are read only from the
+ * record's own keys, so stored data can never reach inherited object properties.
+ */
 export function opportunityRoles(opportunity: RoleCountsSource): VolunteerRoleView[] {
   const view = (
     id: string,
@@ -196,15 +224,35 @@ export function opportunityRoles(opportunity: RoleCountsSource): VolunteerRoleVi
       full: remaining === 0,
     };
   };
-  if (!opportunity.roles || Object.keys(opportunity.roles).length === 0) {
+  const entries =
+    opportunity.roles && typeof opportunity.roles === 'object'
+      ? Object.entries(opportunity.roles).filter(
+          (entry): entry is [string, VolunteerRoleRecord] => isVolunteerRoleId(entry[0]) && isRoleRecord(entry[1]),
+        )
+      : [];
+  if (entries.length === 0) {
     return [
       view(GENERAL_ROLE_ID, { name: GENERAL_ROLE_NAME, capacity: opportunity.volunteersRequested }, opportunity.confirmedCount),
     ];
   }
-  const confirmed = opportunity.roleConfirmed ?? {};
-  return Object.entries(opportunity.roles)
-    .sort(([a, left], [b, right]) => left.order - right.order || a.localeCompare(b))
-    .map(([id, role]) => view(id, role, confirmed[id] ?? 0));
+  const confirmed =
+    opportunity.roleConfirmed && typeof opportunity.roleConfirmed === 'object' ? opportunity.roleConfirmed : {};
+  const position = (role: VolunteerRoleRecord) => (Number.isInteger(role.order) ? role.order : Number.MAX_SAFE_INTEGER);
+  return entries
+    .sort(([a, left], [b, right]) => position(left) - position(right) || a.localeCompare(b))
+    .map(([id, role]) => view(id, role, confirmedFor(confirmed, id)));
+}
+
+/**
+ * True when members should see role names: several roles, or a single role the organizer named.
+ * A single role still called “General volunteer” (every record saved before roles, and the editor’s
+ * default) keeps the plain experience without role labels.
+ */
+export function hasNamedRoles(opportunity: RoleCountsSource): boolean {
+  const roles = opportunityRoles(opportunity);
+  if (roles.length > 1) return true;
+  const only = roles[0];
+  return Boolean(only && only.name.trim().toLowerCase() !== GENERAL_ROLE_NAME.toLowerCase());
 }
 
 /** The role a registration counts against. */

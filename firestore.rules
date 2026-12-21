@@ -657,12 +657,13 @@ service cloud.firestore {
       return !exists(volunteerAuditPath(auditId)) && existsAfter(volunteerAuditPath(auditId));
     }
 
+    // The audit's own create rule (validVolunteerManagerAuditShape and
+    // volunteerAuditPairedWithManagerMutation) already requires this manager as author, the request
+    // time, and for a 'create' audit an id equal to its opportunityId; repeating those checks here
+    // would exceed the expression budget for the largest opportunity.
     function matchingVolunteerCreateAudit(opportunityId) {
       return newlyCreatedVolunteerAudit(opportunityId)
-        && getAfter(volunteerAuditPath(opportunityId)).data.opportunityId == opportunityId
-        && getAfter(volunteerAuditPath(opportunityId)).data.byUid == request.auth.uid
-        && getAfter(volunteerAuditPath(opportunityId)).data.action == 'create'
-        && getAfter(volunteerAuditPath(opportunityId)).data.at == request.time;
+        && getAfter(volunteerAuditPath(opportunityId)).data.action == 'create';
     }
 
     function matchingVolunteerPrivateCreate(opportunityId) {
@@ -675,22 +676,19 @@ service cloud.firestore {
         && getAfter(volunteerPrivatePath(opportunityId)).data.updatedAt == request.time;
     }
 
-    function matchingVolunteerUpdateAudit(opportunityId, auditId, afterStatus) {
+    // The audit's own create rule already requires this manager as author, the request time, and an
+    // afterStatus equal to the opportunity's status after this request.
+    function matchingVolunteerUpdateAudit(opportunityId, auditId) {
       return newlyCreatedVolunteerAudit(auditId)
-        && getAfter(volunteerAuditPath(auditId)).data.opportunityId == opportunityId
-        && getAfter(volunteerAuditPath(auditId)).data.byUid == request.auth.uid
-        && getAfter(volunteerAuditPath(auditId)).data.afterStatus == afterStatus
-        && getAfter(volunteerAuditPath(auditId)).data.at == request.time;
+        && getAfter(volunteerAuditPath(auditId)).data.opportunityId == opportunityId;
     }
 
+    // The private document is written in this request (only a write now can set updatedAt to
+    // request.time). An existing private document can only be updated, and its update rule moves
+    // the audit pointer by this manager to a matching update audit; a create is refused for an
+    // opportunity that already exists.
     function volunteerPrivateAuditPointerMoved(opportunityId) {
-      return exists(volunteerPrivatePath(opportunityId))
-        && existsAfter(volunteerPrivatePath(opportunityId))
-        && getAfter(volunteerPrivatePath(opportunityId)).data.lastAuditId is string
-        && getAfter(volunteerPrivatePath(opportunityId)).data.lastAuditId != get(volunteerPrivatePath(opportunityId)).data.lastAuditId
-        && getAfter(volunteerPrivatePath(opportunityId)).data.updatedByUid == request.auth.uid
-        && getAfter(volunteerPrivatePath(opportunityId)).data.updatedAt == request.time
-        && getAfter(volunteerPrivatePath(opportunityId)).data.createdAt == get(volunteerPrivatePath(opportunityId)).data.createdAt;
+      return getAfter(volunteerPrivatePath(opportunityId)).data.updatedAt == request.time;
     }
 
     // Volunteer roles. `roles` holds up to 6 roles keyed by a stable id (organizer-edited: name,
@@ -724,24 +722,47 @@ service cloud.firestore {
             || after.roleConfirmed == (before.confirmedCount == 0 ? {} : {'general': before.confirmedCount})));
     }
 
-    function volunteerRoleFits(role, confirmed) {
-      return role.keys().hasOnly(['name', 'description', 'capacity', 'order'])
-        && role.name is string
-        && role.capacity is int
-        && role.capacity >= 1
-        && role.capacity >= confirmed;
+    // Exactly name, description, capacity and order (reading a missing field denies the write),
+    // matching volunteerRoleInputSchema. The checks are packed to fit the expression budget:
+    // - `matches` on a value that is not a string is an evaluation error, which denies the write,
+    //   so one full-string pattern checks both type and length.
+    // - capacity and order are written out together and must be digits only: a fraction or a
+    //   negative number does not match, and a string that does is refused by the numeric
+    //   comparisons that follow (comparing a string with a number is an evaluation error).
+    // - `confirmed` is the role's roleConfirmed entry, or 1 when it has none (entries are never
+    //   below 1), so one comparison requires a positive capacity with room for its volunteers.
+    //   Capacities add up to volunteersRequested (at most 500), which bounds each one.
+    // - `order` is below n. Orders are not checked for repeats; the client always writes 0..n-1
+    //   and opportunityRoles breaks ties by role id.
+    function volunteerRoleFits(role, confirmed, n) {
+      return role.size() == 4
+        && role.name.matches('(?s).{1,80}')
+        && (role.description == null || role.description.matches('(?s).{0,500}'))
+        && (string(role.capacity) + ':' + string(role.order)).matches('[0-9]{1,3}:[0-5]')
+        && role.capacity >= confirmed
+        && role.order < n;
     }
 
-    // Every role holds its confirmed volunteers and the capacities add up to volunteersRequested.
+    // Every role id matches VOLUNTEER_ROLE_ID_PATTERN within 40 characters (lowercase words joined
+    // by hyphens, so never an object key such as __proto__), checked on the joined ids at once.
+    function volunteerRoleIdsValid(ids) {
+      let joined = ids.join(',');
+      return joined.matches('[a-z0-9]+(-[a-z0-9]+)*(,[a-z0-9]+(-[a-z0-9]+)*)*')
+        && joined.matches('[a-z0-9-]{1,40}(,[a-z0-9-]{1,40})*');
+    }
+
+    // Valid ids, every role holds its confirmed volunteers, and the capacities add up to
+    // volunteersRequested.
     function volunteerRoleSetConsistent(roles, confirmed, total) {
       let k = roles.keys();
       let n = k.size();
-      return volunteerRoleFits(roles[k[0]], confirmed.get(k[0], 0))
-        && (n < 2 || volunteerRoleFits(roles[k[1]], confirmed.get(k[1], 0)))
-        && (n < 3 || volunteerRoleFits(roles[k[2]], confirmed.get(k[2], 0)))
-        && (n < 4 || volunteerRoleFits(roles[k[3]], confirmed.get(k[3], 0)))
-        && (n < 5 || volunteerRoleFits(roles[k[4]], confirmed.get(k[4], 0)))
-        && (n < 6 || volunteerRoleFits(roles[k[5]], confirmed.get(k[5], 0)))
+      return volunteerRoleIdsValid(k)
+        && volunteerRoleFits(roles[k[0]], confirmed.get(k[0], 1), n)
+        && (n < 2 || volunteerRoleFits(roles[k[1]], confirmed.get(k[1], 1), n))
+        && (n < 3 || volunteerRoleFits(roles[k[2]], confirmed.get(k[2], 1), n))
+        && (n < 4 || volunteerRoleFits(roles[k[3]], confirmed.get(k[3], 1), n))
+        && (n < 5 || volunteerRoleFits(roles[k[4]], confirmed.get(k[4], 1), n))
+        && (n < 6 || volunteerRoleFits(roles[k[5]], confirmed.get(k[5], 1), n))
         && roles[k[0]].capacity
           + (n < 2 ? 0 : roles[k[1]].capacity) + (n < 3 ? 0 : roles[k[2]].capacity)
           + (n < 4 ? 0 : roles[k[3]].capacity) + (n < 5 ? 0 : roles[k[4]].capacity)
@@ -749,19 +770,37 @@ service cloud.firestore {
           == total;
     }
 
+    // Details are stored trimmed with empty entries left out (normalizeVolunteerDetails), so each
+    // present value is text within volunteerOpportunityInputSchema's limit.
+    function volunteerDetailsValid(details) {
+      return details == null
+        || (details.keys().hasOnly(['tasks', 'physical', 'age', 'supplies', 'dress', 'instructions'])
+          && details.get('tasks', '').matches('(?s).{0,1000}')
+          && details.get('physical', '').matches('(?s).{0,1000}')
+          && details.get('age', '').matches('(?s).{0,1000}')
+          && details.get('supplies', '').matches('(?s).{0,1000}')
+          && details.get('dress', '').matches('(?s).{0,1000}')
+          && details.get('instructions', '').matches('(?s).{0,1000}'));
+    }
+
     function volunteerRolesConsistent(opportunity) {
       return opportunity.get('roles', null) == null
         || volunteerRoleSetConsistent(opportunity.roles, opportunity.roleConfirmed, opportunity.volunteersRequested);
     }
 
-    // `before` is the opportunity before this save, or null when the save creates it.
+    // `before` is the opportunity before this save, or null when the save creates it. Details, and
+    // roles with an unchanged total, that this save leaves as they were passed these checks when
+    // they were written (organizers never change confirmed counts), so they are not re-checked:
+    // the largest opportunity would exceed the expression budget.
     function volunteerManagerSaveConsistent(before, after) {
       return (after.get('serviceScope', null) == null || after.serviceScope in ['lodge', 'community'])
-        && (after.get('details', null) == null
-          || (after.details is map
-            && after.details.keys().hasOnly(['tasks', 'physical', 'age', 'supplies', 'dress', 'instructions'])))
+        && ((before != null && after.get('details', null) == before.get('details', null))
+          || volunteerDetailsValid(after.get('details', null)))
         && volunteerRoleMapsShape(after)
-        && volunteerRolesConsistent(after)
+        && ((before != null
+            && after.get('roles', null) == before.get('roles', null)
+            && after.volunteersRequested == before.volunteersRequested)
+          || volunteerRolesConsistent(after))
         && volunteerManagerRoleCountsKept(before, after)
         && volunteerSponsorAllowed(after, before == null ? null : before.get('groupId', null));
     }
@@ -863,7 +902,9 @@ service cloud.firestore {
     }
 
     // With confirmedCount unchanged, the shape's confirmedCount <= volunteersRequested and filled
-    // checks also cover capacity reductions.
+    // checks also cover capacity reductions. The private document must move its audit pointer in
+    // the same request, and its update rule requires the matching update audit (checked there only,
+    // within the expression budget).
     function validOpportunityManagerUpdate(opportunityId, data) {
       return validOpportunityShape(data)
         && data.createdAt == resource.data.createdAt
@@ -872,12 +913,7 @@ service cloud.firestore {
         && (resource.data.hasRegistrationHistory == false || data.hasRegistrationHistory == true)
         && validManagerLifecycleTransition(resource.data.status, data.status)
         && (data.status != 'open' || data.confirmedCount < data.volunteersRequested)
-        && volunteerPrivateAuditPointerMoved(opportunityId)
-        && matchingVolunteerUpdateAudit(
-          opportunityId,
-          getAfter(volunteerPrivatePath(opportunityId)).data.lastAuditId,
-          data.status
-        );
+        && volunteerPrivateAuditPointerMoved(opportunityId);
     }
 
     // registrationClosesAt is a UTC Timestamp computed from America/New_York wall time.
@@ -1161,7 +1197,10 @@ service cloud.firestore {
             && !request.resource.data.organizerContactLabel.matches('.*[0-9]{3}.*[0-9]{4}.*')))
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
-        && matchingVolunteerCreateAudit(opportunityId)
+        // Only together with creating the opportunity, whose own rule requires the matching
+        // create audit (checking the audit again here would exceed the expression budget).
+        && !exists(volunteerOpportunityPath(opportunityId))
+        && existsAfter(volunteerOpportunityPath(opportunityId))
         && volunteerManagerSaveConsistent(null, getAfter(volunteerOpportunityPath(opportunityId)).data);
 
       allow update: if isVolunteerManager()
@@ -1182,11 +1221,7 @@ service cloud.firestore {
             && !request.resource.data.organizerContactLabel.matches('.*@.*')
             && !request.resource.data.organizerContactLabel.matches('.*[0-9]{3}.*[0-9]{4}.*')))
         && existsAfter(volunteerOpportunityPath(opportunityId))
-        && matchingVolunteerUpdateAudit(
-          opportunityId,
-          request.resource.data.lastAuditId,
-          getAfter(volunteerOpportunityPath(opportunityId)).data.status
-        )
+        && matchingVolunteerUpdateAudit(opportunityId, request.resource.data.lastAuditId)
         && volunteerManagerSaveConsistent(
           get(volunteerOpportunityPath(opportunityId)).data,
           getAfter(volunteerOpportunityPath(opportunityId)).data
