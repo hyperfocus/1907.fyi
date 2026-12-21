@@ -128,6 +128,7 @@ export function initMyCommittees(root: HTMLElement): void {
         if (!current(token, forUid) || action.busy) return;
         if (!window.confirm(input.confirmText)) return;
         void action.run(async () => {
+          let conflict: string | null = null;
           try {
             const { organizationDb } = await import('../lib/firebase/organization');
             if (!current(token, forUid)) return;
@@ -137,9 +138,13 @@ export function initMyCommittees(root: HTMLElement): void {
             notify(input.success, 'success');
           } catch (error) {
             if (!current(token, forUid)) return;
-            notify(humanizeError(error), 'error');
+            const text = humanizeError(error);
+            if (error instanceof Error && error.name === 'InterestRevisionConflictError') conflict = text;
+            notify(text, 'error');
           }
+          // A conflict reloads the authoritative request and leaves the decision to the member.
           await load(token, forUid);
+          if (conflict && current(token, forUid)) status.textContent = conflict;
         });
       });
       actions.append(button);
@@ -170,7 +175,7 @@ export function initMyCommittees(root: HTMLElement): void {
           pause: 'sharing',
           work: async (db) => {
             const { setInterestSharing } = await import('../lib/firebase/organization-interest');
-            await setInterestSharing(db, forUid, interest.groupId, null);
+            await setInterestSharing(db, forUid, interest.groupId, null, interest.version);
           },
         });
       } else {
@@ -186,7 +191,7 @@ export function initMyCommittees(root: HTMLElement): void {
             const contact = contactFor(forUid);
             if (!contact) throw new Error('Your account needs an email before it can be shared.');
             const { setInterestSharing } = await import('../lib/firebase/organization-interest');
-            await setInterestSharing(db, forUid, interest.groupId, contact);
+            await setInterestSharing(db, forUid, interest.groupId, contact, interest.version);
           },
         });
       }

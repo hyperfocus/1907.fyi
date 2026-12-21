@@ -147,6 +147,8 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
   let chosen: InterestMode | null = null;
   /** The contact snapshot the member agreed to share at review, or null when not sharing. */
   let chosenContact: InterestContact | null = null;
+  /** The revision of this account's record when the form was shown (0 for none); consent applies only to it. */
+  let reviewedVersion: number | null = null;
 
   const current = (token: number, uid: string) => token === epoch && activeUid === uid && !closed;
 
@@ -180,6 +182,7 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
   const resetPrivate = () => {
     chosen = null;
     chosenContact = null;
+    reviewedVersion = null;
     form?.reset();
     modesHost?.replaceChildren();
     if (chooseError) chooseError.hidden = true;
@@ -226,6 +229,7 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
       const mine = await getMyInterest(organizationClientDb(), uid, groupId);
       await interestTestPause('member-load');
       if (!current(token, uid)) return;
+      reviewedVersion = mine?.version ?? 0;
       if (mine?.status === 'submitted') {
         setMessage('');
         show('already');
@@ -288,6 +292,7 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
     const uid = activeUid;
     const mode = chosen;
     const contact = chosenContact;
+    const reviewed = reviewedVersion;
     const token = epoch;
     if (!uid || !mode || closed) return;
     void currentOps().submit?.run(async () => {
@@ -297,7 +302,10 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
           import('../lib/firebase/organization'),
         ]);
         if (!current(token, uid)) return;
-        const result = await submitInterest(organizationDb(), uid, groupId, mode, { contact });
+        const result = await submitInterest(organizationDb(), uid, groupId, mode, {
+          contact,
+          reviewedVersion: reviewed ?? undefined,
+        });
         await interestTestPause('submit');
         if (!current(token, uid)) return;
         if (result.outcome === 'already-submitted') {
@@ -312,6 +320,16 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
         notify('Your interest was submitted.', 'success');
       } catch (error) {
         if (!current(token, uid)) return;
+        if (error instanceof Error && error.name === 'InterestRevisionConflictError') {
+          // Reload the authoritative record and ask again; consent is never carried over.
+          const text = humanizeError(error);
+          resetPrivate();
+          await loadForUser(token, uid);
+          if (!current(token, uid)) return;
+          setMessage(text, true);
+          notify(text, 'error');
+          return;
+        }
         if (await closeIfNoLongerOpen(token, uid)) return;
         if (!current(token, uid)) return;
         const text = humanizeError(error);

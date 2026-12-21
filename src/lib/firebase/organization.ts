@@ -1317,12 +1317,25 @@ export async function removeCoordinatorReview(
   });
 }
 
-/** Administrator read: every grant for one group, any status. */
-export async function listGroupGrants(db: Firestore, groupId: string): Promise<WithId<OrganizationGrantRecord>[]> {
-  const snap = await getDocsFromServer(
-    query(collection(db, C.grants), where('groupId', '==', groupId), limit(ORGANIZATION_QUERY_LIMIT)),
+/**
+ * Administrator read: one page of the grants for a group that include coordinator review, any status,
+ * ordered by account, from the server. The capability filter runs in the query, so unrelated grants
+ * never use up a page; pass `nextCursor` back for the next page.
+ */
+export function listCoordinatorGrants(
+  db: Firestore,
+  groupId: string,
+  cursor: QueryDocumentSnapshot<DocumentData> | null = null,
+  pageSize = ORGANIZATION_QUERY_LIMIT,
+): Promise<OrganizationPage<OrganizationGrantRecord>> {
+  return page<OrganizationGrantRecord>(
+    db,
+    C.grants,
+    [where('groupId', '==', groupId), where('capabilities', 'array-contains', COORDINATOR_REVIEW_CAPABILITY), orderBy('uid')],
+    pageSize,
+    cursor,
+    true,
   );
-  return snap.docs.map((row) => ({ id: row.id, ...(row.data() as OrganizationGrantRecord) }));
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -232,6 +232,39 @@ async function release(page: Page, point: string) {
   await page.evaluate((name) => window.__1907InterestDelay!.release(name as never), point);
 }
 
+async function releaseOne(page: Page, point: string) {
+  await page.evaluate((name) => window.__1907InterestDelay!.releaseOne(name as never), point);
+}
+
+async function failAt(page: Page, point: string, fail = true) {
+  await page.waitForFunction(() => typeof window.__1907InterestDelay?.release === 'function');
+  await page.evaluate(
+    ({ name, value }) => {
+      const gate = window.__1907InterestDelay!;
+      gate.fail = { ...(gate.fail ?? {}), [name]: value };
+    },
+    { name: point, value: fail },
+  );
+}
+
+/** Starts an access check and keeps it pending until `releaseChecks`. */
+async function holdAccessCheck(page: Page) {
+  await page.waitForFunction(() => Boolean(window.__1907OrganizationAccessDelay) && typeof window.__1907OrganizationRevalidate === 'function');
+  await page.evaluate(() => {
+    window.__1907OrganizationAccessDelay!.holdChecks = true;
+    window.__1907OrganizationRevalidate!();
+  });
+}
+
+async function releaseAccessCheck(page: Page) {
+  await page.evaluate(() => window.__1907OrganizationAccessDelay!.releaseChecks());
+}
+
+/** A registered website account, as its first sign-in would create it. */
+async function seedUser(uid: string, email: string, displayName: string, role = 'member') {
+  await patchDocument(`users/${uid}`, { uid, email, displayName, photoURL: null, role, createdAt: now(), updatedAt: now() });
+}
+
 async function revalidate(page: Page) {
   await page.waitForFunction(() => typeof window.__1907OrganizationRevalidate === 'function');
   await page.evaluate(() => window.__1907OrganizationRevalidate!());
@@ -446,6 +479,412 @@ test.describe('committee coordinator work queue (1B)', () => {
       }
     });
   }
+
+  test('an open queue drops withdrawn and unshared requests at the next access check, and late responses cannot restore them', async ({ page }) => {
+    test.setTimeout(120_000);
+    const stamp = Date.now();
+    const email = `coordinator-reconcile-${stamp}@example.com`;
+    const first = `fictional-first-${stamp}`;
+    const second = `fictional-second-${stamp}`;
+    const third = `fictional-third-${stamp}`;
+    const contactOf = (uid: string) => ({ name: `Fictional ${uid}`, email: `${uid}@example.com` });
+    page.on('dialog', (dialog) => void dialog.accept());
+    await signInAs(page, email, 'Fictional Reconciler');
+    const uid = await uidFor(email, 'Fictional Reconciler');
+    await seedGrant(uid, KITCHEN, ['review-interest']);
+    await patchDocument(`organizationInterests/${first}__${KITCHEN}`, interestFields(first, KITCHEN, contactOf(first)));
+    await patchDocument(`organizationInterests/${second}__${KITCHEN}`, interestFields(second, KITCHEN, contactOf(second), new Date(Date.now() - 1000)));
+    const contacts = page.locator('[data-interest-contact]');
+    const reviewStatus = page.locator('[data-interest-review-status]');
+
+    try {
+      await signOut(page);
+      await signInAs(page, email, 'Fictional Reconciler');
+      await page.goto('/admin/organization/interest/');
+      await expect(page.locator('[data-interest-rows] tr')).toHaveCount(2, { timeout: 20_000 });
+      await expect(contacts).toHaveCount(2);
+
+      // The member stops sharing. The routine access check re-reads the queue; no Refresh is pressed.
+      await patchDocument(`organizationInterests/${first}__${KITCHEN}`, {
+        ...interestFields(first, KITCHEN, null), version: 2,
+      });
+      await revalidate(page);
+      await expect(page.locator(`[data-interest-row="${first}"]`)).toHaveCount(0, { timeout: 20_000 });
+      await expect(page.locator('main')).not.toContainText(`${first}@example.com`);
+      await expect(contacts).toHaveCount(1);
+      await expect(reviewStatus).toHaveText('1 request shown.');
+
+      // A Refresh response read while the second request was still shared is held; the member then
+      // withdraws. The access check clears the rows at once, and the late response is dropped.
+      await hold(page, 'admin-review');
+      await page.locator('[data-interest-refresh]').click();
+      await waitHeld(page, 'admin-review');
+      await patchDocument(`organizationInterests/${second}__${KITCHEN}`, {
+        ...interestFields(second, KITCHEN, null), status: 'withdrawn', version: 2, withdrawnAt: now(),
+      });
+      await holdAccessCheck(page);
+      await expect(page.locator('[data-interest-review]')).toBeHidden();
+      await expect(contacts).toHaveCount(0);
+      await releaseAccessCheck(page);
+      await waitHeld(page, 'admin-review', 2);
+      await releaseOne(page, 'admin-review');
+      await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      await expect(contacts).toHaveCount(0);
+      await expect(page.locator('main')).not.toContainText(`${second}@example.com`);
+      await release(page, 'admin-review');
+      await expect(reviewStatus).toHaveText('No shared expressions of interest for this group right now.');
+      await expect(contacts).toHaveCount(0);
+
+      // A reconciliation that fails removes what it could not confirm.
+      await patchDocument(`organizationInterests/${third}__${KITCHEN}`, interestFields(third, KITCHEN, contactOf(third)));
+      await page.locator('[data-interest-refresh]').click();
+      await expect(page.locator(`[data-interest-row="${third}"]`)).toBeVisible();
+      await failAt(page, 'admin-review');
+      try {
+        await revalidate(page);
+        await expect(page.locator(`[data-interest-row="${third}"]`)).toHaveCount(0, { timeout: 20_000 });
+        await expect(contacts).toHaveCount(0);
+        await expect(reviewStatus).not.toHaveText('');
+      } finally {
+        await failAt(page, 'admin-review', false);
+      }
+      await page.locator('[data-interest-refresh]').click();
+      await expect(page.locator(`[data-interest-row="${third}"]`)).toBeVisible();
+    } finally {
+      for (const member of [first, second, third]) await deleteDocument(`organizationInterests/${member}__${KITCHEN}`);
+      await deleteDocument(`organizationGrants/${uid}__${KITCHEN}`);
+    }
+  });
+
+  test('reconciliation keeps every page the coordinator opened', async ({ page }) => {
+    test.setTimeout(150_000);
+    const stamp = Date.now();
+    const email = `coordinator-depth-${stamp}@example.com`;
+    const group = 'ritual';
+    const members = Array.from({ length: 102 }, (_, index) => `fictional-depth-${stamp}-${String(index).padStart(3, '0')}`);
+    await signInAs(page, email, 'Fictional Depth');
+    const uid = await uidFor(email, 'Fictional Depth');
+    await seedGrant(uid, group, ['review-interest']);
+    for (let start = 0; start < members.length; start += 25) {
+      await Promise.all(
+        members.slice(start, start + 25).map((member, offset) =>
+          patchDocument(
+            `organizationInterests/${member}__${group}`,
+            interestFields(member, group, { name: `Fictional Depth ${start + offset}`, email: `${member}@example.com` }, new Date(Date.now() - (start + offset) * 1000)),
+          ),
+        ),
+      );
+    }
+    try {
+      await signOut(page);
+      await signInAs(page, email, 'Fictional Depth');
+      await page.goto('/admin/organization/interest/');
+      const rows = page.locator('[data-interest-rows] tr');
+      await expect(rows).toHaveCount(100, { timeout: 20_000 });
+      await page.locator('[data-interest-more]').click();
+      await expect(rows).toHaveCount(102);
+      // A member on the second page stops sharing; the next access check keeps both pages but drops them.
+      const gone = members[101]!;
+      await patchDocument(`organizationInterests/${gone}__${group}`, { ...interestFields(gone, group, null), version: 2 });
+      await revalidate(page);
+      await expect(page.locator(`[data-interest-row="${gone}"]`)).toHaveCount(0, { timeout: 20_000 });
+      await expect(rows).toHaveCount(101);
+      await expect(page.locator('[data-interest-review-status]')).toHaveText('101 requests shown.');
+    } finally {
+      for (let start = 0; start < members.length; start += 25) {
+        await Promise.all(members.slice(start, start + 25).map((member) => deleteDocument(`organizationInterests/${member}__${group}`)));
+      }
+      await deleteDocument(`organizationGrants/${uid}__${group}`);
+    }
+  });
+
+  test('administrator account searches: only the latest fills the candidate, and editing clears it', async ({ page }) => {
+    const stamp = Date.now();
+    const firstUid = `fictional-search-a-${stamp}`;
+    const secondUid = `fictional-search-b-${stamp}`;
+    await seedUser(firstUid, `${firstUid}@example.com`, 'Fictional Search A');
+    await seedUser(secondUid, `${secondUid}@example.com`, 'Fictional Search B');
+    await signInWithRole(page, `coord-search-admin-${stamp}@example.com`, 'Fictional Search Admin', 'administrator');
+    await page.goto(`/admin/organization/group/?id=${KITCHEN}`);
+    const section = page.locator('[data-coordinator-access]');
+    const emailBox = section.locator('[data-coordinator-email]');
+    const candidateBox = section.locator('[data-coordinator-candidate]');
+    const candidateText = section.locator('[data-coordinator-candidate-text]');
+    await expect(section).toBeVisible({ timeout: 20_000 });
+
+    await hold(page, 'coordinator-search');
+    await emailBox.fill(`${firstUid}@example.com`);
+    await section.getByRole('button', { name: 'Find account' }).click();
+    await waitHeld(page, 'coordinator-search');
+    await emailBox.fill(`${secondUid}@example.com`);
+    await section.getByRole('button', { name: 'Find account' }).click();
+    await waitHeld(page, 'coordinator-search', 2);
+    await releaseOne(page, 'coordinator-search');
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    await expect(candidateBox).toBeHidden();
+    await expect(section).not.toContainText('Fictional Search A');
+    await releaseOne(page, 'coordinator-search');
+    await expect(candidateText).toContainText('Fictional Search B');
+    await release(page, 'coordinator-search');
+
+    // Changing the email withdraws the candidate; nothing can be granted to it.
+    await emailBox.fill(`${firstUid}@example.com`);
+    await expect(candidateBox).toBeHidden();
+    await expect(candidateText).toHaveText('');
+
+    // A search interrupted by an access check resumes once access is confirmed unchanged.
+    await hold(page, 'coordinator-search');
+    await section.getByRole('button', { name: 'Find account' }).click();
+    await waitHeld(page, 'coordinator-search');
+    await holdAccessCheck(page);
+    await expect(section).toBeHidden();
+    await release(page, 'coordinator-search');
+    await releaseAccessCheck(page);
+    await expect(section).toBeVisible();
+    await expect(candidateText).toContainText('Fictional Search A');
+
+    // Durations are validated, never replaced by the default.
+    await section.locator('[data-coordinator-days]').fill('0');
+    await section.locator('[data-coordinator-grant]').click();
+    await expect(section.locator('[data-coordinator-status]')).toHaveText('Enter a whole number of days from 1 to 400.');
+    await section.locator('[data-coordinator-days]').fill('401');
+    await section.locator('[data-coordinator-grant]').click();
+    await expect(section.locator('[data-coordinator-status]')).toHaveText('Enter a whole number of days from 1 to 400.');
+    expect(await getDocument(`organizationGrants/${firstUid}__${KITCHEN}`)).toBeNull();
+    await section.locator('[data-coordinator-days]').fill('30');
+    await section.locator('[data-coordinator-grant]').click();
+    await expect(section.locator(`[data-coordinator-row="${firstUid}"]`)).toHaveAttribute('data-coordinator-state', 'active');
+    const grant = (await getDocument(`organizationGrants/${firstUid}__${KITCHEN}`))!;
+    const days = (Date.parse(String(grant.expiresAt)) - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(29);
+    expect(days).toBeLessThan(31);
+    expect(grant).toMatchObject({ capabilities: ['review-interest'], version: 1 });
+    expect(await getDocument(`organizationGrants/${secondUid}__${KITCHEN}`)).toBeNull();
+    await deleteDocument(`organizationGrants/${firstUid}__${KITCHEN}`);
+  });
+
+  test('an administrator switch during a grant cannot write under either identity; the new administrator decides afresh', async ({ page, browser }) => {
+    const stamp = Date.now();
+    const targetUid = `fictional-switch-target-${stamp}`;
+    await seedUser(targetUid, `${targetUid}@example.com`, 'Fictional Switch Target');
+    const secondEmail = `coord-switch-admin-b-${stamp}@example.com`;
+    const other = await newPage(browser, { width: 1280, height: 900 });
+    const secondAdmin = await signInWithRole(other, secondEmail, 'Fictional Admin B', 'administrator');
+    await other.context().close();
+
+    const firstAdmin = await signInWithRole(page, `coord-switch-admin-a-${stamp}@example.com`, 'Fictional Admin A', 'administrator');
+    await page.goto(`/admin/organization/group/?id=${KITCHEN}`);
+    const section = page.locator('[data-coordinator-access]');
+    await expect(section).toBeVisible({ timeout: 20_000 });
+    await section.locator('[data-coordinator-email]').fill(`${targetUid}@example.com`);
+    await section.getByRole('button', { name: 'Find account' }).click();
+    await expect(section.locator('[data-coordinator-candidate-text]')).toContainText('Fictional Switch Target');
+
+    await hold(page, 'coordinator-start');
+    await section.locator('[data-coordinator-grant]').click();
+    await waitHeld(page, 'coordinator-start');
+    await signOut(page);
+    await expect(section).toBeHidden();
+    await signInHere(page, secondEmail, 'Fictional Admin B');
+    await page.waitForFunction(() => window.__1907AuthSession?.role === 'administrator', null, { timeout: 15_000 });
+    await expect(section).toBeVisible({ timeout: 20_000 });
+    await expect(section.locator('[data-coordinator-candidate]')).toBeHidden();
+    await release(page, 'coordinator-start');
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(await getDocument(`organizationGrants/${targetUid}__${KITCHEN}`)).toBeNull();
+    await expect(section.locator('[data-coordinator-status]')).not.toContainText('granted');
+    await expect(section.locator('[data-coordinator-grant]')).toHaveText('Grant coordinator access');
+
+    // The second administrator chooses deliberately; the audit names them.
+    await section.locator('[data-coordinator-email]').fill(`${targetUid}@example.com`);
+    await section.getByRole('button', { name: 'Find account' }).click();
+    await section.locator('[data-coordinator-grant]').click();
+    await expect(section.locator(`[data-coordinator-row="${targetUid}"]`)).toHaveAttribute('data-coordinator-state', 'active');
+    const grant = (await getDocument(`organizationGrants/${targetUid}__${KITCHEN}`))!;
+    expect(grant).toMatchObject({ version: 1, capabilities: ['review-interest'] });
+    const audit = await getDocument(`organizationAudits/${String(grant.lastAuditId)}`);
+    expect(audit).toMatchObject({ byUid: secondAdmin, targetId: `${targetUid}__${KITCHEN}` });
+    expect(audit?.byUid).not.toBe(firstAdmin);
+    await deleteDocument(`organizationGrants/${targetUid}__${KITCHEN}`);
+  });
+
+  test('access checks during grant, removal and renewal: writes are reconciled, unstarted changes are not made', async ({ page }) => {
+    const stamp = Date.now();
+    const targetUid = `fictional-recheck-target-${stamp}`;
+    await seedUser(targetUid, `${targetUid}@example.com`, 'Fictional Recheck Target');
+    const adminUid = await signInWithRole(page, `coord-recheck-admin-${stamp}@example.com`, 'Fictional Recheck Admin', 'administrator');
+    await page.goto(`/admin/organization/group/?id=${KITCHEN}`);
+    const section = page.locator('[data-coordinator-access]');
+    const row = section.locator(`[data-coordinator-row="${targetUid}"]`);
+    const grantPath = `organizationGrants/${targetUid}__${KITCHEN}`;
+    await expect(section).toBeVisible({ timeout: 20_000 });
+    page.on('dialog', (dialog) => void dialog.accept());
+
+    /** Holds the write's result, runs an access check over it, then lets both finish. */
+    const writeDuringCheck = async (click: () => Promise<void>) => {
+      await hold(page, 'coordinator-write');
+      await click();
+      await waitHeld(page, 'coordinator-write');
+      await holdAccessCheck(page);
+      await expect(section).toBeHidden();
+      await release(page, 'coordinator-write');
+      await releaseAccessCheck(page);
+      await expect(section).toBeVisible();
+    };
+
+    try {
+      await section.locator('[data-coordinator-email]').fill(`${targetUid}@example.com`);
+      await section.getByRole('button', { name: 'Find account' }).click();
+      await expect(section.locator('[data-coordinator-candidate]')).toBeVisible();
+      await writeDuringCheck(() => section.locator('[data-coordinator-grant]').click());
+      await expect(row).toHaveAttribute('data-coordinator-state', 'active');
+      expect(await getDocument(grantPath)).toMatchObject({ status: 'active', version: 1 });
+
+      await writeDuringCheck(() => row.locator('[data-coordinator-remove]').click());
+      await expect(row).toHaveAttribute('data-coordinator-state', 'removed');
+      expect(await getDocument(grantPath)).toMatchObject({ status: 'revoked', version: 2 });
+
+      await writeDuringCheck(() => row.locator('[data-coordinator-renew]').click());
+      await expect(row).toHaveAttribute('data-coordinator-state', 'active');
+      const renewed = (await getDocument(grantPath))!;
+      expect(renewed).toMatchObject({ status: 'active', version: 3, capabilities: ['review-interest'] });
+      expect(await getDocument(`organizationAudits/${String(renewed.lastAuditId)}`)).toMatchObject({ byUid: adminUid });
+
+      // A removal whose access is being rechecked before it starts is not made at all.
+      await hold(page, 'coordinator-start');
+      await row.locator('[data-coordinator-remove]').click();
+      await waitHeld(page, 'coordinator-start');
+      await holdAccessCheck(page);
+      await release(page, 'coordinator-start');
+      await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+      await releaseAccessCheck(page);
+      await expect(section).toBeVisible();
+      await expect(section.locator('[data-coordinator-status]')).toContainText('nothing was changed');
+      expect(await getDocument(grantPath)).toMatchObject({ status: 'active', version: 3 });
+      await expect(row).toHaveAttribute('data-coordinator-state', 'active');
+      await expect(row.locator('[data-coordinator-remove]')).toBeEnabled();
+    } finally {
+      await deleteDocument(grantPath);
+    }
+  });
+
+  test('coordinator grants beyond the first page can be listed and managed', async ({ page }) => {
+    test.setTimeout(150_000);
+    const stamp = Date.now();
+    const group = 'local-paging';
+    const holders = Array.from({ length: 101 }, (_, index) => `fictional-pager-${stamp}-${String(index).padStart(3, '0')}`);
+    for (let start = 0; start < holders.length; start += 25) {
+      await Promise.all(holders.slice(start, start + 25).map((uid) => seedGrant(uid, group, ['review-interest'])));
+    }
+    // Unrelated grants for the same group never take a place in the list.
+    await seedGrant(`fictional-pager-${stamp}-config`, group, ['read-group-config']);
+    try {
+      await signInWithRole(page, `coord-pager-admin-${stamp}@example.com`, 'Fictional Pager Admin', 'administrator');
+      await page.goto(`/admin/organization/group/?id=${group}`);
+      const section = page.locator('[data-coordinator-access]');
+      const rows = section.locator('[data-coordinator-row]');
+      await expect(section).toBeVisible({ timeout: 20_000 });
+      await expect(rows).toHaveCount(100, { timeout: 20_000 });
+      await expect(section.locator('[data-coordinator-status]')).toHaveText('100 website coordinator records shown. More are available.');
+      await section.locator('[data-coordinator-more]').click();
+      await expect(rows).toHaveCount(101);
+      await expect(section.locator('[data-coordinator-more]')).toBeHidden();
+      const last = section.locator(`[data-coordinator-row="${holders[100]}"]`);
+      page.on('dialog', (dialog) => void dialog.accept());
+      await last.locator('[data-coordinator-remove]').click();
+      await expect(last).toHaveAttribute('data-coordinator-state', 'removed');
+      await expect(rows).toHaveCount(101);
+      expect(await getDocument(`organizationGrants/${holders[100]}__${group}`)).toMatchObject({ status: 'revoked', version: 2 });
+      await expect(section).not.toContainText(`fictional-pager-${stamp}-config`);
+    } finally {
+      for (let start = 0; start < holders.length; start += 25) {
+        await Promise.all(holders.slice(start, start + 25).map((uid) => deleteDocument(`organizationGrants/${uid}__${group}`)));
+      }
+      await deleteDocument(`organizationGrants/fictional-pager-${stamp}-config__${group}`);
+    }
+  });
+
+  test('a stale tab cannot apply sharing to a newer request; the member decides again', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const stamp = Date.now();
+    const email = `stale-sharing-${stamp}@example.com`;
+    const tabA = await newPage(browser, { width: 1280, height: 900 });
+    try {
+      await signInAs(tabA, email, 'Fictional Stale Member');
+      const uid = await uidFor(email, 'Fictional Stale Member');
+      const tabB = await tabA.context().newPage();
+      tabB.on('dialog', (dialog) => void dialog.accept());
+      const path_ = `organizationInterests/${uid}__${KITCHEN}`;
+
+      // Tab A reviews a submission with sharing before any request exists.
+      await tabA.goto(`/get-involved/committees/interest/?group=${KITCHEN}`);
+      const flowA = tabA.locator('[data-interest-flow]');
+      await expect(flowA.locator('[data-interest-step="choose"]')).toBeVisible();
+      await flowA.getByLabel(/Help occasionally/).check();
+      await flowA.locator('[data-interest-share]').check();
+      await flowA.getByRole('button', { name: 'Review' }).click();
+      await expect(flowA.locator('[data-interest-review-sharing]')).toContainText(email);
+
+      // Tab B submits without sharing, then withdraws.
+      await tabB.goto(`/get-involved/committees/interest/?group=${KITCHEN}`);
+      const flowB = tabB.locator('[data-interest-flow]');
+      await expect(flowB.locator('[data-interest-step="choose"]')).toBeVisible();
+      await flowB.getByLabel(/Participate regularly/).check();
+      await flowB.getByRole('button', { name: 'Review' }).click();
+      await flowB.locator('[data-interest-submit]').click();
+      await expect(flowB.locator('[data-interest-step="done"]')).toBeVisible();
+      await tabB.goto('/account/');
+      await tabB.locator(`[data-my-committee="${KITCHEN}"] [data-withdraw-interest]`).click();
+      await expect(tabB.locator(`[data-my-committee="${KITCHEN}"]`)).toHaveAttribute('data-interest-status', 'withdrawn');
+      expect(await getDocument(path_)).toMatchObject({ status: 'withdrawn', version: 2, coordinatorSharing: false });
+
+      // Tab A's consent belongs to a review of no request at all: it is refused and asked again.
+      await flowA.locator('[data-interest-submit]').click();
+      await expect(tabA.locator('[data-interest-message]')).toContainText('changed in another tab');
+      await expect(flowA.locator('[data-interest-step="choose"]')).toBeVisible();
+      await expect(flowA.locator('[data-interest-share]')).not.toBeChecked();
+      expect(await getDocument(path_)).toMatchObject({ status: 'withdrawn', version: 2, coordinatorSharing: false, contactEmail: null });
+
+      // Tab B resubmits without sharing. Tab A's My committees still shows the earlier revision.
+      await tabA.goto('/account/');
+      const rowA = tabA.locator(`[data-my-committee="${KITCHEN}"]`);
+      await expect(rowA).toHaveAttribute('data-interest-status', 'withdrawn');
+      await tabB.goto(`/get-involved/committees/interest/?group=${KITCHEN}`);
+      await expect(flowB.locator('[data-interest-step="choose"]')).toBeVisible();
+      await flowB.getByLabel(/Help occasionally/).check();
+      await flowB.getByRole('button', { name: 'Review' }).click();
+      await flowB.locator('[data-interest-submit]').click();
+      await expect(flowB.locator('[data-interest-step="done"]')).toBeVisible();
+      expect(await getDocument(path_)).toMatchObject({ status: 'submitted', version: 3, coordinatorSharing: false });
+      await tabB.goto('/account/');
+      const rowB = tabB.locator(`[data-my-committee="${KITCHEN}"]`);
+      await expect(rowB.locator('[data-interest-sharing]')).toHaveAttribute('data-interest-sharing', 'not-shared');
+
+      // Tab A now loads revision 3; tab B withdraws and resubmits again (revision 5), then tab A shares.
+      await tabA.reload();
+      await expect(rowA.locator('[data-share-interest]')).toBeVisible();
+      await rowB.locator('[data-withdraw-interest]').click();
+      await expect(rowB).toHaveAttribute('data-interest-status', 'withdrawn');
+      await tabB.goto(`/get-involved/committees/interest/?group=${KITCHEN}`);
+      await flowB.getByLabel(/Help occasionally/).check();
+      await flowB.getByRole('button', { name: 'Review' }).click();
+      await flowB.locator('[data-interest-submit]').click();
+      await expect(flowB.locator('[data-interest-step="done"]')).toBeVisible();
+      expect(await getDocument(path_)).toMatchObject({ status: 'submitted', version: 5, coordinatorSharing: false });
+
+      await rowA.locator('[data-share-interest]').click();
+      await expect(tabA.locator('[data-my-committees-status]')).toContainText('changed in another tab');
+      await expect(rowA.locator('[data-interest-sharing]')).toHaveAttribute('data-interest-sharing', 'not-shared');
+      expect(await getDocument(path_)).toMatchObject({ status: 'submitted', version: 5, coordinatorSharing: false, contactName: null });
+
+      // A deliberate new decision on the current revision applies.
+      await rowA.locator('[data-share-interest]').click();
+      await expect(rowA.locator('[data-interest-sharing]')).toHaveAttribute('data-interest-sharing', 'shared');
+      expect(await getDocument(path_)).toMatchObject({ version: 6, coordinatorSharing: true, contactEmail: email });
+    } finally {
+      await tabA.context().close();
+    }
+  });
 
   test('queue lifecycle: interrupted reads, group switches, paging, account switch, operations off and expiry', async ({ page }) => {
     test.setTimeout(180_000);

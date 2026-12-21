@@ -78,7 +78,15 @@ export async function submitInterest(
   uid: string,
   groupId: string,
   mode: InterestMode,
-  options: { contact?: InterestContact | null; now?: () => Date } = {},
+  options: {
+    contact?: InterestContact | null;
+    /**
+     * The record revision the member reviewed (0 when there was none). Consent to share applies only
+     * to that revision; if the record changed meanwhile, nothing is written and the member decides again.
+     */
+    reviewedVersion?: number;
+    now?: () => Date;
+  } = {},
 ): Promise<{ outcome: SubmitOutcome; record: OrganizationInterestRecord }> {
   checkInput(uid, groupId);
   if (!(interestModes as readonly string[]).includes(mode)) {
@@ -91,6 +99,9 @@ export async function submitInterest(
     const existing = await tx.get(ref);
     const current = existing.exists() ? (existing.data() as OrganizationInterestRecord) : null;
     if (current?.status === 'submitted') return { outcome: 'already-submitted' as const, record: current };
+    if (sharing.coordinatorSharing && options.reviewedVersion !== undefined && (current?.version ?? 0) !== options.reviewedVersion) {
+      throw new InterestRevisionConflictError();
+    }
 
     // Rules refuse reads of a missing or expired display; both mean the group is not listed.
     let display: OrganizationPublicGroupRecord | null = null;
@@ -170,17 +181,34 @@ export async function withdrawInterest(
   });
 }
 
+/** The request changed after the member looked at it; they must review it again and decide afresh. */
+export class InterestRevisionConflictError extends OrganizationValidationError {
+  constructor() {
+    super(['This request changed in another tab or window. Review it again and choose whether to share it.']);
+    this.name = 'InterestRevisionConflictError';
+  }
+}
+
 /**
  * Turn coordinator sharing on (with a fresh snapshot) or off for a submitted request. Turning it off is
- * always allowed, even while organization operations are switched off.
+ * allowed even while organization operations are switched off.
+ *
+ * `reviewedVersion` is the revision the member was shown. A decision applies only to that revision: if
+ * the request was withdrawn, resubmitted or changed since (for example in another tab), nothing is
+ * written and `InterestRevisionConflictError` asks for a new decision. A decision that matches the
+ * current state is `unchanged` whatever the revision, so repeats stay idempotent.
  */
 export async function setInterestSharing(
   db: Firestore,
   uid: string,
   groupId: string,
   contact: InterestContact | null,
+  reviewedVersion: number,
 ): Promise<{ outcome: SharingOutcome; record: OrganizationInterestRecord }> {
   checkInput(uid, groupId);
+  if (!Number.isInteger(reviewedVersion) || reviewedVersion < 1) {
+    throw new OrganizationValidationError(['Reload your requests before changing how they are shared.']);
+  }
   const sharing = sharingFields(contact);
   return runTransaction(db, async (tx) => {
     const ref = interestRef(db, uid, groupId);
@@ -188,6 +216,7 @@ export async function setInterestSharing(
     if (!existing.exists()) throw new OrganizationValidationError(['There is no request for this group.']);
     const current = existing.data() as OrganizationInterestRecord;
     if (current.status !== 'submitted') {
+      if (current.version !== reviewedVersion) throw new InterestRevisionConflictError();
       throw new OrganizationValidationError(['Express interest again before sharing it with coordinators.']);
     }
     const unchanged =
@@ -196,6 +225,7 @@ export async function setInterestSharing(
       (current.contactEmail ?? null) === sharing.contactEmail &&
       'coordinatorSharing' in current;
     if (unchanged) return { outcome: 'unchanged' as const, record: current };
+    if (current.version !== reviewedVersion) throw new InterestRevisionConflictError();
     const next = { ...current, ...sharing, version: current.version + 1, updatedAt: serverTimestamp() };
     tx.set(ref, next);
     return { outcome: sharing.coordinatorSharing ? ('shared' as const) : ('unshared' as const), record: next };

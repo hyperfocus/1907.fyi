@@ -26,7 +26,7 @@ import {
   createGroup,
   grantCoordinatorReview,
   grantGroupAccess,
-  listGroupGrants,
+  listCoordinatorGrants,
   recordEvidence,
   removeCoordinatorReview,
   renewCoordinatorReview,
@@ -35,6 +35,7 @@ import {
   type GroupInput,
 } from '../../src/lib/firebase/organization';
 import {
+  InterestRevisionConflictError,
   listCoordinatorInterests,
   listGroupInterests,
   listMyInterests,
@@ -228,11 +229,41 @@ describe('milestone 1B: website coordinators and shared expressions of interest'
       const grant = (await grantOf(COORD, KITCHEN))!;
       expect(grant).toMatchObject({ capabilities: ['review-interest'], status: 'active', version: 1 });
       expect(await auditCount(grantIdFor(COORD, KITCHEN))).toBe(1);
+      expect(await read(`${C.audits}/${grant.lastAuditId}`)).toMatchObject({
+        byUid: ADMIN, targetType: 'grant', targetId: grantIdFor(COORD, KITCHEN), groupId: KITCHEN,
+      });
       expect(await grantCoordinatorReview(as(ADMIN), A, { uid: COORD, groupId: KITCHEN })).toBe('already');
       expect((await grantOf(COORD, KITCHEN))!.version).toBe(1);
       expect(await auditCount(grantIdFor(COORD, KITCHEN))).toBe(1);
-      const listed = await listGroupGrants(as(ADMIN), KITCHEN);
-      expect(listed.map((row) => row.uid)).toEqual([COORD]);
+      const listed = await listCoordinatorGrants(as(ADMIN), KITCHEN);
+      expect(listed.items.map((row) => row.uid)).toEqual([COORD]);
+      expect(listed.nextCursor).toBeNull();
+    });
+
+    it('pages through every coordinator grant, past unrelated grants and the first page', async () => {
+      const at = Timestamp.now();
+      const future = Timestamp.fromMillis(Date.now() + 86_400_000);
+      // Unrelated grants sort first and would fill a page if the capability were filtered afterwards.
+      for (let index = 0; index < 4; index += 1) {
+        await seedGrant(`a-unrelated-${index}`, KITCHEN, { capabilities: ['read-group-config'], expiresAt: future });
+      }
+      for (let index = 0; index < 5; index += 1) {
+        await seedGrant(`b-coordinator-${index}`, KITCHEN, { expiresAt: future, createdAt: at, updatedAt: at });
+      }
+      await seedGrant('b-coordinator-other-group', COMMS, { expiresAt: future });
+      const seen: string[] = [];
+      let cursor = null as Awaited<ReturnType<typeof listCoordinatorGrants>>['nextCursor'];
+      let pages = 0;
+      do {
+        const page = await listCoordinatorGrants(as(ADMIN), KITCHEN, cursor, 2);
+        seen.push(...page.items.map((row) => row.uid));
+        cursor = page.nextCursor;
+        pages += 1;
+      } while (cursor && pages < 10);
+      expect(seen).toEqual([0, 1, 2, 3, 4].map((index) => `b-coordinator-${index}`));
+      // The last one can be managed like any other.
+      expect(await removeCoordinatorReview(as(ADMIN), A, grantIdFor('b-coordinator-4', KITCHEN), 1)).toBe('revoked');
+      await assertFails(getDocs(query(collection(as(COORD), C.grants), where('groupId', '==', KITCHEN), where('capabilities', 'array-contains', 'review-interest'))));
     });
 
     it('adds to an active grant and removes again without touching other capabilities or the expiry', async () => {
@@ -433,12 +464,12 @@ describe('milestone 1B: website coordinators and shared expressions of interest'
       await assertFails(getDoc(doc(as(COORD), interestPath(LEGACY, KITCHEN))));
       expect((await listGroupInterests(as(ADMIN), KITCHEN)).items.map((row) => row.uid)).toEqual([LEGACY]);
 
-      expect((await setInterestSharing(as(LEGACY), LEGACY, KITCHEN, contact(LEGACY))).outcome).toBe('shared');
+      expect((await setInterestSharing(as(LEGACY), LEGACY, KITCHEN, contact(LEGACY), 1)).outcome).toBe('shared');
       expect(await read(interestPath(LEGACY, KITCHEN))).toMatchObject({ mode: 'serve', status: 'submitted', version: 2, coordinatorSharing: true });
       expect((await listCoordinatorInterests(as(COORD), KITCHEN)).items.map((row) => row.uid)).toEqual([LEGACY]);
 
-      expect((await setInterestSharing(as(LEGACY), LEGACY, KITCHEN, null)).outcome).toBe('unshared');
-      expect((await setInterestSharing(as(LEGACY), LEGACY, KITCHEN, null)).outcome).toBe('unchanged');
+      expect((await setInterestSharing(as(LEGACY), LEGACY, KITCHEN, null, 2)).outcome).toBe('unshared');
+      expect((await setInterestSharing(as(LEGACY), LEGACY, KITCHEN, null, 3)).outcome).toBe('unchanged');
       expect((await listCoordinatorInterests(as(COORD), KITCHEN)).items).toEqual([]);
       await assertFails(getDoc(doc(as(COORD), interestPath(LEGACY, KITCHEN))));
     });
@@ -447,9 +478,55 @@ describe('milestone 1B: website coordinators and shared expressions of interest'
       await submitInterest(as(MEMBER), MEMBER, KITCHEN, 'serve', { contact: contact(MEMBER) });
       await submitInterest(as(OTHER), OTHER, KITCHEN, 'serve');
       await control(false);
-      await expect(setInterestSharing(as(OTHER), OTHER, KITCHEN, contact(OTHER))).rejects.toThrow();
-      expect((await setInterestSharing(as(MEMBER), MEMBER, KITCHEN, null)).outcome).toBe('unshared');
+      await expect(setInterestSharing(as(OTHER), OTHER, KITCHEN, contact(OTHER), 1)).rejects.toThrow();
+      expect((await setInterestSharing(as(MEMBER), MEMBER, KITCHEN, null, 1)).outcome).toBe('unshared');
       expect(await read(interestPath(MEMBER, KITCHEN))).toMatchObject({ coordinatorSharing: false, contactName: null, contactEmail: null });
+    });
+
+    it('applies a sharing decision only to the revision the member reviewed', async () => {
+      await submitInterest(as(MEMBER), MEMBER, KITCHEN, 'serve');
+      // Another tab withdraws and resubmits without sharing: the record is now at version 3.
+      await withdrawInterest(as(MEMBER), MEMBER, KITCHEN);
+      await submitInterest(as(MEMBER), MEMBER, KITCHEN, 'help-occasionally');
+      const before = (await read<OrganizationInterestRecord>(interestPath(MEMBER, KITCHEN)))!;
+      expect(before).toMatchObject({ version: 3, coordinatorSharing: false });
+
+      // The first tab still shows version 1; its decision is refused and nothing is written.
+      await expect(setInterestSharing(as(MEMBER), MEMBER, KITCHEN, contact(MEMBER), 1)).rejects.toBeInstanceOf(InterestRevisionConflictError);
+      expect(await read(interestPath(MEMBER, KITCHEN))).toMatchObject({ version: 3, coordinatorSharing: false, contactName: null, contactEmail: null });
+      expect((await listCoordinatorInterests(as(COORD), KITCHEN)).items).toEqual([]);
+
+      // A decision made on the current revision applies; repeating it is idempotent at any revision.
+      expect((await setInterestSharing(as(MEMBER), MEMBER, KITCHEN, contact(MEMBER), 3)).outcome).toBe('shared');
+      expect((await setInterestSharing(as(MEMBER), MEMBER, KITCHEN, contact(MEMBER), 3)).outcome).toBe('unchanged');
+      expect(await read(interestPath(MEMBER, KITCHEN))).toMatchObject({ version: 4, coordinatorSharing: true });
+
+      // A stale "stop sharing" is refused too, so it cannot undo a newer decision without review.
+      await expect(setInterestSharing(as(MEMBER), MEMBER, KITCHEN, null, 3)).rejects.toBeInstanceOf(InterestRevisionConflictError);
+      expect(await read(interestPath(MEMBER, KITCHEN))).toMatchObject({ version: 4, coordinatorSharing: true });
+
+      // A stale decision on a withdrawn request is a conflict, not a silent no-op.
+      await withdrawInterest(as(MEMBER), MEMBER, KITCHEN);
+      await expect(setInterestSharing(as(MEMBER), MEMBER, KITCHEN, contact(MEMBER), 4)).rejects.toBeInstanceOf(InterestRevisionConflictError);
+      await expect(setInterestSharing(as(MEMBER), MEMBER, KITCHEN, contact(MEMBER), 0)).rejects.toBeInstanceOf(OrganizationValidationError);
+    });
+
+    it('refuses consent from a submission review that is older than the record', async () => {
+      await submitInterest(as(MEMBER), MEMBER, KITCHEN, 'serve');
+      await withdrawInterest(as(MEMBER), MEMBER, KITCHEN);
+      // A tab reviewed the request when it did not exist yet (revision 0) and chose to share.
+      await expect(
+        submitInterest(as(MEMBER), MEMBER, KITCHEN, 'serve', { contact: contact(MEMBER), reviewedVersion: 0 }),
+      ).rejects.toBeInstanceOf(InterestRevisionConflictError);
+      expect(await read(interestPath(MEMBER, KITCHEN))).toMatchObject({ status: 'withdrawn', version: 2, coordinatorSharing: false });
+      // Reviewed at the current revision, the same choice applies.
+      expect((await submitInterest(as(MEMBER), MEMBER, KITCHEN, 'serve', { contact: contact(MEMBER), reviewedVersion: 2 })).outcome).toBe('resubmitted');
+      expect(await read(interestPath(MEMBER, KITCHEN))).toMatchObject({ status: 'submitted', version: 3, coordinatorSharing: true });
+      // Without consent, a stale review still resubmits as before (nothing is disclosed).
+      await withdrawInterest(as(OTHER), OTHER, KITCHEN).catch(() => undefined);
+      await submitInterest(as(OTHER), OTHER, KITCHEN, 'serve');
+      await withdrawInterest(as(OTHER), OTHER, KITCHEN);
+      expect((await submitInterest(as(OTHER), OTHER, KITCHEN, 'serve', { reviewedVersion: 0 })).outcome).toBe('resubmitted');
     });
 
     it('refuses forged, partial or oversized contact snapshots and sharing changes that edit anything else', async () => {

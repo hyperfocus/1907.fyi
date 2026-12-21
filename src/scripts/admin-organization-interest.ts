@@ -82,8 +82,9 @@ export function initOrganizationInterestPage(): void {
   let groupsLoaded = false;
   let groupsToken = 0;
   /** The read a pending access check interrupted, resumed only if access settles unchanged. */
-  let interrupted: { groupId: string } | null = null;
-  let inFlight: { groupId: string } | null = null;
+  let interrupted: { groupId: string; depth: number } | null = null;
+  /** `depth` is how many rows the read was meant to cover, so a resumed read keeps the pages shown. */
+  let inFlight: { groupId: string; depth: number } | null = null;
   let loadedGroup: string | null = null;
   let loadedCount = 0;
   let cursor: InterestCursor | null = null;
@@ -223,7 +224,7 @@ export function initOrganizationInterestPage(): void {
     if (options.some((item) => item.value === previous)) select.value = previous;
     else if (mode === 'coordinator' && options.length === 1) select.value = options[0]!.value;
     groupsLoaded = true;
-    if (select.value && select.value !== previous && !inFlight && !loadedGroup) void readPage(select.value, false);
+    if (select.value && select.value !== previous && !inFlight && !loadedGroup) void readRows(select.value, 'first');
   };
 
   const cell = (content: string | Node) => {
@@ -279,18 +280,31 @@ export function initOrganizationInterestPage(): void {
     return tr;
   };
 
-  /** Reads the first page for a group, or the next page of the group already shown. */
-  const readPage = async (groupId: string, append: boolean) => {
+  /**
+   * Reads a group's requests from the server.
+   *
+   * - `first`: a newly chosen group. Earlier rows are removed at once.
+   * - `more`: the next page after the rows shown.
+   * - `reconcile`: reads again, from the first page, at least `depth` rows (as many as were shown), and
+   *   replaces every row with the result. Refresh, resumed reads and each unchanged access check use it,
+   *   so a request that was withdrawn or is no longer shared, and its contact details, leave the screen
+   *   without a manual refresh. Rows stay until the new read arrives; if it fails, every row is
+   *   removed, because what was shown can no longer be confirmed.
+   *
+   * Every read cancels the ones before it, so a late response can never put back removed rows.
+   */
+  const readRows = async (groupId: string, kind: 'first' | 'more' | 'reconcile', depth = 1) => {
     const access = snapshot;
     const current = mode;
     if (!groupId || !access || !current || !authorized(access, groupId)) return;
-    if (!append) clearRows();
+    if (kind === 'first') clearRows();
     else readToken += 1;
     const token = readToken;
-    const from = append ? cursor : null;
-    inFlight = { groupId };
-    if (append) setMore(true, true);
-    else reviewStatus.textContent = 'Loading requests…';
+    const from = kind === 'more' ? cursor : null;
+    const target = kind === 'more' ? 1 : Math.max(1, depth);
+    inFlight = { groupId, depth: kind === 'more' ? loadedCount + 1 : target };
+    if (kind === 'more') setMore(true, true);
+    else if (kind === 'first') reviewStatus.textContent = 'Loading requests…';
     setRefresh(true, true);
     const fresh = () => token === readToken && authorized(access, groupId) && mode === current && select.value === groupId;
     try {
@@ -299,26 +313,39 @@ export function initOrganizationInterestPage(): void {
         import('../lib/firebase/organization'),
       ]);
       const db = organizationClientDb();
+      const items: InterestWithId[] = [];
+      let next: InterestCursor | null = from;
+      do {
+        if (!fresh()) return;
+        const page =
+          current === 'administrator'
+            ? await interests.listGroupInterests(db, groupId, next)
+            : await interests.listCoordinatorInterests(db, groupId, next);
+        items.push(...page.items);
+        next = page.nextCursor;
+      } while (next && items.length < target);
       let built: HTMLTableRowElement[];
-      let page: Awaited<ReturnType<typeof interests.listGroupInterests>>;
       if (current === 'administrator') {
         const { getManagedUser } = await import('../lib/firebase/users');
-        page = await interests.listGroupInterests(db, groupId, from);
-        const accounts = await Promise.all(page.items.map((row) => getManagedUser(row.uid).catch(() => null)));
-        built = page.items.map((interest, index) => adminRow(interest, accounts[index] ?? null));
+        const accounts = await Promise.all(items.map((row) => getManagedUser(row.uid).catch(() => null)));
+        built = items.map((interest, index) => adminRow(interest, accounts[index] ?? null));
       } else {
-        page = await interests.listCoordinatorInterests(db, groupId, from);
-        built = page.items.map((interest) => coordinatorRow(interest, groupId));
+        built = items.map((interest) => coordinatorRow(interest, groupId));
       }
       await interestTestPause('admin-review');
       if (!fresh()) return;
       inFlight = null;
       loadedGroup = groupId;
-      cursor = page.nextCursor;
-      loadedCount += page.items.length;
-      rows.append(...built);
+      cursor = next;
+      if (kind === 'more') {
+        loadedCount += items.length;
+        rows.append(...built);
+      } else {
+        loadedCount = items.length;
+        rows.replaceChildren(...built);
+      }
       table.hidden = loadedCount === 0;
-      setMore(Boolean(page.nextCursor));
+      setMore(Boolean(next));
       setRefresh(true);
       const empty =
         current === 'administrator'
@@ -327,11 +354,16 @@ export function initOrganizationInterestPage(): void {
       reviewStatus.textContent =
         loadedCount === 0
           ? empty
-          : `${loadedCount} request${loadedCount === 1 ? '' : 's'} shown${page.nextCursor ? '. More are available.' : '.'}`;
+          : `${loadedCount} request${loadedCount === 1 ? '' : 's'} shown${next ? '. More are available.' : '.'}`;
     } catch (error) {
       if (!fresh()) return;
       inFlight = null;
-      setMore(Boolean(cursor) && loadedGroup === groupId);
+      if (kind === 'more') {
+        setMore(Boolean(cursor) && loadedGroup === groupId);
+      } else {
+        // Fail closed: rows that could not be confirmed are removed.
+        clearRows();
+      }
       setRefresh(true);
       reviewStatus.textContent = humanizeError(error);
     }
@@ -343,16 +375,18 @@ export function initOrganizationInterestPage(): void {
       clearRows();
       return;
     }
-    void readPage(select.value, false);
+    void readRows(select.value, 'first');
   });
 
   more?.addEventListener('click', () => {
-    if (loadedGroup && loadedGroup === select.value && cursor) void readPage(loadedGroup, true);
+    if (loadedGroup && loadedGroup === select.value && cursor) void readRows(loadedGroup, 'more');
   });
 
   refresh?.addEventListener('click', () => {
     interrupted = null;
-    if (select.value) void readPage(select.value, false);
+    if (!select.value) return;
+    if (loadedGroup === select.value) void readRows(select.value, 'reconcile', loadedCount);
+    else void readRows(select.value, 'first');
   });
 
   // A different signed-in account purges the table at once, before the access check settles.
@@ -366,7 +400,7 @@ export function initOrganizationInterestPage(): void {
       if (unavailable) unavailable.hidden = true;
       if (inFlight) {
         // Restart from the first page on resume so the rows shown always come from one access check.
-        interrupted = { groupId: inFlight.groupId };
+        interrupted = { groupId: inFlight.groupId, depth: Math.max(inFlight.depth, loadedCount) };
         clearRows();
       }
       if (banner) banner.hidden = true;
@@ -416,7 +450,13 @@ export function initOrganizationInterestPage(): void {
     if (!groupsLoaded) void fillGroups(next);
     const resume = interrupted;
     interrupted = null;
-    if (resume && resume.groupId === select.value) void readPage(resume.groupId, false);
-    else if (loadedGroup) setRefresh(true);
+    if (resume && resume.groupId === select.value) {
+      void readRows(resume.groupId, 'reconcile', resume.depth);
+    } else if (sameAccess && loadedGroup && loadedGroup === select.value && !inFlight) {
+      // Access is unchanged, but members may have withdrawn or stopped sharing since the rows were read.
+      void readRows(loadedGroup, 'reconcile', loadedCount);
+    } else if (loadedGroup) {
+      setRefresh(true);
+    }
   });
 }
