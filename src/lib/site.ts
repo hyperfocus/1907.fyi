@@ -332,6 +332,21 @@ export const volunteerStatusLabels = {
   archived: 'Archived',
 } as const;
 
+export const volunteerServiceScopeLabels = {
+  lodge: 'Lodge work',
+  community: 'Community service',
+} as const;
+
+/** Headings for the optional “what volunteers should know” fields, in display order. */
+export const volunteerDetailLabels = {
+  tasks: 'Tasks',
+  physical: 'Physical requirements and accessibility',
+  age: 'Age restrictions',
+  supplies: 'Supplies or equipment to bring',
+  dress: 'What to wear',
+  instructions: 'Additional instructions',
+} as const;
+
 /** Compact entry point for new members (homepage and Learning Center). */
 export const newMemberEntry = {
   title: 'New to the Moose?',

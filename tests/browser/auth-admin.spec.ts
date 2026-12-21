@@ -655,6 +655,24 @@ test.describe('auth, profiles, and admin gates', () => {
     await waitForRole(page, 'member');
   });
 
+  test('a member stays signed in when leaving pages while authentication is still starting', async ({ page }) => {
+    test.setTimeout(120_000);
+    await signInAs(page, `quick-nav-${Date.now()}@example.com`, 'Quick Navigator');
+    await waitForRole(page, 'member');
+
+    // Each delay leaves the committee page at a different point of authentication startup.
+    for (let delay = 0; delay <= 280; delay += 7) {
+      await page.goto('/get-involved/committees/activities/', { waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(delay);
+      await page.goto('/volunteer/', { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => {
+        const session = window.__1907AuthSession;
+        return Boolean(session?.configured) && (session?.status === 'ready' || session?.status === 'error');
+      });
+      expect(await page.evaluate(() => window.__1907AuthSession?.signedIn), `left after ${delay} ms`).toBe(true);
+    }
+  });
+
   test('install banner dismiss and appinstalled lifecycle', async ({ page }) => {
     await page.addInitScript(() => {
       try {

@@ -44,9 +44,10 @@ import { resolveSavedItem } from '../lib/saved/resolve';
 import type { ArticleCatalogEntry, ResolvedSavedItem } from '../lib/saved/types';
 import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
-import { OperationLock } from '../lib/ui/operation-lock';
+import { createAccountScope } from '../lib/ui/account-scope';
 import type { VolunteerOpportunityDoc, VolunteerRegistrationDoc } from '../lib/volunteers/types';
-import { isOpportunityOver, opportunityWhen, statusLabel } from './volunteer-ui';
+import { installInterestTestDelay, interestTestPause } from './interest-test-delay';
+import { commitmentRoleName, isOpportunityOver, opportunityWhen, statusLabel } from './volunteer-ui';
 
 const COMMITMENT_PAGE_LIMIT = 2;
 const COMMITMENT_DISPLAY_LIMIT = 5;
@@ -116,10 +117,10 @@ function actionLink(href: string, label: string): HTMLLIElement {
 
 const root = document.querySelector('[data-my1907-dashboard]');
 if (root instanceof HTMLElement && isFirebaseConfigured()) {
+  installInterestTestDelay();
   const articleCatalog = readArticleCatalog();
-  const lock = new OperationLock();
-  let authGeneration = 0;
-  let actorUid: string | null = null;
+  /** Every load, cancellation and removal belongs to one account epoch; see createAccountScope. */
+  const scope = createAccountScope({});
   let savedCursor: Awaited<ReturnType<typeof listSavedItemsPage>>['nextCursor'] = null;
   let resolvedSaved: ResolvedSavedItem[] = [];
   let savedIds = new Set<string>();
@@ -142,20 +143,20 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
   });
 
   const downloadCommitmentIcs = (opportunity: VolunteerOpportunityDoc) => {
-    const downloadUid = actorUid;
-    const downloadGen = authGeneration;
+    const downloadUid = scope.uid;
+    const downloadGen = scope.epoch;
     void (async () => {
       let alarms = volunteerIcsAlarms(null);
       if (downloadUid) {
         try {
           const prefs = await getNotificationPreferences(downloadUid);
-          if (downloadGen !== authGeneration || actorUid !== downloadUid) return;
+          if (downloadGen !== scope.epoch || scope.uid !== downloadUid) return;
           alarms = volunteerIcsAlarms(prefs);
         } catch {
           // Fall through with no alarm rather than inventing a hardcoded offset.
         }
       }
-      if (downloadGen !== authGeneration) return;
+      if (downloadGen !== scope.epoch) return;
       const ics = buildIcs([opportunityToOccurrence(opportunity)], {
         name: opportunity.title,
         description: 'Volunteer commitment from My 1907',
@@ -173,7 +174,7 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
   };
 
   const isAuthorized = (expected: number) =>
-    expected === authGeneration && Boolean(actorUid);
+    expected === scope.epoch && Boolean(scope.uid);
 
   const paintGreeting = (session: AuthSession) => {
     const name = session.profile?.displayName || session.user?.displayName || '';
@@ -238,8 +239,6 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
   };
 
   const clearDashboard = () => {
-    authGeneration += 1;
-    actorUid = null;
     savedCursor = null;
     resolvedSaved = [];
     savedIds = new Set();
@@ -280,7 +279,8 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
     const list = el<HTMLUListElement>(root, '[data-my1907-commitments-list]');
     const empty = el(root, '[data-my1907-commitments-empty]');
     const note = el(root, '[data-my1907-commitments-note]');
-    if (!actorUid || !list) return;
+    const owner = scope.uid;
+    if (!owner || !list || !isAuthorized(authGen)) return;
     setText(status, 'Loading commitments…');
     setHidden(empty, true);
     list.replaceChildren();
@@ -294,7 +294,8 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
       let pages = 0;
       let hasMore = false;
       do {
-        const page = await listMyRegistrationsPage(actorUid, undefined, cursor);
+        const page = await listMyRegistrationsPage(owner, undefined, cursor);
+        await interestTestPause('my1907-commitments');
         if (!isAuthorized(authGen)) return;
         const enriched = await enrichMyRegistrationRows(page.items);
         if (!isAuthorized(authGen)) return;
@@ -346,6 +347,13 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
           <p class="mt-1 text-sm text-muted dark:text-mist">${escapeHtml(entry.opportunity.location || '')}</p>
           <p class="mt-1 text-sm font-bold">${escapeHtml(statusLabel(entry.registration.status))} registration</p>
         `;
+        const role = commitmentRoleName(entry.opportunity, entry.registration);
+        if (role) {
+          const roleLine = document.createElement('p');
+          roleLine.className = 'mt-1 text-sm';
+          roleLine.textContent = `Role: ${role}`;
+          li.appendChild(roleLine);
+        }
         const actions = document.createElement('div');
         actions.className = 'mt-3 flex flex-wrap gap-2';
         const ics = document.createElement('button');
@@ -360,17 +368,18 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
           cancel.className = 'btn btn-secondary';
           cancel.textContent = 'Cancel registration';
           cancel.addEventListener('click', () => {
+            const owner = scope.uid;
+            const lock = scope.lock;
+            if (!owner || !isAuthorized(authGen) || lock.isBusy) return;
+            if (!window.confirm(`Cancel your registration for “${entry.opportunity.title}”?`)) return;
             void lock.run(async () => {
-              if (!actorUid || !isAuthorized(authGen)) return;
-              if (
-                !window.confirm(
-                  `Cancel your registration for “${entry.opportunity.title}”?`,
-                )
-              ) {
-                return;
-              }
+              if (!isAuthorized(authGen)) return;
               try {
-                await cancelOpportunityRegistration(entry.opportunity.id, actorUid);
+                try {
+                  await cancelOpportunityRegistration(entry.opportunity.id, owner);
+                } finally {
+                  await interestTestPause('my1907-cancel');
+                }
                 if (!isAuthorized(authGen)) return;
                 notify('Registration cancelled.', 'success');
                 await loadCommitments(authGen);
@@ -437,8 +446,8 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
           resolvedSaved,
         );
         // Confirm against Firestore so bookmarks past the loaded saved-items page still highlight.
-        if (!bookmarked && actorUid) {
-          bookmarked = await isItemSaved(actorUid, 'calendar', item.id, item.occurrenceDate);
+        if (!bookmarked && scope.uid) {
+          bookmarked = await isItemSaved(scope.uid, 'calendar', item.id, item.occurrenceDate);
           if (!isAuthorized(authGen)) return;
         }
         const li = document.createElement('li');
@@ -534,11 +543,12 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
       remove.dataset.my1907SavedRemove = item.id;
       remove.textContent = 'Remove';
       remove.addEventListener('click', () => {
-        void lock.run(async () => {
-          const authGen = authGeneration;
-          if (!actorUid || !isAuthorized(authGen)) return;
+        const authGen = scope.epoch;
+        const owner = scope.uid;
+        void scope.lock.run(async () => {
+          if (!owner || !isAuthorized(authGen)) return;
           try {
-            await removeSavedItem(actorUid, item.id);
+            await removeSavedItem(owner, item.id);
             if (!isAuthorized(authGen)) return;
             resolvedSaved = resolvedSaved.filter((row) => row.id !== item.id);
             savedIds.delete(item.id);
@@ -582,12 +592,13 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
   };
 
   const loadSaved = async (authGen: number, append = false) => {
-    if (!actorUid) return;
+    const owner = scope.uid;
+    if (!owner || !isAuthorized(authGen)) return;
     const status = el(root, '[data-my1907-saved-status]');
     setText(status, append ? 'Loading more…' : 'Loading saved items…');
     try {
       if (!append) savedCursor = null;
-      const page = await readSavedPage(actorUid, undefined, append ? savedCursor : null);
+      const page = await readSavedPage(owner, undefined, append ? savedCursor : null);
       if (!isAuthorized(authGen)) return;
       const nextResolved: ResolvedSavedItem[] = [];
       for (const item of page.items) {
@@ -612,13 +623,8 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
   };
 
   const boot = async (session: AuthSession) => {
-    authGeneration += 1;
-    const authGen = authGeneration;
-    actorUid = session.user?.uid ?? null;
-    if (!actorUid) {
-      clearDashboard();
-      return;
-    }
+    const authGen = scope.epoch;
+    if (!scope.uid) return;
     paintGreeting(session);
     paintActions(session.role);
     await Promise.all([loadCommitments(authGen), loadSaved(authGen, false), loadUpdates(authGen)]);
@@ -627,18 +633,18 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
   };
 
   el(root, '[data-my1907-saved-more]')?.addEventListener('click', () => {
-    void lock.run(async () => {
-      const authGen = authGeneration;
+    const authGen = scope.epoch;
+    void scope.lock.run(async () => {
       if (!isAuthorized(authGen)) return;
       await loadSaved(authGen, true);
     });
   });
 
   document.addEventListener('1907:saved-items-changed', (event) => {
-    const authGen = authGeneration;
-    if (!isAuthorized(authGen) || !actorUid) return;
+    const authGen = scope.epoch;
+    if (!isAuthorized(authGen) || !scope.uid) return;
     const detail = (event as CustomEvent<{ uid?: string }>).detail;
-    if (detail?.uid && detail.uid !== actorUid) return;
+    if (detail?.uid && detail.uid !== scope.uid) return;
     void loadSaved(authGen, false).then(() => {
       if (!isAuthorized(authGen)) return;
       return loadEvents(authGen);
@@ -646,21 +652,17 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
   });
 
   subscribeToAuthSession((session) => {
-    if (session.status === 'initializing' || session.status === 'idle') return;
-    if (!session.user) {
+    if (scope.update(session)) {
+      // Another account, none, or a profile that failed or is reloading: drop everything private at
+      // once, even while an earlier account's work is still running, then load for the new account.
       clearDashboard();
+      if (scope.uid) void boot(session);
       return;
     }
-    const uid = session.user.uid;
     // Same account: refresh greeting/actions for live role changes without tearing down lists.
-    if (actorUid === uid) {
+    if (scope.uid) {
       paintGreeting(session);
       paintActions(session.role);
-      return;
     }
-    if (actorUid && actorUid !== uid) {
-      clearDashboard();
-    }
-    void boot(session);
   });
 }

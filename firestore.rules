@@ -372,7 +372,7 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      // Personal bookmarks â€” owner only. Administrators do not inherit access.
+      // Personal bookmarks — owner only. Administrators do not inherit access.
       match /savedItems/{itemId} {
         allow get, list: if isSelf(userId);
         allow create: if isSelf(userId)
@@ -384,7 +384,7 @@ service cloud.firestore {
         allow delete: if isSelf(userId);
       }
 
-      // Notification preferences â€” owner only. Never readable by administrators via client rules.
+      // Notification preferences — owner only. Never readable by administrators via client rules.
       match /notificationPreferences/{docId} {
         allow get, list: if isSelf(userId) && docId == 'settings';
         allow create, update: if isSelf(userId)
@@ -394,7 +394,7 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // FCM device registrations â€” owner only. Tokens must never be readable by other users or admins.
+      // FCM device registrations — owner only. Tokens must never be readable by other users or admins.
       match /notificationDevices/{deviceId} {
         allow get, list: if isSelf(userId);
         allow create: if isSelf(userId)
@@ -417,7 +417,7 @@ service cloud.firestore {
         allow delete: if isSelf(userId);
       }
 
-      // Inbox history â€” owner read; owner may only flip read/dismiss timestamps. Creates are server-only.
+      // Inbox history — owner read; owner may only flip read/dismiss timestamps. Creates are server-only.
       match /notifications/{notificationId} {
         allow get, list: if isSelf(userId);
         allow create: if false;
@@ -541,7 +541,7 @@ service cloud.firestore {
         && (before.dismissedAt == null || after.dismissedAt == before.dismissedAt);
     }
 
-    // Trusted delivery queue â€” Admin SDK / Cloud Run only. Browser clients cannot create jobs.
+    // Trusted delivery queue — Admin SDK / Cloud Run only. Browser clients cannot create jobs.
     match /reminderWork/{workId} {
       allow read, write: if false;
     }
@@ -657,12 +657,13 @@ service cloud.firestore {
       return !exists(volunteerAuditPath(auditId)) && existsAfter(volunteerAuditPath(auditId));
     }
 
+    // The audit's own create rule (validVolunteerManagerAuditShape and
+    // volunteerAuditPairedWithManagerMutation) already requires this manager as author, the request
+    // time, and for a 'create' audit an id equal to its opportunityId; repeating those checks here
+    // would exceed the expression budget for the largest opportunity.
     function matchingVolunteerCreateAudit(opportunityId) {
       return newlyCreatedVolunteerAudit(opportunityId)
-        && getAfter(volunteerAuditPath(opportunityId)).data.opportunityId == opportunityId
-        && getAfter(volunteerAuditPath(opportunityId)).data.byUid == request.auth.uid
-        && getAfter(volunteerAuditPath(opportunityId)).data.action == 'create'
-        && getAfter(volunteerAuditPath(opportunityId)).data.at == request.time;
+        && getAfter(volunteerAuditPath(opportunityId)).data.action == 'create';
     }
 
     function matchingVolunteerPrivateCreate(opportunityId) {
@@ -675,24 +676,152 @@ service cloud.firestore {
         && getAfter(volunteerPrivatePath(opportunityId)).data.updatedAt == request.time;
     }
 
-    function matchingVolunteerUpdateAudit(opportunityId, auditId, afterStatus) {
+    // The audit's own create rule already requires this manager as author, the request time, and an
+    // afterStatus equal to the opportunity's status after this request.
+    function matchingVolunteerUpdateAudit(opportunityId, auditId) {
       return newlyCreatedVolunteerAudit(auditId)
-        && getAfter(volunteerAuditPath(auditId)).data.opportunityId == opportunityId
-        && getAfter(volunteerAuditPath(auditId)).data.byUid == request.auth.uid
-        && getAfter(volunteerAuditPath(auditId)).data.afterStatus == afterStatus
-        && getAfter(volunteerAuditPath(auditId)).data.at == request.time;
+        && getAfter(volunteerAuditPath(auditId)).data.opportunityId == opportunityId;
     }
 
+    // The private document is written in this request (only a write now can set updatedAt to
+    // request.time). An existing private document can only be updated, and its update rule moves
+    // the audit pointer by this manager to a matching update audit; a create is refused for an
+    // opportunity that already exists.
     function volunteerPrivateAuditPointerMoved(opportunityId) {
-      return exists(volunteerPrivatePath(opportunityId))
-        && existsAfter(volunteerPrivatePath(opportunityId))
-        && getAfter(volunteerPrivatePath(opportunityId)).data.lastAuditId is string
-        && getAfter(volunteerPrivatePath(opportunityId)).data.lastAuditId != get(volunteerPrivatePath(opportunityId)).data.lastAuditId
-        && getAfter(volunteerPrivatePath(opportunityId)).data.updatedByUid == request.auth.uid
-        && getAfter(volunteerPrivatePath(opportunityId)).data.updatedAt == request.time
-        && getAfter(volunteerPrivatePath(opportunityId)).data.createdAt == get(volunteerPrivatePath(opportunityId)).data.createdAt;
+      return getAfter(volunteerPrivatePath(opportunityId)).data.updatedAt == request.time;
     }
 
+    // Volunteer roles. `roles` holds up to 6 roles keyed by a stable id (organizer-edited: name,
+    // description, capacity, order). `roleConfirmed` holds confirmed volunteers per role id, listing
+    // only roles with at least one; only member sign-up and cancellation change it, so an organizer
+    // save can never alter or drop a commitment. An opportunity saved before roles has neither map
+    // and one implicit general role.
+    //
+    // Rules have a per-document expression budget and the opportunity document's own rules are
+    // close to it, so the role and sponsor checks for organizer saves run in the paired
+    // volunteerOpportunityPrivate write (volunteerManagerSaveConsistent). Every organizer save must
+    // include that write: creation requires matchingVolunteerPrivateCreate and an update requires
+    // volunteerPrivateAuditPointerMoved.
+    function volunteerRoleMapsShape(data) {
+      return (data.get('roles', null) == null && data.get('roleConfirmed', null) == null)
+        || (data.roles is map
+          && data.roles.size() >= 1
+          && data.roles.size() <= 6
+          && data.roleConfirmed is map
+          && data.roles.keys().hasAll(data.roleConfirmed.keys()));
+    }
+
+    // Organizers never change confirmed counts. A new opportunity has none; converting one saved
+    // before roles counts its confirmed volunteers in the general role.
+    function volunteerManagerRoleCountsKept(before, after) {
+      return before == null
+        ? (after.get('roleConfirmed', null) == null || after.roleConfirmed.size() == 0)
+        : (before.get('roles', null) != null
+          ? (after.get('roles', null) != null && after.roleConfirmed == before.roleConfirmed)
+          : (after.get('roles', null) == null
+            || after.roleConfirmed == (before.confirmedCount == 0 ? {} : {'general': before.confirmedCount})));
+    }
+
+    // Exactly name, description, capacity and order (reading a missing field denies the write),
+    // matching volunteerRoleInputSchema. The checks are packed to fit the expression budget:
+    // - `matches` on a value that is not a string is an evaluation error, which denies the write,
+    //   so one full-string pattern checks both type and length.
+    // - capacity and order are written out together and must be digits only: a fraction or a
+    //   negative number does not match, and a string that does is refused by the numeric
+    //   comparisons that follow (comparing a string with a number is an evaluation error).
+    // - `confirmed` is the role's roleConfirmed entry, or 1 when it has none (entries are never
+    //   below 1), so one comparison requires a positive capacity with room for its volunteers.
+    //   Capacities add up to volunteersRequested (at most 500), which bounds each one.
+    // - `order` is below n. Orders are not checked for repeats; the client always writes 0..n-1
+    //   and opportunityRoles breaks ties by role id.
+    function volunteerRoleFits(role, confirmed, n) {
+      return role.size() == 4
+        && role.name.matches('(?s).{1,80}')
+        && (role.description == null || role.description.matches('(?s).{0,500}'))
+        && (string(role.capacity) + ':' + string(role.order)).matches('[0-9]{1,3}:[0-5]')
+        && role.capacity >= confirmed
+        && role.order < n;
+    }
+
+    // Every role id matches VOLUNTEER_ROLE_ID_PATTERN within 40 characters (lowercase words joined
+    // by hyphens, so never an object key such as __proto__), checked on the joined ids at once.
+    function volunteerRoleIdsValid(ids) {
+      let joined = ids.join(',');
+      return joined.matches('[a-z0-9]+(-[a-z0-9]+)*(,[a-z0-9]+(-[a-z0-9]+)*)*')
+        && joined.matches('[a-z0-9-]{1,40}(,[a-z0-9-]{1,40})*');
+    }
+
+    // Valid ids, every role holds its confirmed volunteers, and the capacities add up to
+    // volunteersRequested.
+    function volunteerRoleSetConsistent(roles, confirmed, total) {
+      let k = roles.keys();
+      let n = k.size();
+      return volunteerRoleIdsValid(k)
+        && volunteerRoleFits(roles[k[0]], confirmed.get(k[0], 1), n)
+        && (n < 2 || volunteerRoleFits(roles[k[1]], confirmed.get(k[1], 1), n))
+        && (n < 3 || volunteerRoleFits(roles[k[2]], confirmed.get(k[2], 1), n))
+        && (n < 4 || volunteerRoleFits(roles[k[3]], confirmed.get(k[3], 1), n))
+        && (n < 5 || volunteerRoleFits(roles[k[4]], confirmed.get(k[4], 1), n))
+        && (n < 6 || volunteerRoleFits(roles[k[5]], confirmed.get(k[5], 1), n))
+        && roles[k[0]].capacity
+          + (n < 2 ? 0 : roles[k[1]].capacity) + (n < 3 ? 0 : roles[k[2]].capacity)
+          + (n < 4 ? 0 : roles[k[3]].capacity) + (n < 5 ? 0 : roles[k[4]].capacity)
+          + (n < 6 ? 0 : roles[k[5]].capacity)
+          == total;
+    }
+
+    // Details are stored trimmed with empty entries left out (normalizeVolunteerDetails), so each
+    // present value is text within volunteerOpportunityInputSchema's limit.
+    function volunteerDetailsValid(details) {
+      return details == null
+        || (details.keys().hasOnly(['tasks', 'physical', 'age', 'supplies', 'dress', 'instructions'])
+          && details.get('tasks', '').matches('(?s).{0,1000}')
+          && details.get('physical', '').matches('(?s).{0,1000}')
+          && details.get('age', '').matches('(?s).{0,1000}')
+          && details.get('supplies', '').matches('(?s).{0,1000}')
+          && details.get('dress', '').matches('(?s).{0,1000}')
+          && details.get('instructions', '').matches('(?s).{0,1000}'));
+    }
+
+    function volunteerRolesConsistent(opportunity) {
+      return opportunity.get('roles', null) == null
+        || volunteerRoleSetConsistent(opportunity.roles, opportunity.roleConfirmed, opportunity.volunteersRequested);
+    }
+
+    // `before` is the opportunity before this save, or null when the save creates it. Details, and
+    // roles with an unchanged total, that this save leaves as they were passed these checks when
+    // they were written (organizers never change confirmed counts), so they are not re-checked:
+    // the largest opportunity would exceed the expression budget.
+    function volunteerManagerSaveConsistent(before, after) {
+      return (after.get('serviceScope', null) == null || after.serviceScope in ['lodge', 'community'])
+        && ((before != null && after.get('details', null) == before.get('details', null))
+          || volunteerDetailsValid(after.get('details', null)))
+        && volunteerRoleMapsShape(after)
+        && ((before != null
+            && after.get('roles', null) == before.get('roles', null)
+            && after.volunteersRequested == before.volunteersRequested)
+          || volunteerRolesConsistent(after))
+        && volunteerManagerRoleCountsKept(before, after)
+        && volunteerSponsorAllowed(after, before == null ? null : before.get('groupId', null));
+    }
+
+    // A sponsor is a standing committee or a local group with a current public profile. A sponsor
+    // whose profile has since lapsed may stay on an existing opportunity; it is only shown where the
+    // profile is current.
+    function volunteerSponsorAllowed(data, previousGroupId) {
+      return data.get('groupId', null) == null
+        || data.groupId == previousGroupId
+        || (data.groupId is string
+          && (standingCommitteeId(data.groupId)
+            || (data.groupId.matches('^local-[a-z0-9]+(-[a-z0-9]+)*$')
+              && exists(orgPublicGroupPath(data.groupId))
+              && orgPublicDisplayCurrent(get(orgPublicGroupPath(data.groupId)).data))));
+    }
+
+    // Every required key is read unconditionally below, and reading a missing key denies the write,
+    // so no separate hasAll list is needed. Keys outside the hasOnly list (email, displayName, UIDs,
+    // audit pointers) are refused by it. Both matter: this function runs close to the per-document
+    // expression limit on organizer saves.
     function validOpportunityShape(data) {
       return data.keys().hasOnly([
           'title', 'description', 'kind', 'origin', 'startDate', 'endDate',
@@ -701,13 +830,7 @@ service cloud.firestore {
           'contactVisibility', 'contactLabel', 'demonstration',
           'sourceUrl', 'sourceType', 'verificationStatus', 'verifiedDate',
           'relatedCalendarEventId', 'registrationClosesAt', 'hasRegistrationHistory',
-          'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasAll([
-          'title', 'description', 'kind', 'origin', 'startDate', 'timeKnown',
-          'timezone', 'volunteersRequested', 'confirmedCount', 'status',
-          'contactVisibility', 'demonstration', 'verificationStatus',
-          'registrationClosesAt', 'hasRegistrationHistory',
+          'groupId', 'serviceScope', 'details', 'roles', 'roleConfirmed',
           'createdAt', 'updatedAt'
         ])
         && data.title is string
@@ -749,7 +872,6 @@ service cloud.firestore {
         && data.hasRegistrationHistory is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
-        && !data.keys().hasAny(['email', 'displayName', 'createdByUid', 'updatedByUid', 'lastAuditId'])
         && (data.status != 'cancelled' || (data.cancellationNotice is string && data.cancellationNotice.size() >= 8))
         && (data.status != 'filled' || data.confirmedCount == data.volunteersRequested)
         && (data.contactVisibility != 'public' || (
@@ -761,18 +883,13 @@ service cloud.firestore {
         ))
         && (data.contactVisibility != 'organizers-only' || data.contactLabel == null)
         && (data.contactVisibility != 'none' || data.contactLabel == null)
+        // A non-null sourceUrl and verifiedDate were format-checked above.
         && (
           data.origin != 'lodge-official'
           || !(data.status in ['open', 'filled'])
-          || (
-            data.sourceUrl is string
-            && isHttpUrl(data.sourceUrl)
-            && data.verificationStatus == 'verified'
-            && data.verifiedDate is string
-            && isIsoDate(data.verifiedDate)
-          )
+          || (data.sourceUrl != null && data.verificationStatus == 'verified')
         )
-        && (data.verificationStatus != 'verified' || (data.verifiedDate is string && isIsoDate(data.verifiedDate)));
+        && (data.verificationStatus != 'verified' || data.verifiedDate != null);
     }
 
     function validManagerLifecycleTransition(from, to) {
@@ -784,22 +901,19 @@ service cloud.firestore {
         || (from == 'archived' && to == 'archived');
     }
 
+    // With confirmedCount unchanged, the shape's confirmedCount <= volunteersRequested and filled
+    // checks also cover capacity reductions. The private document must move its audit pointer in
+    // the same request, and its update rule requires the matching update audit (checked there only,
+    // within the expression budget).
     function validOpportunityManagerUpdate(opportunityId, data) {
       return validOpportunityShape(data)
         && data.createdAt == resource.data.createdAt
         && data.updatedAt == request.time
         && data.confirmedCount == resource.data.confirmedCount
-        && data.volunteersRequested >= resource.data.confirmedCount
         && (resource.data.hasRegistrationHistory == false || data.hasRegistrationHistory == true)
         && validManagerLifecycleTransition(resource.data.status, data.status)
-        && (data.status != 'filled' || data.confirmedCount == data.volunteersRequested)
         && (data.status != 'open' || data.confirmedCount < data.volunteersRequested)
-        && volunteerPrivateAuditPointerMoved(opportunityId)
-        && matchingVolunteerUpdateAudit(
-          opportunityId,
-          getAfter(volunteerPrivatePath(opportunityId)).data.lastAuditId,
-          data.status
-        );
+        && volunteerPrivateAuditPointerMoved(opportunityId);
     }
 
     // registrationClosesAt is a UTC Timestamp computed from America/New_York wall time.
@@ -820,10 +934,34 @@ service cloud.firestore {
         && getAfter(volunteerAuditPath(auditId)).data.at == request.time;
     }
 
-    // Member capacity updates may change confirmedCount/status/updatedAt/hasRegistrationHistory.
+    // Member capacity updates may change confirmedCount/status/updatedAt/hasRegistrationHistory and
+    // one role's confirmed count; never the roles themselves.
     function memberCapacityKeysUnchanged(data) {
       return data.diff(resource.data).affectedKeys()
-        .hasOnly(['confirmedCount', 'status', 'updatedAt', 'hasRegistrationHistory']);
+        .hasOnly(['confirmedCount', 'status', 'updatedAt', 'hasRegistrationHistory', 'roleConfirmed']);
+    }
+
+    // The member's registration names the role whose count moves by exactly `delta`, within that
+    // role's capacity; a count that reaches zero is removed. On an opportunity saved before roles
+    // there are no role maps and no role id.
+    function memberRoleCountMoves(data, roleId, delta) {
+      return (resource.data.get('roles', null) == null
+          && roleId == null
+          && data.get('roleConfirmed', null) == resource.data.get('roleConfirmed', null))
+        || (resource.data.get('roles', null) != null
+          && roleId is string
+          && resource.data.roles.keys().hasAny([roleId])
+          && data.roleConfirmed.diff(resource.data.roleConfirmed).affectedKeys().hasOnly([roleId])
+          && data.roleConfirmed.get(roleId, 0) == resource.data.roleConfirmed.get(roleId, 0) + delta
+          && data.roleConfirmed.get(roleId, 0) <= resource.data.roles[roleId].capacity
+          && (data.roleConfirmed.get(roleId, 0) > 0 || !data.roleConfirmed.keys().hasAny([roleId])));
+    }
+
+    // Registrations from before roles count in the general role.
+    function cancelledRegistrationRole(registration) {
+      return resource.data.get('roles', null) != null && registration.get('roleId', null) == null
+        ? 'general'
+        : registration.get('roleId', null);
     }
 
     function validMemberRegisterUpdate(opportunityId, data) {
@@ -841,6 +979,11 @@ service cloud.firestore {
         && getAfter(registrationPath(opportunityId, request.auth.uid)).data.status == 'confirmed'
         && getAfter(registrationPath(opportunityId, request.auth.uid)).data.uid == request.auth.uid
         && getAfter(registrationPath(opportunityId, request.auth.uid)).data.lastAuditId is string
+        && memberRoleCountMoves(
+          data,
+          getAfter(registrationPath(opportunityId, request.auth.uid)).data.get('roleId', null),
+          1
+        )
         && memberRegistrationAuditMatches(
           opportunityId,
           getAfter(registrationPath(opportunityId, request.auth.uid)).data.lastAuditId,
@@ -870,6 +1013,11 @@ service cloud.firestore {
         && get(registrationPath(opportunityId, request.auth.uid)).data.status == 'confirmed'
         && getAfter(registrationPath(opportunityId, request.auth.uid)).data.status == 'cancelled'
         && getAfter(registrationPath(opportunityId, request.auth.uid)).data.lastAuditId is string
+        && memberRoleCountMoves(
+          data,
+          cancelledRegistrationRole(get(registrationPath(opportunityId, request.auth.uid)).data),
+          -1
+        )
         && memberRegistrationAuditMatches(
           opportunityId,
           getAfter(registrationPath(opportunityId, request.auth.uid)).data.lastAuditId,
@@ -878,6 +1026,11 @@ service cloud.firestore {
           data.status,
           'cancelled'
         );
+    }
+
+    function validRegistrationRoleId(data) {
+      return data.get('roleId', null) == null
+        || (data.roleId is string && data.roleId.size() >= 1 && data.roleId.size() <= 40);
     }
 
     function validVolunteerManagerAuditShape(data) {
@@ -958,8 +1111,9 @@ service cloud.firestore {
 
         allow create: if isSelf(regUid)
           && request.resource.data.keys().hasOnly([
-            'opportunityId', 'uid', 'status', 'displayName', 'lastAuditId', 'createdAt', 'updatedAt'
+            'opportunityId', 'uid', 'status', 'displayName', 'roleId', 'lastAuditId', 'createdAt', 'updatedAt'
           ])
+          && validRegistrationRoleId(request.resource.data)
           && request.resource.data.opportunityId == opportunityId
           && request.resource.data.uid == regUid
           && request.resource.data.status == 'confirmed'
@@ -978,8 +1132,9 @@ service cloud.firestore {
 
         allow update: if isSelf(regUid)
           && request.resource.data.keys().hasOnly([
-            'opportunityId', 'uid', 'status', 'displayName', 'lastAuditId', 'createdAt', 'updatedAt'
+            'opportunityId', 'uid', 'status', 'displayName', 'roleId', 'lastAuditId', 'createdAt', 'updatedAt'
           ])
+          && validRegistrationRoleId(request.resource.data)
           && request.resource.data.opportunityId == opportunityId
           && request.resource.data.opportunityId == resource.data.opportunityId
           && request.resource.data.uid == resource.data.uid
@@ -995,6 +1150,7 @@ service cloud.firestore {
             (
               resource.data.status == 'confirmed'
               && request.resource.data.status == 'cancelled'
+              && request.resource.data.get('roleId', null) == resource.data.get('roleId', null)
               && getAfter(volunteerAuditPath(request.resource.data.lastAuditId)).data.action == 'cancel-registration'
               && getAfter(volunteerOpportunityPath(opportunityId)).data.confirmedCount
                 == get(volunteerOpportunityPath(opportunityId)).data.confirmedCount - 1
@@ -1014,7 +1170,7 @@ service cloud.firestore {
       }
     }
 
-    // Collection-group reads only â€” writes stay on the nested volunteerOpportunities path.
+    // Collection-group reads only — writes stay on the nested volunteerOpportunities path.
     match /{path=**}/registrations/{regUid} {
       allow get: if isSelf(regUid) || isVolunteerManager();
       allow list: if isVolunteerManager()
@@ -1041,7 +1197,11 @@ service cloud.firestore {
             && !request.resource.data.organizerContactLabel.matches('.*[0-9]{3}.*[0-9]{4}.*')))
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
-        && matchingVolunteerCreateAudit(opportunityId);
+        // Only together with creating the opportunity, whose own rule requires the matching
+        // create audit (checking the audit again here would exceed the expression budget).
+        && !exists(volunteerOpportunityPath(opportunityId))
+        && existsAfter(volunteerOpportunityPath(opportunityId))
+        && volunteerManagerSaveConsistent(null, getAfter(volunteerOpportunityPath(opportunityId)).data);
 
       allow update: if isVolunteerManager()
         && request.resource.data.keys().hasOnly([
@@ -1061,10 +1221,10 @@ service cloud.firestore {
             && !request.resource.data.organizerContactLabel.matches('.*@.*')
             && !request.resource.data.organizerContactLabel.matches('.*[0-9]{3}.*[0-9]{4}.*')))
         && existsAfter(volunteerOpportunityPath(opportunityId))
-        && matchingVolunteerUpdateAudit(
-          opportunityId,
-          request.resource.data.lastAuditId,
-          getAfter(volunteerOpportunityPath(opportunityId)).data.status
+        && matchingVolunteerUpdateAudit(opportunityId, request.resource.data.lastAuditId)
+        && volunteerManagerSaveConsistent(
+          get(volunteerOpportunityPath(opportunityId)).data,
+          getAfter(volunteerOpportunityPath(opportunityId)).data
         );
 
       allow delete: if false;
@@ -1876,8 +2036,8 @@ service cloud.firestore {
       return string(t.year()) + '-' + (m < 10 ? '0' : '') + string(m) + '-' + (d < 10 ? '0' : '') + string(d);
     }
 
-    // Lodge dates are America/New_York. A window opens on the later reading of today (UTCâˆ’5) and
-    // closes on the earlier (UTCâˆ’4), so it never opens early or closes late.
+    // Lodge dates are America/New_York. A window opens on the later reading of today (UTC-5) and
+    // closes on the earlier (UTC-4), so it never opens early or closes late.
     function lodgeTodayEarliest() {
       return isoDateOf(request.time - duration.value(5, 'h'));
     }
@@ -2029,7 +2189,7 @@ service cloud.firestore {
     }
 
     // Seat limits fixed by the General Laws: Financial Review has two appointees, one of whom chairs
-    // (Â§35.7); Loss Prevention has two members besides the Trustees under either structure (Â§40.3).
+    // (§35.7); Loss Prevention has two members besides the Trustees under either structure (§40.3).
     function expectedSeatLimit(positionId, capacity, maxHolders) {
       return capacity == 'single' ? maxHolders == 1
         : positionId == 'financial-review--member' ? maxHolders == 1
@@ -2038,9 +2198,9 @@ service cloud.firestore {
     }
 
     // Selection methods that follow without judgment: the President appoints standing committee
-    // chairs (Â§35.5) except Loss Prevention, which a Trustee chairs (Â§40.3); the Financial Review chair
-    // and member are President's appointees (Â§35.7), as are Application Review members (Â§28.3). The
-    // President's own membership of committees (Â§35.5) follows from the office and is not an assignment
+    // chairs (§35.5) except Loss Prevention, which a Trustee chairs (§40.3); the Financial Review chair
+    // and member are President's appointees (§35.7), as are Application Review members (§28.3). The
+    // President's own membership of committees (§35.5) follows from the office and is not an assignment
     // here. Local committees act through a documented lodge
     // decision. Member-led initiatives choose their own people and never claim a lodge method.
     function expectedGroupSelection(groupId, roleKey, classification, method) {
@@ -2301,9 +2461,9 @@ service cloud.firestore {
 
     // An assignment uses its position's selection method. `other-documented` may replace it only where
     // the General Laws prescribe no method: local groups and initiatives, and standing committee roles
-    // other than chairs and the Financial Review and Application Review members (Â§35.5, Â§35.7, Â§28.3).
+    // other than chairs and the Financial Review and Application Review members (§35.5, §35.7, §28.3).
     // Loss Prevention members are
-    // appointed by the President under one Trustee and not prescribed under three (Â§40.3); activation
+    // appointed by the President under one Trustee and not prescribed under three (§40.3); activation
     // checks the Trustee structure.
     function assignmentSelectionFits(position, method) {
       return position.positionId == 'loss-prevention--member'

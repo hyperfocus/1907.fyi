@@ -12,10 +12,9 @@ import {
   type InterestAvailabilityResult,
 } from '../lib/organization/operations/interest';
 import type { InterestContact, InterestMode, OrganizationPublicGroupRecord } from '../lib/organization/operations/types';
-import { createAsyncAction, type AsyncActionHandle } from '../lib/ui/async-action';
+import { createAccountScope } from '../lib/ui/account-scope';
 import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
-import { OperationLock } from '../lib/ui/operation-lock';
 import { installInterestTestDelay, interestTestPause } from './interest-test-delay';
 import { consumeReturnPath, rememberReturnPath } from './volunteer-ui';
 
@@ -36,11 +35,6 @@ async function readDisplay(groupId: string): Promise<OrganizationPublicGroupReco
   return getPublicGroup(organizationClientDb(), groupId);
 }
 
-/** The account whose private state the page may show: signed in, with a loaded profile. */
-function readyUid(session: AuthSession): string | null {
-  return session.status === 'ready' && session.user && session.profile ? session.user.uid : null;
-}
-
 export async function initInterestFlow(root: HTMLElement): Promise<void> {
   installInterestTestDelay();
   const q = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector);
@@ -54,31 +48,21 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
   const signInButton = q<HTMLButtonElement>('[data-interest-sign-in]');
 
   /**
-   * Operations belong to one account epoch. Each epoch gets its own lock and action handles, so an
-   * earlier account's pending submission can neither block the new account nor reset its buttons.
-   * While the epoch's lock is held, Back is disabled so the selection cannot change mid-submission.
+   * Operations belong to one account epoch (see createAccountScope), so an earlier account's pending
+   * submission can neither block the new account nor reset its buttons. While the epoch's lock is
+   * held, Back is disabled so the selection cannot change mid-submission.
    */
-  type Operations = { lock: OperationLock; submit: AsyncActionHandle | null; signIn: AsyncActionHandle | null };
-  let ops: Operations | null = null;
-  const createOperations = (): Operations => {
-    const lock = new OperationLock();
-    const mine: Operations = { lock, submit: null, signIn: null };
-    const owns = () => ops === mine;
-    mine.submit = submitButton ? createAsyncAction(submitButton, { busy: 'Submitting…' }, lock, { owns }) : null;
-    mine.signIn = signInButton ? createAsyncAction(signInButton, { busy: 'Signing in…' }, lock, { owns }) : null;
-    lock.subscribe((busy) => {
-      if (owns() && editButton) editButton.disabled = busy;
-    });
-    return mine;
-  };
-  const renewOperations = () => {
-    ops?.submit?.reset();
-    ops?.signIn?.reset();
-    ops = createOperations();
-    if (editButton) editButton.disabled = false;
-  };
-  renewOperations();
-  const currentOps = () => ops!;
+  const scope = createAccountScope(
+    {
+      submit: { button: submitButton, busy: 'Submitting…' },
+      signIn: { button: signInButton, busy: 'Signing in…' },
+    },
+    {
+      onBusy: (busy) => {
+        if (editButton) editButton.disabled = busy;
+      },
+    },
+  );
 
   const setMessage = (text: string, isError = false) => {
     if (!message) return;
@@ -140,8 +124,6 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
    * account's submission cannot keep the new account from loading.
    */
   let session: AuthSession | null = null;
-  let activeUid: string | null = null;
-  let epoch = 0;
   let loaded = false;
   let closed = false;
   let chosen: InterestMode | null = null;
@@ -150,7 +132,7 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
   /** The revision of this account's record when the form was shown (0 for none); consent applies only to it. */
   let reviewedVersion: number | null = null;
 
-  const current = (token: number, uid: string) => token === epoch && activeUid === uid && !closed;
+  const current = (token: number, uid: string) => scope.current(token, uid) && !closed;
 
   const renderModes = () => {
     if (!modesHost) return;
@@ -251,7 +233,7 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
 
   form?.addEventListener('submit', (event) => {
     event.preventDefault();
-    if (!activeUid || closed || currentOps().lock.isBusy) return;
+    if (!scope.uid || closed || scope.lock.isBusy) return;
     const picked = form.querySelector<HTMLInputElement>('input[name="interest-mode"]:checked');
     if (!picked) {
       if (chooseError) chooseError.hidden = false;
@@ -283,19 +265,19 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
   });
 
   editButton?.addEventListener('click', () => {
-    if (!activeUid || closed || currentOps().lock.isBusy) return;
+    if (!scope.uid || closed || scope.lock.isBusy) return;
     renderModes();
     show('choose');
   });
 
   submitButton?.addEventListener('click', () => {
-    const uid = activeUid;
+    const uid = scope.uid;
     const mode = chosen;
     const contact = chosenContact;
     const reviewed = reviewedVersion;
-    const token = epoch;
+    const token = scope.epoch;
     if (!uid || !mode || closed) return;
-    void currentOps().submit?.run(async () => {
+    void scope.action('submit')?.run(async () => {
       try {
         const [{ submitInterest }, { organizationDb }] = await Promise.all([
           import('../lib/firebase/organization-interest'),
@@ -340,15 +322,15 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
   });
 
   signInButton?.addEventListener('click', () => {
-    const token = epoch;
-    void currentOps().signIn?.run(async () => {
+    const token = scope.epoch;
+    void scope.action('signIn')?.run(async () => {
       rememberReturnPath();
       try {
         await signInWithGoogle();
         const back = consumeReturnPath();
         if (back && back !== `${location.pathname}${location.search}`) location.assign(back);
       } catch (error) {
-        if (token !== epoch || activeUid) return;
+        if (token !== scope.epoch || scope.uid) return;
         setMessage(humanizeError(error), true);
       }
     });
@@ -356,13 +338,9 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
 
   subscribeToAuthSession((next) => {
     session = next;
-    const uid = readyUid(next);
-    if (uid !== activeUid || !uid) {
-      if (uid !== activeUid) {
-        epoch += 1;
-        renewOperations();
-      }
-      activeUid = uid;
+    const changed = scope.update(next);
+    const uid = scope.uid;
+    if (changed || !uid) {
       loaded = false;
       resetPrivate();
     }
@@ -389,7 +367,7 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
     }
     if (loaded) return;
     loaded = true;
-    void loadForUser(epoch, uid);
+    void loadForUser(scope.epoch, uid);
   });
 }
 

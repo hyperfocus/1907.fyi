@@ -10,9 +10,10 @@ import {
 import { operationalMutationsAllowed } from '../lib/firebase/write-env';
 import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
-import { OperationLock } from '../lib/ui/operation-lock';
+import { createAccountScope } from '../lib/ui/account-scope';
 import type { VolunteerOpportunityDoc, VolunteerRegistrationDoc } from '../lib/volunteers/types';
-import { h, isOpportunityOver, kindLabel, opportunityWhen, setHidden, statusLabel } from './volunteer-ui';
+import { installInterestTestDelay, interestTestPause } from './interest-test-delay';
+import { commitmentRoleName, h, isOpportunityOver, kindLabel, opportunityWhen, setHidden, statusLabel } from './volunteer-ui';
 
 type Bucket = 'upcoming' | 'completed' | 'cancelled';
 interface Entry {
@@ -52,6 +53,12 @@ function buildRow(entry: Entry, bucket: Bucket, onCancel: (entry: Entry) => void
   li.appendChild(heading);
   li.appendChild(h('p', 'mt-1', opportunityWhen(opportunity)));
   if (opportunity.location) li.appendChild(h('p', 'mt-1 text-muted dark:text-mist', opportunity.location));
+  const role = commitmentRoleName(opportunity, registration);
+  if (role) {
+    const roleLine = h('p', 'mt-1', `Role: ${role}`);
+    roleLine.setAttribute('data-mine-role', registration.roleId ?? '');
+    li.appendChild(roleLine);
+  }
   if (bucket === 'cancelled') {
     li.appendChild(
       h(
@@ -78,9 +85,8 @@ function initVolunteerMine(root: HTMLElement) {
   const signedOut = root.querySelector('[data-mine-signed-out]');
   const ready = root.querySelector('[data-mine-ready]');
   const loadMore = root.querySelector('[data-mine-load-more]');
-  const lock = new OperationLock();
-  let uid: string | null = null;
-  let loadGeneration = 0;
+  /** Lists and cancellations belong to one account epoch; see createAccountScope. */
+  const scope = createAccountScope({});
   let entries: Entry[] = [];
   let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
   let hasMore = false;
@@ -140,9 +146,10 @@ function initVolunteerMine(root: HTMLElement) {
     }
     try {
       const page = await listMyRegistrationsPage(expectedUid, undefined, append ? cursor : null);
-      if (generation !== loadGeneration || uid !== expectedUid) return;
+      await interestTestPause('volunteer-mine');
+      if (!scope.current(generation, expectedUid)) return;
       const nextEntries = await enrichMyRegistrationRows(page.items);
-      if (generation !== loadGeneration || uid !== expectedUid) return;
+      if (!scope.current(generation, expectedUid)) return;
       if (append) {
         const seen = new Set(entries.map((entry) => entry.registration.opportunityId));
         for (const entry of nextEntries) {
@@ -157,7 +164,7 @@ function initVolunteerMine(root: HTMLElement) {
       setHidden(ready, false);
       setStatus(entries.length === 0 ? 'You have no volunteer registrations yet.' : '');
     } catch (error) {
-      if (generation !== loadGeneration || uid !== expectedUid) return;
+      if (!scope.current(generation, expectedUid)) return;
       if (!append) {
         setHidden(ready, true);
         clearLists();
@@ -169,7 +176,11 @@ function initVolunteerMine(root: HTMLElement) {
   };
 
   const cancel = async (entry: Entry) => {
-    if (!uid) return;
+    const owner = scope.uid;
+    const generation = scope.epoch;
+    const lock = scope.lock;
+    if (!owner || lock.isBusy) return;
+    const ownsList = () => scope.current(generation, owner);
     const title = entry.opportunity?.title ?? 'this opportunity';
     const when = entry.opportunity ? opportunityWhen(entry.opportunity) : 'the scheduled date';
     if (
@@ -180,15 +191,21 @@ function initVolunteerMine(root: HTMLElement) {
       return;
     }
     await lock.run(async () => {
+      if (!ownsList()) return;
       for (const button of root.querySelectorAll<HTMLButtonElement>('[data-mine-cancel]')) button.disabled = true;
       try {
-        const result = await cancelOpportunityRegistration(entry.registration.opportunityId, uid!);
+        let result: Awaited<ReturnType<typeof cancelOpportunityRegistration>>;
+        try {
+          result = await cancelOpportunityRegistration(entry.registration.opportunityId, owner);
+        } finally {
+          await interestTestPause('volunteer-mine-cancel');
+        }
+        if (!ownsList()) return;
         notify('Your registration was cancelled.', 'success');
         setStatus('Your registration was cancelled.');
-        const generation = loadGeneration;
-        const expectedUid = uid;
         try {
-          if (expectedUid) await load(expectedUid, generation, false);
+          await load(owner, generation, false);
+          if (!ownsList()) return;
           if (result.refreshError) {
             setStatus(
               `Your registration was cancelled. The list could not refresh (${result.refreshError}). Do not cancel again.`,
@@ -197,6 +214,7 @@ function initVolunteerMine(root: HTMLElement) {
             notify('Cancelled, but the list could not refresh.', 'error');
           }
         } catch (refreshError) {
+          if (!ownsList()) return;
           setStatus(
             `Your registration was cancelled. The list could not refresh (${humanizeError(refreshError)}). Do not cancel again.`,
             true,
@@ -204,6 +222,7 @@ function initVolunteerMine(root: HTMLElement) {
           notify('Cancelled, but the list could not refresh.', 'error');
         }
       } catch (error) {
+        if (!ownsList()) return;
         const text = humanizeError(error);
         setStatus(text, true);
         notify(text, 'error');
@@ -216,8 +235,8 @@ function initVolunteerMine(root: HTMLElement) {
     void signInWithGoogle().catch((error: unknown) => setStatus(humanizeError(error), true));
   });
   loadMore?.addEventListener('click', () => {
-    if (!uid || !hasMore) return;
-    void load(uid, loadGeneration, true).catch(() => undefined);
+    if (!scope.uid || !hasMore) return;
+    void load(scope.uid, scope.epoch, true).catch(() => undefined);
   });
 
   if (!isFirebaseConfigured()) {
@@ -227,38 +246,40 @@ function initVolunteerMine(root: HTMLElement) {
     return;
   }
 
-  let lastUid: string | null | undefined;
+  /** True once the list for the current epoch has been requested. */
+  let requested = false;
   subscribeToAuthSession((session) => {
+    if (scope.update(session)) {
+      // Another account, none, or a profile that failed or is reloading: never leave the previous
+      // commitments on screen, even while its work is still running.
+      requested = false;
+      clearLists();
+      setHidden(ready, true);
+    }
     if (session.status === 'initializing' || session.status === 'idle') {
       setStatus('Checking your account…');
       return;
     }
     if (!session.user) {
-      uid = null;
-      lastUid = null;
-      loadGeneration += 1;
-      clearLists();
-      setHidden(ready, true);
       setHidden(signedOut, false);
       setStatus('You are signed out.');
       return;
     }
-    if (session.status === 'error' || !session.profile) {
-      setHidden(ready, true);
-      clearLists();
+    setHidden(signedOut, true);
+    const uid = scope.uid;
+    if (!uid) {
       setStatus(session.error || 'Your profile could not be loaded. Sign out and sign in again.', true);
       return;
     }
-    setHidden(signedOut, true);
-    uid = session.user.uid;
-    if (uid !== lastUid) {
-      lastUid = uid;
-      loadGeneration += 1;
-      clearLists();
-      void load(uid, loadGeneration, false).catch(() => undefined);
+    if (!requested) {
+      requested = true;
+      void load(uid, scope.epoch, false).catch(() => undefined);
     }
   });
 }
 
 const page = document.querySelector('[data-volunteer-mine]');
-if (page instanceof HTMLElement) initVolunteerMine(page);
+if (page instanceof HTMLElement) {
+  installInterestTestDelay();
+  initVolunteerMine(page);
+}

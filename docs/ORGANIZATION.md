@@ -1,6 +1,6 @@
 # Organization and committee guides
 
-This document covers the educational organization model behind `/get-involved/committees/`, the eleven committee profiles, and `/learn/organization/` (Phase A), the private operational data foundation (Phase B4, [below](#phase-b4-operational-data-foundation)), the first administrative screens for groups and Trustee settings (Phase B5a, [below](#phase-b5a-organization-administration)), the public committee startup and operating toolkit (milestone 4A(ii), [below](#committee-startup-and-operating-toolkit)), and committee sign-ups (milestone 1A, [below](#milestone-1a-committee-sign-ups)). Remaining B5b/B5c, B6, C7, and D9–D11 work is not implemented. See [Integration points reserved for later phases](#integration-points-reserved-for-later-phases).
+This document covers the educational organization model behind `/get-involved/committees/`, the eleven committee profiles, and `/learn/organization/` (Phase A), the private operational data foundation (Phase B4, [below](#phase-b4-operational-data-foundation)), the first administrative screens for groups and Trustee settings (Phase B5a, [below](#phase-b5a-organization-administration)), the public committee startup and operating toolkit (milestone 4A(ii), [below](#committee-startup-and-operating-toolkit)), and committee sign-ups (milestone 1A, [below](#milestone-1a-committee-sign-ups)). Volunteer associations from C7 shipped with milestone 2A ([below](#c7-volunteer-associations-milestone-2a)). Remaining B5b/B5c, B6, the rest of C7, and D9–D11 work is not implemented. See [Integration points reserved for later phases](#integration-points-reserved-for-later-phases).
 
 ## Decision
 
@@ -537,7 +537,16 @@ The administrator’s group page (`/admin/organization/group/?id=…`) has a **W
 
 ### Not in 1B
 
-Notifications, messaging, exports, rosters, phone numbers, status changes on requests, appointments, chair designations, scheduling, shifts, skills, hours and workspaces. Links from groups to events, opportunities and announcements (C7) remain outstanding.
+Notifications, messaging, exports, rosters, phone numbers, status changes on requests, appointments, chair designations, scheduling, shifts, skills, hours and workspaces. Links from groups to events and announcements (C7) remain outstanding; volunteer links shipped in 2A (below).
+
+## C7 volunteer associations (milestone 2A)
+
+A volunteer opportunity may name a sponsoring group in `groupId`: a standing committee, or a local group whose `organizationPublicGroups` display is current when the sponsor is chosen or changed. Rules check this on the organizer's save; the sponsor list in `/admin/volunteers/` offers the standing committees and the current public local groups.
+
+- The opportunity detail and the volunteer board show “Sponsored by” with a link to the group's public profile. A local group is named only while its public display is current; otherwise nothing is shown.
+- The Related section of a committee profile, and of a local group page, lists that group's published, upcoming opportunities (`GroupVolunteers.astro`, `src/scripts/group-volunteers.ts`), with remaining places by role. It reads only public opportunity fields: no registrations, names, drafts, archived records or private group records.
+- A coordinator grant, including `review-interest`, does not authorize volunteer management. Creating and staffing opportunities stays with the `volunteer-organizer` and `administrator` website roles.
+- Calendar event and announcement associations are not part of this slice.
 
 ## Integration points reserved for later phases
 
@@ -549,7 +558,7 @@ Each is a seam the Phase A, B4, and B5a designs leave open.
 | Grant editor and audits UI (B5c) | `organizationGrants` / `organizationAudits`; administrators only for audits |
 | A sanitized local summary per committee (B6) | Milestone 1A’s `organizationPublicGroups` display already renders an approved summary in the profile’s “At Lacey Moose Lodge #1907” section. Richer projections (`LocalCommitteeInformation` in `types.ts`) stay with B6. |
 | Recognized local committees and initiatives (B6) | Listed on the committee directory through the 1A display. The organization chart’s `local-groups` node still says none are listed until B6. |
-| Group links on calendar events, volunteer opportunities and announcements (C7) | Group ids from `standingCommitteeIds` and `local-` ids are the stable keys. The profile’s “Related” section already reserves the spot. |
+| Group links on calendar events and announcements (C7) | Group ids from `standingCommitteeIds` and `local-` ids are the stable keys. Volunteer opportunities already use them (`groupId`, milestone 2A) and appear in the profile’s “Related” section. |
 | Private expressions of interest (C8) | Shipped in milestone 1A: `organizationInterests`, read against `organizationPublicGroups`. Coordinator review attaches in 1B. |
 | Service outcomes and summaries (D9) | Would key on group ids and existing volunteer opportunities. Not modeled in B4. |
 

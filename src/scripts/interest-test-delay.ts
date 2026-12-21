@@ -1,7 +1,7 @@
 import { FIREBASE_USE_EMULATORS } from '../lib/firebase/config';
 
 /**
- * Emulator-only: lets browser tests hold an interest operation after its server response arrives and
+ * Emulator-only: lets browser tests hold an interest or volunteer operation after its server response arrives and
  * before the page handles it, so account changes and access checks can be placed in between. A point
  * marked in `fail` rejects once released, standing in for a failed server read. Does nothing in
  * production builds.
@@ -18,7 +18,14 @@ export type InterestDelayPoint =
   | 'coordinator-list'
   | 'coordinator-search'
   | 'coordinator-start'
-  | 'coordinator-write';
+  | 'coordinator-write'
+  | 'volunteer-load'
+  | 'volunteer-register'
+  | 'volunteer-cancel'
+  | 'volunteer-mine'
+  | 'volunteer-mine-cancel'
+  | 'my1907-commitments'
+  | 'my1907-cancel';
 
 const waiters = new Map<InterestDelayPoint, Array<() => void>>();
 

@@ -7,8 +7,10 @@ import { formatWhen } from '../../lib/dates';
 import { capacitySummary } from '../../lib/coordination';
 import { repeatSummary } from '../../lib/calendar';
 import { volunteerKindLabels, volunteerStatusLabels } from '../../lib/site';
+import { getCommittees } from '../../lib/organization/model';
 
 const opportunities = await getVolunteers();
+const standingLabels = (await getCommittees()).map((item) => ({ id: item.id, name: item.data.name }));
 ---
 
 <SectionLayout
@@ -36,6 +38,7 @@ const opportunities = await getVolunteers();
     <VolunteerHoursAction headingId="log-hours-title" />
   </div>
 
+  <script type="application/json" id="organization-standing-labels" set:html={JSON.stringify(standingLabels)} />
   <section class="mt-8" aria-labelledby="live-title" data-volunteer-board>
     <h2 id="live-title" class="font-sans text-3xl text-navy-900 dark:text-fog">Live opportunities</h2>
     <p class="mt-2 text-muted dark:text-mist" data-board-status role="status">Loading live opportunities…</p>

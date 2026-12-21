@@ -39,7 +39,7 @@ Verified educational and governance Markdown stays source-controlled forever. Op
 ## Authentication, roles, and `/admin`
 
 - **Public access.** Educational pages and published calendar events remain readable while signed out.
-- **Firebase Authentication.** Google sign-in with `browserLocalPersistence`. Sign-in unlocks `/admin` and write actions. It is not lodge membership verification and must not copy membership rolls. Client session startup in `src/lib/firebase/session.ts` uses a bootstrap epoch so `retryAuthInitialization()` invalidates in-flight startup work; a superseded attempt must not emit session state or register another `onAuthStateChanged` listener after a retry.
+- **Firebase Authentication.** Google sign-in with `browserLocalPersistence` as the primary store from the moment Auth is created (`initializeAuth` in `src/lib/firebase/client.ts`), so the `setPersistence` call at each page load changes nothing. With the SDK default (IndexedDB first), that call moved the session between stores and briefly removed it, and leaving a page during that gap signed the member out. Sign-in unlocks `/admin` and write actions. It is not lodge membership verification and must not copy membership rolls. Client session startup in `src/lib/firebase/session.ts` uses a bootstrap epoch so `retryAuthInitialization()` invalidates in-flight startup work; a superseded attempt must not emit session state or register another `onAuthStateChanged` listener after a retry.
 - **Profiles.** `users/{uid}` documents hold `uid`, `email`, `displayName`, `photoURL`, `role`, `createdAt`, and `updatedAt`. First sign-in creates `role: "member"` only.
 - **Roles.** Map through `src/lib/access.ts`: registered user → `member`, organizer → `volunteer-organizer`, editor → `event-publisher`, administrator → `administrator`. UI asks permission helpers; Firestore rules enforce the same boundaries.
 - **Bootstrap.** `scripts/bootstrap-admin.mjs` promotes an existing profile to administrator using Application Default Credentials or the Auth/Firestore emulators. There is no self-service elevation in the browser. Browser clients cannot grant or remove `administrator`.
@@ -142,6 +142,37 @@ Suggested collections (implemented):
 Lifecycle: `draft` → `open` → `filled` (capacity) → `cancelled` / `completed` → `archived`. Filled status tracks actual capacity (`confirmedCount == volunteersRequested`). Managers cannot reduce requested capacity below confirmed registrations. Destructive delete is refused; cancel or archive instead. `hasRegistrationHistory` is set atomically with the first registration and cannot be reset.
 
 Registration and cancellation use Firestore transactions with deterministic IDs (`registrations/{uid}`). Each write pairs a registration document (`lastAuditId`), a capacity update (including `hasRegistrationHistory: true` on register), and a matching `volunteerAudits` entry validated with `getAfter` (including before/after status). `registrationClosesAt` is a UTC Timestamp computed from America/New_York wall time (known end time or end of last date) so client checks and rules share one DST-correct boundary. Creation/mutation/audit timestamps must equal `request.time`. Collection-group rules authorize registration reads only; writes stay on the nested opportunity path. Public lists use upcoming vs past windows on `registrationClosesAt` with cursor pagination; calendar/agenda, the volunteer board, admin, roster, audit, dashboard, and My Commitments walk pages under Spark-friendly page sizes with Load More (no silent multi-page fetch). Dashboard statistics cover loaded rows only and say so when more pages remain. Website authentication is not verified Moose membership.
+
+#### Roles, sponsors and details (milestone 2A)
+
+Opportunities carry optional fields, all absent on older records:
+
+- `groupId`: a standing committee id, or a `local-*` group id with a current `organizationPublicGroups` display when it is chosen or changed. An unchanged sponsor whose profile later lapses is kept, but public pages then stop showing it. The opportunity links to the sponsor's public profile, and the committee or group page lists the sponsor's published, upcoming opportunities (query on `groupId`, `status`, `registrationClosesAt`; composite index in `firestore.indexes.json`).
+- `serviceScope`: `lodge` or `community`.
+- `details`: tasks, physical requirements and accessibility, age restrictions, supplies, dress and instructions. Never personal contact details.
+- `roles`: up to six roles keyed by a stable id (a slug of the first name), each with a name, optional description, capacity and display order. Capacities sum to `volunteersRequested`.
+- `roleConfirmed`: confirmed volunteers per role id, listing only roles with at least one. Only member sign-up and cancellation change it, so an organizer save never rewrites a commitment.
+
+Registrations carry `roleId`. A record without `roles` has one implicit general role (`general`, “General volunteer”); a registration without `roleId` counts against it. The first organizer save converts such a record, counting its existing volunteers in the general role. Renaming or resizing a role keeps its id and its volunteers; a role with volunteers cannot be removed or set below them, and a role change by another organizer since the editor loaded is refused. A sign-up always sends the role id the member reviewed, including for a single role; if that role has since been removed, the sign-up is refused instead of counted against another role.
+
+The opportunity page, My commitments, My 1907 and committee sign-ups share one account-scoped operation lifecycle (`createAccountScope` in `src/lib/ui/account-scope.ts`). Signing out, switching accounts or losing a usable profile starts a new scope: private state is cleared at once, and reads, sign-ups and cancellations started under the old scope can no longer render, notify or hold the new scope's lock. A registration read that fails shows that the registration could not be checked, never that the member is not signed up.
+
+Members see role names (`hasNamedRoles`) when an opportunity has several roles or a single role with any name other than “General volunteer”. The details page, the sign-up confirmation, My commitments, My 1907 and the organizer rosters all use that one test. A single general role keeps the plain sign-up without role labels.
+
+Role ids are lowercase words joined by hyphens, at most 40 characters (`isVolunteerRoleId`), so a stored id can never be an object key such as `__proto__`. `opportunityRoles` skips entries with an invalid id or malformed fields, and reads confirmed counts only from the record's own keys.
+
+Rules enforce per-role capacity in the same transaction as the overall count: a sign-up moves exactly one role's count by one, within that role's capacity, and a cancellation releases the role the registration names. Organizer-save checks for roles, sponsor, scope and details run in the paired `volunteerOpportunityPrivate` rule (via `get`/`getAfter` of the opportunity) because the opportunity rule is close to Firestore's 1,000-expression limit; every manager save writes the private document, so the checks always run.
+
+Those checks mirror the client schema:
+
+- Role ids follow the pattern above.
+- Each role has exactly a name (1 to 80 characters), a description (null, or up to 500 characters), a whole-number capacity of at least 1 that holds its confirmed volunteers, and a whole-number order from 0 to n−1.
+- Capacities add up to `volunteersRequested`.
+- Details use only the six known keys, each text of up to 1,000 characters.
+
+Rules do not check that orders are unique, because the expression budget does not allow it. The client always writes 0 to n−1, and `opportunityRoles` breaks ties by role id.
+
+Details, and roles with an unchanged total, that a save leaves as they were are not checked again. The matching audit's details (author, time, opportunity) are enforced once, by the audit's own rule. The six-role cap keeps the largest case (six roles and all details at their limits, with a local sponsor) within that limit, and rules tests exercise it. Staffing summaries (needed, confirmed and remaining by role) appear in the admin editor and the organizer dashboard; rosters show role names to managers only. Public pages show counts, never names. A sign-up is a commitment, not proof of attendance or hours.
 
 Hours tracking, waitlists, recurring per-occurrence registration, email and SMS reminders, and member-submitted opportunity moderation remain deferred. Web inbox reminders and optional browser push are the Cloud Run worker below.
 
