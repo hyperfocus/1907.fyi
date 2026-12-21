@@ -1,5 +1,6 @@
 ---
 import CategoryMark from '../../components/CategoryMark.astro';
+import VolunteerHoursAction from '../../components/VolunteerHoursAction.astro';
 import SectionLayout from '../../layouts/SectionLayout.astro';
 import { getVolunteers } from '../../lib/content';
 import { formatWhen } from '../../lib/dates';
@@ -29,6 +30,10 @@ const opportunities = await getVolunteers();
       · <a href="/volunteer/mine/">My commitments</a>
       · <a href="/volunteer/dashboard/">Organizer dashboard</a>
     </p>
+  </div>
+
+  <div class="mt-6 max-w-3xl">
+    <VolunteerHoursAction headingId="log-hours-title" />
   </div>
 
   <section class="mt-8" aria-labelledby="live-title" data-volunteer-board>

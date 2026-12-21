@@ -5,6 +5,7 @@ import AuthorityBadge from './AuthorityBadge.astro';
 import MembershipMeetingSchedule from './MembershipMeetingSchedule.astro';
 import RelatedList from './RelatedList.astro';
 import Sources from './Sources.astro';
+import VolunteerHoursAction from './VolunteerHoursAction.astro';
 import { getArticles, type ArticleItem } from '../lib/content';
 import { freshnessNotice } from '../lib/freshness';
 import { sectionMeta } from '../lib/site';
@@ -27,6 +28,11 @@ const related = data.related.flatMap((slug) => {
 });
 const showLocalMeetingSchedule = article.slug === 'general-membership-meetings';
 const hasLead = Astro.slots.has('lead');
+const actionHeadingId = 'log-your-hours';
+const actionHeadings =
+  data.officialAction === 'volunteer-hours'
+    ? [{ depth: 2, slug: actionHeadingId, text: 'Log your hours with Moose International' }]
+    : [];
 ---
 
 <DocumentLayout
@@ -45,12 +51,19 @@ const hasLead = Astro.slots.has('lead');
   updatedDate={data.updatedDate}
   verifiedDate={data.verifiedDate}
   notice={freshnessNotice(data.authority, data.verifiedDate)}
-  headings={[...leadHeadings, ...headings]}
+  headings={[...leadHeadings, ...actionHeadings, ...headings]}
   hasSources={data.sources.length > 0}
   saveType="article"
   saveSourceId={article.slug}
 >
   {hasLead && <slot name="lead" slot="lead" />}
+  {
+    !hasLead && data.officialAction === 'volunteer-hours' && (
+      <div slot="lead" class="max-w-3xl">
+        <VolunteerHoursAction variant="full" headingId={actionHeadingId} showGuideLink={false} />
+      </div>
+    )
+  }
   {
     showLocalMeetingSchedule && (
       <div class="mb-8">

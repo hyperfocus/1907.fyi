@@ -1,5 +1,6 @@
 import { mission } from './brand';
 import type { AnnouncementCategory, ArticleSection, EventCategory, ResourceCategory } from './schemas';
+import { volunteerHoursReporting } from './volunteer-hours';
 
 export const site = {
   name: '1907.fyi',
@@ -109,6 +110,11 @@ export const learningTopics: Topic[] = [
     slug: 'membership-rights-and-responsibilities',
     title: 'What can I do as a lodge member?',
     summary: 'Learn how to participate in meetings, bring forward an idea, vote on lodge business, volunteer and support your community.',
+  },
+  {
+    slug: 'volunteer-hours',
+    title: 'How to log your volunteer hours',
+    summary: 'Why logging hours with Moose International matters, how to log them on the website or app, and which activity type to choose.',
   },
   {
     slug: 'organization',
@@ -343,6 +349,12 @@ export const quickLinks = [
     title: 'Get Involved',
     text: 'Committees, service, and ways to take part.',
     icon: 'people',
+  },
+  {
+    href: volunteerHoursReporting.guideHref,
+    title: 'Volunteer hours',
+    text: 'How to log the hours you volunteer with Moose International.',
+    icon: 'clock',
   },
 ] as const;
 

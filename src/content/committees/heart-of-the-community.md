@@ -58,7 +58,7 @@ reporting:
     cite: [{ source: handbook-2023, pages: '34' }]
 safeguards:
   - Check current reporting instructions with the lodge before describing an independent project as lodge service.
-relatedArticles: [community-service, committee-leadership]
+relatedArticles: [volunteer-hours, community-service, committee-leadership]
 relatedCommittees: [moose-charities, activities]
 pubDate: '2026-12-18'
 updatedDate: '2026-12-18'
