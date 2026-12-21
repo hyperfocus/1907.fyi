@@ -34,7 +34,7 @@ const headingClass =
         the date you worked them.
       </p>
     ) : (
-      <p class="mt-2">Log the hours you actually worked in your Moose International membership record.</p>
+      <p class="mt-2">Log your hours on the Moose International website or in the app.</p>
     )
   }
   <div class="mt-4 flex flex-wrap items-center gap-3">
@@ -73,4 +73,38 @@ const headingClass =
     </a>{' '}
     and choose Volunteer Time.
   </p>
+  <details class="mt-3 border-t border-line pt-2 dark:border-line-dark" open={variant === 'full'}>
+    <summary class="cursor-pointer py-3 font-bold">Log hours in the Moose Membership app</summary>
+    <a
+      class="inline-flex items-center gap-2 font-bold underline underline-offset-2"
+      href={reporting.appUrl}
+      target="_blank"
+      rel={reporting.externalRel}
+      data-volunteer-hours-app
+    >
+      About the app
+      <Icon name="external" class="h-4 w-4" />
+      <span class="sr-only">{reporting.newTabNotice}</span>
+    </a>
+    <p class="mt-1 text-sm">
+      Sign in with your My Membership Record login, then choose <strong>Volunteer Time</strong> to add your hours.
+    </p>
+    <div class="mt-2 flex flex-wrap gap-x-5">
+      {
+        reporting.stores.map((store) => (
+          <a
+            class="inline-flex min-h-11 items-center gap-2 font-bold underline underline-offset-2"
+            href={store.url}
+            target="_blank"
+            rel={reporting.externalRel}
+            data-volunteer-hours-store
+          >
+            {store.label}
+            <Icon name="external" class="h-4 w-4" />
+            <span class="sr-only"> (opens in a new tab)</span>
+          </a>
+        ))
+      }
+    </div>
+  </details>
 </section>

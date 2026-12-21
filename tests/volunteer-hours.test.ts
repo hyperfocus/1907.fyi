@@ -23,6 +23,11 @@ describe('volunteer hours reporting destinations', () => {
   it('points at Moose International over https and opens safely', () => {
     expect(reporting.portalUrl).toBe('https://secure.mooseintl.org/MyRecord/VolunteerTime.aspx');
     expect(reporting.fallbackUrl).toBe('https://secure.mooseintl.org/MyRecord/');
+    expect(reporting.appUrl).toBe('https://www.mooseintl.org/moose-membership-mobile-app/');
+    expect(reporting.stores.map(({ url }) => url)).toEqual([
+      'https://play.google.com/store/apps/details?id=org.mooseintl.moosemembership',
+      'https://apps.apple.com/us/app/moose-membership/id1660975214',
+    ]);
     expect(reporting.externalRel).toBe('noopener noreferrer');
     expect(reporting.actionLabel).toBe('Log Volunteer Hours');
     expect(reporting.newTabNotice).toMatch(/new tab/);
