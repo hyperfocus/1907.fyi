@@ -44,6 +44,7 @@ import {
   vacancyVerificationFields,
   type ReviewIntent,
 } from '../organization/operations/lifecycle';
+import { publicGroupFor, publicGroupMatches, type PublicGroupFields } from '../organization/operations/interest';
 import { grantCapabilityProblems } from '../organization/operations/permissions';
 import {
   DEFAULT_GRANT_DAYS,
@@ -67,6 +68,7 @@ import {
   type OrganizationGrantRecord,
   type OrganizationGroupRecord,
   type OrganizationPositionRecord,
+  type OrganizationPublicGroupRecord,
   type OrganizationSeatRecord,
   type OrganizationVacancyRecord,
   type PublicationStatus,
@@ -442,11 +444,41 @@ export async function updateGroup(
   const auditId = attemptAuditId(attempt);
   await runTransaction(db, async (tx) => {
     const current = await readInTx<OrganizationGroupRecord>(tx, db, C.groups, groupId);
+    const display = await readInTx<OrganizationPublicGroupRecord>(tx, db, C.publicGroups, groupId);
     requireVersion(current, expectedVersion);
     const next = applyReviewStamps(current!, merged(current!, patch), groupFields, intent);
     fail(groupUpdateProblems(current!, next as OrganizationGroupRecord));
     writeUpdate(tx, db, actor, groupSpec(groupId, reasonCode), current!, next, auditId);
+    syncPublicGroup(tx, db, display, publicGroupFor(next as OrganizationGroupRecord));
   });
+}
+
+/**
+ * The public display follows the group in the same write: it is replaced when the approval or review
+ * date changes and removed when the group may no longer be shown. Rules refuse a group save that would
+ * leave a display behind that no longer matches.
+ */
+function syncPublicGroup(
+  tx: Transaction,
+  db: Firestore,
+  stored: OrganizationPublicGroupRecord | null,
+  wanted: PublicGroupFields | null,
+): void {
+  if (publicGroupMatches(stored, wanted)) return;
+  const target = ref(db, C.publicGroups, (wanted ?? stored)!.groupId);
+  if (wanted) tx.set(target, { ...wanted, updatedAt: serverTimestamp() });
+  else tx.delete(target);
+}
+
+/** Public, approved group displays. Readable by everyone; bounded. */
+export async function listPublicGroups(db: Firestore, pageSize = ORGANIZATION_QUERY_LIMIT): Promise<OrganizationPublicGroupRecord[]> {
+  const snap = await getDocs(query(collection(db, C.publicGroups), orderBy('groupId'), limit(pageSize)));
+  return snap.docs.map((row) => row.data() as OrganizationPublicGroupRecord);
+}
+
+export async function getPublicGroup(db: Firestore, groupId: string): Promise<OrganizationPublicGroupRecord | null> {
+  const snap = await getDoc(ref(db, C.publicGroups, groupId));
+  return snap.exists() ? (snap.data() as OrganizationPublicGroupRecord) : null;
 }
 
 const positionSpec = (

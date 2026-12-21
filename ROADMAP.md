@@ -51,8 +51,8 @@ Each milestone is a product outcome, not necessarily one pull request. Deliver t
 | Order | Slice | Status |
 | --- | --- | --- |
 | 1 | 4A(i) Volunteer hours guide and official reporting link | Done, PR #25 (`0e813a0`) |
-| 2 | 4A(ii) Committee Startup and Operating Toolkit | Draft PR, awaiting review |
-| 3 | 1A Committee page association and private interest | Not started |
+| 2 | 4A(ii) Committee Startup and Operating Toolkit | Done, PR #26 (`2601cd1`) |
+| 3 | 1A Committee page association and private interest | Committee sign-ups in draft PR, awaiting review; content associations not started |
 | 4 | 1B Group-scoped coordinator work queue | Not started |
 | 5 | 2A Group-linked opportunities with task and role capacity | Not started |
 | 6 | 2B Recurring per-occurrence signup | Not started |
@@ -69,7 +69,7 @@ A source-checked Learning Center guide at `/learn/volunteer-hours/` and one shar
 
 #### 4A(ii). Committee Startup and Operating Toolkit
 
-Implemented in the draft pull request that follows PR #25. It is educational and static: no new data, collections, services, roles, notification channels, or service-worker changes. File and route details are in [docs/ORGANIZATION.md](docs/ORGANIZATION.md#committee-startup-and-operating-toolkit).
+Merged in PR #26 (`2601cd1`). It is educational and static: no new data, collections, services, roles, notification channels, or service-worker changes. File and route details are in [docs/ORGANIZATION.md](docs/ORGANIZATION.md#committee-startup-and-operating-toolkit).
 
 - **Committee Startup Guide** (`/learn/committee-startup-guide/`): ten steps — purpose and responsibilities, direction from lodge leadership, scope and authority, recruiting and skills, objectives, the first meeting, an initial operating plan, approvals, the meeting and reporting schedule, and measuring progress. Examples for all eleven standing committees are generated from the Phase A profiles (two cited responsibilities each) plus a short editorial `startup` list in each profile file. Proposed local committees (kitchen, technology, community volunteer) appear only as labeled hypothetical examples, with the special-committee path (handbook p. 41) and the activity-group path (General Laws §46.16–46.17).
 - **Committee authority and approval guide** (`/learn/committee-authority/`): routine planning, work within authorized responsibilities, recommendations for the Board of Officers, matters for the membership, money and other obligations, and activities that need Moose International. Every paragraph is labeled General Laws, handbook guidance or suggestion, with sections and pages. Where the sources are silent the guide says to ask the lodge.
@@ -104,6 +104,8 @@ Implemented in the draft pull request that follows PR #25. It is educational and
 **Coordinator outcome:** manage the practical work of the group they are authorized to support, without administrator access to the rest of the site.
 
 - **1A.** Associate committee pages with B5a group records and related published events, opportunities, and announcements through existing channels and approvals (this absorbs C7). Keep the static, source-verified definitions. Never expose private organization records or identifiers to public clients; use a minimal approved display or the static fallback. Add a private expression-of-interest flow: sign in, choose the group and how to help, submit, see confirmation and status, and withdraw from My 1907 (this absorbs C8). Interest is not appointment, official membership, or a volunteer commitment. Chair eligibility and formal recognition stay separate.
+  - **Committee sign-ups (draft PR, awaiting review).** Implemented: a minimal public display per approved group (`organizationPublicGroups`, derived from the approved B5a record and kept in step by every group save), the interest action on standing committee profiles, “Accepting interest” badges and a local committees and initiatives list on the directory, a page for each listed local group, a sign-in, choose, review and submit flow, **My committees** in My 1907 with withdrawal and resubmission, and an administrator-only review screen at `/admin/organization/interest/`. One interest record per account and group (`organizationInterests/{uid}__{groupId}`); rules enforce ownership, open recruitment, permitted modes, dates, the review date and the release control. No chair recruitment is shown or accepted. Details are in [docs/ORGANIZATION.md](docs/ORGANIZATION.md#milestone-1a-committee-sign-ups).
+  - **Still outstanding in 1A:** associating committee pages with related published events, opportunities and announcements (C7). Coordinator review of interest moves to 1B with coordinator access; until then only administrators review.
 - **1B.** A minimal group-scoped coordinator work queue, using existing access and grant mechanisms with deliberate narrow extensions. A minimal way for an administrator to designate or revoke a website coordinator is in scope; the full grant editor, audit browser, and appointment and vacancy screens are not prerequisites. An administrator-only workflow is acceptable first if coordinator access follows promptly. No automatic role promotion, public member list, or broad read of account profiles.
 - A member-led initiative is not automatically lodge-approved. No forum, chat system, or project-management product.
 - Acceptance: a fictional Kitchen or Technology group has a published description and related existing content. A signed-in account can express interest and later withdraw. Only an authorized coordinator for that group can review it; unrelated coordinators and anonymous visitors cannot. Verify signed-out browsing, empty states, mobile use, revoked access, and no production writes.
@@ -292,6 +294,6 @@ Verified educational articles, meeting explainers, resource descriptions, and si
 - Self-service privilege elevation
 - Facebook event integration
 - Seeding production calendar events, volunteer opportunities, announcements, or organization records from the repository
-- Public rosters, organization position/assignment/vacancy screens, grant editors, interest forms, and inferred appointments or vacancies (until their milestone or deferred backlog item is approved)
+- Public rosters, organization position/assignment/vacancy screens, grant editors, interest forms beyond the 1A expression-of-interest flow, and inferred appointments or vacancies (until their milestone or deferred backlog item is approved)
 - Recording, submitting, or confirming hours with Moose International (see [Integration boundaries](#integration-boundaries))
 - Scheduled jobs that rewrite announcement status (visibility stays a read-time check; the notification scheduler does not publish or expire announcements)

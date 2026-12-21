@@ -1,13 +1,13 @@
 # Organization and committee guides
 
-This document covers the educational organization model behind `/get-involved/committees/`, the eleven committee profiles, and `/learn/organization/` (Phase A), the private operational data foundation (Phase B4, [below](#phase-b4-operational-data-foundation)), the first administrative screens for groups and Trustee settings (Phase B5a, [below](#phase-b5a-organization-administration)), and the public committee startup and operating toolkit (milestone 4A(ii), [below](#committee-startup-and-operating-toolkit)). Remaining B5b/B5c, B6, C7–C8, and D9–D11 work is not implemented. See [Integration points reserved for later phases](#integration-points-reserved-for-later-phases).
+This document covers the educational organization model behind `/get-involved/committees/`, the eleven committee profiles, and `/learn/organization/` (Phase A), the private operational data foundation (Phase B4, [below](#phase-b4-operational-data-foundation)), the first administrative screens for groups and Trustee settings (Phase B5a, [below](#phase-b5a-organization-administration)), the public committee startup and operating toolkit (milestone 4A(ii), [below](#committee-startup-and-operating-toolkit)), and committee sign-ups (milestone 1A, [below](#milestone-1a-committee-sign-ups)). Remaining B5b/B5c, B6, C7, and D9–D11 work is not implemented. See [Integration points reserved for later phases](#integration-points-reserved-for-later-phases).
 
 ## Decision
 
 **Educational definitions live in git. Local facts live in private Firestore records that nothing publishes yet.**
 
 - What the General Laws and the handbook say about committees, offices and their relationships is static, reviewed content. It is the same for every lodge, so it ships in the build and works signed out and offline.
-- Local facts (who chairs a committee at Lacey, recruitment, recognized local groups, assignments) are operational data. Phase B4 adds private, audited Firestore collections for them, switched off by default. No page reads them, nothing is public, and the repository seeds no records. Pages still render the fixed “this site does not publish rosters” state.
+- Local facts (who chairs a committee at Lacey, recruitment, recognized local groups, assignments) are operational data. Phase B4 adds private, audited Firestore collections for them, switched off by default. No public page reads them; milestone 1A adds a separate minimal public display that exists only for approved groups, and the repository seeds no records. Pages still render the fixed “this site does not publish rosters” state.
 - Every statement carries a **basis** (`general-laws`, `handbook`, `editorial`) and its own **citations**. The basis decides the visible label, so handbook guidance and editorial ideas can never render as requirements. The `requirements` field of a committee accepts only General Laws statements.
 - Citations are checked at build time against a page map built from the official PDFs (`src/lib/organization/sources.ts`). A wrong page, an unknown section, or a handbook page outside the reviewed chapter fails the build.
 - Both Trustee structures in General Laws §33.1 are first-class variants (`three-trustees`, `one-trustee`). Nothing assumes which one Lacey uses.
@@ -410,7 +410,64 @@ Hosting preview cannot mutate organization records (`assertOperationalMutationsA
 - **B5b** — positions, assignments, vacancies, history screens
 - **B5c** — grant editor and audit browser
 - **B6a/B6b** — public projections and verified account linking
-- **C7/C8, D9–D11, V1–V4** — associations, interest, service planning, notifications, forwarding
+- **C7/C8, D9–D11, V1–V4** — associations, interest, service planning, notifications, forwarding (C8 has since shipped as milestone 1A, below)
+
+## Milestone 1A: committee sign-ups
+
+Members browse committees, say they would like to help, and manage those requests in My 1907. It reuses the B5a group records and their recruitment configuration. Standing committee definitions stay in git; there is no second committee database. Coordinator review, delegation, acceptance and appointments belong to 1B and B5b.
+
+### Data model
+
+| Collection | Holds | Read | Write |
+| --- | --- | --- | --- |
+| `organizationPublicGroups/{groupId}` | The only public view of a group: `groupId`, `classification`, `name`, `localSummary`, `recognition`, `operatingStatus`, `recruitment` (without the `chair` mode), `approvedVersion`, `visibleUntil` (the group’s review date), `updatedAt`. No evidence, audit, verification, assignment, grant or account fields. | Everyone | Administrators and `manage-group-config` holders, only as an exact copy of the approved group (see below) |
+| `organizationInterests/{uid}__{groupId}` | `uid`, `groupId`, `mode` (`serve` or `help-occasionally`), `status` (`submitted` or `withdrawn`), `version`, `createdAt`, `updatedAt`, `submittedAt`, `withdrawnAt` | The owning account; administrators | The owning account only. Never deleted. |
+
+Pure rules live in `src/lib/organization/operations/interest.ts` (`publicGroupFor`, `interestAvailability`, `lodgeDateBounds`, labels and notices). The adapters are `updateGroup` and `listPublicGroups`/`getPublicGroup` in `src/lib/firebase/organization.ts`, and `submitInterest`, `withdrawInterest`, `getMyInterest`, `listMyInterests` and `listGroupInterests` in `src/lib/firebase/organization-interest.ts`. Two composite indexes cover `uid` + `updatedAt` and `groupId` + `submittedAt`.
+
+### When a group is shown
+
+A group has a public display only while it is approved, verified, has a review date, is active or paused, and (for local and special committees) is recognized. Member-led initiatives are always labeled as not official lodge committees unless recognized. `updateGroup` reads the display in the same transaction and replaces or deletes it whenever the approval or review date changes; nothing else writes it.
+
+- The display’s rule requires every field to equal the approved group record after the write, so it cannot carry anything an administrator did not approve.
+- A group save is refused if it would leave a display whose `approvedVersion` or `visibleUntil` no longer matches. Withdrawing approval nulls `approvedVersion` and any material change replaces it, so a stale summary, name or recruitment setting cannot stay public. The check runs in the rule for the audit that every group save must create in the same write, because the group rule itself is at Firestore’s 1,000-expression limit for coordinator saves. It checks only this direction; the adapter creates the display when a group becomes publishable.
+- A display may be deleted only when its group may no longer be shown.
+- Readers ignore a display after `visibleUntil`, and the interest rules refuse it.
+- A coordinator who changes recruitment withdraws approval (B4), so the display disappears until an administrator approves the change.
+
+### Submitting and withdrawing
+
+- Rules accept a new or renewed request only when organization operations are enabled, the display exists and is current, the group is active, recruitment is `open`, the mode is offered, and the dates allow it. `chair` is never accepted and never shown.
+- Lodge dates are America/New_York. Rules compare against today read at UTC−5 for opening dates and UTC−4 for closing and review dates, so a window never opens early or closes late; near midnight it can refuse for up to an hour. The client uses the same bounds.
+- The id is the account plus the group, and each write is a transaction that reads first. A repeat, retry or concurrent submission finds the existing request (`already-submitted`) instead of adding one.
+- Withdrawal needs only enabled operations and ownership, so it works after recruitment closes. Resubmission must pass the recruitment checks again and may change the mode.
+- Nobody can change a request’s owner or group, write another account’s request, or delete one. Administrators can read but not write requests.
+
+### Who sees what
+
+- Anonymous visitors and other members cannot read or list any request. Organization grants, including every capability on the same group, give no access.
+- The member sees their own requests in **My committees** on `/account/`. The list clears on sign-out or account change.
+- Administrators review one group at a time at `/admin/organization/interest/` (administrator-only path; grant holders are refused). Rows show the account’s name and email from `users/{uid}`, the preference, status and dates.
+- Before submitting, the member sees exactly what administrators can see, and that interest is not an appointment, does not establish Moose membership or eligibility, is not a volunteer commitment and gives no website permissions. The flow collects nothing the account already holds.
+
+### Pages
+
+| URL | Behavior |
+| --- | --- |
+| `/get-involved/committees/<id>/` | An **I’m Interested** box under “How you can help” and the approved local summary under “At Lacey Moose Lodge #1907”. Without a display it keeps the educational text. |
+| `/get-involved/committees/` | “Accepting interest” badges and a list of listed local committees and member-led initiatives. |
+| `/get-involved/committees/group/?id=local-…` | One listed local group. Unlisted ids show “Group not listed”. |
+| `/get-involved/committees/interest/?group=…` | Sign in, choose how to help, review, submit, confirmation. |
+
+All public reads go to `organizationPublicGroups` only, and only when the build sets `PUBLIC_ORGANIZATION_OPERATIONS=true`. Writes use `organizationDb()`, so they are refused on Hosting previews and when the build flag is off; rules also require `organizationSettings/control.enabled`. The service worker already skips `/account/`, `/admin/` and cross-origin Firestore traffic.
+
+### Tests
+
+`tests/rules/organization-interest.test.ts` runs the real adapters and direct writes against the emulator rules. `tests/browser/committee-interest.spec.ts` covers anonymous browsing, the full member flow, administrator review, refusals, the disabled control, another member’s view and a phone-sized screen, using the fictional Kitchen Committee (`local-kitchen`) and emulator-only displays. `tests/organization-interest.test.ts` covers the pure rules.
+
+### Not in 1A
+
+Coordinator review and delegation (1B), appointments and vacancies (B5b), public rosters, the skills registry, volunteer matching, recurring shifts, hours, workspaces, notifications, election features, and links from groups to events, opportunities and announcements (C7, still outstanding in 1A).
 
 ## Integration points reserved for later phases
 
@@ -420,10 +477,10 @@ Each is a seam the Phase A, B4, and B5a designs leave open.
 | --- | --- |
 | Positions, assignments, vacancies (B5b) | Existing B4 adapter methods and seat locks; no screens yet |
 | Grant editor and audits UI (B5c) | `organizationGrants` / `organizationAudits`; administrators only for audits |
-| A sanitized local summary per committee (B6) | `LocalCommitteeInformation` in `types.ts`, built only from records with `publication: approved` and a current review date, through a separate public projection. The profile’s “At Lacey Moose Lodge #1907” section is where it renders. Without it, that section shows the no-roster text. |
-| Recognized local committees and initiatives (B6) | `organizationGroups` with `local-` ids, rendered on the `local-groups` node only after recognition evidence and publication approval. |
+| A sanitized local summary per committee (B6) | Milestone 1A’s `organizationPublicGroups` display already renders an approved summary in the profile’s “At Lacey Moose Lodge #1907” section. Richer projections (`LocalCommitteeInformation` in `types.ts`) stay with B6. |
+| Recognized local committees and initiatives (B6) | Listed on the committee directory through the 1A display. The organization chart’s `local-groups` node still says none are listed until B6. |
 | Group links on calendar events, volunteer opportunities and announcements (C7) | Group ids from `standingCommitteeIds` and `local-` ids are the stable keys. The profile’s “Related” section already reserves the spot. |
-| Private expressions of interest (C8) | `recruitment` on each group (status, modes, dates) is the configuration intake would read. Today profiles link only to `/volunteer/` and `/calendar/`. |
+| Private expressions of interest (C8) | Shipped in milestone 1A: `organizationInterests`, read against `organizationPublicGroups`. Coordinator review attaches in 1B. |
 | Service outcomes and summaries (D9) | Would key on group ids and existing volunteer opportunities. Not modeled in B4. |
 
 Later phases also depend on decisions the plan lists as release gates: who can authenticate local claims, which Trustee structure and bylaws apply, who owns each review queue, and what retention and publication approvals exist.

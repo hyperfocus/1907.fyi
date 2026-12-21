@@ -20,6 +20,8 @@ export const ORGANIZATION_COLLECTIONS = {
   evidence: 'organizationEvidence',
   grants: 'organizationGrants',
   audits: 'organizationAudits',
+  publicGroups: 'organizationPublicGroups',
+  interests: 'organizationInterests',
 } as const;
 
 /** `organizationSettings/control` is written only with the Admin SDK. Absent means disabled. */
@@ -458,6 +460,52 @@ export interface OrganizationAuditRecord {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Public group display and private expressions of interest (milestone 1A)
+
+/**
+ * The only public view of a group record. Rules accept it only as an exact derivation of an
+ * approved, verified group with a review date, and every group save keeps it in step or removes it.
+ * It never carries evidence, audit, assignment, grant or account fields.
+ */
+export interface OrganizationPublicGroupRecord {
+  groupId: string;
+  classification: GroupClassification;
+  name: string | null;
+  localSummary: string | null;
+  recognition: RecognitionState;
+  operatingStatus: 'active' | 'paused';
+  /** The group's recruitment, without the `chair` mode. Chair vacancies are not advertised. */
+  recruitment: RecruitmentConfig;
+  approvedVersion: number;
+  /** The group's review date. The display and interest intake stop after it. */
+  visibleUntil: string;
+  updatedAt: unknown;
+}
+
+/** The ways a member may offer to help. `chair` is never offered here. */
+export const interestModes = ['serve', 'help-occasionally'] as const;
+export type InterestMode = (typeof interestModes)[number];
+
+export const interestStatuses = ['submitted', 'withdrawn'] as const;
+export type InterestStatus = (typeof interestStatuses)[number];
+
+/**
+ * One account's interest in one group, at `{uid}__{groupId}`. Owned by the account; readable by that
+ * account and administrators only. It is not an appointment, a membership record or a commitment.
+ */
+export interface OrganizationInterestRecord {
+  uid: string;
+  groupId: string;
+  mode: InterestMode;
+  status: InterestStatus;
+  version: number;
+  createdAt: unknown;
+  updatedAt: unknown;
+  submittedAt: unknown;
+  withdrawnAt: unknown | null;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Ids
 
 export const LOCAL_GROUP_ID_PATTERN = /^local-[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -487,4 +535,12 @@ export function seatIdFor(positionId: string, capacity: PositionCapacity, person
 
 export function grantIdFor(uid: string, groupId: string): string {
   return `${uid}__${groupId}`;
+}
+
+export function interestIdFor(uid: string, groupId: string): string {
+  return `${uid}__${groupId}`;
+}
+
+export function isGroupId(value: string): boolean {
+  return isStandingGroupId(value) || isLocalGroupId(value);
 }

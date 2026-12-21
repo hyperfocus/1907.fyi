@@ -1,0 +1,397 @@
+import { expect, test, type Page } from '@playwright/test';
+import { deleteApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
+import { connectAuthEmulator, getAuth, GoogleAuthProvider, signInWithCredential, type Auth } from 'firebase/auth';
+import fs from 'node:fs';
+import path from 'node:path';
+import { BROWSER_EMULATOR_PROJECT_ID } from '../../scripts/emulator-browser-env.mjs';
+
+/**
+ * Milestone 1A acceptance, with fictional emulator data only: the Membership Committee (standing) and
+ * the fictional Kitchen Committee (local) accept interest; Communications is closed; Activities has
+ * no public display.
+ */
+
+const PROJECT_ID = BROWSER_EMULATOR_PROJECT_ID;
+const AUTH_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9099';
+const FIRESTORE_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
+const ARTIFACTS = path.resolve('tmp/1a-screenshots');
+const SEEDED_DISPLAYS = ['membership', 'communications', 'local-kitchen'];
+
+let app: FirebaseApp;
+let auth: Auth;
+
+function requireEmulators() {
+  if (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
+    throw new Error('Browser tests require Auth and Firestore emulator hosts.');
+  }
+  expect(process.env.PUBLIC_FIREBASE_PROJECT_ID).toBe(BROWSER_EMULATOR_PROJECT_ID);
+  expect(process.env.PUBLIC_ORGANIZATION_OPERATIONS).toBe('true');
+}
+
+function documentUrl(docPath: string): string {
+  const [host, port] = FIRESTORE_HOST.split(':');
+  return `http://${host}:${port}/v1/projects/${PROJECT_ID}/databases/(default)/documents/${docPath}`;
+}
+
+function encode(value: unknown): Record<string, unknown> {
+  if (typeof value === 'boolean') return { booleanValue: value };
+  if (typeof value === 'number') return { integerValue: String(value) };
+  if (value === null) return { nullValue: null };
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(encode) } };
+  if (typeof value === 'object' && value && 'timestampValue' in value) return value as Record<string, unknown>;
+  if (typeof value === 'object' && value) {
+    return { mapValue: { fields: Object.fromEntries(Object.entries(value).map(([key, child]) => [key, encode(child)])) } };
+  }
+  return { stringValue: String(value) };
+}
+
+function decode(value: unknown): unknown {
+  if (!value || typeof value !== 'object') return value;
+  const record = value as Record<string, unknown>;
+  if ('stringValue' in record) return record.stringValue;
+  if ('integerValue' in record) return Number(record.integerValue);
+  if ('booleanValue' in record) return record.booleanValue;
+  if ('nullValue' in record) return null;
+  if ('timestampValue' in record) return record.timestampValue;
+  if ('arrayValue' in record) return ((record.arrayValue as { values?: unknown[] }).values ?? []).map(decode);
+  if ('mapValue' in record) {
+    const fields = (record.mapValue as { fields?: Record<string, unknown> }).fields ?? {};
+    return Object.fromEntries(Object.entries(fields).map(([key, child]) => [key, decode(child)]));
+  }
+  return value;
+}
+
+async function patchDocument(docPath: string, fields: Record<string, unknown>) {
+  const response = await fetch(documentUrl(docPath), {
+    method: 'PATCH',
+    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, encode(value)])) }),
+  });
+  if (!response.ok) throw new Error(`Failed to patch ${docPath}: ${response.status} ${await response.text()}`);
+}
+
+async function deleteDocument(docPath: string) {
+  const response = await fetch(documentUrl(docPath), { method: 'DELETE', headers: { Authorization: 'Bearer owner' } });
+  if (!response.ok && response.status !== 404) throw new Error(`Failed to delete ${docPath}: ${response.status}`);
+}
+
+async function getDocument(docPath: string): Promise<Record<string, unknown> | null> {
+  const response = await fetch(documentUrl(docPath), { headers: { Authorization: 'Bearer owner' } });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`Failed to get ${docPath}: ${response.status}`);
+  const payload = (await response.json()) as { fields?: Record<string, unknown> };
+  return Object.fromEntries(Object.entries(payload.fields ?? {}).map(([key, value]) => [key, decode(value)]));
+}
+
+async function listInterests(): Promise<Record<string, unknown>[]> {
+  const response = await fetch(documentUrl('organizationInterests?pageSize=300'), { headers: { Authorization: 'Bearer owner' } });
+  if (response.status === 404) return [];
+  const payload = (await response.json()) as { documents?: { name?: string; fields?: Record<string, unknown> }[] };
+  return (payload.documents ?? []).map((doc) => ({
+    id: doc.name?.split('/').pop() ?? '',
+    ...Object.fromEntries(Object.entries(doc.fields ?? {}).map(([key, value]) => [key, decode(value)])),
+  }));
+}
+
+async function signInAs(page: Page, email: string, displayName: string) {
+  await page.goto('/account/');
+  await page.waitForFunction(() => Boolean(window.__1907TestAuth));
+  await page.waitForFunction(() => {
+    const status = window.__1907AuthSession?.status;
+    return status === 'ready' || status === 'error';
+  });
+  await page.evaluate(
+    async ({ em, name }) => {
+      await window.__1907TestAuth!.signInWithEmulatorGoogle(em, name);
+    },
+    { em: email, name: displayName },
+  );
+  await expect(page.locator('#main [data-account-signed-in]')).toBeVisible();
+}
+
+async function signOut(page: Page) {
+  await page.evaluate(async () => {
+    await window.__1907TestAuth!.signOutCurrentUser();
+  });
+}
+
+async function uidFor(email: string, displayName: string): Promise<string> {
+  const credential = GoogleAuthProvider.credential(
+    JSON.stringify({ sub: email.replace(/[^a-zA-Z0-9]/g, '_'), email, email_verified: true, name: displayName }),
+  );
+  return (await signInWithCredential(auth, credential)).user.uid;
+}
+
+async function setRole(uid: string, role: string) {
+  const response = await fetch(`${documentUrl(`users/${uid}`)}?updateMask.fieldPaths=role&updateMask.fieldPaths=updatedAt`, {
+    method: 'PATCH',
+    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: { role: { stringValue: role }, updatedAt: { timestampValue: new Date().toISOString() } } }),
+  });
+  if (!response.ok) throw new Error(`Failed to set role: ${response.status}`);
+}
+
+async function signInWithRole(page: Page, email: string, displayName: string, role: string) {
+  await signInAs(page, email, displayName);
+  const uid = await uidFor(email, displayName);
+  await setRole(uid, role);
+  await page.evaluate(async () => {
+    await window.__1907TestAuth?.refreshAuthProfile();
+  });
+  await page.waitForFunction((expected) => window.__1907AuthSession?.role === expected, role, { timeout: 15_000 });
+  return uid;
+}
+
+function display(groupId: string, overrides: Record<string, unknown> = {}) {
+  return {
+    groupId,
+    classification: 'standing-committee',
+    name: null,
+    localSummary: null,
+    recognition: 'established-by-general-laws',
+    operatingStatus: 'active',
+    recruitment: { status: 'open', modes: ['serve', 'help-occasionally'], opensOn: null, closesOn: null },
+    approvedVersion: 3,
+    visibleUntil: '2030-12-31',
+    updatedAt: { timestampValue: new Date().toISOString() },
+    ...overrides,
+  };
+}
+
+async function seedFictionalGroups() {
+  await patchDocument('organizationSettings/control', { enabled: true });
+  await patchDocument(
+    'organizationPublicGroups/membership',
+    display('membership', { localSummary: 'Fictional emulator note: the committee meets after the first regular meeting.' }),
+  );
+  await patchDocument(
+    'organizationPublicGroups/communications',
+    display('communications', { recruitment: { status: 'closed', modes: ['serve'], opensOn: null, closesOn: null } }),
+  );
+  await patchDocument(
+    'organizationPublicGroups/local-kitchen',
+    display('local-kitchen', {
+      classification: 'local-committee',
+      name: 'Kitchen Committee',
+      recognition: 'recognized',
+      localSummary: 'Fictional example: helps plan and staff the lodge kitchen.',
+      recruitment: { status: 'open', modes: ['help-occasionally'], opensOn: null, closesOn: null },
+    }),
+  );
+  await deleteDocument('organizationPublicGroups/activities');
+}
+
+async function expectNoHorizontalOverflow(page: Page) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+}
+
+test.describe('committee sign-ups (1A)', () => {
+  test.beforeAll(async () => {
+    requireEmulators();
+    fs.mkdirSync(ARTIFACTS, { recursive: true });
+    for (const existing of getApps()) await deleteApp(existing);
+    app = initializeApp({ apiKey: 'demo', projectId: PROJECT_ID, appId: '1:demo:web:committee-interest' });
+    auth = getAuth(app);
+    connectAuthEmulator(auth, `http://${AUTH_HOST}`, { disableWarnings: true });
+  });
+
+  test.afterAll(async () => {
+    // Displays seeded here have no group record behind them; other specs create these groups.
+    for (const id of SEEDED_DISPLAYS) await deleteDocument(`organizationPublicGroups/${id}`);
+    if (app) await deleteApp(app);
+  });
+
+  test.beforeEach(async ({ page }) => {
+    await seedFictionalGroups();
+    page.on('dialog', (dialog) => void dialog.accept());
+  });
+
+  test('anonymous visitors browse committees and see which accept interest', async ({ page }) => {
+    await page.goto('/get-involved/committees/');
+    await expect(page.locator('[data-committee-card="membership"] [data-accepting-interest]')).toBeVisible();
+    await expect(page.locator('[data-committee-card="communications"] [data-accepting-interest]')).toHaveCount(0);
+    const local = page.locator('[data-local-groups]');
+    await expect(local).toBeVisible();
+    await expect(local.locator('[data-local-group-card="local-kitchen"]')).toContainText('Kitchen Committee');
+    await expect(local).toContainText('Recognized by the lodge.');
+    await page.screenshot({ path: path.join(ARTIFACTS, 'directory.png'), fullPage: true });
+
+    await page.goto('/get-involved/committees/membership/');
+    const box = page.locator('[data-committee-profile-interest]');
+    await expect(box).toHaveAttribute('data-interest-state', 'open');
+    await expect(box.locator('[data-interest-action]')).toBeVisible();
+    await expect(box).toContainText('Participate regularly or Help occasionally');
+    await expect(page.locator('[data-committee-local-summary]')).toContainText('Fictional emulator note');
+
+    await page.goto('/get-involved/committees/communications/');
+    await expect(page.locator('[data-committee-profile-interest] [data-interest-status]')).toContainText('closed');
+    await expect(page.locator('[data-committee-profile-interest] [data-interest-action]')).toBeHidden();
+
+    await page.goto('/get-involved/committees/activities/');
+    await expect(page.locator('[data-committee-profile-interest] [data-interest-status]')).toContainText('not taking expressions of interest');
+    await expect(page.locator('[data-committee-local-summary]')).toBeHidden();
+
+    await page.goto('/get-involved/committees/group/?id=local-kitchen');
+    await expect(page.locator('[data-local-group-name]')).toHaveText('Kitchen Committee');
+    await expect(page.locator('[data-local-group-page] [data-interest-action]')).toBeVisible();
+    await page.goto('/get-involved/committees/group/?id=local-missing');
+    await expect(page.locator('[data-local-group-missing]')).toBeVisible();
+
+    await page.goto('/get-involved/committees/interest/?group=membership');
+    await expect(page.locator('[data-interest-step="signin"]')).toBeVisible();
+  });
+
+  test('a member submits, sees, withdraws and resubmits; an administrator reviews; others see nothing', async ({ page }) => {
+    const stamp = Date.now();
+    const memberEmail = `interest-member-${stamp}@example.com`;
+    await signInAs(page, memberEmail, 'Fictional Member');
+    const memberUid = await uidFor(memberEmail, 'Fictional Member');
+
+    await page.goto('/get-involved/committees/membership/');
+    await page.locator('[data-committee-profile-interest] [data-interest-action]').click();
+    await expect(page).toHaveURL(/\/get-involved\/committees\/interest\/\?group=membership/);
+    const flow = page.locator('[data-interest-flow]');
+    await expect(flow.locator('[data-interest-step="choose"]')).toBeVisible();
+    await expect(flow.locator('h1')).toContainText('Membership Committee');
+    await flow.getByRole('button', { name: 'Review' }).click();
+    await expect(flow.locator('[data-interest-choose-error]')).toBeVisible();
+    await flow.getByLabel(/Participate regularly/).check();
+    await flow.getByRole('button', { name: 'Review' }).click();
+    const review = flow.locator('[data-interest-step="review"]');
+    await expect(review).toBeVisible();
+    await expect(review).toContainText('not an official committee appointment');
+    await expect(review).toContainText('Moose membership');
+    await expect(review).toContainText('not a confirmed volunteer commitment');
+    await expect(review).toContainText('website permissions');
+    await expect(review).toContainText('Website administrators can see');
+    await expect(review.locator('[data-interest-review-account]')).toContainText(memberEmail);
+    await page.screenshot({ path: path.join(ARTIFACTS, 'review.png'), fullPage: true });
+    await review.locator('[data-interest-submit]').dblclick();
+    await expect(flow.locator('[data-interest-step="done"]')).toBeVisible();
+    await expect(flow.locator('[data-interest-done-summary]')).toHaveText('Membership Committee: Participate regularly.');
+
+    let mine = (await listInterests()).filter((row) => row.uid === memberUid);
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ id: `${memberUid}__membership`, mode: 'serve', status: 'submitted', version: 1 });
+
+    await page.goto('/get-involved/committees/interest/?group=membership');
+    await expect(flow.locator('[data-interest-step="already"]')).toBeVisible();
+
+    await page.goto('/account/');
+    const row = page.locator('[data-my-committee="membership"]');
+    await expect(row).toContainText('Membership Committee');
+    await expect(row).toContainText('Participate regularly · Interest submitted');
+    await expect(row.locator('a')).toHaveAttribute('href', '/get-involved/committees/membership/');
+    await page.screenshot({ path: path.join(ARTIFACTS, 'my-committees.png'), fullPage: true });
+
+    await patchDocument('organizationPublicGroups/membership', display('membership', {
+      recruitment: { status: 'closed', modes: ['serve', 'help-occasionally'], opensOn: null, closesOn: null },
+    }));
+    await row.locator('[data-withdraw-interest]').click();
+    await expect(row).toHaveAttribute('data-interest-status', 'withdrawn');
+    await expect(row).toContainText('Withdrawn');
+    await expect(row.locator('text=Express interest again')).toHaveCount(0);
+
+    await patchDocument('organizationPublicGroups/membership', display('membership'));
+    await page.reload();
+    await row.getByRole('link', { name: 'Express interest again' }).click();
+    await expect(flow.locator('[data-interest-step="choose"]')).toBeVisible();
+    await expect(page.locator('[data-interest-message]')).toContainText('withdrew an earlier request');
+    await flow.getByLabel(/Help occasionally/).check();
+    await flow.getByRole('button', { name: 'Review' }).click();
+    await flow.locator('[data-interest-submit]').click();
+    await expect(flow.locator('[data-interest-step="done"]')).toBeVisible();
+    mine = (await listInterests()).filter((row) => row.uid === memberUid);
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ mode: 'help-occasionally', status: 'submitted', version: 3 });
+
+    await page.goto('/account/');
+    await expect(page.locator('[data-my-committee="membership"]')).toContainText('Help occasionally · Interest submitted');
+    await signOut(page);
+    await expect(page.locator('[data-my-committees-list] li')).toHaveCount(0);
+
+    const otherEmail = `interest-other-${stamp}@example.com`;
+    await signInAs(page, otherEmail, 'Fictional Other');
+    await expect(page.locator('[data-my-committees-empty]')).toBeVisible();
+    await expect(page.locator('[data-my-committees-list] li')).toHaveCount(0);
+    await page.goto('/admin/organization/interest/');
+    await expect(page.locator('[data-interest-review]')).toBeHidden();
+    await expect(page.locator('[data-interest-rows] tr')).toHaveCount(0);
+    await signOut(page);
+
+    await signInWithRole(page, `interest-admin-${stamp}@example.com`, 'Fictional Admin', 'administrator');
+    await page.goto('/admin/organization/interest/');
+    await expect(page.locator('[data-interest-review]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[data-interest-group] option[value="membership"]')).toHaveCount(1);
+    await page.locator('[data-interest-group]').selectOption('membership');
+    const adminRow = page.locator(`[data-interest-row="${memberUid}"]`);
+    await expect(adminRow).toContainText('Fictional Member');
+    await expect(adminRow).toContainText(memberEmail);
+    await expect(adminRow).toContainText('Help occasionally');
+    await expect(adminRow).toContainText('Interest submitted');
+    await page.screenshot({ path: path.join(ARTIFACTS, 'admin-review.png'), fullPage: true });
+    await signOut(page);
+    await expect(page.locator('[data-interest-rows] tr')).toHaveCount(0);
+  });
+
+  test('closed, unlisted and unknown groups refuse, and the disabled control blocks submission', async ({ page }) => {
+    await page.goto('/get-involved/committees/interest/?group=communications');
+    await expect(page.locator('[data-interest-step="unavailable"]')).toContainText('closed');
+    await page.goto('/get-involved/committees/interest/?group=activities');
+    await expect(page.locator('[data-interest-step="unavailable"]')).toContainText('not taking expressions of interest');
+    await page.goto('/get-involved/committees/interest/?group=lodge-officers');
+    await expect(page.locator('[data-interest-step="unavailable"]')).toContainText('not listed');
+    await patchDocument('organizationPublicGroups/local-kitchen', display('local-kitchen', {
+      classification: 'local-committee', name: 'Kitchen Committee', recognition: 'recognized', operatingStatus: 'paused',
+      recruitment: { status: 'paused', modes: ['help-occasionally'], opensOn: null, closesOn: null },
+    }));
+    await page.goto('/get-involved/committees/interest/?group=local-kitchen');
+    await expect(page.locator('[data-interest-step="unavailable"]')).toContainText('paused');
+    await seedFictionalGroups();
+
+    const email = `interest-disabled-${Date.now()}@example.com`;
+    await signInAs(page, email, 'Fictional Disabled');
+    const uid = await uidFor(email, 'Fictional Disabled');
+    await page.goto('/get-involved/committees/interest/?group=local-kitchen');
+    const flow = page.locator('[data-interest-flow]');
+    await expect(flow.locator('[data-interest-step="choose"]')).toBeVisible();
+    await expect(flow.getByLabel(/Participate regularly/)).toHaveCount(0);
+    await flow.getByLabel(/Help occasionally/).check();
+    await flow.getByRole('button', { name: 'Review' }).click();
+    await patchDocument('organizationSettings/control', { enabled: false });
+    await flow.locator('[data-interest-submit]').click();
+    await expect(page.locator('[data-interest-message]')).not.toHaveText('', { timeout: 15_000 });
+    await expect(flow.locator('[data-interest-step="review"]')).toBeVisible();
+    expect(await getDocument(`organizationInterests/${uid}__local-kitchen`)).toBeNull();
+    await patchDocument('organizationSettings/control', { enabled: true });
+  });
+
+  test('the workflow fits a phone screen', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/get-involved/committees/membership/');
+    const action = page.locator('[data-committee-profile-interest] [data-interest-action]');
+    await expect(action).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    const box = await action.boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+    const email = `interest-mobile-${Date.now()}@example.com`;
+    await signInAs(page, email, 'Fictional Mobile');
+    await page.goto('/get-involved/committees/interest/?group=local-kitchen');
+    const flow = page.locator('[data-interest-flow]');
+    await expect(flow.locator('[data-interest-step="choose"]')).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await flow.getByLabel(/Help occasionally/).check();
+    await flow.getByRole('button', { name: 'Review' }).click();
+    await expect(flow.locator('[data-interest-submit]')).toBeFocused();
+    await expectNoHorizontalOverflow(page);
+    await page.keyboard.press('Enter');
+    await expect(flow.locator('[data-interest-step="done"]')).toBeVisible();
+    await expect(flow.locator('[data-interest-step="done"]')).toBeFocused();
+    await page.screenshot({ path: path.join(ARTIFACTS, 'mobile-done.png'), fullPage: true });
+    await page.goto('/account/');
+    await expect(page.locator('[data-my-committee="local-kitchen"]')).toContainText('Kitchen Committee');
+    await expectNoHorizontalOverflow(page);
+  });
+});
