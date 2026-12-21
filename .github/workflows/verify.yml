@@ -1,17 +1,23 @@
 name: Verify
 
-# Reusable verification definition. Callers: ci.yml (pushes to develop and pull requests into
-# branches other than main) and firebase-hosting.yml (pull requests into main, pushes to main,
-# and manual runs on main). Each event calls this workflow once, so no event runs verification twice.
+# Reusable verification definition. Callers: ci.yml (develop pushes without an open pull request, and pull
+# requests into branches other than main) and firebase-hosting.yml (pull requests into main, which is the
+# authoritative verification, and the explicitly confirmed rebuild recovery on main). Pushes to main are not
+# verified again: they promote the artifact this workflow produced for the merged pull request.
 #
-# Jobs run in parallel:
+# Jobs:
+#   changes  classifies a pull request. Only an allowlist of repository documentation is "docs-only";
+#            anything else or anything uncertain is "full" (scripts/classify-changes.mjs).
 #   static   type check, lint, unit tests, notification processor tests, container build without push,
 #            configured and unconfigured production builds, deploy-artifact assertions, link and header checks.
-#            Uploads dist/ as the site-dist artifact that deploy jobs reuse.
-#   rules    Firebase Emulator Suite rules tests.
-#   browser  Playwright browser suite against Auth/Firestore emulators (the long pole).
-#   verify   aggregate. Fails unless every job above succeeded. It keeps the check name "verify / verify"
-#            that existing callers report, so renaming the inner jobs does not rename the required check.
+#            Always runs. Packs the deploy build with its provenance manifest as the site-release artifact
+#            (scripts/release-provenance.mjs), which preview and production deploy without rebuilding.
+#   rules    Firebase Emulator Suite rules tests. Skipped only for docs-only pull requests.
+#   browser  Playwright browser suite against Auth/Firestore emulators (the long pole). Skipped only for
+#            docs-only pull requests.
+#   verify   aggregate. Fails unless static succeeded and rules and browser succeeded (or were skipped for a
+#            pull request classified docs-only). It keeps the check name "verify / verify" that callers report
+#            and that promotion requires.
 #
 # Public Firebase web config is passed as workflow_call inputs from repository variables
 # (not secrets). Callers must forward vars.PUBLIC_FIREBASE_*.
@@ -54,10 +60,33 @@ on:
         type: string
         required: false
         default: ''
+      artifact_retention_days:
+        description: Days to keep the site-release artifact (pull requests into main keep it until promotion)
+        type: number
+        required: false
+        default: 1
 
 permissions: {}
 
 jobs:
+  changes:
+    name: Classify changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      scope: ${{ steps.classify.outputs.scope }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          # A pull request checks out GitHub's merge candidate; its first parent is the base.
+          fetch-depth: 2
+
+      - name: Classify changed paths
+        id: classify
+        run: node scripts/classify-changes.mjs
+
   static:
     name: Static checks and builds
     runs-on: ubuntu-latest
@@ -74,6 +103,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          # The provenance manifest records the tested commit's parents (base and pull request head).
+          fetch-depth: 2
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -147,15 +179,23 @@ jobs:
       - name: Validate production output and Hosting headers
         run: npm run test:links
 
-      - name: Upload dist for deploy jobs
+      - name: Record release provenance
+        # Packs the deploy build checked above with the tested commit, tree, pull request, run and build config.
+        run: node scripts/release-provenance.mjs record --dist dist --out release
+
+      - name: Upload verified release bundle
         uses: actions/upload-artifact@v4
         with:
-          name: site-dist
-          path: dist/
-          retention-days: 1
+          name: site-release
+          path: release/
+          retention-days: ${{ inputs.artifact_retention_days }}
+          if-no-files-found: error
 
   rules:
     name: Emulator rules tests
+    needs: changes
+    # Runs unless the pull request is classified docs-only. A failed classification leaves the output empty: full.
+    if: ${{ !cancelled() && needs.changes.outputs.scope != 'docs-only' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -189,6 +229,8 @@ jobs:
 
   browser:
     name: Browser integration tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.scope != 'docs-only' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -256,19 +298,33 @@ jobs:
   verify:
     # Keeps the check name "verify / verify" for callers. See the header comment.
     name: verify
-    needs: [static, rules, browser]
+    needs: [changes, static, rules, browser]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
     env:
+      CHANGES_RESULT: ${{ needs.changes.result }}
+      SCOPE: ${{ needs.changes.outputs.scope }}
       STATIC_RESULT: ${{ needs.static.result }}
       RULES_RESULT: ${{ needs.rules.result }}
       BROWSER_RESULT: ${{ needs.browser.result }}
     steps:
-      - name: Require every verification job to pass
+      - name: Require every applicable verification job to pass
         run: |
-          echo "static=${STATIC_RESULT} rules=${RULES_RESULT} browser=${BROWSER_RESULT}"
-          if [ "${STATIC_RESULT}" = "success" ] && [ "${RULES_RESULT}" = "success" ] && [ "${BROWSER_RESULT}" = "success" ]; then
+          echo "changes=${CHANGES_RESULT} scope=${SCOPE:-unknown} static=${STATIC_RESULT} rules=${RULES_RESULT} browser=${BROWSER_RESULT}"
+          if [ "${STATIC_RESULT}" != "success" ]; then
+            echo "Static checks and builds failed or were cancelled."
+            exit 1
+          fi
+          if [ "${CHANGES_RESULT}" = "success" ] && [ "${SCOPE}" = "docs-only" ]; then
+            for result in "${RULES_RESULT}" "${BROWSER_RESULT}"; do
+              if [ "${result}" != "skipped" ] && [ "${result}" != "success" ]; then
+                echo "A suite that ran for a docs-only change did not pass."
+                exit 1
+              fi
+            done
+            echo "Repository documentation only: static checks passed; rules and browser suites were not required."
+          elif [ "${RULES_RESULT}" = "success" ] && [ "${BROWSER_RESULT}" = "success" ]; then
             echo "All verification jobs passed."
           else
             echo "Verification failed or was cancelled."

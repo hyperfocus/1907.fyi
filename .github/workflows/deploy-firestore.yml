@@ -36,6 +36,10 @@ on:
         required: false
         type: boolean
         default: false
+    outputs:
+      deployed:
+        description: The string true only when the Firestore deploy step itself succeeded
+        value: ${{ jobs.deploy.outputs.deployed }}
 
 permissions: {}
 
@@ -54,6 +58,9 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    # A skipped job or a superseded (skipped) deploy step leaves this empty, so callers cannot mistake it for a deploy.
+    outputs:
+      deployed: ${{ steps.deploy.outputs.deployed }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -119,6 +126,7 @@ jobs:
           FIREBASE_TOOLS_VERSION: ${{ inputs.firebase_tools_version }}
 
       - name: Deploy Firestore rules and indexes
+        id: deploy
         if: steps.fresh.outputs.fresh == 'true'
         run: |
           set -euo pipefail
@@ -127,3 +135,4 @@ jobs:
             --only firestore \
             --project "${{ inputs.firebase_project_id }}" \
             --non-interactive
+          echo "deployed=true" >> "${GITHUB_OUTPUT}"

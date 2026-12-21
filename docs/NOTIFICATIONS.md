@@ -339,7 +339,7 @@ The setup script can set the identity variables. It does **not** set the gate va
 
 ## CI
 
-`.github/workflows/verify.yml` (pull requests and pushes via CI or Hosting, one run per event):
+`.github/workflows/verify.yml` (once per pull request update, and develop pushes without an open pull request; see [DEPLOYMENT.md](DEPLOYMENT.md#workflow-execution-matrix)):
 
 - `npm ci` and `npm test` in `services/notifications`
 - `docker build` of `services/notifications` with **no push**, **no Artifact Registry auth**, and **no deploy**

@@ -6,18 +6,23 @@ name: Firebase Hosting
 # No permanent service-account JSON key.
 #
 # Execution per event (see docs/DEPLOYMENT.md, "Workflow execution matrix"):
-#   verify           once, via verify.yml; produces the site-dist artifact
-#   preview          pull requests into main from this repository only; uses that artifact
-#   release-gate     main only; skips the release if this commit is no longer the main tip (before any deploy queue)
-#   firestore        main only; production rules and indexes on every current release (deploy-firestore.yml)
-#   production       main only; live Hosting after verify and Firestore succeed
+#   verify            pull requests into main: the one authoritative full verification, via verify.yml. Produces the
+#                     site-release artifact (deploy build + provenance manifest). Not run on pushes to main.
+#   preview           pull requests into main from this repository only; deploys that artifact to a preview channel
+#   release-gate      main only; skips the release if this commit is no longer the main tip (before any deploy queue)
+#   promote           main only; proves the merged pull request's artifact was verified for exactly this source tree,
+#                     by a successful, trusted run, with intact contents and the current build configuration
+#                     (scripts/release-provenance.mjs). Fails closed; never rebuilds or substitutes another artifact.
+#   firestore         main only; production rules and indexes on every current, promoted release (deploy-firestore.yml)
+#   production        main only; live Hosting of the promoted artifact after Firestore succeeds
+#   recovery-request  manual rebuild recovery only; requires the typed confirmation (docs/DEPLOYMENT.md)
 #
 # Release ordering: concurrency groups serialize deploys but do not order them by commit. The release gate keeps
-# stale runs (slow verification, reruns, overlapping merges) out of the deploy queues, and each production job
+# stale runs (slow promotion, reruns, overlapping merges) out of the deploy queues, and each production job
 # re-checks freshness after it holds its lock and before it authenticates. An older commit therefore cannot deploy
 # over a newer release. Active production deploys are never cancelled.
 #
-# Fork / untrusted PRs never reach the auth or deploy steps.
+# Fork / untrusted PRs never reach the auth or deploy steps, and their artifacts are never promoted.
 # See docs/DEPLOYMENT.md and scripts/setup-firebase-hosting-wif.ps1.
 # The WIF attribute conditions match this file name and these events. Do not rename the file or change the triggers
 # without updating scripts/wif-attribute-condition.mjs and the provider setup.
@@ -28,6 +33,21 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      recovery:
+        description: >-
+          promote-verified-artifact retries promotion of the merged pull request's verified artifact.
+          rebuild-and-verify runs full verification on main and deploys that build (Scott's explicit approval only).
+        type: choice
+        options:
+          - promote-verified-artifact
+          - rebuild-and-verify
+        default: promote-verified-artifact
+      confirm_rebuild:
+        description: For rebuild-and-verify only. Type "rebuild main" to confirm Scott approved this recovery.
+        type: string
+        required: false
+        default: ''
 
 # Deny all scopes by default; each job grants the minimum it needs.
 permissions: {}
@@ -39,15 +59,37 @@ env:
   FIREBASE_TOOLS_VERSION: 14.12.0
 
 jobs:
+  recovery-request:
+    name: Confirm rebuild recovery
+    if: github.event_name == 'workflow_dispatch' && inputs.recovery == 'rebuild-and-verify'
+    runs-on: ubuntu-latest
+    permissions: {}
+    env:
+      CONFIRMATION: ${{ inputs.confirm_rebuild }}
+      RUN_REF: ${{ github.ref }}
+    steps:
+      - name: Require the typed confirmation on main
+        run: |
+          if [ "${RUN_REF}" != "refs/heads/main" ]; then
+            echo "::error::Rebuild recovery runs only on main."
+            exit 1
+          fi
+          if [ "${CONFIRMATION}" != "rebuild main" ]; then
+            echo "::error::Rebuild recovery needs Scott's approval and the confirmation text \"rebuild main\". Nothing ran."
+            exit 1
+          fi
+          echo "Rebuild recovery confirmed. Full verification runs on this main commit before anything deploys."
+
   verify:
+    needs: recovery-request
     if: >
-      (github.event_name == 'pull_request' && github.base_ref == 'main') ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      !cancelled() && (
+        (github.event_name == 'pull_request' && github.base_ref == 'main') ||
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+          needs.recovery-request.result == 'success')
+      )
     # Pull requests: superseded verification for the same PR is cancelled.
-    # Main releases: one group per run and never cancelled. A shared group would let an older run (or a rerun of
-    # one) cancel a newer release's verification; the older release then skips as stale and the newer one never
-    # deploys. Ordering between main releases comes from the release freshness checks. Deploy jobs are separate.
+    # Rebuild recovery: one group per run and never cancelled, so it cannot cancel another release's verification.
     concurrency:
       group: >-
         ${{ github.event_name == 'pull_request'
@@ -65,11 +107,17 @@ jobs:
       firebase_messaging_sender_id: ${{ vars.PUBLIC_FIREBASE_MESSAGING_SENDER_ID }}
       firebase_app_id: ${{ vars.PUBLIC_FIREBASE_APP_ID }}
       firebase_vapid_key: ${{ vars.PUBLIC_FIREBASE_VAPID_KEY }}
+      # Pull request artifacts must outlive review until the merge promotes them.
+      artifact_retention_days: ${{ github.event_name == 'pull_request' && 30 || 1 }}
 
   preview:
     needs: verify
     # Same-repo PRs into main only. Forks never receive deploy credentials here.
+    # Explicit result check: recovery-request is skipped on pull requests, and an implicit success() would treat that
+    # skipped ancestor as a failure.
     if: >
+      !cancelled() &&
+      needs.verify.result == 'success' &&
       github.event_name == 'pull_request' &&
       github.base_ref == 'main' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -87,11 +135,20 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Download verified dist
+      - name: Download verified release bundle
         uses: actions/download-artifact@v4
         with:
-          name: site-dist
-          path: dist
+          name: site-release
+          path: release
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Unpack the verified build
+        # Checks the archive against its manifest before extracting it to dist/.
+        run: node scripts/release-provenance.mjs unpack --bundle release --out dist
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
@@ -101,11 +158,6 @@ jobs:
           service_account: ${{ vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT }}
           create_credentials_file: true
           export_environment_variables: true
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
 
       - name: Restore pinned Firebase CLI
         uses: actions/cache@v4
@@ -189,16 +241,21 @@ jobs:
 
   # Keeps stale releases out of the production deploy queues. GitHub keeps one pending job per concurrency group
   # and a newly queued job replaces it, so a stale run must not queue at all: it could displace a newer release.
+  # Pushes and promotion retries have no verify job (skipped); a rebuild recovery requires its verification to pass.
   release-gate:
     name: Release freshness gate
     needs: verify
     if: >
+      !cancelled() &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
       vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT != '' &&
       vars.GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER != '' &&
-      vars.FIREBASE_FIRESTORE_DEPLOY_SERVICE_ACCOUNT != ''
+      vars.FIREBASE_FIRESTORE_DEPLOY_SERVICE_ACCOUNT != '' &&
+      (needs.verify.result == 'success' ||
+        (needs.verify.result == 'skipped' &&
+          !(github.event_name == 'workflow_dispatch' && inputs.recovery == 'rebuild-and-verify')))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -212,11 +269,62 @@ jobs:
         id: fresh
         run: node scripts/release-freshness.mjs
 
+  # Read-only. Validates the verified artifact before anything production changes, so Firestore never deploys for a
+  # release whose Hosting artifact would be refused.
+  promote:
+    name: Promote verified artifact
+    needs: release-gate
+    if: ${{ !cancelled() && needs.release-gate.result == 'success' && needs.release-gate.outputs.fresh == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      dist_sha256: ${{ steps.promote.outputs.dist_sha256 }}
+      verification_run: ${{ steps.promote.outputs.verification_run }}
+      pull_request: ${{ steps.promote.outputs.pull_request }}
+    env:
+      # The production build configuration the artifact must have been built with.
+      PUBLIC_FIREBASE_API_KEY: ${{ vars.PUBLIC_FIREBASE_API_KEY }}
+      PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.PUBLIC_FIREBASE_AUTH_DOMAIN }}
+      PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.PUBLIC_FIREBASE_PROJECT_ID }}
+      PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ vars.PUBLIC_FIREBASE_STORAGE_BUCKET }}
+      PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.PUBLIC_FIREBASE_MESSAGING_SENDER_ID }}
+      PUBLIC_FIREBASE_APP_ID: ${{ vars.PUBLIC_FIREBASE_APP_ID }}
+      PUBLIC_FIREBASE_VAPID_KEY: ${{ vars.PUBLIC_FIREBASE_VAPID_KEY }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate provenance and unpack the verified artifact
+        id: promote
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SOURCE: ${{ github.event_name == 'workflow_dispatch' && inputs.recovery == 'rebuild-and-verify' && 'same-run' || 'pull-request' }}
+        run: node scripts/release-provenance.mjs promote --source "${SOURCE}" --out verified-release --dist dist
+
+      - name: Assert the promoted artifact
+        run: node scripts/assert-firebase-build.mjs --mode deploy
+
+      - name: Hand the promoted bundle to the production job
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-release
+          path: verified-release/
+          retention-days: 1
+          if-no-files-found: error
+
   # Production Firestore before Hosting, on every current release. Uses the Firestore-only identity — never the
   # Hosting preview service account. Shared path: deploy-firestore.yml (re-checks freshness inside its lock).
   firestore:
-    needs: [verify, release-gate]
-    if: needs.release-gate.outputs.fresh == 'true'
+    needs: [release-gate, promote]
+    if: ${{ !cancelled() && needs.release-gate.outputs.fresh == 'true' && needs.promote.result == 'success' }}
     permissions:
       contents: read
       id-token: write
@@ -229,11 +337,16 @@ jobs:
       run_emulator_tests: false
 
   production:
-    needs: [verify, release-gate, firestore]
-    # Runs only after verify and the Firestore deploy succeeded for a release that was current at the gate.
-    # A failed, cancelled, or skipped Firestore deploy blocks Hosting.
+    needs: [release-gate, promote, firestore]
+    # Runs only after promotion and the Firestore deploy succeeded for a release that was current at the gate.
+    # A failed, cancelled, or skipped Firestore deploy or promotion blocks Hosting. "deployed" is set only by the
+    # Firestore deploy step itself, so a reusable workflow whose deploy was skipped cannot pass as a deploy.
     if: >
+      !cancelled() &&
       needs.release-gate.outputs.fresh == 'true' &&
+      needs.promote.result == 'success' &&
+      needs.firestore.result == 'success' &&
+      needs.firestore.outputs.deployed == 'true' &&
       vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
       vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT != '' &&
       vars.GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER != '' &&
@@ -257,12 +370,24 @@ jobs:
         id: fresh
         run: node scripts/release-freshness.mjs
 
-      - name: Download verified dist
+      - name: Download promoted release bundle
         if: steps.fresh.outputs.fresh == 'true'
         uses: actions/download-artifact@v4
         with:
-          name: site-dist
-          path: dist
+          name: verified-release
+          path: verified-release
+
+      - name: Set up Node.js
+        if: steps.fresh.outputs.fresh == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Unpack exactly the promoted archive
+        if: steps.fresh.outputs.fresh == 'true'
+        env:
+          PROMOTED_SHA256: ${{ needs.promote.outputs.dist_sha256 }}
+        run: node scripts/release-provenance.mjs unpack --bundle verified-release --out dist --expect-sha256 "${PROMOTED_SHA256}"
 
       - name: Authenticate to Google Cloud
         if: steps.fresh.outputs.fresh == 'true'
@@ -273,12 +398,6 @@ jobs:
           service_account: ${{ vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT }}
           create_credentials_file: true
           export_environment_variables: true
-
-      - name: Set up Node.js
-        if: steps.fresh.outputs.fresh == 'true'
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
 
       - name: Restore pinned Firebase CLI
         if: steps.fresh.outputs.fresh == 'true'

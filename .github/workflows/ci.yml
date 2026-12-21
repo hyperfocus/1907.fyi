@@ -1,8 +1,12 @@
 name: CI
 
 # Standalone verification for pushes to develop and for pull requests into branches other than main.
-# Pull requests into main and pushes to main are verified by firebase-hosting.yml, which then deploys from
-# that same verified artifact. Those events are excluded here so they never run verification twice.
+# Pull requests into main are verified by firebase-hosting.yml, the authoritative run that produces the artifact
+# production later promotes. Those events are excluded here.
+#
+# A push to a branch with an open pull request is not verified here: the same push triggers that pull request's
+# verification, so verifying it twice would only duplicate the run. A push with no open pull request is verified.
+# The route job fails safe: if open pull requests cannot be listed, the push is verified.
 # This workflow does not deploy.
 
 on:
@@ -19,7 +23,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  route:
+    name: Route verification
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      verify: ${{ steps.route.outputs.verify }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Skip pushes that an open pull request verifies
+        id: route
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/branch-verification.mjs
+
   verify:
+    needs: route
+    # Anything other than an explicit "false" verifies, including a failed route job.
+    if: ${{ !cancelled() && needs.route.outputs.verify != 'false' }}
     permissions:
       contents: read
     uses: ./.github/workflows/verify.yml
