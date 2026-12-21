@@ -598,6 +598,102 @@ test.describe('committee coordinator work queue (1B)', () => {
     }
   });
 
+  test('consent revoked while a populated queue is idle stays hidden through a held reconciliation, which pagination cannot interrupt', async ({ page }) => {
+    test.setTimeout(150_000);
+    const stamp = Date.now();
+    const email = `coordinator-idle-${stamp}@example.com`;
+    const group = 'activities';
+    const members = Array.from({ length: 102 }, (_, index) => `fictional-idle-${stamp}-${String(index).padStart(3, '0')}`);
+    const revoked = members[0]!;
+    const revokedEmail = `${revoked}@example.com`;
+    await signInAs(page, email, 'Fictional Idle Coordinator');
+    const uid = await uidFor(email, 'Fictional Idle Coordinator');
+    await seedGrant(uid, group, ['review-interest']);
+    for (let start = 0; start < members.length; start += 25) {
+      await Promise.all(
+        members.slice(start, start + 25).map((member, offset) =>
+          patchDocument(
+            `organizationInterests/${member}__${group}`,
+            interestFields(member, group, { name: `Fictional Idle ${start + offset}`, email: `${member}@example.com` }, new Date(Date.now() - (start + offset) * 1000)),
+          ),
+        ),
+      );
+    }
+    const rows = page.locator('[data-interest-rows] tr');
+    const more = page.locator('[data-interest-more]');
+    const refresh = page.locator('[data-interest-refresh]');
+    const reviewStatus = page.locator('[data-interest-review-status]');
+    const heldReads = () => page.evaluate(() => window.__1907InterestDelay?.waiting['admin-review'] ?? 0);
+    try {
+      await signOut(page);
+      await signInAs(page, email, 'Fictional Idle Coordinator');
+      await page.goto('/admin/organization/interest/');
+      await expect(rows).toHaveCount(100, { timeout: 20_000 });
+      await more.click();
+      await expect(rows).toHaveCount(102);
+      await expect(page.locator(`[data-interest-row="${revoked}"] [data-interest-contact]`)).toHaveText(revokedEmail);
+
+      // The queue sits idle; the member stops sharing. From here on, record whether the email ever shows.
+      await patchDocument(`organizationInterests/${revoked}__${group}`, { ...interestFields(revoked, group, null), version: 2 });
+      await page.evaluate((needle) => {
+        const flags = window as unknown as { __revokedSeen: boolean };
+        flags.__revokedSeen = false;
+        new MutationObserver(() => {
+          if (document.querySelector('main')?.textContent?.includes(needle)) flags.__revokedSeen = true;
+        }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+      }, revokedEmail);
+
+      // The next access check settles unchanged; its reconciliation response is held.
+      await hold(page, 'admin-review');
+      await revalidate(page);
+      await waitHeld(page, 'admin-review');
+      await expect(page.locator('[data-interest-review]')).toBeVisible();
+      await expect(rows).toHaveCount(0);
+      await expect(page.locator('[data-interest-contact]')).toHaveCount(0);
+      await expect(reviewStatus).toHaveText('Checking which requests are current…');
+      await expect(page.locator('[data-interest-group]')).toHaveValue(group);
+
+      // Load more and Refresh are unavailable, and forcing their handlers starts no other read.
+      await expect(more).toBeHidden();
+      await expect(refresh).toBeDisabled();
+      await more.dispatchEvent('click');
+      await refresh.dispatchEvent('click');
+      await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+      expect(await heldReads()).toBe(1);
+      await expect(rows).toHaveCount(0);
+
+      // The confirmed queue returns at the depth that was open, without the revoked request.
+      await release(page, 'admin-review');
+      await expect(rows).toHaveCount(101);
+      await expect(reviewStatus).toHaveText('101 requests shown.');
+      await expect(page.locator(`[data-interest-row="${revoked}"]`)).toHaveCount(0);
+      await expect(page.locator(`[data-interest-row="${members[101]}"]`)).toBeVisible();
+      await expect(refresh).toBeEnabled();
+
+      // A failed reconciliation clears everything and offers a retry at the same depth.
+      await failAt(page, 'admin-review');
+      try {
+        await revalidate(page);
+        await expect(reviewStatus).toContainText('Use Refresh to try again.', { timeout: 20_000 });
+        await expect(rows).toHaveCount(0);
+        await expect(more).toBeHidden();
+        await expect(refresh).toBeEnabled();
+        await expect(page.locator('[data-interest-group]')).toHaveValue(group);
+      } finally {
+        await failAt(page, 'admin-review', false);
+      }
+      await refresh.click();
+      await expect(rows).toHaveCount(101);
+      await expect(reviewStatus).toHaveText('101 requests shown.');
+      expect(await page.evaluate(() => (window as unknown as { __revokedSeen: boolean }).__revokedSeen)).toBe(false);
+    } finally {
+      for (let start = 0; start < members.length; start += 25) {
+        await Promise.all(members.slice(start, start + 25).map((member) => deleteDocument(`organizationInterests/${member}__${group}`)));
+      }
+      await deleteDocument(`organizationGrants/${uid}__${group}`);
+    }
+  });
+
   test('administrator account searches: only the latest fills the candidate, and editing clears it', async ({ page }) => {
     const stamp = Date.now();
     const firstUid = `fictional-search-a-${stamp}`;

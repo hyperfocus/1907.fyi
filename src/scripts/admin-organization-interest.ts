@@ -81,8 +81,11 @@ export function initOrganizationInterestPage(): void {
   let readToken = 0;
   let groupsLoaded = false;
   let groupsToken = 0;
-  /** The read a pending access check interrupted, resumed only if access settles unchanged. */
-  let interrupted: { groupId: string; depth: number } | null = null;
+  /**
+   * Rows that were removed without being confirmed (by an access check or a failed read), to be read
+   * again for this group at this depth. Resumed when access settles unchanged, or by Refresh.
+   */
+  let owed: { groupId: string; depth: number } | null = null;
   /** `depth` is how many rows the read was meant to cover, so a resumed read keeps the pages shown. */
   let inFlight: { groupId: string; depth: number } | null = null;
   let loadedGroup: string | null = null;
@@ -135,7 +138,7 @@ export function initOrganizationInterestPage(): void {
 
   const clearAll = () => {
     clearRows();
-    interrupted = null;
+    owed = null;
     snapshot = null;
     mode = null;
     groupsLoaded = false;
@@ -283,13 +286,15 @@ export function initOrganizationInterestPage(): void {
   /**
    * Reads a group's requests from the server.
    *
-   * - `first`: a newly chosen group. Earlier rows are removed at once.
-   * - `more`: the next page after the rows shown.
-   * - `reconcile`: reads again, from the first page, at least `depth` rows (as many as were shown), and
-   *   replaces every row with the result. Refresh, resumed reads and each unchanged access check use it,
-   *   so a request that was withdrawn or is no longer shared, and its contact details, leave the screen
-   *   without a manual refresh. Rows stay until the new read arrives; if it fails, every row is
-   *   removed, because what was shown can no longer be confirmed.
+   * - `first`: a newly chosen group.
+   * - `more`: the next page after the rows shown. Refused while any other read is in flight.
+   * - `reconcile`: reads again, from the first page, at least `depth` rows (as many as were shown).
+   *   Refresh, resumed reads and each unchanged access check use it, so a request that was withdrawn or
+   *   is no longer shared, and its contact details, leave the screen without a manual refresh.
+   *
+   * `first` and `reconcile` remove every row at once: nothing is shown again until the server confirms
+   * it. Load more and Refresh stay unavailable until the read finishes. If it fails, the group and
+   * depth are kept in `owed` so Refresh, or the next unchanged access check, can try again.
    *
    * Every read cancels the ones before it, so a late response can never put back removed rows.
    */
@@ -297,14 +302,20 @@ export function initOrganizationInterestPage(): void {
     const access = snapshot;
     const current = mode;
     if (!groupId || !access || !current || !authorized(access, groupId)) return;
-    if (kind === 'first') clearRows();
-    else readToken += 1;
-    const token = readToken;
+    if (kind === 'more' && (inFlight || loadedGroup !== groupId || !cursor)) return;
     const from = kind === 'more' ? cursor : null;
     const target = kind === 'more' ? 1 : Math.max(1, depth);
-    inFlight = { groupId, depth: kind === 'more' ? loadedCount + 1 : target };
-    if (kind === 'more') setMore(true, true);
-    else if (kind === 'first') reviewStatus.textContent = 'Loading requests…';
+    if (kind === 'more') {
+      readToken += 1;
+      inFlight = { groupId, depth: loadedCount + 1 };
+      setMore(true, true);
+    } else {
+      clearRows();
+      owed = null;
+      inFlight = { groupId, depth: target };
+      reviewStatus.textContent = kind === 'first' ? 'Loading requests…' : 'Checking which requests are current…';
+    }
+    const token = readToken;
     setRefresh(true, true);
     const fresh = () => token === readToken && authorized(access, groupId) && mode === current && select.value === groupId;
     try {
@@ -360,17 +371,20 @@ export function initOrganizationInterestPage(): void {
       inFlight = null;
       if (kind === 'more') {
         setMore(Boolean(cursor) && loadedGroup === groupId);
+        setRefresh(true);
+        reviewStatus.textContent = humanizeError(error);
       } else {
-        // Fail closed: rows that could not be confirmed are removed.
+        // Fail closed: nothing unconfirmed is shown. Refresh retries at the same depth.
         clearRows();
+        owed = { groupId, depth: target };
+        setRefresh(true);
+        reviewStatus.textContent = `${humanizeError(error)} Use Refresh to try again.`;
       }
-      setRefresh(true);
-      reviewStatus.textContent = humanizeError(error);
     }
   };
 
   select.addEventListener('change', () => {
-    interrupted = null;
+    owed = null;
     if (!select.value) {
       clearRows();
       return;
@@ -379,14 +393,16 @@ export function initOrganizationInterestPage(): void {
   });
 
   more?.addEventListener('click', () => {
-    if (loadedGroup && loadedGroup === select.value && cursor) void readRows(loadedGroup, 'more');
+    if (inFlight || !loadedGroup || loadedGroup !== select.value || !cursor) return;
+    void readRows(loadedGroup, 'more');
   });
 
   refresh?.addEventListener('click', () => {
-    interrupted = null;
-    if (!select.value) return;
-    if (loadedGroup === select.value) void readRows(select.value, 'reconcile', loadedCount);
-    else void readRows(select.value, 'first');
+    if (inFlight || !select.value) return;
+    const depth =
+      owed?.groupId === select.value ? owed.depth : loadedGroup === select.value ? Math.max(1, loadedCount) : null;
+    if (depth === null) void readRows(select.value, 'first');
+    else void readRows(select.value, 'reconcile', depth);
   });
 
   // A different signed-in account purges the table at once, before the access check settles.
@@ -398,9 +414,11 @@ export function initOrganizationInterestPage(): void {
     if (meta?.pending) {
       review.hidden = true;
       if (unavailable) unavailable.hidden = true;
-      if (inFlight) {
-        // Restart from the first page on resume so the rows shown always come from one access check.
-        interrupted = { groupId: inFlight.groupId, depth: Math.max(inFlight.depth, loadedCount) };
+      // Rows read before this check are no longer confirmed: remove them, and owe a read of the same
+      // group at the same depth, run only if access settles unchanged.
+      if (inFlight || loadedGroup) {
+        const groupId = inFlight?.groupId ?? loadedGroup!;
+        owed = { groupId, depth: Math.max(1, inFlight?.depth ?? 0, loadedCount) };
         clearRows();
       }
       if (banner) banner.hidden = true;
@@ -445,18 +463,14 @@ export function initOrganizationInterestPage(): void {
     for (const link of adminLinks) link.hidden = nextMode !== 'administrator';
     if (intro) intro.textContent = intros[nextMode];
     setHeaders(nextMode);
+    if (!groupsLoaded) void fillGroups(next);
+    // Reconcile before the review is shown, so it never shows rows this check has not confirmed.
+    if (owed && owed.groupId === select.value && !inFlight) {
+      void readRows(owed.groupId, 'reconcile', owed.depth);
+    } else if (sameAccess && loadedGroup && loadedGroup === select.value && !inFlight) {
+      void readRows(loadedGroup, 'reconcile', loadedCount);
+    }
     review.hidden = false;
     setOrganizationStatus(status, 'Interest review ready.');
-    if (!groupsLoaded) void fillGroups(next);
-    const resume = interrupted;
-    interrupted = null;
-    if (resume && resume.groupId === select.value) {
-      void readRows(resume.groupId, 'reconcile', resume.depth);
-    } else if (sameAccess && loadedGroup && loadedGroup === select.value && !inFlight) {
-      // Access is unchanged, but members may have withdrawn or stopped sharing since the rows were read.
-      void readRows(loadedGroup, 'reconcile', loadedCount);
-    } else if (loadedGroup) {
-      setRefresh(true);
-    }
   });
 }
