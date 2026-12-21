@@ -17,10 +17,16 @@ name: Firebase Hosting
 #   production        main only; live Hosting of the promoted artifact after Firestore succeeds
 #   recovery-request  manual rebuild recovery only; requires the typed confirmation (docs/DEPLOYMENT.md)
 #
-# Release ordering: concurrency groups serialize deploys but do not order them by commit. The release gate keeps
-# stale runs (slow promotion, reruns, overlapping merges) out of the deploy queues, and each production job
-# re-checks freshness after it holds its lock and before it authenticates. An older commit therefore cannot deploy
-# over a newer release. Active production deploys are never cancelled.
+# Release ordering: concurrency groups serialize deploys but do not order them by commit, and GitHub keeps only one
+# pending job per group: a newly queued job cancels the pending one. A stale job that joins a queue can therefore
+# displace a newer release's pending deploy and then skip itself, so nothing deploys. To prevent that, freshness is
+# checked immediately before each queue is joined, not only inside it:
+#   release-gate   before promotion (keeps stale runs from doing any work)
+#   firestore      deploy-firestore.yml's prepare job re-checks as its last step, after a possibly slow promotion
+#   production     requires deploy-firestore.yml's post-deploy check ("current") from this same run attempt
+# Each deploy job re-checks again inside its lock before authenticating. A partial rerun ("Re-run failed jobs")
+# would skip the pre-queue checks, so it runs in a private group and fails with instructions instead.
+# Active production deploys are never cancelled.
 #
 # Fork / untrusted PRs never reach the auth or deploy steps, and their artifacts are never promoted.
 # See docs/DEPLOYMENT.md and scripts/setup-firebase-hosting-wif.ps1.
@@ -135,22 +141,43 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      # A rerun of an older run for this pull request must not replace the preview of a newer head.
+      - name: Confirm this run verified the current pull request head
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.number }}
+          RUN_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          HEAD="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq .head.sha)"
+          if [ "${HEAD}" = "${RUN_HEAD}" ]; then
+            echo "current=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "::warning title=Superseded preview::This run verified ${RUN_HEAD}; the pull request head is now ${HEAD}. Its run deploys the preview."
+            echo "current=false" >> "${GITHUB_OUTPUT}"
+          fi
+
       - name: Download verified release bundle
+        if: steps.current.outputs.current == 'true'
         uses: actions/download-artifact@v4
         with:
           name: site-release
           path: release
 
       - name: Set up Node.js
+        if: steps.current.outputs.current == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
       - name: Unpack the verified build
-        # Checks the archive against its manifest before extracting it to dist/.
+        if: steps.current.outputs.current == 'true'
+        # Checks the archive digest against its manifest, then validates every entry before extracting to dist/.
         run: node scripts/release-provenance.mjs unpack --bundle release --out dist
 
       - name: Authenticate to Google Cloud
+        if: steps.current.outputs.current == 'true'
         uses: google-github-actions/auth@v3
         with:
           project_id: ${{ env.FIREBASE_PROJECT_ID }}
@@ -160,12 +187,14 @@ jobs:
           export_environment_variables: true
 
       - name: Restore pinned Firebase CLI
+        if: steps.current.outputs.current == 'true'
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/firebase-cli
           key: firebase-tools-${{ env.FIREBASE_TOOLS_VERSION }}-${{ runner.os }}
 
       - name: Install pinned Firebase CLI
+        if: steps.current.outputs.current == 'true'
         run: |
           set -euo pipefail
           if [ ! -x "${RUNNER_TEMP}/firebase-cli/node_modules/.bin/firebase" ]; then
@@ -175,6 +204,7 @@ jobs:
 
       - name: Deploy preview channel
         id: deploy
+        if: steps.current.outputs.current == 'true'
         env:
           CHANNEL_ID: pr-${{ github.event.number }}
         run: |
@@ -205,6 +235,7 @@ jobs:
           echo "Preview URL: ${PREVIEW_URL}"
 
       - name: Comment preview URL on the pull request
+        if: steps.current.outputs.current == 'true'
         uses: actions/github-script@v7
         with:
           script: |
@@ -321,12 +352,14 @@ jobs:
           if-no-files-found: error
 
   # Production Firestore before Hosting, on every current release. Uses the Firestore-only identity — never the
-  # Hosting preview service account. Shared path: deploy-firestore.yml (re-checks freshness inside its lock).
+  # Hosting preview service account. Shared path: deploy-firestore.yml, which re-checks freshness after promotion
+  # and before joining its queue, inside its lock, and after deploying. actions: read is for its prepare job.
   firestore:
     needs: [release-gate, promote]
     if: ${{ !cancelled() && needs.release-gate.outputs.fresh == 'true' && needs.promote.result == 'success' }}
     permissions:
       contents: read
+      actions: read
       id-token: write
     uses: ./.github/workflows/deploy-firestore.yml
     with:
@@ -341,12 +374,14 @@ jobs:
     # Runs only after promotion and the Firestore deploy succeeded for a release that was current at the gate.
     # A failed, cancelled, or skipped Firestore deploy or promotion blocks Hosting. "deployed" is set only by the
     # Firestore deploy step itself, so a reusable workflow whose deploy was skipped cannot pass as a deploy.
+    # "current" is the freshness check right after that deploy: a release superseded meanwhile never queues here.
     if: >
       !cancelled() &&
       needs.release-gate.outputs.fresh == 'true' &&
       needs.promote.result == 'success' &&
       needs.firestore.result == 'success' &&
       needs.firestore.outputs.deployed == 'true' &&
+      needs.firestore.outputs.current == 'true' &&
       vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
       vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT != '' &&
       vars.GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER != '' &&
@@ -355,14 +390,24 @@ jobs:
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     # Live deploys queue and are never cancelled midway. Ordering by commit comes from the freshness checks,
-    # not from this group.
+    # not from this group. A partial rerun reuses the Firestore result of an earlier attempt, so its pre-queue check
+    # is stale: it gets a private group and fails instead of displacing a pending release.
     concurrency:
-      group: firebase-hosting-live
+      group: >-
+        ${{ needs.firestore.outputs.attempt == github.run_attempt
+          && 'firebase-hosting-live'
+          || format('firebase-hosting-partial-rerun-{0}', github.run_id) }}
       cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
     steps:
+      - name: Refuse a partial rerun
+        if: needs.firestore.outputs.attempt != github.run_attempt
+        run: |
+          echo "::error title=Partial rerun refused::Re-run failed jobs skips the queue freshness checks. Use Re-run all jobs, or dispatch promote-verified-artifact (docs/DEPLOYMENT.md)."
+          exit 1
+
       - name: Check out repository
         uses: actions/checkout@v4
 

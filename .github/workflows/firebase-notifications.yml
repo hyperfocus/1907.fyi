@@ -13,9 +13,12 @@ name: Firebase Notifications
 # environment variable only when NOTIFICATIONS_KILL_SWITCH is true, and never
 # clears it.
 #
-# Release ordering: an older run or rerun never deploys over a newer notification release. The test job and the
-# deploy job (inside its lock, before auth) both skip the deploy when a newer main commit changes the service or
-# this workflow. Active deploys are never cancelled.
+# Release ordering: an older run or rerun never deploys over a newer notification release. GitHub keeps one pending
+# job per concurrency group and a newly queued job cancels it, so a stale deploy must not even join the queue. The
+# test job checks freshness as its last step, after the tests, seconds before deploy queues; the deploy job checks
+# again inside its lock, before auth. Both skip the deploy when a newer main commit changes the service or this
+# workflow. A partial rerun ("Re-run failed jobs") reuses the old test result, so it runs in a private group and
+# fails with instructions instead. Active deploys are never cancelled.
 #
 # See docs/NOTIFICATIONS.md. Do not run scripts/setup-notifications-wif.ps1 from CI.
 
@@ -48,21 +51,13 @@ jobs:
       contents: read
     outputs:
       fresh: ${{ steps.fresh.outputs.fresh }}
+      attempt: ${{ github.run_attempt }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
         with:
           # Full history so the freshness check can compare this commit with the main tip.
           fetch-depth: 0
-
-      # Path-scoped: an unrelated newer merge starts no notification release, so it does not supersede this one.
-      # A newer change to the service or this workflow does, and the older run must not queue for deploy.
-      - name: Check release freshness for the notification service
-        id: fresh
-        if: github.ref == 'refs/heads/main'
-        env:
-          RELEASE_PATHS: services/notifications .github/workflows/firebase-notifications.yml
-        run: node scripts/release-freshness.mjs
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -74,6 +69,16 @@ jobs:
       - name: Test notification processor
         working-directory: services/notifications
         run: npm ci && npm test
+
+      # Path-scoped: an unrelated newer merge starts no notification release, so it does not supersede this one.
+      # A newer change to the service or this workflow does, and the older run must not queue for deploy.
+      # Last step, so a newer release pushed while the tests ran is seen before the deploy job queues.
+      - name: Check release freshness for the notification service
+        id: fresh
+        if: github.ref == 'refs/heads/main'
+        env:
+          RELEASE_PATHS: services/notifications .github/workflows/firebase-notifications.yml
+        run: node scripts/release-freshness.mjs
 
   # The separate build-without-push job was removed. The deploy job builds the same image once and pushes it.
   # verify.yml already proves on every PR and main verification that the container builds.
@@ -92,12 +97,21 @@ jobs:
         (github.event_name == 'push' && vars.NOTIFICATIONS_DEPLOY_ENABLED == 'true'))
     runs-on: ubuntu-latest
     concurrency:
-      group: firebase-notifications-live
+      group: >-
+        ${{ needs.test.outputs.attempt == github.run_attempt
+          && 'firebase-notifications-live'
+          || format('firebase-notifications-partial-rerun-{0}', github.run_id) }}
       cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
     steps:
+      - name: Refuse a partial rerun
+        if: needs.test.outputs.attempt != github.run_attempt
+        run: |
+          echo "::error title=Partial rerun refused::Re-run failed jobs skips the queue freshness check. Use Re-run all jobs, or dispatch this workflow on main."
+          exit 1
+
       - name: Check out repository
         uses: actions/checkout@v4
         with:

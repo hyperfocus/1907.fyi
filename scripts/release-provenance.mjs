@@ -21,6 +21,9 @@
  * rebase merge differs again. What must match is the source tree: the tree of the main commit has to equal the
  * tree that was tested. A pull request head match alone is not enough, because main may have moved since.
  *
+ * The artifact zip is held in memory and its SHA-256 compared with GitHub's recorded digest before any entry is
+ * read; archives are parsed and validated by release-archive.mjs before anything is written.
+ *
  * Fails closed on anything missing, expired, altered, mismatched, unsuccessful or untrusted. It never substitutes
  * another artifact and never rebuilds. Recovery is a separate, explicitly confirmed workflow_dispatch.
  */
@@ -31,17 +34,18 @@ import {
   appendFileSync,
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createTarGz, extractEntries, readArtifactZip, readTarGz } from './release-archive.mjs';
 
 export const MANIFEST_SCHEMA = '1907.fyi/site-release@1';
 export const ARTIFACT_NAME = 'site-release';
@@ -244,56 +248,48 @@ export function evaluateRelease(input) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Archive helpers
-
-function walkFiles(dir) {
-  const files = [];
-  for (const entry of readdirSync(dir)) {
-    const full = path.join(dir, entry);
-    if (statSync(full).isDirectory()) files.push(...walkFiles(full));
-    else files.push(full);
-  }
-  return files;
-}
+// Archive helpers (parsing and extraction live in release-archive.mjs; no external tar or unzip is used)
 
 function run(cmd, args, options = {}) {
   return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, ...options });
 }
 
 export function packDist({ dist, archive }) {
-  if (!existsSync(dist) || walkFiles(dist).length === 0) throw new Error(`${dist} is missing or empty`);
-  run('tar', ['-czf', archive, '-C', dist, '.']);
-  return { sha256: sha256(readFileSync(archive)), bytes: statSync(archive).size, files: walkFiles(dist).length };
+  if (!existsSync(dist)) throw new Error(`${dist} is missing`);
+  const { buffer, files } = createTarGz(dist);
+  writeFileSync(archive, buffer);
+  return { sha256: sha256(buffer), bytes: buffer.length, files };
 }
 
 /**
- * Checks the archive against the manifest (and an expected digest) before extracting it into an empty dist.
+ * Checks the archive's digest against the manifest (and an expected digest) before parsing it, then validates every
+ * entry before writing any of them into a fresh dist.
  * @param {{ bundle: string, out: string, expectSha256?: string }} input
  */
 export function unpackBundle({ bundle, out, expectSha256 }) {
-  const manifestPath = path.join(bundle, MANIFEST_FILE);
-  const archivePath = path.join(bundle, ARCHIVE_FILE);
-  if (!existsSync(manifestPath) || !existsSync(archivePath)) throw new Error(`${bundle} is not a complete release bundle`);
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-  const actual = sha256(readFileSync(archivePath));
+  const present = existsSync(bundle) ? readdirSync(bundle).sort() : [];
+  const expected = [ARCHIVE_FILE, MANIFEST_FILE].sort();
+  if (present.join('\n') !== expected.join('\n')) {
+    throw new Error(`${bundle} must contain exactly ${expected.join(' and ')}`);
+  }
+  for (const file of expected) {
+    if (!lstatSync(path.join(bundle, file)).isFile()) throw new Error(`${file} in ${bundle} is not a regular file`);
+  }
+  const manifest = JSON.parse(readFileSync(path.join(bundle, MANIFEST_FILE), 'utf8'));
+  const archive = readFileSync(path.join(bundle, ARCHIVE_FILE));
+  const actual = sha256(archive);
   if (!SHA256_PATTERN.test(String(manifest.dist?.sha256)) || actual !== manifest.dist.sha256) {
     throw new Error('the site archive does not match its manifest');
   }
   if (expectSha256 !== undefined && actual !== expectSha256) {
     throw new Error('the site archive is not the one promotion verified');
   }
+  const entries = readTarGz(archive);
+  const files = entries.filter((entry) => entry.type === 'file').length;
+  if (files !== manifest.dist.files) throw new Error(`the archive holds ${files} files; the manifest lists ${manifest.dist.files}`);
   rmSync(out, { recursive: true, force: true });
-  mkdirSync(out, { recursive: true });
-  run('tar', ['-xzf', archivePath, '-C', out]);
-  const files = walkFiles(out).length;
-  if (files !== manifest.dist.files) throw new Error(`extracted ${files} files; the manifest lists ${manifest.dist.files}`);
+  extractEntries(entries, out);
   return { manifest, sha256: actual };
-}
-
-function extractZip(zipFile, dir) {
-  mkdirSync(dir, { recursive: true });
-  if (process.platform === 'win32') run('tar', ['-xf', zipFile, '-C', dir]);
-  else run('unzip', ['-q', '-o', zipFile, '-d', dir]);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -383,20 +379,32 @@ export async function collectRelease({ client, source, repository, mainSha, main
     return { ok: false, failures: [...early, ...preliminary.failures] };
   }
 
-  const zipFile = path.join(workDir, 'artifact.zip');
-  writeFileSync(zipFile, await client.downloadArtifact(preliminary.artifact.id));
-  const zipSha256 = sha256(readFileSync(zipFile));
-  const bundle = path.join(workDir, 'bundle');
-  let manifest = null;
-  let archiveSha256 = null;
+  // The zip stays in memory. Its digest is compared with GitHub's record before a single entry is read.
+  const zip = await client.downloadArtifact(preliminary.artifact.id);
+  const zipSha256 = sha256(zip);
+  const digestCheck = evaluateRelease({ ...base, zipSha256 });
+  if (!digestCheck.ok) return { ok: false, failures: digestCheck.failures };
+
+  let contents;
   try {
-    extractZip(zipFile, bundle);
-    manifest = JSON.parse(readFileSync(path.join(bundle, MANIFEST_FILE), 'utf8'));
-    archiveSha256 = sha256(readFileSync(path.join(bundle, ARCHIVE_FILE)));
-  } catch {
-    // Reported below as a missing or unreadable manifest or archive.
+    contents = readArtifactZip(zip, [MANIFEST_FILE, ARCHIVE_FILE]);
+  } catch (error) {
+    return { ok: false, failures: [`the artifact is unsafe or malformed: ${error instanceof Error ? error.message : error}`] };
   }
-  const result = evaluateRelease({ ...base, zipSha256, manifest, archiveSha256: archiveSha256 ?? 'unreadable' });
+  let manifest = null;
+  try {
+    manifest = JSON.parse(contents.get(MANIFEST_FILE).toString('utf8'));
+  } catch {
+    // Reported below as a missing or unreadable manifest.
+  }
+  const archive = contents.get(ARCHIVE_FILE);
+  const result = evaluateRelease({ ...base, zipSha256, manifest, archiveSha256: sha256(archive) });
+  if (!result.ok) return { ...result, manifest, pr, run: runInfo };
+
+  const bundle = path.join(workDir, 'bundle');
+  mkdirSync(bundle, { recursive: true });
+  writeFileSync(path.join(bundle, MANIFEST_FILE), contents.get(MANIFEST_FILE));
+  writeFileSync(path.join(bundle, ARCHIVE_FILE), archive);
   return { ...result, manifest, pr, run: runInfo, bundle };
 }
 

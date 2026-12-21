@@ -6,6 +6,9 @@ name: Firebase Firestore
 # Uses the dedicated Firestore deploy identity (not Hosting preview credentials).
 # Shared implementation: deploy-firestore.yml, which skips the deploy unless this commit is the main tip.
 # Dispatch on main always checks out the tip; a rerun of an older dispatch run is skipped.
+# Emulator rules tests run before the deploy queue, not inside it. The run refuses while a Hosting release on main
+# is in flight: joining the Firestore queue then could cancel that release's pending Firestore job and, with it,
+# its Hosting deploy. actions: read is only for that check.
 
 on:
   workflow_dispatch:
@@ -25,6 +28,7 @@ jobs:
       github.event_name == 'workflow_dispatch'
     permissions:
       contents: read
+      actions: read
       id-token: write
     uses: ./.github/workflows/deploy-firestore.yml
     with:
@@ -33,3 +37,4 @@ jobs:
       workload_identity_provider: ${{ vars.GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER }}
       service_account: ${{ vars.FIREBASE_FIRESTORE_DEPLOY_SERVICE_ACCOUNT }}
       run_emulator_tests: true
+      refuse_during_hosting_release: true

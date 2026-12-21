@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { crc32 } from 'node:zlib';
@@ -380,7 +380,21 @@ describe('release bundle integrity', () => {
     const root = tempDir();
     const { bundle } = makeBundle(root);
     rmSync(path.join(bundle, MANIFEST_FILE));
-    expect(() => unpackBundle({ bundle, out: path.join(root, 'dist') })).toThrow(/not a complete release bundle/);
+    expect(() => unpackBundle({ bundle, out: path.join(root, 'dist') })).toThrow(/must contain exactly/);
+  });
+
+  it('refuses a bundle with extra files', () => {
+    const root = tempDir();
+    const { bundle } = makeBundle(root);
+    writeFileSync(path.join(bundle, 'extra.sh'), 'echo');
+    expect(() => unpackBundle({ bundle, out: path.join(root, 'dist') })).toThrow(/must contain exactly/);
+  });
+
+  it('packs deterministically: the same files give the same archive digest', () => {
+    const first = makeBundle(tempDir()).archive;
+    const second = makeBundle(tempDir()).archive;
+    expect(first.sha256).toBe(second.sha256);
+    expect(first.files).toBe(2);
   });
 });
 
@@ -451,6 +465,35 @@ describe('promotion against the GitHub API', () => {
     const result = await promote(client);
     expect(result.ok).toBe(false);
     expect(result.failures.join('\n')).toMatch(/does not match its recorded digest/);
+  });
+
+  it('checks the digest before reading any entry: a mismatched hostile zip is refused on the digest alone, writing nothing', async () => {
+    const hostile = zip({ '../../escape.txt': Buffer.from('owned'), [MANIFEST_FILE]: Buffer.from('{}') });
+    const { client } = fakeGitHub({ zipBody: hostile, mutate: (input) => (input.artifacts![0].digest = `sha256:${'6'.repeat(64)}`) });
+    const workDir = tempDir();
+    const result = await collectRelease({ client, source: 'pull-request', repository, mainSha: MAIN_SHA, mainTree: TREE, config, workDir });
+    expect(result.ok).toBe(false);
+    expect(result.failures).toEqual(['the downloaded artifact does not match its recorded digest (corrupted or altered)']);
+    expect(readdirSync(workDir)).toEqual([]);
+  });
+
+  it('refuses an unsafe zip whose digest matches, writing nothing', async () => {
+    const hostile = zip({ '../../escape.txt': Buffer.from('owned'), [MANIFEST_FILE]: Buffer.from('{}') });
+    const { client } = fakeGitHub({ zipBody: hostile });
+    const workDir = tempDir();
+    const result = await collectRelease({ client, source: 'pull-request', repository, mainSha: MAIN_SHA, mainTree: TREE, config, workDir });
+    expect(result.ok).toBe(false);
+    expect(result.failures.join('\n')).toMatch(/unsafe or malformed: unexpected artifact entry "..\/..\/escape.txt"/);
+    expect(readdirSync(workDir)).toEqual([]);
+    expect(existsSync(path.join(workDir, '..', '..', 'escape.txt'))).toBe(false);
+  });
+
+  it('writes the bundle only after every check passed', async () => {
+    const { client } = fakeGitHub({ zipBody: bundleZip({ tested: { commit: TESTED_SHA, tree: OTHER_TREE, parents: [BASE_SHA, HEAD_SHA] } }) });
+    const workDir = tempDir();
+    const result = await collectRelease({ client, source: 'pull-request', repository, mainSha: MAIN_SHA, mainTree: TREE, config, workDir });
+    expect(result.ok).toBe(false);
+    expect(readdirSync(workDir)).toEqual([]);
   });
 
   it('refuses a bundle whose manifest describes another tree, without returning a bundle to deploy', async () => {

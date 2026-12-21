@@ -150,7 +150,7 @@ const dispatch = (recovery: string, confirm = '', ref = 'refs/heads/main'): Cont
 
 const releaseOutcomes = (overrides: Record<string, Outcome> = {}): Record<string, Outcome> => ({
   'release-gate': { outputs: { fresh: 'true' } },
-  firestore: { outputs: { deployed: 'true' } },
+  firestore: { outputs: { deployed: 'true', current: 'true', attempt: '1' } },
   ...overrides,
 });
 
@@ -232,6 +232,12 @@ describe('merge into main promotes the verified artifact', () => {
     expect(run.production).toBe('skipped');
   });
 
+  it('blocks Hosting when the release was superseded while Firestore deployed', () => {
+    const run = simulate(hosting, mainPush, releaseOutcomes({ firestore: { outputs: { deployed: 'true', current: 'false', attempt: '1' } } }));
+    expect(run.firestore).toBe('success');
+    expect(run.production).toBe('skipped');
+  });
+
   it('blocks Hosting when the Firestore workflow succeeds without deploying', () => {
     const run = simulate(hosting, mainPush, releaseOutcomes({ firestore: { outputs: {} } }));
     expect(run.firestore).toBe('success');
@@ -304,52 +310,48 @@ describe('manual recovery on main', () => {
   });
 });
 
-describe('conditional testing inside verify.yml', () => {
+describe('full verification on every pull request', () => {
+  // No suite is skipped by change type. A skip would rely on main's current application having been verified and
+  // deployed, which direct pushes, refused promotions, stale merges and failed deploys can all break.
   const event: Context = { github: { event_name: 'pull_request' } };
 
-  it('skips only rules and browser for a docs-only pull request', () => {
-    const run = simulate(verify, event, { changes: { outputs: { scope: 'docs-only' } } });
-    expect(run.static).toBe('success');
-    expect(run.rules).toBe('skipped');
-    expect(run.browser).toBe('skipped');
-    expect(run.verify).toBe('success');
+  it('always runs static, rules and browser verification', () => {
+    const run = simulate(verify, event);
+    expect(run).toEqual({ static: 'success', rules: 'success', browser: 'success', verify: 'success' });
+    const jobs = (parse(verify) as { jobs: Record<string, Job> }).jobs;
+    for (const name of ['static', 'rules', 'browser']) {
+      expect(jobs[name].if).toBeUndefined();
+      expect(needsOf(jobs[name])).toEqual([]);
+    }
+    expect(needsOf(jobs.verify)).toEqual(['static', 'rules', 'browser']);
   });
 
-  it('runs everything for a full classification or a failed classifier', () => {
-    const outcomes: Outcome[] = [{ outputs: { scope: 'full' } }, { result: 'failure' }, { outputs: {} }];
-    for (const outcome of outcomes) {
-      const run = simulate(verify, event, { changes: outcome });
-      expect(run.static).toBe('success');
-      expect(run.rules).toBe('success');
-      expect(run.browser).toBe('success');
-    }
+  it('has no change classifier left to skip a suite', () => {
+    expect(verify).not.toMatch(/docs-only|classify-changes|SCOPE/);
+    expect(existsSync(path.join(root, 'scripts', 'classify-changes.mjs'))).toBe(false);
   });
 
   const bash = process.platform === 'win32' ? 'C:\\Program Files\\Git\\bin\\bash.exe' : '/bin/bash';
-  const aggregate = (env: Record<string, string>) => {
+  const aggregate = (staticResult: string, rules: string, browser: string) => {
     const script = (parse(verify) as { jobs: { verify: { steps: Array<{ run: string }> } } }).jobs.verify.steps[0].run;
     try {
-      execFileSync(bash, ['-c', script], { env: { ...process.env, ...env }, stdio: 'pipe' });
+      execFileSync(bash, ['-c', script], {
+        env: { ...process.env, STATIC_RESULT: staticResult, RULES_RESULT: rules, BROWSER_RESULT: browser },
+        stdio: 'pipe',
+      });
       return 'pass';
     } catch {
       return 'fail';
     }
   };
-  const results = (changes: string, scope: string, staticResult: string, rules: string, browser: string) =>
-    aggregate({ CHANGES_RESULT: changes, SCOPE: scope, STATIC_RESULT: staticResult, RULES_RESULT: rules, BROWSER_RESULT: browser });
 
-  it.skipIf(!existsSync(bash))('aggregate passes only when every applicable job passed', () => {
-    expect(results('success', 'full', 'success', 'success', 'success')).toBe('pass');
-    expect(results('success', 'docs-only', 'success', 'skipped', 'skipped')).toBe('pass');
-    expect(results('success', 'full', 'success', 'skipped', 'success')).toBe('fail');
-    expect(results('success', 'full', 'success', 'success', 'failure')).toBe('fail');
-    expect(results('success', 'docs-only', 'failure', 'skipped', 'skipped')).toBe('fail');
-    expect(results('success', 'docs-only', 'success', 'failure', 'skipped')).toBe('fail');
-    expect(results('success', 'docs-only', 'success', 'cancelled', 'skipped')).toBe('fail');
-    // A failed classifier never makes skipped suites acceptable.
-    expect(results('failure', '', 'success', 'skipped', 'skipped')).toBe('fail');
-    expect(results('failure', 'docs-only', 'success', 'skipped', 'skipped')).toBe('fail');
-    expect(results('success', 'full', 'cancelled', 'success', 'success')).toBe('fail');
+  it.skipIf(!existsSync(bash))('aggregate passes only when all three suites passed', () => {
+    expect(aggregate('success', 'success', 'success')).toBe('pass');
+    for (const other of ['skipped', 'failure', 'cancelled', '']) {
+      expect(aggregate(other, 'success', 'success')).toBe('fail');
+      expect(aggregate('success', other, 'success')).toBe('fail');
+      expect(aggregate('success', 'success', other)).toBe('fail');
+    }
   });
 
   it('records provenance from the deploy build after every static check', () => {
@@ -463,8 +465,8 @@ describe('production Firestore deploys on every current release', () => {
   });
 
   it('keeps the live Hosting and Firestore queues serialized and never cancelled midway', () => {
-    expect(hosting).toContain('group: firebase-hosting-live');
-    expect(deployFirestore).toContain('group: firebase-firestore-live');
+    expect(jobSlice(hosting, 'production')).toContain("&& 'firebase-hosting-live'");
+    expect(jobSlice(deployFirestore, 'deploy')).toContain("&& 'firebase-firestore-live'");
     expect(jobSlice(hosting, 'production')).toContain('cancel-in-progress: false');
     expect(deployFirestore).toContain('cancel-in-progress: false');
   });
@@ -492,7 +494,7 @@ describe('release freshness before production mutations', () => {
 
   it.each([
     ['live Hosting', () => jobSlice(hosting, 'production'), ['Download promoted release bundle', 'Unpack exactly the promoted archive', 'Deploy live Hosting']],
-    ['production Firestore (automatic and manual)', () => deployFirestore, ['Deploy Firestore rules and indexes']],
+    ['production Firestore (automatic and manual)', () => jobSlice(deployFirestore, 'deploy'), ['Deploy Firestore rules and indexes']],
     [
       'notification Cloud Run',
       () => jobSlice(notifications, 'deploy'),
@@ -519,6 +521,192 @@ describe('release freshness before production mutations', () => {
     expect(notifications.match(/RELEASE_PATHS: services\/notifications \.github\/workflows\/firebase-notifications\.yml/g)?.length).toBe(2);
     expect(jobSlice(notifications, 'deploy')).toContain("needs.test.outputs.fresh == 'true'");
     expect(notifications.match(/fetch-depth: 0/g)?.length).toBe(2);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Deploy queue ordering
+
+/**
+ * GitHub concurrency with cancel-in-progress false: one running and one pending job per group, and a newly queued
+ * job cancels the pending one. A discrete-time model of the release pipeline on top of that, with or without the
+ * pre-queue freshness checks (prepare's last step before Firestore, the post-deploy handoff before Hosting).
+ */
+type Release = { sha: string; pushAt: number; promoteSeconds: number };
+type QueueJob = { sha: string; kind: 'firestore' | 'production'; endsAt?: number };
+type Queue = { running: QueueJob | null; pending: QueueJob | null };
+
+function runReleases(
+  releases: Release[],
+  { preQueueChecks, firestoreBusyUntil = 0, deploySeconds = 60 }: { preQueueChecks: boolean; firestoreBusyUntil?: number; deploySeconds?: number },
+) {
+  const tip = (t: number) => releases.filter((release) => release.pushAt <= t).at(-1)?.sha;
+  const live: { firestore?: string; hosting?: string } = {};
+  const cancelled: string[] = [];
+  const queues: Record<QueueJob['kind'], Queue> = {
+    firestore: { running: firestoreBusyUntil ? { sha: 'previous', kind: 'firestore', endsAt: firestoreBusyUntil } : null, pending: null },
+    production: { running: null, pending: null },
+  };
+  const start = (job: QueueJob, t: number) => {
+    const queue = queues[job.kind];
+    // In-lock freshness check, before authenticating.
+    if (tip(t) !== job.sha) {
+      queue.running = null;
+      return;
+    }
+    queue.running = { ...job, endsAt: t + deploySeconds };
+  };
+  const enqueue = (job: QueueJob, t: number) => {
+    const queue = queues[job.kind];
+    if (!queue.running) return start(job, t);
+    if (queue.pending) cancelled.push(`${queue.pending.kind} ${queue.pending.sha}`);
+    queue.pending = job;
+  };
+  for (let t = 0; t <= 3600; t += 1) {
+    for (const kind of ['firestore', 'production'] as const) {
+      const queue = queues[kind];
+      if (queue.running && queue.running.endsAt === t) {
+        const done = queue.running;
+        queue.running = null;
+        if (done.sha !== 'previous') {
+          live[kind === 'firestore' ? 'firestore' : 'hosting'] = done.sha;
+          // Handoff to Hosting: deployed, and (with the fix) still the main tip right after the Firestore deploy.
+          if (kind === 'firestore' && (!preQueueChecks || tip(t) === done.sha)) enqueue({ sha: done.sha, kind: 'production' }, t);
+        }
+        while (!queue.running && queue.pending) {
+          const next = queue.pending;
+          queue.pending = null;
+          start(next, t);
+        }
+      }
+    }
+    for (const release of releases) {
+      const gateAt = release.pushAt + 10;
+      const promotedAt = gateAt + release.promoteSeconds;
+      // release-gate: a stale run does no work. Promotion then takes promoteSeconds.
+      if (t === promotedAt && tip(gateAt) === release.sha) {
+        // prepare's last step: the pre-queue check, after the (possibly slow) promotion.
+        if (!preQueueChecks || tip(t) === release.sha) enqueue({ sha: release.sha, kind: 'firestore' }, t);
+      }
+    }
+  }
+  return { live, cancelled, newest: releases.at(-1)!.sha };
+}
+
+describe('deploy queue ordering: concurrent merges and delayed promotion', () => {
+  // A's promotion is slow; B merges after A's gate and promotes quickly while an earlier Firestore deploy holds the
+  // lock, so B waits as the pending job. A's late arrival would cancel it.
+  const delayed: Release[] = [
+    { sha: 'A', pushAt: 0, promoteSeconds: 150 },
+    { sha: 'B', pushAt: 20, promoteSeconds: 20 },
+  ];
+
+  it('reproduces the defect without pre-queue checks: the older promotion displaces the newer pending release', () => {
+    const result = runReleases(delayed, { preQueueChecks: false, firestoreBusyUntil: 200 });
+    expect(result.cancelled).toEqual(['firestore B']);
+    expect(result.live.hosting).toBeUndefined();
+  });
+
+  it('deploys the newest release when the older promotion finishes late', () => {
+    const result = runReleases(delayed, { preQueueChecks: true, firestoreBusyUntil: 200 });
+    expect(result.cancelled).toEqual([]);
+    expect(result.live).toEqual({ firestore: 'B', hosting: 'B' });
+  });
+
+  it.each([
+    ['two merges seconds apart', [{ sha: 'A', pushAt: 0, promoteSeconds: 30 }, { sha: 'B', pushAt: 12, promoteSeconds: 30 }]],
+    ['newer merge lands during the older Firestore deploy', [{ sha: 'A', pushAt: 0, promoteSeconds: 20 }, { sha: 'B', pushAt: 60, promoteSeconds: 20 }]],
+    ['three merges, the middle one slowest', [
+      { sha: 'A', pushAt: 0, promoteSeconds: 20 },
+      { sha: 'B', pushAt: 15, promoteSeconds: 400 },
+      { sha: 'C', pushAt: 40, promoteSeconds: 20 },
+    ]],
+    ['newest promotion is the slow one', [{ sha: 'A', pushAt: 0, promoteSeconds: 20 }, { sha: 'B', pushAt: 25, promoteSeconds: 500 }]],
+  ] as Array<[string, Release[]]>)('ends with the newest release live in Firestore and Hosting: %s', (_label, releases) => {
+    for (const firestoreBusyUntil of [0, 45, 200, 700]) {
+      const result = runReleases(releases, { preQueueChecks: true, firestoreBusyUntil });
+      expect(result.live).toEqual({ firestore: result.newest, hosting: result.newest });
+    }
+  });
+
+  it('checks freshness as the last step before each production queue', () => {
+    const prepare = jobSlice(deployFirestore, 'prepare');
+    const steps = [...prepare.matchAll(/- name: ([^\n]+)\n/g)].map((match) => match[1]);
+    expect(steps.at(-1)).toBe('Confirm this commit is still the main tip before joining the deploy queue');
+    expect(stepSlice(prepare, steps.at(-1)!)).toContain('node scripts/release-freshness.mjs');
+    expect(prepare).not.toContain('concurrency:');
+    expect(prepare).not.toContain('id-token');
+    expect(prepare.indexOf('npm run test:rules')).toBeLessThan(prepare.indexOf('before joining the deploy queue'));
+
+    const deploy = jobSlice(deployFirestore, 'deploy');
+    const deploySteps = [...deploy.matchAll(/- name: ([^\n]+)\n/g)].map((match) => match[1]);
+    expect(deploySteps.at(-1)).toBe('Confirm this commit is still the main tip before Hosting queues');
+    expect(deploy).toContain("needs.prepare.outputs.fresh == 'true'");
+    expect(deploy).toContain('current: ${{ steps.handoff.outputs.fresh }}');
+    expect(deploy).not.toContain('npm run test:rules');
+    expect(deployFirestore).toContain('value: ${{ jobs.deploy.outputs.current }}');
+
+    const notificationTest = jobSlice(notifications, 'test');
+    const testSteps = [...notificationTest.matchAll(/- name: ([^\n]+)\n/g)].map((match) => match[1]);
+    expect(testSteps.at(-1)).toBe('Check release freshness for the notification service');
+  });
+
+  it('runs the Firestore deploy only after a successful, fresh prepare job', () => {
+    const call: Context = {
+      github: { event_name: 'workflow_call', ref: 'refs/heads/main', repository },
+      inputs: { workload_identity_provider: 'provider', service_account: 'sa' },
+    };
+    expect(simulate(deployFirestore, call, { prepare: { outputs: { fresh: 'true' } } }).deploy).toBe('success');
+    expect(simulate(deployFirestore, call, { prepare: { outputs: { fresh: 'false' } } }).deploy).toBe('skipped');
+    expect(simulate(deployFirestore, call, { prepare: { result: 'failure' } }).deploy).toBe('skipped');
+    expect(simulate(deployFirestore, { ...call, github: { ...call.github, ref: 'refs/pull/1/merge' } }).prepare).toBe('skipped');
+  });
+
+  describe('partial reruns never join a live queue', () => {
+    type Concurrency = { group: string };
+    const status = { success: () => true, failure: () => false, cancelled: () => false, always: () => true };
+    const group = (text: string, job: string, needs: Record<string, unknown>, attempt: string) => {
+      const definition = (parse(text) as { jobs: Record<string, { concurrency: Concurrency }> }).jobs[job];
+      return String(evaluate(definition.concurrency.group, { github: { run_id: 600, run_attempt: attempt }, needs }, status));
+    };
+
+    it.each([
+      ['Firestore', deployFirestore, 'deploy', 'prepare', 'firebase-firestore-live'],
+      ['Hosting', hosting, 'production', 'firestore', 'firebase-hosting-live'],
+      ['notifications', notifications, 'deploy', 'test', 'firebase-notifications-live'],
+    ])('%s: same attempt queues live; a reused earlier result gets a private group and fails', (_label, text, job, need, live) => {
+      expect(group(text, job, { [need]: { outputs: { attempt: '1' } } }, '1')).toBe(live);
+      expect(group(text, job, { [need]: { outputs: { attempt: '2' } } }, '2')).toBe(live);
+      const isolated = group(text, job, { [need]: { outputs: { attempt: '1' } } }, '2');
+      expect(isolated).not.toBe(live);
+      expect(isolated).toContain('partial-rerun-600');
+      const steps = jobSlice(text, job);
+      const refusal = stepSlice(steps, 'Refuse a partial rerun');
+      expect(refusal).toContain(`if: needs.${need}.outputs.attempt != github.run_attempt`);
+      expect(refusal).toContain('exit 1');
+      expect(steps.indexOf('Refuse a partial rerun')).toBeLessThan(steps.indexOf('google-github-actions/auth@v3'));
+    });
+  });
+
+  it('keeps manual Firestore deploys from displacing an in-flight Hosting release', () => {
+    const manual = read('firebase-firestore.yml');
+    expect(manual).toContain('refuse_during_hosting_release: true');
+    expect(jobSlice(hosting, 'firestore')).not.toContain('refuse_during_hosting_release');
+    const guard = stepSlice(jobSlice(deployFirestore, 'prepare'), 'Refuse while a Hosting release is in flight');
+    expect(guard).toContain('if: inputs.refuse_during_hosting_release');
+    expect(guard).toContain('--workflow firebase-hosting.yml --branch main');
+    expect(guard).toContain('select(.event != "pull_request" and .status != "completed")');
+    expect(guard).toContain('set -euo pipefail');
+  });
+
+  it('never replaces a newer pull request preview with an older rerun', () => {
+    const preview = jobSlice(hosting, 'preview');
+    const check = stepSlice(preview, 'Confirm this run verified the current pull request head');
+    expect(check).toContain('gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq .head.sha');
+    expect(check).toContain('RUN_HEAD: ${{ github.event.pull_request.head.sha }}');
+    for (const name of ['Download verified release bundle', 'Unpack the verified build', 'Authenticate to Google Cloud', 'Deploy preview channel', 'Comment preview URL on the pull request']) {
+      expect(stepSlice(preview, name)).toContain("if: steps.current.outputs.current == 'true'");
+    }
   });
 });
 
@@ -562,6 +750,10 @@ describe('deploy safety', () => {
       .map(([name]) => name)
       .sort();
     expect(withIdToken).toEqual(['firestore', 'preview', 'production']);
+    expect(jobs.firestore.permissions).toEqual({ contents: 'read', actions: 'read', 'id-token': 'write' });
+    const reusable = (parse(deployFirestore) as { jobs: Record<string, { permissions?: Record<string, string> }> }).jobs;
+    expect(reusable.prepare.permissions).toEqual({ contents: 'read', actions: 'read' });
+    expect(reusable.deploy.permissions).toEqual({ contents: 'read', 'id-token': 'write' });
     expect(jobs.promote.permissions).toEqual({ contents: 'read', actions: 'read', 'pull-requests': 'read' });
     expect(jobs.verify.permissions).toEqual({ contents: 'read' });
     const ciJobs = (parse(ci) as { jobs: Record<string, { permissions?: Record<string, string> }> }).jobs;
