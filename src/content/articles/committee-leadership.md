@@ -8,7 +8,7 @@ tags:
   - leadership
   - participation
 pubDate: '2026-12-17'
-updatedDate: '2026-12-17'
+updatedDate: '2026-12-20'
 verifiedDate: '2026-12-17'
 author: 1907.fyi Editors
 draft: false
@@ -17,7 +17,7 @@ authorityNotes:
   - level: moose-international
     summary: General Laws §35.5 governs standing committee chair appointments, Moose Legion Committee qualifications, and presidential report requests (with an exception for the Fellowship Committee); §42.8 governs written New Business referred first to the Board of Officers.
   - level: recommended-practice
-    summary: Planning questions, the illustrative food drive example, the suggested project report outline, and handoff notes are independent practical recommendations rather than Moose International requirements.
+    summary: The illustrative food drive example, the linked templates, and handoff notes are independent practical recommendations rather than Moose International requirements.
 featured: false
 sources:
   - title: The General Laws, effective August 1, 2025
@@ -25,6 +25,9 @@ sources:
     url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
     note: §35.5, p. 59 • §42.8, p. 74 (printed pages).
 related:
+  - committee-startup-guide
+  - committee-authority
+  - committee-templates
   - committees
   - written-new-business
   - membership-rights-and-responsibilities
@@ -43,15 +46,7 @@ Some committees have additional qualifications. For example, the chair and membe
 
 ## Where should I start?
 
-Before organizing a project, establish a few basics.
-
-- What is the committee trying to accomplish?
-- Who is available to help?
-- What resources are needed?
-- What decisions or expenses require approval?
-- When should the committee report back?
-
-These are practical planning suggestions.
+Follow the [Committee Startup Guide](/learn/committee-startup-guide/). It walks a new chair through ten steps, from the committee’s purpose and the direction lodge leadership sets, to the first meeting, an operating plan, approvals, reporting and measuring progress. [What can a committee decide?](/learn/committee-authority/) explains which decisions need approval and from whom.
 
 ## Example — Organizing a food drive
 
@@ -64,20 +59,13 @@ Imagine your committee would like to collect donations for a local food bank. Th
 5. Coordinate delivery.
 6. Report the results back to the lodge.
 
-Confirm the necessary approvals before committing lodge funds, facilities or resources.
+Confirm the necessary approvals before committing lodge funds, facilities or resources. The [project proposal](/learn/committee-templates/project-proposal/) template lists the approvals to check.
 
 ## How do I report progress?
 
 Section 35.5 permits the President to request reports from committees, with an exception for the Fellowship Committee.
 
-As a suggested format rather than a mandatory Moose International reporting template, a useful project report might include:
-
-- The purpose of the project.
-- Work completed since the previous report.
-- Volunteer participation.
-- Expenses and remaining needs.
-- Decisions requested from the lodge.
-- Next steps.
+The [monthly committee report](/learn/committee-templates/monthly-committee-report/) is a suggested format, not a mandatory Moose International reporting template. It covers the purpose, work completed, volunteer participation, expenses and needs, decisions requested and next steps.
 
 ## What if the committee has a new proposal?
 
@@ -89,4 +77,4 @@ When a proposal constitutes New Business, Section 42.8 of the General Laws requi
 
 Keep a simple record of project plans, approved expenses, useful contacts, results and lessons learned. Follow applicable lodge procedures for handling records and confidential information.
 
-A good handoff helps the next group of volunteers build on the work already completed.
+A good handoff helps the next group of volunteers build on the work already completed. The [leadership handoff](/learn/committee-templates/leadership-handoff/) template lists what to pass on, and the other [committee templates](/learn/committee-templates/) cover the rest of the year.

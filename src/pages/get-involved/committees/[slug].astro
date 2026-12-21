@@ -18,6 +18,7 @@ import {
 } from '../../../lib/organization/model';
 import { committeeInterestLabels, trusteeModelLabels } from '../../../lib/organization/types';
 import { sectionMeta } from '../../../lib/site';
+import { toolkitHrefs } from '../../../lib/toolkit/templates';
 
 export async function getStaticPaths() {
   const committees = await getCommittees();
@@ -234,6 +235,26 @@ const card = 'rounded-2xl border border-line bg-cream p-4 dark:border-line-dark 
 
       <section class="mt-10" aria-labelledby="related">
         <h2 id="related" class={h2}>Related</h2>
+        <div class={`${card} mt-4`} data-committee-toolkit>
+          <h3 class={h3}>Starting or leading this committee</h3>
+          <ul class="mt-2 grid gap-1" role="list">
+            <li>
+              <a class="inline-flex min-h-11 items-center font-bold text-navy-800 underline underline-offset-4 dark:text-sand" href={`${toolkitHrefs.guide}#example-${committee.id}`}>
+                Committee Startup Guide: first steps for {data.name}
+              </a>
+            </li>
+            <li>
+              <a class="inline-flex min-h-11 items-center font-bold text-navy-800 underline underline-offset-4 dark:text-sand" href={toolkitHrefs.authority}>
+                What can a committee decide?
+              </a>
+            </li>
+            <li>
+              <a class="inline-flex min-h-11 items-center font-bold text-navy-800 underline underline-offset-4 dark:text-sand" href={toolkitHrefs.templates}>
+                Committee templates to print or download
+              </a>
+            </li>
+          </ul>
+        </div>
         {
           relatedCommittees.length > 0 && (
             <>

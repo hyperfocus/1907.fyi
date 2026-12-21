@@ -58,6 +58,10 @@ reporting:
     cite: [{ source: handbook-2023, pages: '34' }]
 safeguards:
   - Check current reporting instructions with the lodge before describing an independent project as lodge service.
+startup:
+  - Ask the lodge for the current Heart of the Community reporting instructions and deadlines.
+  - Choose a balance of Moose International initiatives and local volunteer projects for the year.
+  - Remind volunteers to log their own hours with Moose International after each project.
 relatedArticles: [volunteer-hours, community-service, committee-leadership]
 relatedCommittees: [moose-charities, activities]
 pubDate: '2026-12-18'

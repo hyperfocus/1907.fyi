@@ -1,0 +1,12 @@
+---
+import ArticlePage from '../../../components/ArticlePage.astro';
+import CommitteeStartupExamples from '../../../components/toolkit/CommitteeStartupExamples.astro';
+import { getArticle } from '../../../lib/content';
+
+const article = await getArticle('learning', 'committee-startup-guide');
+if (!article) throw new Error('Missing learning article: committee-startup-guide');
+---
+
+<ArticlePage article={article} appendixHeadings={[{ depth: 2, slug: 'committee-examples', text: 'Examples for each standing committee' }]}>
+  <CommitteeStartupExamples slot="appendix" />
+</ArticlePage>

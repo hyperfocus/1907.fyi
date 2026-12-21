@@ -56,6 +56,10 @@ reporting:
     cite: [{ source: handbook-2023, pages: '26' }]
 safeguards:
   - This work is nonpartisan. This site does not publish political endorsements or election material.
+startup:
+  - Read the Government Relations Chairman’s Guide from Moose International.
+  - Agree how the committee will keep its summaries neutral and factual, with no candidate or party endorsements.
+  - Ask the President how and when the committee should report.
 relatedArticles: [committee-leadership]
 relatedCommittees: [communications]
 pubDate: '2026-12-18'

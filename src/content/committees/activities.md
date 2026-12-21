@@ -60,6 +60,10 @@ reporting:
   - text: The handbook asks the chair to meet with the Board of Officers at least once a month, and to attend lodge meetings to report approved plans and the results of past events.
     basis: handbook
     cite: [{ source: handbook-2023, pages: '31' }]
+startup:
+  - Draft a tentative calendar for the year with something for each age group, and check dates with other committees and the Women of the Moose.
+  - Write a detailed plan and budget for the first event and bring it to the Board of Officers and the lodge for approval.
+  - Form a small sub-committee for each approved event.
 relatedArticles: [written-new-business, committee-leadership]
 relatedCommittees: [communications, moose-charities]
 pubDate: '2026-12-18'

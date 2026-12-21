@@ -70,6 +70,10 @@ reporting:
       - { source: handbook-2023, pages: '27' }
 safeguards:
   - Membership and contact lists stay with the lodge. This site does not collect or publish them.
+startup:
+  - Ask the President and Board of Officers which membership goals they set for the year, such as new members, renewals or retention.
+  - Split the handbook’s four areas — recruitment, reception, recognition and retention — among small teams with one lead each.
+  - Agree with the Application Review Committee when orientation programs for applicants will take place.
 relatedArticles: [new-member-orientation, membership-rights-and-responsibilities, committee-leadership]
 relatedCommittees: [application-review, ritual]
 pubDate: '2026-12-18'

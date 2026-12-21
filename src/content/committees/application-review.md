@@ -74,6 +74,10 @@ differences:
       - { source: general-laws-2025, section: '28.3', pages: '47' }
 safeguards:
   - This site never collects or publishes applicant names, applications, investigations or findings.
+startup:
+  - Confirm with the President how applications reach the committee and how written reports go to the Board of Officers.
+  - Agree how the committee keeps investigations confidential. Applicant details never go in shared notes, templates or this website.
+  - Coordinate orientation dates with the Membership Committee.
 relatedArticles: [board-of-officers-meetings, new-member-orientation]
 relatedCommittees: [membership]
 pubDate: '2026-12-18'

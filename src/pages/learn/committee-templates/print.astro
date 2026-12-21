@@ -1,0 +1,47 @@
+---
+import TemplateDocument from '../../../components/toolkit/TemplateDocument.astro';
+import DocumentLayout from '../../../layouts/DocumentLayout.astro';
+import { sectionMeta } from '../../../lib/site';
+import { committeeTemplates, templateDates, templateNotice, toolkitHrefs } from '../../../lib/toolkit/templates';
+---
+
+<DocumentLayout
+  title="All committee templates"
+  description="All eleven recommended committee templates on one page, ready to print. Each template starts on a new page."
+  crumbs={[
+    { label: 'Home', href: '/' },
+    { label: sectionMeta.learning.label, href: sectionMeta.learning.href },
+    { label: 'Committee templates', href: toolkitHrefs.templates },
+    { label: 'Print all' },
+  ]}
+  section={sectionMeta.learning.label}
+  authority="recommended-practice"
+  author="1907.fyi Editors"
+  pubDate={templateDates.pubDate}
+  updatedDate={templateDates.updatedDate}
+  verifiedDate={templateDates.verifiedDate}
+  headings={committeeTemplates.map((template) => ({ depth: 2, slug: `print-${template.slug}`, text: template.title }))}
+  kicker="Recommended templates"
+>
+  <Fragment slot="lead">
+    <p class="callout max-w-3xl">{templateNotice}</p>
+    <p class="no-print mt-4 max-w-3xl">
+      Use the Print button above to print every template, or <a class="font-bold text-navy-800 underline underline-offset-4 dark:text-sand" href={toolkitHrefs.templates}
+        >download them one at a time</a
+      > in an editable format.
+    </p>
+    <div class="mt-6" data-template-print-all>
+      {
+        committeeTemplates.map((template) => (
+          <section class="template-print-page mt-12" aria-labelledby={`print-${template.slug}`}>
+            <h2 id={`print-${template.slug}`} class="scroll-mt-28 font-sans text-3xl text-navy-900 dark:text-fog">
+              {template.title}
+            </h2>
+            <p class="mt-2 max-w-3xl text-muted dark:text-mist">{template.purpose}</p>
+            <TemplateDocument template={template} headingLevel={3} />
+          </section>
+        ))
+      }
+    </div>
+  </Fragment>
+</DocumentLayout>

@@ -1,0 +1,160 @@
+---
+title: Committee Startup Guide
+description: Ten steps for a new committee chair, from the committee’s purpose and direction to the first meeting, an operating plan, approvals, reporting and measuring progress.
+section: learning
+category: committees
+tags:
+  - committees
+  - leadership
+  - participation
+pubDate: '2026-12-20'
+updatedDate: '2026-12-20'
+verifiedDate: '2026-12-20'
+author: 1907.fyi Editors
+draft: false
+authority: moose-international
+authorityNotes:
+  - level: moose-international
+    summary: Paragraphs marked “General Laws” come from the August 2025 General Laws (§§35.1, 35.5, 42.8, 43.3, 46.16 and 46.17). Paragraphs marked “Handbook” or “Administrator’s Manual” are official Moose International guidance, not General Laws requirements.
+  - level: recommended-practice
+    summary: Paragraphs marked “Suggestion,” the first steps for each committee, the hypothetical local committees and the templates are independent recommendations from this site.
+  - level: lodge-bylaws
+    summary: How Lacey Moose Lodge #1907 gives approvals, and any local committees it has, depend on its bylaws and decisions. This site does not publish them. Ask the lodge.
+sources:
+  - title: The General Laws, effective August 1, 2025
+    publisher: Moose International
+    url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
+    note: §35.1, p. 58 • §35.5, p. 59 • §42.8, p. 74 • §43.3, p. 75 • §46.16 and §46.17, p. 85 (printed pages).
+  - title: Officers’ & Committeemen’s Handbook (2023)
+    publisher: Moose International
+    url: https://www.mooseintl.org/wp-content/uploads/2021/06/2023-Officer-Committeemen-Handbook.pdf
+    note: “Committees and Activities,” pp. 25–26; special committees, p. 39; other special committees and activity groups, p. 41.
+  - title: Official Administrator’s Manual
+    publisher: Moose International
+    url: https://www.mooseintl.org/wp-content/uploads/2023/04/Administrator-Manual-for-Moose-Lodges.pdf
+    note: February 2023, Chapter 7 – Committees, pages 64–75 of 92.
+  - title: Training Requirements for The Moose and Moose Legion (January 2023)
+    publisher: Moose International
+    url: https://www.mooseintl.org/wp-content/uploads/2021/06/2023-Training-Requirements.pdf
+    note: Page 1 (Lodge Leadership training for elected officers; fiscal year).
+related:
+  - committee-authority
+  - committee-templates
+  - committee-leadership
+  - committees
+  - organization
+  - written-new-business
+  - volunteer-hours
+---
+
+This guide walks a new chair through starting a committee, or restarting one under new leadership. The steps are the same for every committee. [Examples for each standing committee](#committee-examples) follow the ten steps, and [recommended templates](/learn/committee-templates/) cover each step.
+
+Each paragraph starts with where it comes from. **General Laws** paragraphs are rules. **Handbook** and **Administrator’s Manual** paragraphs are official Moose International guidance. **Suggestion** paragraphs are ideas from this site.
+
+## 1. Understand the purpose and responsibilities
+
+**General Laws.** At the first regular meeting after being installed, the President appoints active lodge members to chair the standing committees. The eleven regular standing committees are listed in Section 35.5. Establishing them is one of the President’s duties (§35.1, p. 58; §35.5, p. 59).
+
+**Handbook.** A standing committee performs a continuing function and usually meets regularly (p. 26). A special committee is appointed for a specific task and ends when it presents its final report (p. 39).
+
+**Administrator’s Manual.** The Board of Officers sets goals and manages much of the lodge’s business, while committees do much of the work. The President acts as chair of a standing committee until a chair is appointed (February 2023, p. 64).
+
+**Suggestion.** Start with the committee’s [profile](/get-involved/committees/). It lists the committee’s responsibilities, who may serve and how it reports, each with its source.
+
+## 2. Get direction from lodge leadership
+
+**Handbook.** The President and the Board of Officers should clearly communicate the goals and objectives they set for the lodge and its committees for the year. If they have not, the chair should ask for that direction (p. 25).
+
+**Suggestion.** Write the direction down, with the date you received it, in the committee charter. It helps you plan, and it helps the next chair.
+
+## 3. Confirm scope and authority
+
+**Handbook.** A committee’s authority is limited to what the General Laws, the Board of Officers and the lodge membership have specifically granted (p. 25). Special committees can never exceed the authority the Board and the lodge grant (p. 41).
+
+**Suggestion.** Before planning, find out what the committee may already do, what needs approval, and whether there is an approved budget. [What can a committee decide?](/learn/committee-authority/) explains the kinds of decisions and who makes them.
+
+Signing up on this website, holding a website role, or keeping planning records here does not appoint anyone or give a committee any lodge authority.
+
+## 4. Recruit members and identify skills
+
+**General Laws.** Some committees have rules about who serves. For example, the chair and every member of the Moose Legion Committee must be active Moose Legionnaires. Except for the Financial Review Committee, the President is a member of every committee unless disqualified (§35.5, p. 59). Each committee profile lists its rules.
+
+**Handbook.** Committee meetings should be as open and democratic as possible. Members join a committee expecting a chance to participate (p. 26).
+
+**Suggestion.** Ask each person what they enjoy, what skills they bring and how much time they have. Members who cannot commit to a committee can still help with one-time tasks on the [volunteer board](/volunteer/). Offering to help does not appoint anyone to a committee.
+
+## 5. Set objectives and priorities
+
+**Suggestion.** Turn the direction from lodge leadership into two to four objectives for the year. Make each one specific enough to know when it is done, such as “hold two family events before the end of October” rather than “more events.” Put the most important first, and leave room for the work the committee must do every month.
+
+## 6. Hold the first meeting
+
+**Handbook.** The chair is responsible for orderly and productive meetings that give members an opportunity to contribute (p. 26).
+
+**Suggestion.** Use the first meeting to share the committee’s purpose and direction, explain what it can decide, learn everyone’s skills, agree on priorities and roles, and set how often you meet. The [initial meeting agenda](/learn/committee-templates/initial-meeting-agenda/) covers each of these.
+
+## 7. Write an initial operating plan
+
+**Handbook.** Every committee is to develop a plan for carrying out its assigned task, gain approval of the plan from the officers and the lodge, and then carry it out (p. 25).
+
+**General Laws.** Committee funds go to the Administrator on receipt and are deposited in the lodge’s general fund, recorded as the committee’s funds. A committee may not have its own checking account unless the law requires one and the Chief Compliance Officer approves it in writing (§43.3, p. 75).
+
+**Handbook.** The Administrator handles all of a committee’s financial transactions. A committee that needs money from the lodge should have it allocated for the uses its approved plan provides, not transferred to the committee (p. 25).
+
+**Suggestion.** Keep the plan short: objectives, activities by month, volunteers and resources, and expected costs and income. Use the [annual operating plan](/learn/committee-templates/annual-operating-plan/) template.
+
+## 8. Get the approvals you need
+
+**Handbook.** The committee’s plan needs approval from the officers and the lodge (p. 25). Special committees must not incur any obligation without advance approval (p. 41).
+
+**General Laws.** New business presented to the lodge must be in writing and is first referred to the Board of Officers, which considers it and reports at the next regular meeting (§42.8, p. 74).
+
+**Suggestion.** Approval is not only about money. Once a plan is approved, routine work within it does not need a separate motion for every step. Bring anything new or outside the plan back for approval. [What can a committee decide?](/learn/committee-authority/) explains which decisions go where.
+
+How Lacey gives these approvals, such as which items go to the Board and which to the membership, depends on its bylaws and practice. Ask the President or Administrator.
+
+## 9. Set the meeting and reporting schedule
+
+**Handbook.** Each standing committee decides how often to meet, usually at least monthly. Each committee must report regularly to the Board of Officers and the lodge, and the chair should be prepared to report at each lodge meeting. Meeting occasionally with the full Board builds understanding (p. 26).
+
+**General Laws.** The President may require reports from all committees except the Fellowship Committee at any time (§35.5, p. 59).
+
+Some committees have their own schedules. The Financial Review Committee reports at the next general membership meeting, and the Loss Prevention Committee inspects monthly. Each committee’s profile lists them.
+
+**Suggestion.** Pick a regular day for meetings, and a standard format for reports. Use the [recurring meeting agenda](/learn/committee-templates/recurring-meeting-agenda/) and the [monthly committee report](/learn/committee-templates/monthly-committee-report/).
+
+## 10. Measure progress
+
+**Suggestion.** At each meeting, review the action items and the objectives. Mark what is done, what is stuck and what needs approval. Report results, not only plans. When a chair changes, pass on the plan, open items, approvals in effect and where records are kept, using the [leadership handoff](/learn/committee-templates/leadership-handoff/) template.
+
+**Handbook.** A President should not automatically replace every chair. A chair who has led well and agrees to serve can provide continuity (p. 26).
+
+Volunteers log their own hours with Moose International. See [How to log your volunteer hours](/learn/volunteer-hours/). A committee report does not submit hours for anyone.
+
+## Training for chairs
+
+**Administrator’s Manual.** Committee chairs and members can learn more about their roles in the Lodge Leadership class (February 2023, p. 64).
+
+Moose International’s January 2023 training requirements require Lodge Leadership training for the elected officers. They do not list it as a requirement for committee chairs. See [Understanding Officer Training](/learn/officer-training/).
+
+## Proposed local committees and initiatives
+
+A lodge can have more than the eleven standing committees. The sources describe two ways.
+
+**Handbook.** A lodge may organize other special committees and activity units. A special committee begins with the President’s appointment of a chair. Its authority never exceeds what the Board of Officers and the lodge grant. It should report frequently and incur no obligation without advance approval (p. 41).
+
+**General Laws.** A lodge may organize activity groups as the lodge authorizes. Membership is restricted to active members of the lodge or its affiliated chapter, and the Board of Officers supervises every activity group (§46.16, p. 85). An activity group may not hold a social function or fundraiser, or incur any obligation, unless the Board of Officers and the membership at a regular meeting authorize and approve it (§46.17, p. 85).
+
+**Hypothetical examples.** A member might propose a kitchen committee to coordinate meal events, a technology committee to help with the lodge’s equipment and online tools, or a community volunteer committee for local service projects. **These are illustrations only. Lodge #1907 has not established them, and this site does not list any local committee.** Whether a proposal becomes a special committee, an activity group or part of a standing committee’s work is for the President and the lodge to decide.
+
+**Suggestion.** Describe the idea with the [project proposal](/learn/committee-templates/project-proposal/) or [committee charter](/learn/committee-templates/committee-charter/) template and talk with the President. If it is new business, put it in writing for the Board of Officers. Until the lodge acts, it is a proposal, not a committee.
+
+## Where the sources differ
+
+- **Reports.** The handbook says every committee must report regularly (p. 26). The General Laws say the President *may* require reports (§35.5, p. 59). Both are shown, each with its label.
+- **Approving a plan.** The handbook asks committees to gain approval from the officers and the lodge (p. 25). The General Laws state a Board-and-membership approval rule for activity groups (§46.17) but do not set one for standing committees in the cited sections. Follow your lodge’s bylaws and practice.
+- **Chairing before an appointment.** The Administrator’s Manual says the President acts as chair until one is appointed (p. 64). The cited General Laws sections do not say this.
+
+## Not covered here
+
+This guide does not cover the Nominating or Election Committees, under this site’s election editorial policy. Ask the lodge for official election information. It also does not cover how the Application Review or Financial Review Committees handle confidential records. Follow the General Laws and your lodge’s procedures.

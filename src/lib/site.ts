@@ -142,6 +142,21 @@ export const learningTopics: Topic[] = [
     summary: 'Learn how to organize a committee project, involve volunteers, report progress and bring recommendations back to the lodge.',
   },
   {
+    slug: 'committee-startup-guide',
+    title: 'Committee Startup Guide',
+    summary: 'Ten steps for a new chair, from purpose and direction to the first meeting, an operating plan, approvals and reporting.',
+  },
+  {
+    slug: 'committee-authority',
+    title: 'What can a committee decide?',
+    summary: 'Which decisions are routine, which need the Board of Officers or the membership, and when Moose International must authorize an activity.',
+  },
+  {
+    slug: 'committee-templates',
+    title: 'Committee templates',
+    summary: 'Eleven recommended templates, from a charter to a leadership handoff, to print or download.',
+  },
+  {
     slug: 'frequently-asked-questions',
     title: 'Frequently asked questions',
     summary: 'Answers about this website. Lodge-rule questions stay unpublished until they are verified.',

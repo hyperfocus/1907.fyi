@@ -6,6 +6,7 @@ import { getArticles } from '../../lib/content';
 import { isFirebaseConfigured } from '../../lib/firebase/config';
 import { committeeSaveId, getCommittees } from '../../lib/organization/model';
 import { sectionMeta } from '../../lib/site';
+import { committeeTemplates, templateHref, templateSaveId } from '../../lib/toolkit/templates';
 import type { ArticleCatalogEntry } from '../../lib/saved/types';
 
 const configured = isFirebaseConfigured();
@@ -22,6 +23,12 @@ const articleCatalog: ArticleCatalogEntry[] = [
     title: `${committee.data.name} Committee`,
     href: committee.href,
     section: 'Standing committee',
+  })),
+  ...committeeTemplates.map((template) => ({
+    slug: templateSaveId(template.slug),
+    title: template.title,
+    href: templateHref(template.slug),
+    section: 'Committee template',
   })),
 ];
 const catalogJson = JSON.stringify(articleCatalog).replace(/</g, '\\u003c');

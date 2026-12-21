@@ -309,6 +309,49 @@
     border-left-color: var(--color-copper);
   }
 
+  /* Committee templates: fill-in lines, check boxes and blank tables that print cleanly. */
+  .template-lines {
+    height: calc(var(--lines, 1) * 2.25rem);
+    background-image: repeating-linear-gradient(to bottom, transparent 0 calc(2.25rem - 1px), var(--color-line) calc(2.25rem - 1px) 2.25rem);
+  }
+
+  .dark .template-lines {
+    background-image: repeating-linear-gradient(to bottom, transparent 0 calc(2.25rem - 1px), var(--color-line-dark) calc(2.25rem - 1px) 2.25rem);
+  }
+
+  .template-box {
+    display: inline-block;
+    flex: none;
+    width: 1.1rem;
+    height: 1.1rem;
+    margin-top: 0.2rem;
+    border: 2px solid currentColor;
+    border-radius: 0.2rem;
+  }
+
+  .template-table {
+    width: 100%;
+    min-width: 32rem;
+    border-collapse: collapse;
+  }
+
+  .template-table th,
+  .template-table td {
+    border: 1px solid var(--color-line);
+    padding: 0.4rem 0.6rem;
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .dark .template-table th,
+  .dark .template-table td {
+    border-color: var(--color-line-dark);
+  }
+
+  .template-table td {
+    height: 2.5rem;
+  }
+
   .cat-official {
     --cat: var(--color-navy-800);
   }
@@ -848,6 +891,31 @@
     content: " (" attr(href) ")";
     font-size: 0.85em;
     word-break: break-all;
+  }
+
+  .template-table {
+    min-width: 0;
+  }
+
+  .template-table th,
+  .template-table td,
+  .template-lines {
+    border-color: #555 !important;
+  }
+
+  .template-lines {
+    background-image: repeating-linear-gradient(to bottom, transparent 0 calc(2.25rem - 1px), #555 calc(2.25rem - 1px) 2.25rem) !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .template-field,
+  .template-table-wrap {
+    break-inside: avoid;
+  }
+
+  .template-print-page + .template-print-page {
+    break-before: page;
   }
 
   article[data-print-url]::after {

@@ -58,6 +58,10 @@ reporting:
     cite: [{ source: handbook-2023, pages: '38' }]
 safeguards:
   - Ceremonial texts stay offline. This site does not reproduce the Lodge Handbook or ritual scripts.
+startup:
+  - Confirm who opens and closes each general meeting, and who fills in when someone is absent.
+  - Set a rehearsal schedule for the Ritual Staff.
+  - Give the chair’s contact information to the district and State or Provincial Association ritual chairs, as the handbook asks.
 relatedArticles: [new-member-orientation, general-membership-meetings]
 relatedCommittees: [membership]
 pubDate: '2026-12-18'

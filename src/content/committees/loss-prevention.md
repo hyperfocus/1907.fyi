@@ -78,6 +78,10 @@ differences:
     cite:
       - { source: handbook-2023, pages: '37' }
       - { source: general-laws-2025, section: '40.3', pages: '70' }
+startup:
+  - Confirm the committee’s members under the lodge’s Trustee structure.
+  - Set a monthly inspection date and a simple way to track each hazard until it is corrected.
+  - Find out when the annual Lodge Safety Inspection Form is due.
 relatedArticles: [officer-responsibilities]
 relatedCommittees: []
 pubDate: '2026-12-18'

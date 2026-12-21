@@ -59,6 +59,10 @@ reporting:
     cite: [{ source: handbook-2023, pages: '36' }]
 safeguards:
   - Confirm current Moose Legion Code of Rules requirements with the Legion before relying on the handbook’s description of committee officers.
+startup:
+  - Confirm that the chair and every member are active Moose Legionnaires.
+  - Set the monthly official meeting and the social activity planned alongside it.
+  - Draft the year’s activities, fundraising and use of funds for approval by the Board of Officers and the lodge.
 relatedArticles: [committee-leadership]
 relatedCommittees: [activities]
 pubDate: '2026-12-18'

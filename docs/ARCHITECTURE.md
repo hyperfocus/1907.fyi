@@ -66,6 +66,7 @@ Pages and components should depend on plain TypeScript contracts, not on a stora
 | `src/lib/ui/*` | Reusable form validation feedback, async-action loading/dedupe, and accessible notifications |
 | `src/lib/schemas.ts` / content collections | Front-matter validation for Markdown educational and demonstration operational files |
 | `src/lib/organization/*` | Educational organization model: standing committees, offices, relationships, verified citations, and the chart graph. See [ORGANIZATION.md](ORGANIZATION.md) |
+| `src/lib/toolkit/*` | Committee template library (`templates.ts`), the build-time RTF and plain-text renderers (`render.ts`), and template heading ids. Static only; no storage. See [ORGANIZATION.md](ORGANIZATION.md#committee-startup-and-operating-toolkit) |
 | `src/lib/organization/operations/*` | Phase B4/B5a operational contracts: collection names, record types, ids, lifecycle transitions, validation mirrored by the rules, scoped grant evaluation, admin-path helpers, and directory merge for standing overlays |
 | `src/lib/firebase/organization.ts` | Transactional adapter for organization records: stale-version checks, paired audits, review stamps, seat locks, position and Trustee counters, bounded group list/detail reads, reserved evidence ids, and caller-reserved write audit ids |
 | `src/lib/firebase/organization-save.ts`, `src/scripts/admin-organization-form-lifecycle.ts`, `src/lib/organization/operations/operation-identity.ts` | B5a tracked save orchestration, immutable save-operation identity, and the shared form lifecycle (ticket ownership, live draft ownership, save states, operation registry, retryable journals with bounded non-evicting admission, exact evidence recovery, local create recovery) used by both the group and Trustee forms. See [ORGANIZATION.md](ORGANIZATION.md#b5a-save-lifecycle) |
@@ -83,6 +84,8 @@ Components do not contain lodge rules. Rules, lasting notices, and resource desc
 Schemas reject a published entry that has no `verifiedDate`. They also reject a published external-authority article, official announcement, event, or resource that has no source URL. Tests repeat that check on disk so a schema bypass is still caught.
 
 Committee profiles (`src/content/committees/`) and the organization roles and relationships (`src/content/organization/*.yaml`) are educational collections too. Each statement is labeled as a General Laws requirement, handbook guidance, or an editorial suggestion, and its citations are validated against a verified page map. They hold no names, assignments, or local groups. [ORGANIZATION.md](ORGANIZATION.md) records the decision, the source review, and the seams reserved for later operational data.
+
+The committee templates are recommended practice, not Moose International forms. Each is defined once in `src/lib/toolkit/templates.ts` and built into a printable page plus static `.rtf` and `.txt` downloads under `/learn/committee-templates/files/`. Downloads are ordinary static files, so they need no account, no service, and no service-worker change. Nothing about a template is stored per member.
 
 Dates are `YYYY-MM-DD` strings. They are formatted in local calendar arithmetic so a date does not slip backward by a day in United States time zones.
 

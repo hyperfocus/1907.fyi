@@ -57,6 +57,10 @@ reporting:
     cite: [{ source: handbook-2023, pages: '26' }]
 safeguards:
   - This site does not collect donations or payment details.
+startup:
+  - Ask the Board of Officers what Moose Charities goals it set for the year.
+  - Pick one or two giving opportunities to explain to members this year, such as tribute gifts or matching gifts.
+  - Ask the District Moose Charities Chairman or nearby lodges which fundraisers have worked well.
 relatedArticles: [committee-leadership]
 relatedCommittees: [heart-of-the-community, activities]
 pubDate: '2026-12-18'
