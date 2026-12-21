@@ -12,7 +12,7 @@ import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
 import { OperationLock } from '../lib/ui/operation-lock';
 import type { VolunteerOpportunityDoc, VolunteerRegistrationDoc } from '../lib/volunteers/types';
-import { h, isOpportunityOver, kindLabel, opportunityWhen, setHidden, statusLabel } from './volunteer-ui';
+import { commitmentRoleName, h, isOpportunityOver, kindLabel, opportunityWhen, setHidden, statusLabel } from './volunteer-ui';
 
 type Bucket = 'upcoming' | 'completed' | 'cancelled';
 interface Entry {
@@ -52,6 +52,12 @@ function buildRow(entry: Entry, bucket: Bucket, onCancel: (entry: Entry) => void
   li.appendChild(heading);
   li.appendChild(h('p', 'mt-1', opportunityWhen(opportunity)));
   if (opportunity.location) li.appendChild(h('p', 'mt-1 text-muted dark:text-mist', opportunity.location));
+  const role = commitmentRoleName(opportunity, registration);
+  if (role) {
+    const roleLine = h('p', 'mt-1', `Role: ${role}`);
+    roleLine.setAttribute('data-mine-role', registration.roleId ?? '');
+    li.appendChild(roleLine);
+  }
   if (bucket === 'cancelled') {
     li.appendChild(
       h(

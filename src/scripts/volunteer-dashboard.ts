@@ -10,13 +10,26 @@ import {
 import { humanizeError } from '../lib/ui/errors';
 import { computeDashboardStats, type DashboardStats } from '../lib/volunteers/dashboard-stats';
 import { loadedRecordsStatsNote, mergeById } from '../lib/volunteers/paging';
-import type { VolunteerOpportunityDoc, VolunteerRegistrationDoc } from '../lib/volunteers/types';
+import {
+  opportunityRoles,
+  registrationRoleId,
+  roleNameFor,
+  type VolunteerOpportunityDoc,
+  type VolunteerRegistrationDoc,
+} from '../lib/volunteers/types';
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
-import { h, opportunityWhen, setHidden, statusLabel } from './volunteer-ui';
+import { h, opportunityWhen, rolesList, setHidden, statusLabel } from './volunteer-ui';
 
 export type { DashboardStats };
 
-async function fillRoster(cell: HTMLElement, opportunityId: string) {
+function rosterEntry(opportunity: VolunteerOpportunityDoc, registration: VolunteerRegistrationDoc): string {
+  if (opportunityRoles(opportunity).length < 2) return registration.displayName;
+  const role = roleNameFor(opportunity, registrationRoleId(registration));
+  return role ? `${registration.displayName} — ${role}` : registration.displayName;
+}
+
+async function fillRoster(cell: HTMLElement, opportunity: VolunteerOpportunityDoc) {
+  const opportunityId = opportunity.id;
   cell.replaceChildren(h('p', 'text-sm text-muted dark:text-mist', 'Loading roster…'));
   try {
     let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
@@ -31,7 +44,7 @@ async function fillRoster(cell: HTMLElement, opportunityId: string) {
         cell.appendChild(h('p', 'text-sm', 'No confirmed volunteers yet.'));
       } else {
         const list = h('ul', 'grid gap-1 text-sm');
-        for (const registration of ordered) list.appendChild(h('li', undefined, registration.displayName));
+        for (const registration of ordered) list.appendChild(h('li', undefined, rosterEntry(opportunity, registration)));
         cell.appendChild(list);
       }
       if (cancelled > 0) {
@@ -146,6 +159,8 @@ function initVolunteerDashboard(root: HTMLElement) {
         'px-3 py-3',
         `${item.confirmedCount} of ${item.volunteersRequested} · ${remainingLabel(item.volunteersRequested, item.confirmedCount)}`,
       );
+      const roles = rolesList(item, 'mt-2 grid gap-1 text-sm');
+      if (roles) capacityCell.appendChild(roles);
 
       const actions = h('td', 'py-3 pl-3');
       const wrap = h('div', 'flex flex-wrap gap-2');
@@ -184,7 +199,7 @@ function initVolunteerDashboard(root: HTMLElement) {
         tr.after(rosterRow);
         rosterButton.setAttribute('aria-expanded', 'true');
         rosterButton.textContent = 'Hide roster';
-        void fillRoster(cell, item.id);
+        void fillRoster(cell, item);
       });
     }
   };

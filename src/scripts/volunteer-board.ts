@@ -9,7 +9,9 @@ import { volunteerKinds } from '../lib/schemas';
 import { humanizeError } from '../lib/ui/errors';
 import { mergeById } from '../lib/volunteers/paging';
 import type { VolunteerOpportunityDoc } from '../lib/volunteers/types';
-import { capacityLine, h, isOpportunityOver, kindLabel, opportunityWhen, statusLabel } from './volunteer-ui';
+import { volunteerServiceScopeLabels } from '../lib/site';
+import { capacityLine, h, isOpportunityOver, kindLabel, opportunityWhen, rolesList, statusLabel } from './volunteer-ui';
+import { resolveSponsor } from './volunteer-sponsor';
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 
 function sortChronological(items: VolunteerOpportunityDoc[]): VolunteerOpportunityDoc[] {
@@ -33,6 +35,7 @@ function buildCard(item: VolunteerOpportunityDoc): HTMLElement {
   const meta = h('div', 'flex flex-wrap items-center gap-x-3 gap-y-1');
   meta.appendChild(h('span', 'text-sm font-bold', kindLabel(item.kind)));
   meta.appendChild(h('span', 'text-sm font-bold', statusLabel(item.status)));
+  if (item.serviceScope) meta.appendChild(h('span', 'text-sm', volunteerServiceScopeLabels[item.serviceScope]));
   article.appendChild(meta);
 
   const heading = h('h3', 'mt-2 font-sans text-2xl text-navy-900 dark:text-fog');
@@ -43,7 +46,22 @@ function buildCard(item: VolunteerOpportunityDoc): HTMLElement {
 
   article.appendChild(h('p', 'mt-1', opportunityWhen(item)));
   if (item.location) article.appendChild(h('p', 'mt-1 text-muted dark:text-mist', item.location));
+  if (item.groupId) {
+    const sponsor = h('p', 'mt-1 text-sm');
+    sponsor.setAttribute('data-volunteer-sponsor', '');
+    sponsor.hidden = true;
+    article.appendChild(sponsor);
+    void resolveSponsor(item.groupId).then((found) => {
+      if (!found) return;
+      const sponsorLink = h('a', undefined, found.name);
+      sponsorLink.href = found.href;
+      sponsor.replaceChildren(document.createTextNode('Sponsored by '), sponsorLink);
+      sponsor.hidden = false;
+    });
+  }
   article.appendChild(h('p', 'mt-2', capacityLine(item)));
+  const roles = item.status === 'open' || item.status === 'filled' ? rolesList(item, 'mt-2 grid gap-1 text-sm') : null;
+  if (roles) article.appendChild(roles);
   if (item.status === 'cancelled' && item.cancellationNotice) {
     article.appendChild(h('p', 'mt-2 font-bold', item.cancellationNotice));
   }

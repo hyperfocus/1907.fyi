@@ -1,6 +1,7 @@
 import {
   collection,
   collectionGroup,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -30,10 +31,12 @@ import type {
   VolunteerRegistrationDoc,
   VolunteerRegistrationRecord,
 } from '../volunteers/types';
+import { GENERAL_ROLE_ID, opportunityRoles, registrationRoleId } from '../volunteers/types';
 import {
   canTransitionOpportunity,
   deriveCapacityStatus,
   parseVolunteerOpportunityInput,
+  planOpportunityRoles,
   toOpportunityFirestorePayload,
   type VolunteerOpportunityInput,
 } from '../volunteers/validate';
@@ -226,6 +229,27 @@ export async function listPastPublicVolunteerOpportunitiesPage(
 }
 
 /**
+ * Open or filled opportunities a committee or group sponsors whose sign-up has not closed, soonest
+ * first. Drafts, archived, cancelled and past records are never returned.
+ */
+export async function listGroupVolunteerOpportunities(
+  groupId: string,
+  pageSize = 20,
+): Promise<VolunteerOpportunityDoc[]> {
+  const snap = await getDocs(
+    query(
+      collection(db(), OPPORTUNITIES),
+      where('groupId', '==', groupId),
+      where('status', 'in', ['open', 'filled']),
+      where('registrationClosesAt', '>=', Timestamp.now()),
+      orderBy('registrationClosesAt', 'asc'),
+      limit(pageSize),
+    ),
+  );
+  return snap.docs.map((row) => asDoc(row.id, row.data() as VolunteerOpportunityRecord));
+}
+
+/**
  * First page of upcoming public opportunities only.
  * Calendar, agenda, and boards must use listUpcomingPublicVolunteerOpportunitiesPage
  * (and past-page helpers) with Load More / cursor pagination — never assume one page is complete.
@@ -279,6 +303,7 @@ export async function createVolunteerOpportunity(raw: unknown, uid: string): Pro
     { createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
     0,
     {
+      roles: planOpportunityRoles(input, null),
       hasRegistrationHistory: false,
       registrationClosesAt: closesAtTimestamp({
         startDate: input.startDate,
@@ -326,11 +351,16 @@ export async function updateVolunteerOpportunity(
     throw new Error(`Cannot change status from ${existing.status} to ${input.status}.`);
   }
 
+  // Confirmed counts per role come from the record just read; the rules refuse the write if a
+  // member signs up or cancels before it commits.
+  const roles = planOpportunityRoles(input, existing);
+
   const payload = toOpportunityFirestorePayload(
     input,
     { createdAt: existing.createdAt, updatedAt: serverTimestamp() },
     existing.confirmedCount,
     {
+      roles,
       hasRegistrationHistory: existing.hasRegistrationHistory === true,
       registrationClosesAt: closesAtTimestamp({
         startDate: input.startDate,
@@ -504,13 +534,18 @@ export async function listMyRegistrations(uid: string): Promise<
 }
 
 /**
- * Atomic signup: creates/reactivates registrations/{uid} and bumps confirmedCount.
- * A failed post-commit refresh never turns a committed write into a thrown failure.
+ * Atomic signup: creates/reactivates registrations/{uid} for one role and bumps that role's and the
+ * opportunity's confirmed counts together. One registration per account, so a repeated or concurrent
+ * submission can never add a second place. A failed post-commit refresh never turns a committed write
+ * into a thrown failure.
+ *
+ * `roleId` may be omitted only when the opportunity has a single role.
  */
 export async function registerForOpportunity(
   opportunityId: string,
   uid: string,
   displayName: string,
+  roleId?: string | null,
 ): Promise<VolunteerCommitResult<VolunteerRegistrationDoc>> {
   assertOperationalMutationsAllowed('Volunteer');
   const safeName = displayName.trim().slice(0, 120) || 'Member';
@@ -519,6 +554,7 @@ export async function registerForOpportunity(
   const auditId = newAuditId();
   const auditRef = doc(db(), AUDITS, auditId);
   let preservedCreatedAt: unknown = serverTimestamp();
+  let storedRoleId: string | null = null;
 
   await runTransaction(db(), async (tx) => {
     const opportunitySnap = await tx.get(opportunityRef);
@@ -544,6 +580,16 @@ export async function registerForOpportunity(
       throw new Error('Opportunity filled');
     }
 
+    // Opportunities saved before roles keep their single general role implicit (no `roles` map).
+    const roles = opportunityRoles(opportunity);
+    const chosenId = roleId ?? (roles.length === 1 ? roles[0]!.id : null);
+    if (!chosenId) throw new Error('Choose a role to sign up for.');
+    const role = roles.find((item) => item.id === chosenId);
+    if (!role) throw new Error('That role is no longer offered. Reload the page and choose another.');
+    if (role.full) throw new Error(`“${role.name}” is full. Choose another role.`);
+    const hasRoles = Boolean(opportunity.roles);
+    storedRoleId = hasRoles ? role.id : null;
+
     const nextCount = opportunity.confirmedCount + 1;
     const nextStatus = deriveCapacityStatus('open', nextCount, opportunity.volunteersRequested);
     const now = serverTimestamp();
@@ -553,6 +599,7 @@ export async function registerForOpportunity(
       uid,
       status: 'confirmed',
       displayName: safeName,
+      roleId: storedRoleId,
       lastAuditId: auditId,
       createdAt: preservedCreatedAt,
       updatedAt: now,
@@ -566,6 +613,7 @@ export async function registerForOpportunity(
       status: nextStatus,
       hasRegistrationHistory: true,
       updatedAt: now,
+      ...(hasRoles ? { [`roleConfirmed.${role.id}`]: role.confirmed + 1 } : {}),
     });
 
     tx.set(auditRef, {
@@ -573,7 +621,7 @@ export async function registerForOpportunity(
       action: 'register',
       at: now,
       byUid: uid,
-      summary: `Registration confirmed (${nextCount}/${opportunity.volunteersRequested}).`,
+      summary: `Registration confirmed for ${role.name} (${role.confirmed + 1}/${role.capacity}; ${nextCount}/${opportunity.volunteersRequested} overall).`,
       beforeStatus: opportunity.status,
       afterStatus: nextStatus,
       registrationUid: uid,
@@ -587,6 +635,7 @@ export async function registerForOpportunity(
     uid,
     status: 'confirmed',
     displayName: safeName,
+    roleId: storedRoleId,
     lastAuditId: auditId,
     createdAt: preservedCreatedAt,
     updatedAt: null,
@@ -622,6 +671,15 @@ export async function cancelOpportunityRegistration(
       throw new Error('This opportunity can no longer be changed.');
     }
 
+    // Releases the place in the role it was taken from. Registrations from before roles count in
+    // the general role.
+    const hasRoles = Boolean(opportunity.roles);
+    const roleKey = registrationRoleId(registration);
+    const role = opportunityRoles(opportunity).find((item) => item.id === (hasRoles ? roleKey : GENERAL_ROLE_ID));
+    if (!role || role.confirmed < 1) {
+      throw new Error('This registration could not be matched to a role. Ask an organizer for help.');
+    }
+
     const nextCount = Math.max(0, opportunity.confirmedCount - 1);
     let nextStatus: OpportunityStatus = opportunity.status;
     if (opportunity.status === 'open' || opportunity.status === 'filled') {
@@ -639,6 +697,7 @@ export async function cancelOpportunityRegistration(
       confirmedCount: nextCount,
       status: nextStatus,
       updatedAt: now,
+      ...(hasRoles ? { [`roleConfirmed.${role.id}`]: role.confirmed > 1 ? role.confirmed - 1 : deleteField() } : {}),
     });
 
     tx.set(auditRef, {
@@ -646,7 +705,7 @@ export async function cancelOpportunityRegistration(
       action: 'cancel-registration',
       at: now,
       byUid: uid,
-      summary: `Registration cancelled (${nextCount}/${opportunity.volunteersRequested}).`,
+      summary: `Registration cancelled for ${role.name} (${role.confirmed - 1}/${role.capacity}; ${nextCount}/${opportunity.volunteersRequested} overall).`,
       beforeStatus: opportunity.status,
       afterStatus: nextStatus,
       registrationUid: uid,
@@ -659,6 +718,7 @@ export async function cancelOpportunityRegistration(
       uid,
       status: 'cancelled',
       displayName: registration.displayName,
+      roleId: registration.roleId ?? null,
       lastAuditId: auditId,
       createdAt: registration.createdAt,
       updatedAt: null,

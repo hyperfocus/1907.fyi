@@ -143,6 +143,20 @@ Lifecycle: `draft` → `open` → `filled` (capacity) → `cancelled` / `complet
 
 Registration and cancellation use Firestore transactions with deterministic IDs (`registrations/{uid}`). Each write pairs a registration document (`lastAuditId`), a capacity update (including `hasRegistrationHistory: true` on register), and a matching `volunteerAudits` entry validated with `getAfter` (including before/after status). `registrationClosesAt` is a UTC Timestamp computed from America/New_York wall time (known end time or end of last date) so client checks and rules share one DST-correct boundary. Creation/mutation/audit timestamps must equal `request.time`. Collection-group rules authorize registration reads only; writes stay on the nested opportunity path. Public lists use upcoming vs past windows on `registrationClosesAt` with cursor pagination; calendar/agenda, the volunteer board, admin, roster, audit, dashboard, and My Commitments walk pages under Spark-friendly page sizes with Load More (no silent multi-page fetch). Dashboard statistics cover loaded rows only and say so when more pages remain. Website authentication is not verified Moose membership.
 
+#### Roles, sponsors and details (milestone 2A)
+
+Opportunities carry optional fields, all absent on older records:
+
+- `groupId`: a standing committee id, or a `local-*` group id with a current `organizationPublicGroups` display when it is chosen or changed. An unchanged sponsor whose profile later lapses is kept, but public pages then stop showing it. The opportunity links to the sponsor's public profile, and the committee or group page lists the sponsor's published, upcoming opportunities (query on `groupId`, `status`, `registrationClosesAt`; composite index in `firestore.indexes.json`).
+- `serviceScope`: `lodge` or `community`.
+- `details`: tasks, physical requirements and accessibility, age restrictions, supplies, dress and instructions. Never personal contact details.
+- `roles`: up to six roles keyed by a stable id (a slug of the first name), each with a name, optional description, capacity and display order. Capacities sum to `volunteersRequested`.
+- `roleConfirmed`: confirmed volunteers per role id, listing only roles with at least one. Only member sign-up and cancellation change it, so an organizer save never rewrites a commitment.
+
+Registrations carry `roleId`. A record without `roles` has one implicit general role (`general`, “General volunteer”); a registration without `roleId` counts against it. The first organizer save converts such a record, counting its existing volunteers in the general role. Renaming or resizing a role keeps its id and its volunteers; a role with volunteers cannot be removed or set below them, and a role change by another organizer since the editor loaded is refused.
+
+Rules enforce per-role capacity in the same transaction as the overall count: a sign-up moves exactly one role's count by one, within that role's capacity, and a cancellation releases the role the registration names. Organizer-save checks for roles, sponsor, scope and details run in the paired `volunteerOpportunityPrivate` rule (via `get`/`getAfter` of the opportunity) because the opportunity rule is close to Firestore's 1,000-expression limit; every manager save writes the private document, so the checks always run. The six-role cap keeps the largest case within that limit, and a rules test exercises it. Staffing summaries (needed, confirmed and remaining by role) appear in the admin editor and the organizer dashboard; rosters show role names to managers only. Public pages show counts, never names. A sign-up is a commitment, not proof of attendance or hours.
+
 Hours tracking, waitlists, recurring per-occurrence registration, email and SMS reminders, and member-submitted opportunity moderation remain deferred. Web inbox reminders and optional browser push are the Cloud Run worker below.
 
 ### Logging volunteer hours with Moose International

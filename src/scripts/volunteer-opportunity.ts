@@ -13,17 +13,28 @@ import { createAsyncAction } from '../lib/ui/async-action';
 import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
 import { OperationLock } from '../lib/ui/operation-lock';
+import { volunteerDetailLabels, volunteerServiceScopeLabels } from '../lib/site';
 import { safeSourceHref } from '../lib/volunteers/validate';
-import type { VolunteerOpportunityDoc, VolunteerRegistrationDoc } from '../lib/volunteers/types';
+import {
+  opportunityRoles,
+  registrationRoleId,
+  roleNameFor,
+  volunteerDetailKeys,
+  type VolunteerOpportunityDoc,
+  type VolunteerRegistrationDoc,
+} from '../lib/volunteers/types';
 import {
   consumeReturnPath,
+  h,
   isOpportunityOver,
   kindLabel,
   opportunityWhen,
   rememberReturnPath,
+  roleAvailability,
   setHidden,
   statusLabel,
 } from './volunteer-ui';
+import { resolveSponsor } from './volunteer-sponsor';
 
 function query<T extends Element = HTMLElement>(root: ParentNode, selector: string): T | null {
   return root.querySelector<T>(selector);
@@ -138,6 +149,55 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     setHidden(skillsRow, !item.skills);
     setText(root, '[data-opp-skills]', item.skills ?? '');
 
+    setHidden(query(root, '[data-opp-scope-row]'), !item.serviceScope);
+    setText(root, '[data-opp-scope]', item.serviceScope ? volunteerServiceScopeLabels[item.serviceScope] : '');
+
+    const roles = opportunityRoles(item);
+    const rolesHost = query(root, '[data-opp-roles]');
+    setHidden(query(root, '[data-opp-roles-row]'), roles.length < 2);
+    if (rolesHost) {
+      const list = h('ul', 'grid gap-2');
+      list.setAttribute('data-role-list', '');
+      if (roles.length > 1) {
+        for (const role of roles) {
+          const entry = h('li');
+          entry.setAttribute('data-role', role.id);
+          entry.setAttribute('data-role-remaining', String(role.remaining));
+          entry.appendChild(h('span', 'font-bold', role.name));
+          entry.appendChild(document.createTextNode(` — ${roleAvailability(role)}`));
+          if (role.description) entry.appendChild(h('span', 'block text-sm text-muted dark:text-mist', role.description));
+          list.appendChild(entry);
+        }
+      }
+      rolesHost.replaceChildren(list);
+    }
+
+    const detailsList = query(root, '[data-opp-details-list]');
+    let detailCount = 0;
+    if (detailsList) {
+      detailsList.replaceChildren();
+      for (const key of volunteerDetailKeys) {
+        const value = item.details?.[key];
+        if (!value) continue;
+        detailCount += 1;
+        const row = h('div');
+        row.setAttribute('data-opp-detail', key);
+        row.append(h('dt', 'font-bold', volunteerDetailLabels[key]), h('dd', 'whitespace-pre-line', value));
+        detailsList.appendChild(row);
+      }
+    }
+    setHidden(query(root, '[data-opp-details]'), detailCount === 0);
+
+    const sponsorRow = query(root, '[data-opp-sponsor-row]');
+    setHidden(sponsorRow, true);
+    void resolveSponsor(item.groupId).then((sponsor) => {
+      const link = query<HTMLAnchorElement>(root, '[data-opp-sponsor-link]');
+      if (!sponsor || !link || current.groupId !== item.groupId) return;
+      link.textContent = sponsor.name;
+      link.href = sponsor.href;
+      setHidden(sponsorRow, false);
+    });
+
     const contact = publicContact(item.contactVisibility, item.contactLabel ?? undefined);
     setText(
       root,
@@ -193,10 +253,58 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     message.classList.toggle('dark:text-red-200', isError);
   };
 
+  const roleChoice = query(root, '[data-opp-role-choice]');
+  const roleOptions = query(root, '[data-opp-role-options]');
+  let chosenRoleId: string | null = null;
+
+  /** Radio choice of role, shown only beside the Volunteer button on a multi-role opportunity. */
+  const showRoleChoice = () => {
+    const roles = opportunityRoles(current);
+    if (roles.length < 2 || !roleOptions) {
+      setHidden(roleChoice, true);
+      return;
+    }
+    if (chosenRoleId && !roles.some((role) => role.id === chosenRoleId && !role.full)) chosenRoleId = null;
+    roleOptions.replaceChildren();
+    for (const role of roles) {
+      const label = h(
+        'label',
+        `flex min-h-12 items-center gap-3 rounded-xl border border-line p-3 dark:border-line-dark ${role.full ? 'opacity-70' : 'cursor-pointer'}`,
+      );
+      const input = h('input', 'h-5 w-5 shrink-0');
+      input.type = 'radio';
+      input.name = 'opp-role';
+      input.value = role.id;
+      input.disabled = role.full;
+      input.checked = role.id === chosenRoleId;
+      input.setAttribute('data-opp-role-option', role.id);
+      const text = h('span');
+      text.appendChild(h('span', 'font-bold', role.name));
+      text.appendChild(document.createTextNode(` — ${roleAvailability(role)}`));
+      if (role.description) text.appendChild(h('span', 'block text-sm text-muted dark:text-mist', role.description));
+      label.append(input, text);
+      roleOptions.appendChild(label);
+    }
+    setHidden(roleChoice, false);
+  };
+
+  roleOptions?.addEventListener('change', (event) => {
+    const target = event.target;
+    if (target instanceof HTMLInputElement && target.name === 'opp-role') chosenRoleId = target.value;
+  });
+
+  /** “ as Cook” on a multi-role opportunity; empty otherwise. */
+  const asRole = (roleId: string | null | undefined): string => {
+    if (opportunityRoles(current).length < 2) return '';
+    const name = roleNameFor(current, registrationRoleId({ roleId }));
+    return name ? ` as ${name}` : '';
+  };
+
   const hideButtons = () => {
     setHidden(signInButton, true);
     setHidden(volunteerButton, true);
     setHidden(cancelButton, true);
+    setHidden(roleChoice, true);
   };
 
   const renderRegistration = () => {
@@ -231,7 +339,7 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     const confirmed = myRegistration?.status === 'confirmed';
     const closed = current.status === 'cancelled' || current.status === 'completed';
     if (confirmed) {
-      setMessage("You're signed up for this opportunity.");
+      setMessage(`You're signed up${asRole(myRegistration?.roleId)} for this opportunity.`);
       if (!closed) setHidden(cancelButton, false);
       return;
     }
@@ -240,6 +348,7 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
       if (current.status === 'open' && !isOpportunityOver(current)) {
         setMessage('You cancelled your earlier registration. You can sign up again.');
         setHidden(volunteerButton, false);
+        showRoleChoice();
       } else {
         setMessage('You cancelled your registration.');
       }
@@ -257,8 +366,13 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
       setMessage('This opportunity has already ended.');
       return;
     }
-    setMessage('You are not signed up yet.');
+    setMessage(
+      opportunityRoles(current).length > 1
+        ? 'You are not signed up yet. Choose a role, then select Volunteer.'
+        : 'You are not signed up yet.',
+    );
     setHidden(volunteerButton, false);
+    showRoleChoice();
   };
 
   /**
@@ -325,10 +439,17 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     const session = latestSession;
     const user = session?.user;
     if (!user || !current) return;
+    const multiRole = opportunityRoles(current).length > 1;
+    if (multiRole && !chosenRoleId) {
+      setMessage('Choose a role first.', true);
+      roleOptions?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus();
+      return;
+    }
+    const roleId = multiRole ? chosenRoleId : null;
     const when = opportunityWhen(current);
     if (
       !window.confirm(
-        `Volunteer for “${current.title}” on ${when}?\n\nChoose OK to create your registration, or Cancel to leave without writing anything.`,
+        `Volunteer${asRole(roleId)} for “${current.title}” on ${when}?\n\nChoose OK to create your registration, or Cancel to leave without writing anything.`,
       )
     ) {
       return;
@@ -336,11 +457,12 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     void volunteerAction?.run(async () => {
       try {
         const name = session?.profile?.displayName || user.displayName || 'Member';
-        const result = await registerForOpportunity(id, user.uid, name);
+        const result = await registerForOpportunity(id, user.uid, name, roleId ?? undefined);
         myRegistration = result.value;
         renderRegistration();
-        notify("You're signed up.", 'success');
-        setMessage("You're signed up for this opportunity.");
+        const done = `You're signed up${asRole(result.value.roleId)} for this opportunity.`;
+        notify(done, 'success');
+        setMessage(done);
         const followUp = await reload(user.uid, { preserveRegistration: result.value });
         const refreshError = followUp.refreshError || result.refreshError;
         if (refreshError) {

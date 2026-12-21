@@ -46,7 +46,7 @@ import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
 import { OperationLock } from '../lib/ui/operation-lock';
 import type { VolunteerOpportunityDoc, VolunteerRegistrationDoc } from '../lib/volunteers/types';
-import { isOpportunityOver, opportunityWhen, statusLabel } from './volunteer-ui';
+import { commitmentRoleName, isOpportunityOver, opportunityWhen, statusLabel } from './volunteer-ui';
 
 const COMMITMENT_PAGE_LIMIT = 2;
 const COMMITMENT_DISPLAY_LIMIT = 5;
@@ -346,6 +346,13 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
           <p class="mt-1 text-sm text-muted dark:text-mist">${escapeHtml(entry.opportunity.location || '')}</p>
           <p class="mt-1 text-sm font-bold">${escapeHtml(statusLabel(entry.registration.status))} registration</p>
         `;
+        const role = commitmentRoleName(entry.opportunity, entry.registration);
+        if (role) {
+          const roleLine = document.createElement('p');
+          roleLine.className = 'mt-1 text-sm';
+          roleLine.textContent = `Role: ${role}`;
+          li.appendChild(roleLine);
+        }
         const actions = document.createElement('div');
         actions.className = 'mt-3 flex flex-wrap gap-2';
         const ics = document.createElement('button');

@@ -2,8 +2,12 @@
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { contactVisibilities, volunteerKinds } from '../../../lib/schemas';
 import { eventOrigins, eventSourceTypes, eventVerificationStatuses } from '../../../lib/events/types';
-import { opportunityStatuses, VOLUNTEER_TIMEZONE } from '../../../lib/volunteers/types';
-import { volunteerKindLabels, volunteerStatusLabels } from '../../../lib/site';
+import { MAX_VOLUNTEER_ROLES, opportunityStatuses, VOLUNTEER_TIMEZONE } from '../../../lib/volunteers/types';
+import { volunteerDetailLabels, volunteerKindLabels, volunteerStatusLabels } from '../../../lib/site';
+import { getCommittees } from '../../../lib/organization/model';
+
+const committees = await getCommittees();
+const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.name }));
 
 const originLabels: Record<(typeof eventOrigins)[number], string> = {
   'lodge-official': 'Official lodge',
@@ -33,6 +37,7 @@ const contactLabels: Record<(typeof contactVisibilities)[number], string> = {
   title="Volunteer administration"
   description="Create, publish, cancel, complete, and archive volunteer opportunities. Organizers can see the private roster of display names; the public never can."
 >
+  <script type="application/json" id="organization-standing-labels" set:html={JSON.stringify(standingLabels)} />
   <div class="max-w-5xl" data-admin-volunteers>
     <p class="max-w-3xl text-muted dark:text-mist">
       Times use <strong>{VOLUNTEER_TIMEZONE}</strong>. Leave “Time known” unchecked when a notice does not state a clock time —
@@ -110,14 +115,42 @@ const contactLabels: Record<(typeof contactVisibilities)[number], string> = {
               <span class="field-label field-optional">Location</span>
               <input id="vo-location" name="location" class="field-control" />
             </label>
-            <label class="field sm:col-span-2">
-              <span class="field-label field-optional">What helps</span>
-              <input id="vo-skills" name="skills" class="field-control" />
+            <label class="field">
+              <span class="field-label field-optional">Sponsoring committee or group</span>
+              <select id="vo-groupId" name="groupId" class="field-control" aria-describedby="vo-groupId-hint">
+                <option value="">None</option>
+              </select>
             </label>
             <label class="field">
-              <span class="field-label field-required">Volunteers requested</span>
-              <input id="vo-volunteersRequested" name="volunteersRequested" type="number" min="1" max="500" step="1" required class="field-control" aria-describedby="vo-capacity-hint" />
+              <span class="field-label field-optional">Kind of service</span>
+              <select id="vo-serviceScope" name="serviceScope" class="field-control">
+                <option value="">Not stated</option>
+                <option value="lodge">Lodge work (at or for the lodge)</option>
+                <option value="community">Community service (outside the lodge)</option>
+              </select>
             </label>
+            <p id="vo-groupId-hint" class="field-hint sm:col-span-2">
+              Lists standing committees and local groups with a current public profile. The opportunity then appears on that
+              committee’s page.
+            </p>
+
+            <fieldset class="sm:col-span-2 grid gap-3 rounded-2xl border border-line p-4 dark:border-line-dark" aria-describedby="vo-roles-hint">
+              <legend class="px-1 font-bold">Roles and volunteers needed</legend>
+              <p id="vo-roles-hint" class="field-hint">
+                One role is enough for most opportunities. Add roles (up to {MAX_VOLUNTEER_ROLES}) when different jobs need
+                different numbers of people, for example Cook 2, Server 4, Cleanup 2. A role with signed-up volunteers can be
+                renamed or resized but not removed, and its number needed cannot drop below them.
+              </p>
+              <div id="vo-roles" class="grid gap-3" data-role-editor></div>
+              <div class="flex flex-wrap items-end justify-between gap-3">
+                <button type="button" id="vo-add-role" class="btn btn-secondary">Add a role</button>
+                <label class="field">
+                  <span class="field-label">Total volunteers needed</span>
+                  <input id="vo-volunteersRequested" name="volunteersRequested" type="number" readonly class="field-control w-32" aria-describedby="vo-capacity-hint" />
+                </label>
+              </div>
+            </fieldset>
+
             <label class="field">
               <span class="field-label field-required">Status</span>
               <select id="vo-status" name="status" required class="field-control" aria-describedby="vo-capacity-hint">
@@ -128,6 +161,42 @@ const contactLabels: Record<(typeof contactVisibilities)[number], string> = {
               Confirmed count: <strong id="vo-confirmed">0</strong>. It changes only when members sign up or cancel; it cannot be edited here.
               “Save draft” always stores a draft. “Save changes” updates an existing record without changing its publication intent. Use “Publish” to open sign-ups.
             </p>
+
+            <fieldset class="sm:col-span-2 grid gap-3 sm:grid-cols-2 rounded-2xl border border-line p-4 dark:border-line-dark">
+              <legend class="px-1 font-bold">What volunteers should know</legend>
+              <p class="field-hint sm:col-span-2">
+                All optional. Plain language helps members decide. Never an email address or phone number; use the contact
+                label below.
+              </p>
+              <label class="field sm:col-span-2">
+                <span class="field-label field-optional">{volunteerDetailLabels.tasks}</span>
+                <textarea id="vo-tasks" name="tasks" rows="2" class="field-control"></textarea>
+              </label>
+              <label class="field sm:col-span-2">
+                <span class="field-label field-optional">Experience, qualifications or training</span>
+                <input id="vo-skills" name="skills" class="field-control" />
+              </label>
+              <label class="field">
+                <span class="field-label field-optional">{volunteerDetailLabels.physical}</span>
+                <textarea id="vo-physical" name="physical" rows="2" class="field-control"></textarea>
+              </label>
+              <label class="field">
+                <span class="field-label field-optional">{volunteerDetailLabels.age}</span>
+                <textarea id="vo-age" name="age" rows="2" class="field-control"></textarea>
+              </label>
+              <label class="field">
+                <span class="field-label field-optional">{volunteerDetailLabels.supplies}</span>
+                <textarea id="vo-supplies" name="supplies" rows="2" class="field-control"></textarea>
+              </label>
+              <label class="field">
+                <span class="field-label field-optional">{volunteerDetailLabels.dress}</span>
+                <textarea id="vo-dress" name="dress" rows="2" class="field-control"></textarea>
+              </label>
+              <label class="field sm:col-span-2">
+                <span class="field-label field-optional">{volunteerDetailLabels.instructions}</span>
+                <textarea id="vo-instructions" name="instructions" rows="2" class="field-control"></textarea>
+              </label>
+            </fieldset>
             <label class="field sm:col-span-2">
               <span class="field-label" id="vo-cancelNotice-label">Cancellation notice</span>
               <textarea id="vo-cancelNotice" name="cancellationNotice" rows="2" class="field-control"></textarea>
@@ -187,6 +256,14 @@ const contactLabels: Record<(typeof contactVisibilities)[number], string> = {
               <div id="vo-preview-body" class="mt-3 grid gap-2 text-sm"></div>
             </div>
           </form>
+        </section>
+
+        <section aria-labelledby="vo-staffing-title">
+          <h2 id="vo-staffing-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Staffing</h2>
+          <p class="mt-2 text-sm text-muted dark:text-mist">
+            Counts from the saved opportunity, by role. A sign-up is a commitment, not proof of attendance.
+          </p>
+          <div id="volunteer-staffing" class="mt-3" aria-live="polite"></div>
         </section>
 
         <section aria-labelledby="vo-roster-title">

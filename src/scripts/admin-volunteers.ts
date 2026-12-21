@@ -12,7 +12,17 @@ import {
   setVolunteerOpportunityStatus,
   updateVolunteerOpportunity,
 } from '../lib/firebase/volunteer-opportunities';
-import type { VolunteerAuditRecord, VolunteerRegistrationDoc } from '../lib/volunteers/types';
+import { listPublicGroups, organizationClientDb } from '../lib/firebase/organization';
+import {
+  GENERAL_ROLE_NAME,
+  MAX_VOLUNTEER_ROLES,
+  opportunityRoles,
+  registrationRoleId,
+  roleNameFor,
+  volunteerDetailKeys,
+  type VolunteerAuditRecord,
+  type VolunteerRegistrationDoc,
+} from '../lib/volunteers/types';
 import { subscribeToAuthSession } from '../lib/firebase/session';
 import { createAsyncAction } from '../lib/ui/async-action';
 import { fieldErrorsFromZod, humanizeError } from '../lib/ui/errors';
@@ -22,7 +32,7 @@ import { OperationLock } from '../lib/ui/operation-lock';
 import { StaleEditorGuard } from '../lib/ui/stale-editor';
 import { VOLUNTEER_TIMEZONE, type OpportunityStatus, type VolunteerOpportunityDoc } from '../lib/volunteers/types';
 import { volunteerOpportunityInputSchema } from '../lib/volunteers/validate';
-import { byId as el, h, opportunityWhen, statusLabel, timestampMillis } from './volunteer-ui';
+import { byId as el, h, opportunityWhen, staffingBlock, statusLabel, timestampMillis } from './volunteer-ui';
 
 const fieldMap: Record<string, string> = {
   title: 'vo-title',
@@ -46,13 +56,161 @@ const fieldMap: Record<string, string> = {
   verificationStatus: 'vo-verification',
   verifiedDate: 'vo-verifiedDate',
   relatedCalendarEventId: 'vo-relatedCalendarEventId',
+  groupId: 'vo-groupId',
+  serviceScope: 'vo-serviceScope',
+  roles: 'vo-roles',
+  details: 'vo-tasks',
 };
+
+interface RoleRowInput {
+  id?: string;
+  name: string;
+  description: string | null;
+  capacity: number;
+  confirmed: number;
+}
+
+let roleRowCounter = 0;
+
+function roleRows(): HTMLElement[] {
+  return [...el<HTMLElement>('vo-roles').querySelectorAll<HTMLElement>('[data-role-row]')];
+}
+
+function roleField(label: string, control: HTMLInputElement, required: boolean, className = 'field'): HTMLLabelElement {
+  const wrap = h('label', className);
+  const span = h('span', `field-label ${required ? 'field-required' : 'field-optional'}`, label);
+  span.setAttribute('data-role-label', label);
+  wrap.append(span, control);
+  return wrap;
+}
+
+function addRoleRow(role: RoleRowInput) {
+  roleRowCounter += 1;
+  const row = h('div', 'grid gap-3 rounded-xl border border-line p-3 dark:border-line-dark sm:grid-cols-[1fr_9rem]');
+  row.setAttribute('data-role-row', '');
+  if (role.id) row.setAttribute('data-role-id', role.id);
+  row.setAttribute('data-role-confirmed', String(role.confirmed));
+
+  const name = h('input', 'field-control');
+  name.id = `vo-role-${roleRowCounter}-name`;
+  name.maxLength = 80;
+  name.value = role.name;
+  name.setAttribute('data-role-name', '');
+  const capacity = h('input', 'field-control');
+  capacity.id = `vo-role-${roleRowCounter}-capacity`;
+  capacity.type = 'number';
+  capacity.min = String(Math.max(1, role.confirmed));
+  capacity.max = '500';
+  capacity.step = '1';
+  capacity.inputMode = 'numeric';
+  capacity.value = Number.isFinite(role.capacity) ? String(role.capacity) : '';
+  capacity.setAttribute('data-role-capacity', '');
+  const description = h('input', 'field-control');
+  description.id = `vo-role-${roleRowCounter}-description`;
+  description.maxLength = 500;
+  description.value = role.description ?? '';
+  description.setAttribute('data-role-description', '');
+
+  const footer = h('div', 'flex flex-wrap items-center justify-between gap-2 sm:col-span-2');
+  footer.appendChild(
+    h(
+      'span',
+      'text-sm text-muted dark:text-mist',
+      role.confirmed === 0
+        ? 'No one signed up yet.'
+        : `${role.confirmed} signed up. This role cannot be removed or set below ${role.confirmed}.`,
+    ),
+  );
+  const remove = h('button', 'btn btn-secondary text-sm', 'Remove role');
+  remove.type = 'button';
+  remove.setAttribute('data-role-remove', '');
+  footer.appendChild(remove);
+
+  row.append(
+    roleField('Role name', name, true),
+    roleField('Number needed', capacity, true),
+    roleField('What this role does', description, false, 'field sm:col-span-2'),
+    footer,
+  );
+  el<HTMLElement>('vo-roles').appendChild(row);
+}
+
+/** Renumbers role labels, sums the total, and enables Remove only where it is allowed. */
+function syncRoles() {
+  const rows = roleRows();
+  let total = 0;
+  rows.forEach((row, index) => {
+    for (const span of row.querySelectorAll<HTMLElement>('[data-role-label]')) {
+      span.textContent = rows.length > 1 ? `Role ${index + 1}: ${span.getAttribute('data-role-label')}` : span.getAttribute('data-role-label');
+    }
+    const capacityRaw = row.querySelector<HTMLInputElement>('[data-role-capacity]')?.value.trim() ?? '';
+    total += capacityRaw === '' ? Number.NaN : Number(capacityRaw);
+    const remove = row.querySelector<HTMLButtonElement>('[data-role-remove]');
+    const confirmed = Number(row.getAttribute('data-role-confirmed') || '0');
+    if (remove) {
+      remove.disabled = rows.length < 2 || confirmed > 0;
+      remove.title = confirmed > 0 ? 'Volunteers signed up for this role' : rows.length < 2 ? 'Every opportunity needs a role' : '';
+    }
+  });
+  el<HTMLInputElement>('vo-volunteersRequested').value = Number.isFinite(total) ? String(total) : '';
+  const add = document.getElementById('vo-add-role');
+  if (add instanceof HTMLButtonElement) add.disabled = rows.length >= MAX_VOLUNTEER_ROLES;
+}
+
+function readRoles() {
+  return roleRows().map((row) => {
+    const capacityRaw = row.querySelector<HTMLInputElement>('[data-role-capacity]')?.value.trim() ?? '';
+    const id = row.getAttribute('data-role-id');
+    return {
+      ...(id ? { id } : {}),
+      name: row.querySelector<HTMLInputElement>('[data-role-name]')?.value ?? '',
+      description: row.querySelector<HTMLInputElement>('[data-role-description]')?.value.trim() || null,
+      capacity: capacityRaw === '' ? Number.NaN : Number(capacityRaw),
+    };
+  });
+}
+
+function fillRoles(opportunity: VolunteerOpportunityDoc | null) {
+  el<HTMLElement>('vo-roles').replaceChildren();
+  if (opportunity) {
+    for (const role of opportunityRoles(opportunity)) addRoleRow(role);
+  } else {
+    addRoleRow({ name: GENERAL_ROLE_NAME, description: null, capacity: 1, confirmed: 0 });
+  }
+  syncRoles();
+}
+
+function readStandingLabels(): { id: string; name: string }[] {
+  const node = document.getElementById('organization-standing-labels');
+  if (!(node instanceof HTMLScriptElement) || !node.textContent) return [];
+  try {
+    const parsed = JSON.parse(node.textContent) as { id: string; name: string }[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Local groups with a current public profile, loaded once. Standing committees are built in. */
+let localSponsors: { id: string; name: string }[] = [];
+
+function paintSponsorOptions(selected: string) {
+  const select = el<HTMLSelectElement>('vo-groupId');
+  const options: { id: string; name: string }[] = [...readStandingLabels(), ...localSponsors];
+  select.replaceChildren(new Option('None', ''));
+  for (const option of options) select.appendChild(new Option(option.name, option.id));
+  if (selected && !options.some((option) => option.id === selected)) {
+    select.appendChild(new Option(`${selected} (no current public profile; kept as saved)`, selected));
+  }
+  select.value = selected;
+}
 
 const STALE_MESSAGE =
   'This opportunity changed since you opened it (for example a member signed up or cancelled). Your edits are preserved, but saving stays blocked until you reload the opportunity from the list.';
 
 interface EditorState {
   selectedId: string | null;
+  loadedDoc: VolunteerOpportunityDoc | null;
   /** updatedAt of the record as loaded into the form. */
   loadedUpdatedAt: number;
   loadedConfirmed: number;
@@ -88,13 +246,24 @@ function emptyForm() {
     verificationStatus: 'unverified',
     verifiedDate: '',
     relatedCalendarEventId: '',
+    groupId: '',
+    serviceScope: '',
   };
+}
+
+function readDetails() {
+  const details: Partial<Record<(typeof volunteerDetailKeys)[number], string>> = {};
+  for (const key of volunteerDetailKeys) {
+    const value = el<HTMLTextAreaElement>(`vo-${key}`).value.trim();
+    if (value) details[key] = value;
+  }
+  return Object.keys(details).length > 0 ? details : null;
 }
 
 function readForm(confirmedCount: number) {
   const timeKnown = el<HTMLInputElement>('vo-timeKnown').checked;
-  const requestedRaw = el<HTMLInputElement>('vo-volunteersRequested').value.trim();
-  const requested = requestedRaw === '' ? Number.NaN : Number(requestedRaw);
+  const roles = readRoles();
+  const requested = roles.reduce((sum, role) => sum + role.capacity, 0);
   let status = el<HTMLSelectElement>('vo-status').value;
   // Raising capacity on a filled opportunity reopens it; the count itself is never edited here.
   if (status === 'filled' && Number.isFinite(requested) && confirmedCount < requested) status = 'open';
@@ -123,6 +292,10 @@ function readForm(confirmedCount: number) {
     verificationStatus: el<HTMLSelectElement>('vo-verification').value,
     verifiedDate: el<HTMLInputElement>('vo-verifiedDate').value || null,
     relatedCalendarEventId: el<HTMLInputElement>('vo-relatedCalendarEventId').value.trim() || null,
+    groupId: el<HTMLSelectElement>('vo-groupId').value || null,
+    serviceScope: el<HTMLSelectElement>('vo-serviceScope').value || null,
+    details: readDetails(),
+    roles,
   };
 }
 
@@ -152,6 +325,8 @@ function fillForm(opportunity: VolunteerOpportunityDoc | null) {
         verificationStatus: opportunity.verificationStatus,
         verifiedDate: opportunity.verifiedDate ?? '',
         relatedCalendarEventId: opportunity.relatedCalendarEventId ?? '',
+        groupId: opportunity.groupId ?? '',
+        serviceScope: opportunity.serviceScope ?? '',
       }
     : base;
 
@@ -167,7 +342,12 @@ function fillForm(opportunity: VolunteerOpportunityDoc | null) {
   el<HTMLInputElement>('vo-endTime').value = data.endTime;
   el<HTMLInputElement>('vo-location').value = data.location;
   el<HTMLInputElement>('vo-skills').value = data.skills;
-  el<HTMLInputElement>('vo-volunteersRequested').value = data.volunteersRequested;
+  fillRoles(opportunity);
+  paintSponsorOptions(data.groupId);
+  el<HTMLSelectElement>('vo-serviceScope').value = data.serviceScope;
+  for (const key of volunteerDetailKeys) {
+    el<HTMLTextAreaElement>(`vo-${key}`).value = opportunity?.details?.[key] ?? '';
+  }
   el<HTMLSelectElement>('vo-status').value = data.status;
   el<HTMLTextAreaElement>('vo-cancelNotice').value = data.cancellationNotice;
   el<HTMLSelectElement>('vo-contactVisibility').value = data.contactVisibility;
@@ -254,7 +434,17 @@ function renderOpportunityList(opportunities: VolunteerOpportunityDoc[], selecte
   }
 }
 
-function paintRoster(registrations: VolunteerRegistrationDoc[]) {
+function paintStaffing(opportunity: VolunteerOpportunityDoc | null) {
+  const box = el<HTMLElement>('volunteer-staffing');
+  if (!opportunity) {
+    box.replaceChildren(h('p', 'text-muted dark:text-mist', 'Save the opportunity to see staffing.'));
+    return;
+  }
+  box.replaceChildren(staffingBlock(opportunity));
+}
+
+function paintRoster(registrations: VolunteerRegistrationDoc[], opportunity: VolunteerOpportunityDoc | null) {
+  const showRoles = opportunity !== null && opportunityRoles(opportunity).length > 1;
   const box = el<HTMLElement>('volunteer-roster-list');
   box.replaceChildren();
   if (registrations.length === 0) {
@@ -270,6 +460,8 @@ function paintRoster(registrations: VolunteerRegistrationDoc[]) {
   for (const registration of ordered) {
     const item = h('li', 'rounded-lg border border-line p-3 text-sm dark:border-line-dark');
     item.appendChild(h('strong', undefined, registration.displayName));
+    const role = showRoles ? roleNameFor(opportunity, registrationRoleId(registration)) : null;
+    if (role) item.appendChild(h('span', 'ml-2', role));
     item.appendChild(
       h(
         'span',
@@ -331,7 +523,7 @@ export function initAdminVolunteersPage() {
     started = true;
 
     const uid = session.user.uid;
-    const state: EditorState = { selectedId: null, loadedUpdatedAt: 0, loadedConfirmed: 0 };
+    const state: EditorState = { selectedId: null, loadedDoc: null, loadedUpdatedAt: 0, loadedConfirmed: 0 };
     let managedItems: VolunteerOpportunityDoc[] = [];
     let managedCursor: QueryDocumentSnapshot<DocumentData> | null = null;
     let managedHasMore = false;
@@ -389,11 +581,48 @@ export function initAdminVolunteersPage() {
       el<HTMLElement>(id).addEventListener('change', syncAll);
     }
 
+    const rolesBox = el<HTMLElement>('vo-roles');
+    rolesBox.addEventListener('input', syncRoles);
+    rolesBox.addEventListener('click', (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      const remove = target.closest('[data-role-remove]');
+      if (!(remove instanceof HTMLButtonElement) || remove.disabled) return;
+      const row = remove.closest('[data-role-row]');
+      const next = row?.nextElementSibling ?? row?.previousElementSibling;
+      row?.remove();
+      syncRoles();
+      next?.querySelector<HTMLInputElement>('[data-role-name]')?.focus();
+      form.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    el<HTMLButtonElement>('vo-add-role').addEventListener('click', () => {
+      if (roleRows().length >= MAX_VOLUNTEER_ROLES) return;
+      addRoleRow({ name: '', description: null, capacity: 1, confirmed: 0 });
+      syncRoles();
+      roleRows().at(-1)?.querySelector<HTMLInputElement>('[data-role-name]')?.focus();
+      form.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    void (async () => {
+      try {
+        const groups = await listPublicGroups(organizationClientDb());
+        localSponsors = groups
+          .filter((group) => group.groupId.startsWith('local-'))
+          .map((group) => ({ id: group.groupId, name: group.name || group.groupId }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        paintSponsorOptions(el<HTMLSelectElement>('vo-groupId').value);
+      } catch {
+        // Standing committees remain available; local groups need a readable public profile.
+      }
+    })();
+
     const loadIntoEditor = async (doc: VolunteerOpportunityDoc | null) => {
       state.selectedId = doc?.id ?? null;
+      state.loadedDoc = doc;
       state.loadedUpdatedAt = timestampMillis(doc?.updatedAt);
       state.loadedConfirmed = doc?.confirmedCount ?? 0;
       fillForm(doc);
+      paintStaffing(doc);
       if (doc?.id && doc.contactVisibility === 'organizers-only') {
         try {
           const privateMeta = await getVolunteerOpportunityPrivate(doc.id);
@@ -443,7 +672,7 @@ export function initAdminVolunteersPage() {
         : page.items;
       rosterCursor = page.nextCursor;
       rosterHasMore = Boolean(page.nextCursor);
-      paintRoster(rosterItems);
+      paintRoster(rosterItems, state.loadedDoc);
       setPagedButton('vo-roster-load-more', rosterHasMore, 'Load more roster entries');
     };
 
@@ -673,6 +902,7 @@ export function initAdminVolunteersPage() {
           'When',
           opportunityWhen({
             ...payload,
+            roles: undefined,
             id: state.selectedId || 'preview',
             confirmedCount: state.loadedConfirmed,
             createdAt: null,
@@ -688,7 +918,17 @@ export function initAdminVolunteersPage() {
             ? 'No public contact'
             : `${payload.contactVisibility}: ${payload.contactLabel || '(blank)'}`,
         ],
-        ['Skills', payload.skills || 'None listed'],
+        [
+          'Roles',
+          payload.roles
+            .map((role) => `${role.name.trim() || '(unnamed)'}: ${Number.isFinite(role.capacity) ? role.capacity : '?'}`)
+            .join(' · '),
+        ],
+        [
+          'Sponsor',
+          payload.groupId ? el<HTMLSelectElement>('vo-groupId').selectedOptions[0]?.text ?? payload.groupId : 'None',
+        ],
+        ['Experience, qualifications or training', payload.skills || 'None listed'],
       ];
       for (const [label, value] of lines) {
         const row = h('p');
