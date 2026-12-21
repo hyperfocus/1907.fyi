@@ -29,7 +29,7 @@ The production domain is `https://1907.fyi`. The Firebase project ID and Hosting
 
 `.github/workflows/verify.yml` is the single reusable verification definition. Its jobs:
 
-- `static`: typecheck, lint, unit tests, notification processor tests, notification container build with no push, configured and unconfigured production builds (plus a deploy-artifact assertion that rejects emulator hooks), and `npm run test:links` (including service-worker precache checks and Hosting-equivalent header checks for search and `sw.js`). It then packs the deploy build with its provenance manifest (`scripts/release-provenance.mjs record`) and uploads both as the `site-release` artifact.
+- `static`: typecheck, lint, unit tests, notification processor tests, notification container build with no push, configured and unconfigured production builds (plus a deploy-artifact assertion that rejects emulator hooks), and `npm run test:links` (including service-worker precache checks and Hosting-equivalent header checks for search and `sw.js`). It then packs the deploy build with its provenance manifest (`scripts/release-provenance.mjs record`) and uploads both as the `site-release-attempt-<run attempt>` artifact (see [Run attempts and reruns](#run-attempts-and-reruns)).
 - `rules`: Firebase Emulator Suite rules tests.
 - `browser`: Playwright browser tests against Auth/Firestore emulators. This is the longest job.
 - `verify` (aggregate): fails unless `static`, `rules` and `browser` all succeeded. It keeps the check name `verify / verify`, which callers report and promotion requires.
@@ -70,7 +70,7 @@ The final merge commit has a different SHA from the tested merge candidate, and 
 1. Exactly one pull request into `main` was merged as this commit. A direct push to `main` has no verified artifact.
 2. The pull request's head and base are this repository. Fork artifacts are never promoted.
 3. It uses the newest `firebase-hosting.yml` `pull_request` run for the final head SHA. It never falls back to an older run. That run is completed with conclusion `success`, and its `verify / verify` job succeeded.
-4. The run has exactly one unexpired `site-release` artifact. The downloaded zip stays in memory, and its SHA-256 must equal GitHub's recorded digest before any entry is read. The storage download never receives the token.
+4. The bundle comes from the latest attempt of that run's static job, which must have succeeded. The `verify / verify` aggregate must have succeeded at that attempt or later. The run must have exactly one unexpired `site-release-attempt-<that attempt>` artifact, and the manifest must record the same attempt. If the job or artifact listing is incomplete, promotion refuses. The downloaded zip stays in memory, and its SHA-256 must equal GitHub's recorded digest before any entry is read. The storage download never receives the token.
 5. The manifest was written by that run, for that pull request and final head, against `main`. The tested commit's second parent is the final head.
 6. The tested tree equals the tree of the merged `main` commit.
 7. The archive's SHA-256 matches the manifest.
@@ -93,11 +93,29 @@ If `promote` refuses a release, production stays on the previous release. Read t
 
 | Cause | Recovery |
 | --- | --- |
-| Transient GitHub API or deploy failure | **Re-run all jobs** of that run while it is still the `main` tip, or dispatch **Firebase Hosting** on `main` with `promote-verified-artifact`. **Re-run failed jobs** works for a failed promotion. For a failed Firestore or Hosting deploy job it is refused (see [Release freshness and ordering](#release-freshness-and-ordering)). |
+| Transient GitHub API or deploy failure | **Re-run failed jobs** or **Re-run all jobs** of that run while it is still the `main` tip, or dispatch **Firebase Hosting** on `main` with `promote-verified-artifact`. Each picks up exactly the bundle its own checks verified (see [Run attempts and reruns](#run-attempts-and-reruns)). If a newer commit is on `main`, the rerun is skipped as superseded. |
 | `main` moved after the pull request was verified (another merge landed first), or the final head was never verified | Preferred: open a follow-up pull request from an updated `develop` (`main` merged in). Its verification is authoritative, and its merge promotes normally. |
 | Artifact expired (more than 30 days between verification and merge), a direct push to `main`, a fork pull request, a build-configuration change after verification, or no other path | With Scott's explicit approval only: dispatch **Firebase Hosting** on `main` with `rebuild-and-verify` and confirmation text `rebuild main`. The run fully verifies `main` (every gate), then promotes that run's own build (`--source same-run`) through the same freshness, Firestore-before-Hosting and production locks. A wrong or missing confirmation runs nothing. |
 
 Never deploy from a laptop to work around a refusal, and never edit or re-upload an artifact.
+
+### Run attempts and reruns
+
+A rerun keeps the artifacts of earlier attempts on the same workflow run. So every bundle is named after the attempt that uploaded it, and every consumer asks for exactly one name:
+
+- `verify.yml`'s static job uploads `site-release-attempt-<n>` and reports that name as the `artifact_name` output.
+- The preview downloads exactly `needs.verify.outputs.artifact_name`.
+- Promotion reads the latest execution of each job (`jobs?filter=latest`). It takes the static job's attempt. It requires that the static job succeeded and that `verify / verify` succeeded at that attempt or later, and it requires exactly one artifact with that attempt's name and a manifest recording the same attempt. Anything else is refused: no artifact for that attempt, two with the same name, a manifest from another attempt, an incomplete listing, a legacy name without an attempt, or a run whose latest attempt failed.
+- Promotion uploads `verified-release-attempt-<n>` and reports the name as `release_artifact`. Production downloads exactly that name and unpacks only an archive with promotion's SHA-256.
+- Downloads go through the run's artifact API (`run-id` and `github-token`, with `actions: read`), which also lists earlier attempts' artifacts. A partial rerun that reuses an earlier job's outputs therefore still finds the bundle those outputs name.
+
+| Rerun | What is used |
+| --- | --- |
+| **Re-run all jobs** of a pull request run | The new attempt's static build. The earlier attempt's bundle is ignored. |
+| **Re-run failed jobs** of a pull request run (for example, only the browser suite) | The static job did not run again, so its earlier bundle stays the verified one. The new aggregate covers it. |
+| **Re-run failed jobs** or **Re-run all jobs** on `main` | Promotion selects as above. Production uses the bundle of the promotion whose outputs it received. The in-lock freshness check still applies. |
+| `promote-verified-artifact` dispatch | A new run. It selects the merged pull request's verified attempt as above. |
+| `rebuild-and-verify` dispatch, or a rerun of it | `--source same-run` selects this run's latest static attempt the same way. |
 
 ### Why every pull request gets full verification
 
@@ -121,7 +139,7 @@ Security controls:
 - Production Firestore uses `GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER` + `FIREBASE_FIRESTORE_DEPLOY_SERVICE_ACCOUNT` (Firestore SA only). Hosting production waits on that job.
 - Preview channels never modify production Firestore rules or indexes.
 - Client calendar and volunteer mutations are blocked on Hosting preview hostnames; write testing uses Auth/Firestore emulators (`demo-1907-fyi`).
-- Production Hosting uses concurrency group `firebase-hosting-live`; production Firestore uses `firebase-firestore-live`. Both set `cancel-in-progress: false`.
+- Production Hosting uses concurrency group `firebase-hosting-live`; production Firestore uses `firebase-firestore-live`. Both set `cancel-in-progress: false` and `queue: max`.
 
 The workflow does not merge pull requests.
 
@@ -129,14 +147,9 @@ The workflow does not merge pull requests.
 
 Concurrency groups run one production deploy at a time, but they do not order deploys by commit. Without another check, an older run could deploy over a newer release. That older run could be a merge whose verification finished late, a rerun of an earlier workflow run, or one of two overlapping merges. `scripts/release-freshness.mjs` prevents this.
 
-- **Immediately before each deploy queue.** GitHub keeps one pending job per concurrency group, and a newly queued job cancels the pending one. If a stale job joined a queue, it could cancel a newer release's pending deploy, then find itself stale and skip, and nothing would deploy. So freshness is checked right before every queue is joined, not only at the start of the run:
-  - `release-gate` runs first on `main` (after verification only in a rebuild recovery). Promotion runs only if it reports `fresh=true`.
-  - Promotion can be slow, so `deploy-firestore.yml`'s `prepare` job checks again as its last step, seconds before the Firestore deploy job queues. The manual Firestore workflow's emulator tests run in that job, outside the lock and before the check.
-  - The Firestore deploy job checks again right after deploying and outputs `current`. Production Hosting runs only with `current=true`.
-  - The notification test job checks as its last step, after its tests, before the deploy job queues.
-  - A pull request preview checks that the run verified the pull request's current head before deploying, so a rerun of an older run cannot replace a newer preview.
-- **Partial reruns.** **Re-run failed jobs** reruns a deploy job without the job that checked freshness before it, and reuses that job's old result. Each deploy job compares the run attempt that checked freshness with its own. A partial rerun is put in a private concurrency group (`…-partial-rerun-<run id>`) and fails with instructions, so it never joins or displaces the live queue. Use **Re-run all jobs**, or dispatch the recovery workflow.
-- **Manual Firestore deploys.** `firebase-firestore.yml` refuses to start its deploy while a `firebase-hosting.yml` release on `main` is in flight. Otherwise it could cancel that release's pending Firestore job, and Hosting would then be skipped. The check needs `actions: read`.
+- **First-in, first-out deploy queues.** Production Firestore, Hosting and notification deploys use `concurrency` with `queue: max` and `cancel-in-progress: false`. By default, GitHub keeps one pending job per group, and a newly queued job cancels it. An older, slow promotion, a rerun, or a manual Firestore dispatch could then cancel a newer release's pending deploy, find itself stale, and skip, so nothing would deploy. With `queue: max`, up to 100 jobs wait in the order they started waiting, and none is cancelled to make room. Queue order is not commit order, so the in-lock check below still decides what deploys.
+- **Before any work.** `release-gate` runs first on `main` (after verification only in a rebuild recovery). Promotion runs only if it reports `fresh=true`.
+- **Previews.** A pull request preview checks that the run verified the pull request's current head before deploying, so a rerun of an older run cannot replace a newer preview. Preview groups keep `cancel-in-progress: true`, which cannot be combined with `queue: max`.
 - **Inside each deploy lock, before authenticating.** The production Hosting job, `deploy-firestore.yml` (automatic and manual Firestore), and the notification deploy job check again after they hold their concurrency lock. If the commit is stale, the job skips authentication and every mutation step, ends successfully, and adds a `Superseded release` warning to the run summary.
 - **Exact mode** (Hosting and Firestore): the commit must equal the current `main` tip from `git ls-remote`. Every push to `main` starts its own Hosting and Firestore release, so a newer tip always deploys itself.
 - **Path mode** (notifications): the commit must be an ancestor of the `main` tip, and no newer commit may change `services/notifications` or `.github/workflows/firebase-notifications.yml`. Editorial merges do not start the notification workflow, so they do not supersede a notification release.
@@ -146,11 +159,11 @@ Firestore has no change detection. An earlier version skipped Firestore when an 
 
 A deploy that is already running is never cancelled. If a newer commit lands while an older deploy runs, the older deploy finishes, and then the newer release deploys over it in order.
 
-One small window remains. A newer release would be displaced only if its whole release gate and promotion, at least a minute, fit inside the few seconds between an older job's last check and that job joining the queue. If that ever happens, production stays on an earlier release and nothing is lost. Dispatch **Firebase Hosting** on `main` with `promote-verified-artifact`. `tests/workflow-execution.test.ts` models the queue and checks that concurrent merges and delayed promotion end with the newest release in Firestore and Hosting. It also reproduces the displacement the checks prevent.
+`tests/workflow-execution.test.ts` reads each production job's queue mode from the workflow files and models GitHub's queue. It reproduces the displacement under the default single-pending queue. It then checks that, with the workflows' `queue: max`, concurrent merges, delayed promotions and partial reruns of older runs cancel nothing and end with the newest release in Firestore and Hosting. A queue holding more than 100 waiting deploys would cancel new arrivals; production stays on the newest deployed release, and dispatching `promote-verified-artifact` recovers.
 
 ### Dedicated Firestore rules workflow
 
-Automatic production Firestore deploys run only from `firebase-hosting.yml` (before Hosting) via reusable `.github/workflows/deploy-firestore.yml`, on every current `main` release. `.github/workflows/firebase-firestore.yml` is `workflow_dispatch` only (manual rules/indexes deploy with emulator tests). It never runs on `push` or pull requests. Both paths use the same pre-queue and in-lock freshness checks, so a rerun of an older manual run is skipped. The manual path runs its emulator tests before the deploy queue, and refuses while a Hosting release on `main` is in flight.
+Automatic production Firestore deploys run only from `firebase-hosting.yml` (before Hosting) via reusable `.github/workflows/deploy-firestore.yml`, on every current `main` release. `.github/workflows/firebase-firestore.yml` is `workflow_dispatch` only (manual rules/indexes deploy with emulator tests). It never runs on `push` or pull requests. Both paths share the first-in, first-out Firestore queue and the in-lock freshness check, so a rerun of an older manual run is skipped, and a manual run cannot cancel a release's pending Firestore deploy. The manual path runs its emulator tests in a separate job before the deploy queue.
 
 The deploy command is `firebase deploy --only firestore` with no `--force`. Indexes that are missing from `firestore.indexes.json` are not deleted automatically. Index deletion stays a manual decision.
 
@@ -160,7 +173,7 @@ The deploy command is `firebase deploy --only firestore` with no `--force`. Inde
 | --- | --- | --- | --- | --- |
 | Push to `develop`, open pull request from `develop` | none (`ci.yml` route job only) | none | none | The pull request's own run verifies the same push. |
 | Push to `develop`, no open pull request | `ci.yml` → `verify.yml`, once | once | none | Standalone verification. Also the fail-safe when pull requests cannot be listed. |
-| Pull request into `main` (same repository), each update | `firebase-hosting.yml` → `verify.yml`, once | once | Hosting preview channel only | The authoritative run. Produces the `site-release` artifact. A newer update cancels the superseded run. Never Firestore, production Hosting, or notifications. |
+| Pull request into `main` (same repository), each update | `firebase-hosting.yml` → `verify.yml`, once | once | Hosting preview channel only | The authoritative run. Produces the `site-release-attempt-<n>` artifact. A newer update cancels the superseded run. Never Firestore, production Hosting, or notifications. |
 | Pull request into `main` (fork) | `firebase-hosting.yml` → `verify.yml`, once | once | none | Forks get verification only. No preview, no deploy credentials, and the artifact is never promoted. |
 | Pull request into another branch | `ci.yml` → `verify.yml`, once | once | none | |
 | Push to `main` (merge), any change | none | none | Promotion, then Firestore, then production Hosting | Promotes the merged pull request's verified artifact after the provenance checks. Firestore deploys on every current release; a revert deploys like any other change. |
@@ -168,16 +181,16 @@ The deploy command is `firebase deploy --only firestore` with no `--force`. Inde
 | Merge after `main` moved (tested tree differs) | none | none | none | Promotion refuses: that combination was never tested. See [Recovering a missing or rejected artifact](#recovering-a-missing-or-rejected-artifact). |
 | Artifact missing, expired, corrupted, tampered, from a failed or untrusted run, or built for other settings | none | none | none | Promotion refuses before anything production changes. |
 | Overlapping merges | none | none | the newest only | The older run's `release-gate` sees a newer `main` tip and skips; it queues nothing. |
-| Older run's promotion finishes after a newer merge | none | none | the newest only | The older run's `prepare` job re-checks after promotion and never queues, so it cannot cancel the newer release's pending Firestore deploy. |
-| Re-run of an older workflow run | none | none | none | Superseded commit. Skipped with a warning. Re-running all jobs of the run for the current tip still deploys. |
-| **Re-run failed jobs** of a Firestore or Hosting deploy job | none | none | none | Refused in a private concurrency group; never joins the live queue. Re-run all jobs or dispatch a recovery. |
+| Older run's promotion finishes after a newer merge | none | none | the newest only | The older job waits in the first-in, first-out queue without cancelling the newer pending deploy, then skips inside the lock. |
+| Re-run of an older workflow run (all or failed jobs) | none | none | none | Superseded commit. Queues without cancelling anything, then skips with a warning. A rerun of the run for the current tip still deploys. |
+| Rerun after earlier attempts uploaded artifacts | none | none | that attempt's verified bundle only | See [Run attempts and reruns](#run-attempts-and-reruns). |
 | Newer merge lands while an older deploy is running | none | none | older deploy finishes, newer release deploys next | Running deploys are never cancelled. Jobs from the older run that have not started yet re-check freshness inside the lock and skip. |
 | Manual Hosting run on `main`, `promote-verified-artifact` | none | none | Promotion, then Firestore, then production Hosting | Retry after a transient failure. |
 | Manual Hosting run on `main`, `rebuild-and-verify` + `rebuild main` | `verify.yml`, once (full) | once | Promotion of that run's build, then Firestore, then production Hosting | Explicitly authorized recovery only. A wrong confirmation runs nothing. |
-| Manual Firestore run on `main` | `firebase-firestore.yml` runs the rules tests (`run_emulator_tests: true`) before the deploy queue | none | Firestore rules and indexes | Same pre-queue and in-lock freshness checks. Refused while a Hosting release on `main` is in flight. |
+| Manual Firestore run on `main` | `firebase-firestore.yml` runs the rules tests (`run_emulator_tests: true`) before the deploy queue | none | Firestore rules and indexes | Same first-in, first-out queue and in-lock freshness check. |
 | Manual notifications run on `main` | notification unit tests | none | Cloud Run only when the notification gates are set | Path-mode freshness check. Gates and dry-run defaults are unchanged. |
 | Failed pull request verification | Fails | — | Preview skipped | That run can never be promoted. |
-| Failed Firestore deploy | — | — | Production Hosting skipped | Hosting also requires the deploy step's own `deployed=true` output and the post-deploy `current=true`. The next `main` release, or re-running all jobs of this run while it is still the tip, deploys Firestore again. |
+| Failed Firestore deploy | — | — | Production Hosting skipped | Hosting also requires the deploy step's own `deployed=true` output. The next `main` release, or a rerun of this run while it is still the tip, deploys Firestore again. |
 | `main` tip cannot be resolved | — | — | none | Freshness check fails closed. Re-run once GitHub is reachable. |
 
 ### Caching
@@ -196,8 +209,8 @@ OS packages for Chromium (`playwright install-deps`) are installed on every run 
 - `ci.yml` (develop pushes and non-main pull requests) uses one group per PR number or branch with `cancel-in-progress: true`. Superseded verification is cancelled. Verification only, so cancelling is safe.
 - The verify job in `firebase-hosting.yml` uses one group per PR number with `cancel-in-progress: true` for pull requests into `main`, so only the newest update of a pull request keeps verifying. A cancelled run can never be promoted, and promotion only uses the newest run for the final head. A rebuild recovery uses one group per workflow run (`hosting-verify-release-<run_id>`) and never cancels.
 - The preview deploy uses one group per PR with `cancel-in-progress: true`. A newer preview replaces it, and a rerun of an older run skips the deploy when the pull request head has moved.
-- Production Hosting (`firebase-hosting-live`), production Firestore (`firebase-firestore-live`), and notifications (`firebase-notifications-live`) all use `cancel-in-progress: false`. A running deploy is never cancelled midway. The groups serialize deploys but do not order them by commit. The freshness checks do that, and they run before each queue as well as inside it (see [Release freshness and ordering](#release-freshness-and-ordering)).
-- Recovery: re-run all jobs of the latest `main` run, dispatch **Firebase Hosting** on `main` (see [Recovering a missing or rejected artifact](#recovering-a-missing-or-rejected-artifact)), or dispatch **Firebase Firestore** on `main` for a rules-only deploy. To restore an earlier release, revert on `main` through a pull request; a rerun of an older run is skipped as superseded. Never add `--force`.
+- Production Hosting (`firebase-hosting-live`), production Firestore (`firebase-firestore-live`), and notifications (`firebase-notifications-live`) all use `cancel-in-progress: false` and `queue: max`. A running deploy is never cancelled midway, and a newly queued deploy never cancels a pending one. The groups serialize deploys first in, first out, but do not order them by commit. The in-lock freshness checks do that (see [Release freshness and ordering](#release-freshness-and-ordering)).
+- Recovery: re-run the latest `main` run (failed jobs or all jobs), dispatch **Firebase Hosting** on `main` (see [Recovering a missing or rejected artifact](#recovering-a-missing-or-rejected-artifact)), or dispatch **Firebase Firestore** on `main` for a rules-only deploy. To restore an earlier release, revert on `main` through a pull request; a rerun of an older run is skipped as superseded. Never add `--force`.
 
 ### Remaining duplication (intentional)
 
@@ -224,7 +237,7 @@ Measured on PR #31 runs (December 21, 2026). Runner minutes are rounded up per j
 | Full verification (`static` ≈ 2, `rules` ≈ 3, `browser` ≈ 14–16, aggregate) | ≈ 15–17 min | ≈ 22–24 |
 | Preview deploy | < 1 min | 1 |
 | Production after merge, previously (full verification + gate + Firestore + Hosting) | ≈ 16–18 min | ≈ 26 |
-| Production after merge, now (gate + promote + Firestore prepare + Firestore + Hosting) | ≈ 2–3 min | ≈ 5 |
+| Production after merge, now (gate + promote + Firestore + Hosting) | ≈ 2–3 min | ≈ 4 |
 | `route` job on develop pushes | seconds | 1 |
 
 For a pull request updated *n* times before merging:
@@ -232,15 +245,15 @@ For a pull request updated *n* times before merging:
 | | Full verifications | Billed minutes (approx.) |
 | --- | --- | --- |
 | Previous workflows | 2*n* + 1 (develop push, pull request, merge) | 47*n* + 26 |
-| This workflow | *n* | 25*n* + 5 |
+| This workflow | *n* | 25*n* + 4 |
 
-PR #31 had four updates: 9 full verifications (about 215 billed minutes) before, 4 (about 105) now, which halves the runner minutes. Every update, including a documentation-only one, gets full verification (see [Why every pull request gets full verification](#why-every-pull-request-gets-full-verification)). Merge-to-live time drops from about 17 minutes to about 3.
+PR #31 had four updates: 9 full verifications (about 215 billed minutes) before, 4 (about 104) now, which halves the runner minutes. Every update, including a documentation-only one, gets full verification (see [Why every pull request gets full verification](#why-every-pull-request-gets-full-verification)). Merge-to-live time drops from about 17 minutes to about 3.
 
 ### Transition to promotion
 
-The pull request that introduces this workflow is verified by the new `verify.yml`, because pull request runs use the workflow files from the merge candidate. So it produces a `site-release` artifact with a manifest, and its own merge is the first promotion. If `main` moves before that merge, or that artifact is otherwise refused, follow [Recovering a missing or rejected artifact](#recovering-a-missing-or-rejected-artifact).
+The pull request that introduces this workflow is verified by the new `verify.yml`, because pull request runs use the workflow files from the merge candidate. So it produces a `site-release-attempt-<n>` artifact with a manifest, and its own merge is the first promotion. If `main` moves before that merge, or that artifact is otherwise refused, follow [Recovering a missing or rejected artifact](#recovering-a-missing-or-rejected-artifact).
 
-A pull request last verified by the previous workflows has only a `site-dist` artifact without provenance. Promotion refuses it. Push an update to the pull request so the new verification runs before merging. Runs for `main` commits before this change are unaffected.
+A pull request last verified by the previous workflows has only a `site-dist` artifact without provenance, or a `site-release` artifact without an attempt number. Promotion refuses both. Push an update to the pull request so the new verification runs before merging. Runs for `main` commits before this change are unaffected.
 
 ### Notification deploy workflow
 

@@ -13,12 +13,11 @@ name: Firebase Notifications
 # environment variable only when NOTIFICATIONS_KILL_SWITCH is true, and never
 # clears it.
 #
-# Release ordering: an older run or rerun never deploys over a newer notification release. GitHub keeps one pending
-# job per concurrency group and a newly queued job cancels it, so a stale deploy must not even join the queue. The
-# test job checks freshness as its last step, after the tests, seconds before deploy queues; the deploy job checks
-# again inside its lock, before auth. Both skip the deploy when a newer main commit changes the service or this
-# workflow. A partial rerun ("Re-run failed jobs") reuses the old test result, so it runs in a private group and
-# fails with instructions instead. Active deploys are never cancelled.
+# Release ordering: an older run or rerun never deploys over a newer notification release. The deploy queue uses
+# queue: max (first in first out; a newly queued job never cancels a pending one). The test job checks freshness
+# after the tests, and the deploy job checks again inside its lock, before auth, because the queue does not
+# guarantee commit order. Both skip the deploy when a newer main commit changes the service or this workflow.
+# Active deploys are never cancelled.
 #
 # See docs/NOTIFICATIONS.md. Do not run scripts/setup-notifications-wif.ps1 from CI.
 
@@ -51,7 +50,6 @@ jobs:
       contents: read
     outputs:
       fresh: ${{ steps.fresh.outputs.fresh }}
-      attempt: ${{ github.run_attempt }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -72,7 +70,6 @@ jobs:
 
       # Path-scoped: an unrelated newer merge starts no notification release, so it does not supersede this one.
       # A newer change to the service or this workflow does, and the older run must not queue for deploy.
-      # Last step, so a newer release pushed while the tests ran is seen before the deploy job queues.
       - name: Check release freshness for the notification service
         id: fresh
         if: github.ref == 'refs/heads/main'
@@ -97,21 +94,13 @@ jobs:
         (github.event_name == 'push' && vars.NOTIFICATIONS_DEPLOY_ENABLED == 'true'))
     runs-on: ubuntu-latest
     concurrency:
-      group: >-
-        ${{ needs.test.outputs.attempt == github.run_attempt
-          && 'firebase-notifications-live'
-          || format('firebase-notifications-partial-rerun-{0}', github.run_id) }}
+      group: firebase-notifications-live
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       id-token: write
     steps:
-      - name: Refuse a partial rerun
-        if: needs.test.outputs.attempt != github.run_attempt
-        run: |
-          echo "::error title=Partial rerun refused::Re-run failed jobs skips the queue freshness check. Use Re-run all jobs, or dispatch this workflow on main."
-          exit 1
-
       - name: Check out repository
         uses: actions/checkout@v4
         with:

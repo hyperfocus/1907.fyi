@@ -7,16 +7,12 @@ name: Deploy Firestore
 # Deploys on every current main release. There is no change detection: Actions caches are evictable and cannot
 # serve as the authoritative record of what is live, so skipping could leave a reverted or failed change in place.
 #
-# Queue ordering. GitHub keeps one running and one pending job per concurrency group, and a newly queued job
-# replaces (cancels) the pending one. A stale job must therefore never join the queue, or it could displace a newer
-# release's pending deploy and then skip itself, leaving the newer release undeployed. So:
-#   prepare  runs any emulator tests outside the lock, then confirms this commit is still the main tip as its last
-#            step, seconds before deploy joins the queue. Manual dispatches also refuse while a Hosting release on
-#            main is in flight, so they cannot displace that release's pending Firestore job.
-#   deploy   re-checks freshness inside the lock before authenticating, and again after deploying ("current"),
-#            which the Hosting caller requires before its own production job joins the Hosting queue.
-# A partial rerun ("Re-run failed jobs") would reuse prepare's old result and skip that check, so it is refused in
-# a private concurrency group instead of joining the live queue. Re-run all jobs, or dispatch a recovery instead.
+# Queue ordering. The deploy job uses concurrency queue: max: up to 100 jobs wait first-in-first-out, and a newly
+# queued job never cancels a pending one, so an older or rerun job cannot displace a newer release. GitHub does
+# not guarantee commit order inside the queue, so the job re-checks, after it holds the lock and before it
+# authenticates, that this commit is still the main tip. A stale job skips every mutation.
+#
+# The optional emulator rules tests (manual path) run in their own job before the deploy queue, not inside the lock.
 #
 # Deploys use `firebase deploy --only firestore`. Never add --force: it deletes indexes that are not in the
 # file, and index deletion stays a manual decision.
@@ -45,115 +41,72 @@ on:
         required: false
         type: boolean
         default: false
-      refuse_during_hosting_release:
-        description: Fail instead of queueing while a firebase-hosting.yml release on main is in flight (manual runs)
-        required: false
-        type: boolean
-        default: false
     outputs:
       deployed:
         description: The string true only when the Firestore deploy step itself succeeded
         value: ${{ jobs.deploy.outputs.deployed }}
-      current:
-        description: The string true only when this commit was still the main tip after the deploy
-        value: ${{ jobs.deploy.outputs.current }}
-      attempt:
-        description: The run attempt that deployed; a partial rerun of a later job reuses an older value
-        value: ${{ jobs.deploy.outputs.attempt }}
 
 permissions: {}
 
 jobs:
-  prepare:
-    name: Prepare Firestore deploy
-    if: >
-      inputs.workload_identity_provider != '' &&
-      inputs.service_account != '' &&
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call')
+  rules-tests:
+    name: Emulator rules tests before deploy
+    if: inputs.run_emulator_tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      actions: read
-    outputs:
-      fresh: ${{ steps.queue.outputs.fresh }}
-      attempt: ${{ github.run_attempt }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
       - name: Set up Node.js
-        if: inputs.run_emulator_tests
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
 
       - name: Install dependencies
-        if: inputs.run_emulator_tests
         run: npm ci
 
       - name: Set up Java (Firestore emulator)
-        if: inputs.run_emulator_tests
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
 
       - name: Cache Firebase emulator binaries
-        if: inputs.run_emulator_tests
         uses: actions/cache@v4
         with:
           path: ~/.cache/firebase/emulators
           key: firebase-emulators-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
       - name: Emulator rules tests
-        if: inputs.run_emulator_tests
         run: npm run test:rules
 
-      - name: Refuse while a Hosting release is in flight
-        if: inputs.refuse_during_hosting_release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          IN_FLIGHT="$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow firebase-hosting.yml --branch main --limit 50 \
-            --json status,event --jq '[.[] | select(.event != "pull_request" and .status != "completed")] | length')"
-          if [ "${IN_FLIGHT}" != "0" ]; then
-            echo "::error title=Hosting release in flight::${IN_FLIGHT} Firebase Hosting release run(s) on main are still running. They deploy Firestore themselves; dispatch this workflow again after they finish."
-            exit 1
-          fi
-
-      - name: Confirm this commit is still the main tip before joining the deploy queue
-        id: queue
-        run: node scripts/release-freshness.mjs
-
   deploy:
-    needs: prepare
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.fresh == 'true' }}
+    needs: rules-tests
+    # Requested tests must have passed; without the request, rules-tests is skipped and the deploy proceeds.
+    if: >
+      !cancelled() &&
+      (needs.rules-tests.result == 'success' || (needs.rules-tests.result == 'skipped' && !inputs.run_emulator_tests)) &&
+      inputs.workload_identity_provider != '' &&
+      inputs.service_account != '' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call')
     runs-on: ubuntu-latest
-    # Serialized with other Firestore production deploys. Never cancelled midway.
+    # Serialized with other Firestore production deploys, first in first out. Never cancelled midway, and a newly
+    # queued job never cancels a pending one.
     concurrency:
-      group: >-
-        ${{ needs.prepare.outputs.attempt == github.run_attempt
-          && 'firebase-firestore-live'
-          || format('firebase-firestore-partial-rerun-{0}', github.run_id) }}
+      group: firebase-firestore-live
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       id-token: write
-    # A skipped job or a superseded (skipped) deploy step leaves these empty, so callers cannot mistake it for a deploy.
+    # A skipped job or a superseded (skipped) deploy step leaves this empty, so callers cannot mistake it for a deploy.
     outputs:
       deployed: ${{ steps.deploy.outputs.deployed }}
-      current: ${{ steps.handoff.outputs.fresh }}
-      attempt: ${{ github.run_attempt }}
     steps:
-      - name: Refuse a partial rerun
-        if: needs.prepare.outputs.attempt != github.run_attempt
-        run: |
-          echo "::error title=Partial rerun refused::Re-run failed jobs skips the queue freshness check. Use Re-run all jobs, or dispatch the recovery in docs/DEPLOYMENT.md."
-          exit 1
-
       - name: Check out repository
         uses: actions/checkout@v4
 
@@ -206,8 +159,3 @@ jobs:
             --project "${{ inputs.firebase_project_id }}" \
             --non-interactive
           echo "deployed=true" >> "${GITHUB_OUTPUT}"
-
-      - name: Confirm this commit is still the main tip before Hosting queues
-        id: handoff
-        if: steps.deploy.outputs.deployed == 'true'
-        run: node scripts/release-freshness.mjs

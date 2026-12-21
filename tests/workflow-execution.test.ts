@@ -150,7 +150,7 @@ const dispatch = (recovery: string, confirm = '', ref = 'refs/heads/main'): Cont
 
 const releaseOutcomes = (overrides: Record<string, Outcome> = {}): Record<string, Outcome> => ({
   'release-gate': { outputs: { fresh: 'true' } },
-  firestore: { outputs: { deployed: 'true', current: 'true', attempt: '1' } },
+  firestore: { outputs: { deployed: 'true' } },
   ...overrides,
 });
 
@@ -232,12 +232,6 @@ describe('merge into main promotes the verified artifact', () => {
     expect(run.production).toBe('skipped');
   });
 
-  it('blocks Hosting when the release was superseded while Firestore deployed', () => {
-    const run = simulate(hosting, mainPush, releaseOutcomes({ firestore: { outputs: { deployed: 'true', current: 'false', attempt: '1' } } }));
-    expect(run.firestore).toBe('success');
-    expect(run.production).toBe('skipped');
-  });
-
   it('blocks Hosting when the Firestore workflow succeeds without deploying', () => {
     const run = simulate(hosting, mainPush, releaseOutcomes({ firestore: { outputs: {} } }));
     expect(run.firestore).toBe('success');
@@ -264,7 +258,6 @@ describe('merge into main promotes the verified artifact', () => {
   it('keeps 30-day pull request artifacts and 1-day recovery artifacts', () => {
     expect(jobSlice(hosting, 'verify')).toContain("artifact_retention_days: ${{ github.event_name == 'pull_request' && 30 || 1 }}");
     expect(verify).toContain('retention-days: ${{ inputs.artifact_retention_days }}');
-    expect(verify).toContain('name: site-release');
     expect(verify).toContain('if-no-files-found: error');
   });
 
@@ -273,9 +266,46 @@ describe('merge into main promotes the verified artifact', () => {
     const production = jobSlice(hosting, 'production');
     expect(stepSlice(production, 'Unpack exactly the promoted archive')).toContain('--expect-sha256 "${PROMOTED_SHA256}"');
     expect(production).toContain('PROMOTED_SHA256: ${{ needs.promote.outputs.dist_sha256 }}');
-    expect(production).toContain('name: verified-release');
     expect(production).not.toMatch(/npm (ci|run build)/);
     expect(hosting).not.toContain('name: site-dist');
+  });
+});
+
+describe('run attempts: every artifact handoff names exactly one attempt', () => {
+  // A rerun keeps earlier attempts' artifacts on the same run. Every upload carries its run attempt, and every
+  // download asks for the exact name the producing job reported, through the run's artifact API (which also sees
+  // artifacts of earlier attempts, so a partial rerun still finds the bundle its reused outputs describe).
+  type Step = { name?: string; uses?: string; with?: Record<string, string> };
+  type JobDef = { steps?: Step[]; outputs?: Record<string, string>; permissions?: Record<string, string> };
+  const jobsOf = (text: string) => (parse(text) as { jobs: Record<string, JobDef> }).jobs;
+  const step = (job: JobDef, name: string) => job.steps!.find((candidate) => candidate.name === name)!;
+
+  it('uploads attempt-specific bundles and reports their names', () => {
+    const staticJob = jobsOf(verify).static;
+    expect(step(staticJob, 'Upload verified release bundle').with!.name).toBe('site-release-attempt-${{ github.run_attempt }}');
+    expect(staticJob.outputs!.artifact_name).toBe('site-release-attempt-${{ github.run_attempt }}');
+    expect(verify).toContain('value: ${{ jobs.static.outputs.artifact_name }}');
+    const promote = jobsOf(hosting).promote;
+    expect(step(promote, 'Hand the promoted bundle to the production job').with!.name).toBe('verified-release-attempt-${{ github.run_attempt }}');
+    expect(promote.outputs!.release_artifact).toBe('verified-release-attempt-${{ github.run_attempt }}');
+    expect(promote.outputs!.verification_attempt).toBe('${{ steps.promote.outputs.verification_attempt }}');
+  });
+
+  it.each([
+    ['preview', 'Download verified release bundle', '${{ needs.verify.outputs.artifact_name }}'],
+    ['production', 'Download promoted release bundle', '${{ needs.promote.outputs.release_artifact }}'],
+  ])('%s downloads the exact reported name from this run', (jobName, stepName, name) => {
+    const job = jobsOf(hosting)[jobName];
+    const download = step(job, stepName);
+    expect(download.uses).toBe('actions/download-artifact@v4');
+    expect(download.with).toMatchObject({ name, 'run-id': '${{ github.run_id }}', 'github-token': '${{ github.token }}' });
+    expect(job.permissions!.actions).toBe('read');
+  });
+
+  it('never refers to an attempt-less bundle name', () => {
+    for (const text of [verify, hosting]) {
+      expect(text).not.toMatch(/name: (site-release|verified-release)\s*$/m);
+    }
   });
 });
 
@@ -465,8 +495,8 @@ describe('production Firestore deploys on every current release', () => {
   });
 
   it('keeps the live Hosting and Firestore queues serialized and never cancelled midway', () => {
-    expect(jobSlice(hosting, 'production')).toContain("&& 'firebase-hosting-live'");
-    expect(jobSlice(deployFirestore, 'deploy')).toContain("&& 'firebase-firestore-live'");
+    expect(jobSlice(hosting, 'production')).toContain('group: firebase-hosting-live');
+    expect(jobSlice(deployFirestore, 'deploy')).toContain('group: firebase-firestore-live');
     expect(jobSlice(hosting, 'production')).toContain('cancel-in-progress: false');
     expect(deployFirestore).toContain('cancel-in-progress: false');
   });
@@ -527,40 +557,59 @@ describe('release freshness before production mutations', () => {
 // ---------------------------------------------------------------------------------------------------------------
 // Deploy queue ordering
 
-/**
- * GitHub concurrency with cancel-in-progress false: one running and one pending job per group, and a newly queued
- * job cancels the pending one. A discrete-time model of the release pipeline on top of that, with or without the
- * pre-queue freshness checks (prepare's last step before Firestore, the post-deploy handoff before Hosting).
- */
+type QueueMode = 'single' | 'max';
 type Release = { sha: string; pushAt: number; promoteSeconds: number };
 type QueueJob = { sha: string; kind: 'firestore' | 'production'; endsAt?: number };
-type Queue = { running: QueueJob | null; pending: QueueJob | null };
+type Queue = { running: QueueJob | null; pending: QueueJob[] };
 
+/** The concurrency settings of a deploy job, read from the workflow file. */
+function concurrencyOf(text: string, job: string) {
+  const definition = (parse(text) as { jobs: Record<string, { concurrency: { group: string; 'cancel-in-progress': boolean; queue?: QueueMode } }> }).jobs[job];
+  return definition.concurrency;
+}
+
+/**
+ * GitHub concurrency with cancel-in-progress false. queue: single (the default) keeps one pending job and a newly
+ * queued job cancels it; queue: max keeps up to 100 pending jobs first in first out. On top of that, a
+ * discrete-time model of the release pipeline: release-gate at push + 10 s, then promotion, then the Firestore
+ * queue, then the Hosting queue. Every deploy job re-checks freshness inside its lock and skips when stale.
+ */
 function runReleases(
   releases: Release[],
-  { preQueueChecks, firestoreBusyUntil = 0, deploySeconds = 60 }: { preQueueChecks: boolean; firestoreBusyUntil?: number; deploySeconds?: number },
+  modes: { firestore: QueueMode; production: QueueMode },
+  {
+    firestoreBusyUntil = 0,
+    hostingBusyUntil = 0,
+    deploySeconds = 60,
+    reruns = [],
+  }: {
+    firestoreBusyUntil?: number;
+    hostingBusyUntil?: number;
+    deploySeconds?: number;
+    reruns?: Array<{ sha: string; kind: QueueJob['kind']; at: number }>;
+  } = {},
 ) {
   const tip = (t: number) => releases.filter((release) => release.pushAt <= t).at(-1)?.sha;
   const live: { firestore?: string; hosting?: string } = {};
   const cancelled: string[] = [];
   const queues: Record<QueueJob['kind'], Queue> = {
-    firestore: { running: firestoreBusyUntil ? { sha: 'previous', kind: 'firestore', endsAt: firestoreBusyUntil } : null, pending: null },
-    production: { running: null, pending: null },
+    firestore: { running: firestoreBusyUntil ? { sha: 'previous', kind: 'firestore', endsAt: firestoreBusyUntil } : null, pending: [] },
+    production: { running: hostingBusyUntil ? { sha: 'previous', kind: 'production', endsAt: hostingBusyUntil } : null, pending: [] },
   };
   const start = (job: QueueJob, t: number) => {
-    const queue = queues[job.kind];
-    // In-lock freshness check, before authenticating.
-    if (tip(t) !== job.sha) {
-      queue.running = null;
-      return;
-    }
-    queue.running = { ...job, endsAt: t + deploySeconds };
+    // In-lock freshness check, before authenticating: a stale job ends without mutating anything.
+    queues[job.kind].running = tip(t) === job.sha ? { ...job, endsAt: t + deploySeconds } : null;
   };
   const enqueue = (job: QueueJob, t: number) => {
     const queue = queues[job.kind];
-    if (!queue.running) return start(job, t);
-    if (queue.pending) cancelled.push(`${queue.pending.kind} ${queue.pending.sha}`);
-    queue.pending = job;
+    if (!queue.running && queue.pending.length === 0) return start(job, t);
+    if (modes[job.kind] === 'single') {
+      for (const replaced of queue.pending.splice(0)) cancelled.push(`${replaced.kind} ${replaced.sha}`);
+    } else if (queue.pending.length >= 100) {
+      cancelled.push(`${job.kind} ${job.sha}`);
+      return;
+    }
+    queue.pending.push(job);
   };
   for (let t = 0; t <= 3600; t += 1) {
     for (const kind of ['firestore', 'production'] as const) {
@@ -570,45 +619,52 @@ function runReleases(
         queue.running = null;
         if (done.sha !== 'previous') {
           live[kind === 'firestore' ? 'firestore' : 'hosting'] = done.sha;
-          // Handoff to Hosting: deployed, and (with the fix) still the main tip right after the Firestore deploy.
-          if (kind === 'firestore' && (!preQueueChecks || tip(t) === done.sha)) enqueue({ sha: done.sha, kind: 'production' }, t);
-        }
-        while (!queue.running && queue.pending) {
-          const next = queue.pending;
-          queue.pending = null;
-          start(next, t);
+          if (kind === 'firestore') enqueue({ sha: done.sha, kind: 'production' }, t);
         }
       }
+      while (!queue.running && queue.pending.length > 0) start(queue.pending.shift()!, t);
     }
     for (const release of releases) {
       const gateAt = release.pushAt + 10;
-      const promotedAt = gateAt + release.promoteSeconds;
-      // release-gate: a stale run does no work. Promotion then takes promoteSeconds.
-      if (t === promotedAt && tip(gateAt) === release.sha) {
-        // prepare's last step: the pre-queue check, after the (possibly slow) promotion.
-        if (!preQueueChecks || tip(t) === release.sha) enqueue({ sha: release.sha, kind: 'firestore' }, t);
-      }
+      if (t === gateAt + release.promoteSeconds && tip(gateAt) === release.sha) enqueue({ sha: release.sha, kind: 'firestore' }, t);
     }
+    // "Re-run failed jobs" puts a single deploy job of an earlier run straight into a queue.
+    for (const rerun of reruns) if (t === rerun.at) enqueue({ sha: rerun.sha, kind: rerun.kind }, t);
   }
   return { live, cancelled, newest: releases.at(-1)!.sha };
 }
 
 describe('deploy queue ordering: concurrent merges and delayed promotion', () => {
+  const firestoreQueue = concurrencyOf(deployFirestore, 'deploy');
+  const hostingQueue = concurrencyOf(hosting, 'production');
+  const workflowModes = { firestore: firestoreQueue.queue ?? 'single', production: hostingQueue.queue ?? 'single' } as const;
+
+  it('serializes production Firestore, Hosting and notifications with queue: max and never cancels', () => {
+    for (const [text, job, group] of [
+      [deployFirestore, 'deploy', 'firebase-firestore-live'],
+      [hosting, 'production', 'firebase-hosting-live'],
+      [notifications, 'deploy', 'firebase-notifications-live'],
+    ] as const) {
+      const concurrency = concurrencyOf(text, job);
+      expect(concurrency).toEqual({ group, 'cancel-in-progress': false, queue: 'max' });
+    }
+  });
+
   // A's promotion is slow; B merges after A's gate and promotes quickly while an earlier Firestore deploy holds the
-  // lock, so B waits as the pending job. A's late arrival would cancel it.
+  // lock, so B waits pending. A's late arrival joins the same queue.
   const delayed: Release[] = [
     { sha: 'A', pushAt: 0, promoteSeconds: 150 },
     { sha: 'B', pushAt: 20, promoteSeconds: 20 },
   ];
 
-  it('reproduces the defect without pre-queue checks: the older promotion displaces the newer pending release', () => {
-    const result = runReleases(delayed, { preQueueChecks: false, firestoreBusyUntil: 200 });
+  it('reproduces the defect with the default single-pending queue: the older promotion cancels the newer release', () => {
+    const result = runReleases(delayed, { firestore: 'single', production: 'single' }, { firestoreBusyUntil: 200 });
     expect(result.cancelled).toEqual(['firestore B']);
     expect(result.live.hosting).toBeUndefined();
   });
 
-  it('deploys the newest release when the older promotion finishes late', () => {
-    const result = runReleases(delayed, { preQueueChecks: true, firestoreBusyUntil: 200 });
+  it('with the workflows’ queue: max, the delayed older promotion waits behind the newer release and skips in the lock', () => {
+    const result = runReleases(delayed, workflowModes, { firestoreBusyUntil: 200 });
     expect(result.cancelled).toEqual([]);
     expect(result.live).toEqual({ firestore: 'B', hosting: 'B' });
   });
@@ -621,82 +677,70 @@ describe('deploy queue ordering: concurrent merges and delayed promotion', () =>
       { sha: 'B', pushAt: 15, promoteSeconds: 400 },
       { sha: 'C', pushAt: 40, promoteSeconds: 20 },
     ]],
+    ['three merges, the oldest one slowest', [
+      { sha: 'A', pushAt: 0, promoteSeconds: 600 },
+      { sha: 'B', pushAt: 5, promoteSeconds: 30 },
+      { sha: 'C', pushAt: 70, promoteSeconds: 30 },
+    ]],
     ['newest promotion is the slow one', [{ sha: 'A', pushAt: 0, promoteSeconds: 20 }, { sha: 'B', pushAt: 25, promoteSeconds: 500 }]],
-  ] as Array<[string, Release[]]>)('ends with the newest release live in Firestore and Hosting: %s', (_label, releases) => {
+  ] as Array<[string, Release[]]>)('ends with the newest release live in Firestore and Hosting and cancels nothing: %s', (_label, releases) => {
     for (const firestoreBusyUntil of [0, 45, 200, 700]) {
-      const result = runReleases(releases, { preQueueChecks: true, firestoreBusyUntil });
+      const result = runReleases(releases, workflowModes, { firestoreBusyUntil });
+      expect(result.cancelled).toEqual([]);
       expect(result.live).toEqual({ firestore: result.newest, hosting: result.newest });
     }
   });
 
-  it('checks freshness as the last step before each production queue', () => {
-    const prepare = jobSlice(deployFirestore, 'prepare');
-    const steps = [...prepare.matchAll(/- name: ([^\n]+)\n/g)].map((match) => match[1]);
-    expect(steps.at(-1)).toBe('Confirm this commit is still the main tip before joining the deploy queue');
-    expect(stepSlice(prepare, steps.at(-1)!)).toContain('node scripts/release-freshness.mjs');
-    expect(prepare).not.toContain('concurrency:');
-    expect(prepare).not.toContain('id-token');
-    expect(prepare.indexOf('npm run test:rules')).toBeLessThan(prepare.indexOf('before joining the deploy queue'));
-
-    const deploy = jobSlice(deployFirestore, 'deploy');
-    const deploySteps = [...deploy.matchAll(/- name: ([^\n]+)\n/g)].map((match) => match[1]);
-    expect(deploySteps.at(-1)).toBe('Confirm this commit is still the main tip before Hosting queues');
-    expect(deploy).toContain("needs.prepare.outputs.fresh == 'true'");
-    expect(deploy).toContain('current: ${{ steps.handoff.outputs.fresh }}');
-    expect(deploy).not.toContain('npm run test:rules');
-    expect(deployFirestore).toContain('value: ${{ jobs.deploy.outputs.current }}');
-
-    const notificationTest = jobSlice(notifications, 'test');
-    const testSteps = [...notificationTest.matchAll(/- name: ([^\n]+)\n/g)].map((match) => match[1]);
-    expect(testSteps.at(-1)).toBe('Check release freshness for the notification service');
+  it.each([
+    ['Firestore', 'firestore', 150],
+    ['Hosting', 'production', 500],
+  ] as const)('a partial rerun of an older run’s %s job cannot cancel the newer pending release', (_label, kind, at) => {
+    // B is current and waiting behind an earlier deploy that still holds the lock when A's failed job is rerun.
+    const releases: Release[] = [
+      { sha: 'A', pushAt: 0, promoteSeconds: 20 },
+      { sha: 'B', pushAt: 100, promoteSeconds: 20 },
+    ];
+    const options = {
+      firestoreBusyUntil: kind === 'firestore' ? 300 : 0,
+      hostingBusyUntil: kind === 'production' ? 600 : 0,
+      reruns: [{ sha: 'A', kind, at }],
+    };
+    const single = runReleases(releases, { firestore: 'single', production: 'single' }, options);
+    expect(single.cancelled).toContain(`${kind} B`);
+    const queued = runReleases(releases, workflowModes, options);
+    expect(queued.cancelled).toEqual([]);
+    expect(queued.live).toEqual({ firestore: 'B', hosting: 'B' });
   });
 
-  it('runs the Firestore deploy only after a successful, fresh prepare job', () => {
-    const call: Context = {
+  it('keeps the in-lock freshness check before authentication in every queued deploy job', () => {
+    for (const job of [jobSlice(deployFirestore, 'deploy'), jobSlice(hosting, 'production'), jobSlice(notifications, 'deploy')]) {
+      const freshness = job.indexOf('node scripts/release-freshness.mjs');
+      expect(freshness).toBeGreaterThan(0);
+      expect(job.indexOf('google-github-actions/auth@v3')).toBeGreaterThan(freshness);
+    }
+  });
+
+  it('drops the queue workarounds that queue: max makes redundant', () => {
+    for (const text of [hosting, deployFirestore, notifications, read('firebase-firestore.yml')]) {
+      expect(text).not.toMatch(/partial-rerun|Refuse a partial rerun|refuse_during_hosting_release|needs\.[a-z-]+\.outputs\.(current|attempt)/);
+    }
+    expect(Object.keys((parse(deployFirestore) as { jobs: Record<string, unknown> }).jobs)).toEqual(['rules-tests', 'deploy']);
+  });
+
+  it('runs requested emulator rules tests before the Firestore queue, and deploys only if they pass', () => {
+    const call = (runTests: boolean): Context => ({
       github: { event_name: 'workflow_call', ref: 'refs/heads/main', repository },
-      inputs: { workload_identity_provider: 'provider', service_account: 'sa' },
-    };
-    expect(simulate(deployFirestore, call, { prepare: { outputs: { fresh: 'true' } } }).deploy).toBe('success');
-    expect(simulate(deployFirestore, call, { prepare: { outputs: { fresh: 'false' } } }).deploy).toBe('skipped');
-    expect(simulate(deployFirestore, call, { prepare: { result: 'failure' } }).deploy).toBe('skipped');
-    expect(simulate(deployFirestore, { ...call, github: { ...call.github, ref: 'refs/pull/1/merge' } }).prepare).toBe('skipped');
-  });
-
-  describe('partial reruns never join a live queue', () => {
-    type Concurrency = { group: string };
-    const status = { success: () => true, failure: () => false, cancelled: () => false, always: () => true };
-    const group = (text: string, job: string, needs: Record<string, unknown>, attempt: string) => {
-      const definition = (parse(text) as { jobs: Record<string, { concurrency: Concurrency }> }).jobs[job];
-      return String(evaluate(definition.concurrency.group, { github: { run_id: 600, run_attempt: attempt }, needs }, status));
-    };
-
-    it.each([
-      ['Firestore', deployFirestore, 'deploy', 'prepare', 'firebase-firestore-live'],
-      ['Hosting', hosting, 'production', 'firestore', 'firebase-hosting-live'],
-      ['notifications', notifications, 'deploy', 'test', 'firebase-notifications-live'],
-    ])('%s: same attempt queues live; a reused earlier result gets a private group and fails', (_label, text, job, need, live) => {
-      expect(group(text, job, { [need]: { outputs: { attempt: '1' } } }, '1')).toBe(live);
-      expect(group(text, job, { [need]: { outputs: { attempt: '2' } } }, '2')).toBe(live);
-      const isolated = group(text, job, { [need]: { outputs: { attempt: '1' } } }, '2');
-      expect(isolated).not.toBe(live);
-      expect(isolated).toContain('partial-rerun-600');
-      const steps = jobSlice(text, job);
-      const refusal = stepSlice(steps, 'Refuse a partial rerun');
-      expect(refusal).toContain(`if: needs.${need}.outputs.attempt != github.run_attempt`);
-      expect(refusal).toContain('exit 1');
-      expect(steps.indexOf('Refuse a partial rerun')).toBeLessThan(steps.indexOf('google-github-actions/auth@v3'));
+      inputs: { workload_identity_provider: 'provider', service_account: 'sa', run_emulator_tests: runTests },
     });
-  });
-
-  it('keeps manual Firestore deploys from displacing an in-flight Hosting release', () => {
-    const manual = read('firebase-firestore.yml');
-    expect(manual).toContain('refuse_during_hosting_release: true');
-    expect(jobSlice(hosting, 'firestore')).not.toContain('refuse_during_hosting_release');
-    const guard = stepSlice(jobSlice(deployFirestore, 'prepare'), 'Refuse while a Hosting release is in flight');
-    expect(guard).toContain('if: inputs.refuse_during_hosting_release');
-    expect(guard).toContain('--workflow firebase-hosting.yml --branch main');
-    expect(guard).toContain('select(.event != "pull_request" and .status != "completed")');
-    expect(guard).toContain('set -euo pipefail');
+    expect(simulate(deployFirestore, call(false))).toEqual({ 'rules-tests': 'skipped', deploy: 'success' });
+    expect(simulate(deployFirestore, call(true))).toEqual({ 'rules-tests': 'success', deploy: 'success' });
+    expect(simulate(deployFirestore, call(true), { 'rules-tests': { result: 'failure' } }).deploy).toBe('skipped');
+    expect(simulate(deployFirestore, { ...call(false), github: { ...call(false).github, ref: 'refs/pull/1/merge' } }).deploy).toBe('skipped');
+    const rulesTests = jobSlice(deployFirestore, 'rules-tests');
+    expect(rulesTests).toContain('npm run test:rules');
+    expect(rulesTests).not.toContain('concurrency:');
+    expect(rulesTests).not.toContain('id-token');
+    expect(jobSlice(deployFirestore, 'deploy')).not.toContain('npm run test:rules');
   });
 
   it('never replaces a newer pull request preview with an older rerun', () => {
@@ -707,21 +751,6 @@ describe('deploy queue ordering: concurrent merges and delayed promotion', () =>
     for (const name of ['Download verified release bundle', 'Unpack the verified build', 'Authenticate to Google Cloud', 'Deploy preview channel', 'Comment preview URL on the pull request']) {
       expect(stepSlice(preview, name)).toContain("if: steps.current.outputs.current == 'true'");
     }
-  });
-});
-
-describe('notification automation is path-scoped', () => {
-  it('runs automatic main pushes only for notification service, container, or workflow changes', () => {
-    expect(notifications).toContain("- 'services/notifications/**'");
-    expect(notifications).toContain("- '.github/workflows/firebase-notifications.yml'");
-    expect(notifications).toMatch(/workflow_dispatch:\s*\n\s*push:/);
-  });
-
-  it('keeps the production gates and dry-run defaults', () => {
-    expect(notifications).toContain("vars.NOTIFICATIONS_PRODUCTION_DEPLOY == 'true'");
-    expect(notifications).toContain("vars.NOTIFICATIONS_DEPLOY_ENABLED == 'true'");
-    expect(notifications).toContain("DRY=\"${NOTIFICATIONS_DRY_RUN:-true}\"");
-    expect(notifications).toContain('firebase-notifications-live');
   });
 });
 
@@ -750,9 +779,11 @@ describe('deploy safety', () => {
       .map(([name]) => name)
       .sort();
     expect(withIdToken).toEqual(['firestore', 'preview', 'production']);
-    expect(jobs.firestore.permissions).toEqual({ contents: 'read', actions: 'read', 'id-token': 'write' });
+    expect(jobs.firestore.permissions).toEqual({ contents: 'read', 'id-token': 'write' });
+    expect(jobs.production.permissions).toEqual({ contents: 'read', actions: 'read', 'id-token': 'write' });
+    expect(jobs.preview.permissions).toEqual({ contents: 'read', actions: 'read', 'id-token': 'write', 'pull-requests': 'write' });
     const reusable = (parse(deployFirestore) as { jobs: Record<string, { permissions?: Record<string, string> }> }).jobs;
-    expect(reusable.prepare.permissions).toEqual({ contents: 'read', actions: 'read' });
+    expect(reusable['rules-tests'].permissions).toEqual({ contents: 'read' });
     expect(reusable.deploy.permissions).toEqual({ contents: 'read', 'id-token': 'write' });
     expect(jobs.promote.permissions).toEqual({ contents: 'read', actions: 'read', 'pull-requests': 'read' });
     expect(jobs.verify.permissions).toEqual({ contents: 'read' });

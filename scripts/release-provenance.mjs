@@ -21,6 +21,10 @@
  * rebase merge differs again. What must match is the source tree: the tree of the main commit has to equal the
  * tree that was tested. A pull request head match alone is not enough, because main may have moved since.
  *
+ * Run attempts: a rerun keeps earlier attempts' artifacts on the run, so bundles are named site-release-attempt-<n>.
+ * Promotion takes the attempt of the latest static job execution, requires the aggregate to have passed at that
+ * attempt or later, exactly one artifact of that name, and a manifest recording that attempt.
+ *
  * The artifact zip is held in memory and its SHA-256 compared with GitHub's recorded digest before any entry is
  * read; archives are parsed and validated by release-archive.mjs before anything is written.
  *
@@ -48,7 +52,9 @@ import { pathToFileURL } from 'node:url';
 import { createTarGz, extractEntries, readArtifactZip, readTarGz } from './release-archive.mjs';
 
 export const MANIFEST_SCHEMA = '1907.fyi/site-release@1';
-export const ARTIFACT_NAME = 'site-release';
+/** Release bundles are named per run attempt: a rerun keeps earlier attempts' artifacts on the same run. */
+export const ARTIFACT_PREFIX = 'site-release-attempt-';
+export const STATIC_JOB_NAME = 'verify / Static checks and builds';
 export const ARCHIVE_FILE = 'site-dist.tar.gz';
 export const MANIFEST_FILE = 'provenance.json';
 export const HOSTING_WORKFLOW_PATH = '.github/workflows/firebase-hosting.yml';
@@ -65,6 +71,10 @@ export const CONFIG_KEYS = [
 
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
+
+export function artifactName(attempt) {
+  return `${ARTIFACT_PREFIX}${attempt}`;
+}
 
 export function sha256(data) {
   return createHash('sha256').update(data).digest('hex');
@@ -176,24 +186,41 @@ export function evaluateRelease(input) {
     }
   }
 
-  // The aggregate verification job (latest attempt).
+  // The latest execution of each verification job (jobs?filter=latest). The bundle comes from the static job's
+  // latest attempt; the aggregate must have passed at that attempt or later, so it covers that build. An earlier
+  // attempt's bundle, left on the run by a rerun, is never eligible.
+  let attempt = null;
   if (!Array.isArray(input.jobs)) fail('the verification jobs could not be listed');
   else {
-    const verifyJob = input.jobs.find((job) => job?.name === VERIFY_JOB_NAME);
-    if (!verifyJob) fail(`the run has no ${VERIFY_JOB_NAME} job`);
-    else if (verifyJob.conclusion !== 'success') fail(`${VERIFY_JOB_NAME} concluded ${verifyJob.conclusion ?? 'without a result'}`);
+    const verifyJob = input.jobs.filter((job) => job?.name === VERIFY_JOB_NAME);
+    const staticJob = input.jobs.filter((job) => job?.name === STATIC_JOB_NAME);
+    if (verifyJob.length !== 1) fail(`the run has ${verifyJob.length === 0 ? 'no' : 'more than one latest'} ${VERIFY_JOB_NAME} job`);
+    else if (verifyJob[0].conclusion !== 'success') fail(`${VERIFY_JOB_NAME} concluded ${verifyJob[0].conclusion ?? 'without a result'}`);
+    if (staticJob.length !== 1) fail(`the run has ${staticJob.length === 0 ? 'no' : 'more than one latest'} ${STATIC_JOB_NAME} job`);
+    else if (staticJob[0].conclusion !== 'success') fail(`${STATIC_JOB_NAME} concluded ${staticJob[0].conclusion ?? 'without a result'}`);
+    else if (!Number.isInteger(staticJob[0].run_attempt) || staticJob[0].run_attempt < 1) fail('the static job has no run attempt');
+    else {
+      attempt = staticJob[0].run_attempt;
+      if (verifyJob.length === 1 && !(verifyJob[0].run_attempt >= attempt)) {
+        fail(`${VERIFY_JOB_NAME} (attempt ${verifyJob[0].run_attempt}) predates the static build of attempt ${attempt}`);
+      }
+      if (run && Number.isInteger(run.run_attempt) && run.run_attempt < attempt) fail(`run ${run.id} has no attempt ${attempt}`);
+    }
   }
 
-  // Artifact presence and integrity.
+  // Artifact presence and integrity: exactly one bundle with the verified attempt's name.
   let artifact = null;
   if (!Array.isArray(input.artifacts)) fail('the run artifacts could not be listed');
-  else {
-    const named = input.artifacts.filter((item) => item?.name === ARTIFACT_NAME);
-    if (named.length === 0) fail(`run ${run?.id} has no ${ARTIFACT_NAME} artifact`);
-    else if (named.length > 1) fail(`run ${run?.id} has more than one ${ARTIFACT_NAME} artifact`);
+  else if (attempt !== null) {
+    const expected = artifactName(attempt);
+    const named = input.artifacts.filter((item) => item?.name === expected);
+    if (named.length === 0) {
+      const others = input.artifacts.filter((item) => String(item?.name).startsWith('site-release')).map((item) => item.name);
+      fail(`run ${run?.id} has no ${expected} artifact${others.length ? ` (only ${others.join(', ')}, from other attempts or an older workflow)` : ''}`);
+    } else if (named.length > 1) fail(`run ${run?.id} has more than one ${expected} artifact`);
     else {
       artifact = named[0];
-      if (artifact.expired) fail(`the ${ARTIFACT_NAME} artifact of run ${run?.id} has expired`);
+      if (artifact.expired) fail(`the ${expected} artifact of run ${run?.id} has expired`);
       if (run && String(artifact.workflow_run?.id) !== String(run.id)) fail('the artifact belongs to another run');
       const digest = String(artifact.digest ?? '');
       if (!/^sha256:[0-9a-f]{64}$/.test(digest)) fail('the artifact has no SHA-256 digest');
@@ -210,6 +237,9 @@ export function evaluateRelease(input) {
       if (manifest.schema !== MANIFEST_SCHEMA) fail(`unknown provenance schema ${manifest.schema}`);
       if (manifest.repository !== repository) fail('the manifest names another repository');
       if (run && String(manifest.runId) !== String(run.id)) fail('the manifest was written by another run');
+      if (attempt !== null && String(manifest.runAttempt) !== String(attempt)) {
+        fail(`the manifest was written by attempt ${manifest.runAttempt}, not the verified attempt ${attempt}`);
+      }
       if (!String(manifest.workflowRef ?? '').startsWith(`${repository}/${HOSTING_WORKFLOW_PATH}@`)) {
         fail('the manifest was not written by the Hosting workflow');
       }
@@ -244,7 +274,7 @@ export function evaluateRelease(input) {
     }
   }
 
-  return { ok: failures.length === 0, failures, artifact };
+  return { ok: failures.length === 0, failures, artifact, attempt };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -368,9 +398,12 @@ export async function collectRelease({ client, source, repository, mainSha, main
     }
   }
 
-  const jobs = runInfo ? (await client.getOrNull(`/actions/runs/${runInfo.id}/jobs?filter=latest&per_page=100`))?.jobs ?? null : null;
+  // A partial listing could hide a second candidate, so anything beyond one page is treated as unreadable.
+  const complete = (listing, key) =>
+    listing && Array.isArray(listing[key]) && !(Number(listing.total_count) > listing[key].length) ? listing[key] : null;
+  const jobs = runInfo ? complete(await client.getOrNull(`/actions/runs/${runInfo.id}/jobs?filter=latest&per_page=100`), 'jobs') : null;
   const artifacts = runInfo
-    ? (await client.getOrNull(`/actions/runs/${runInfo.id}/artifacts?name=${ARTIFACT_NAME}&per_page=100`))?.artifacts ?? null
+    ? complete(await client.getOrNull(`/actions/runs/${runInfo.id}/artifacts?per_page=100`), 'artifacts')
     : null;
 
   const base = { source, repository, mainSha, mainTree, currentRunId, pr, run: runInfo, jobs, artifacts, config };
@@ -511,13 +544,18 @@ async function promote(inspectOnly) {
     }
     const verifiedSha = result.manifest.dist.sha256;
     const identity = result.pr ? `pull request #${result.pr.number}, ` : '';
-    console.log(`Eligible: ${identity}run ${result.run.id}, tree ${mainTree}, archive ${verifiedSha}.`);
+    console.log(`Eligible: ${identity}run ${result.run.id} attempt ${result.attempt} (${result.artifact.name}), tree ${mainTree}, archive ${verifiedSha}.`);
     if (inspectOnly) return;
     rmSync(out, { recursive: true, force: true });
     mkdirSync(out, { recursive: true });
     for (const file of [MANIFEST_FILE, ARCHIVE_FILE]) copyFileSync(path.join(result.bundle, file), path.join(out, file));
     unpackBundle({ bundle: out, out: dist, expectSha256: verifiedSha });
-    output({ dist_sha256: verifiedSha, verification_run: result.run.id, pull_request: result.pr?.number ?? '' });
+    output({
+      dist_sha256: verifiedSha,
+      verification_run: result.run.id,
+      verification_attempt: result.attempt,
+      pull_request: result.pr?.number ?? '',
+    });
     summary(
       [
         '### Verified artifact promoted',
@@ -528,7 +566,7 @@ async function promote(inspectOnly) {
         `| Source tree (main = tested) | \`${mainTree}\` |`,
         result.pr ? `| Pull request | #${result.pr.number}, head \`${result.pr.head.sha}\` |` : '| Source | explicitly authorized recovery run |',
         `| Tested commit | \`${result.manifest.tested.commit}\` |`,
-        `| Verification run | ${result.run.html_url ?? result.run.id} |`,
+        `| Verification run | ${result.run.html_url ?? result.run.id}, attempt ${result.attempt} (\`${result.artifact.name}\`) |`,
         `| Archive sha256 | \`${verifiedSha}\` |`,
         `| Firebase project | \`${result.manifest.config.values.PUBLIC_FIREBASE_PROJECT_ID || '(unset)'}\` |`,
       ].join('\n'),

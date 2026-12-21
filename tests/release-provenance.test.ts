@@ -6,7 +6,8 @@ import { crc32 } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   ARCHIVE_FILE,
-  ARTIFACT_NAME,
+  STATIC_JOB_NAME,
+  artifactName,
   HOSTING_WORKFLOW_PATH,
   MANIFEST_FILE,
   MANIFEST_SCHEMA,
@@ -69,16 +70,17 @@ function eligible(): Input {
       head_sha: HEAD_SHA,
       status: 'completed',
       conclusion: 'success',
+      run_attempt: 1,
       repository: { full_name: repository },
       head_repository: { full_name: repository },
     },
     jobs: [
-      { name: 'verify / Static checks and builds', conclusion: 'success' },
-      { name: VERIFY_JOB_NAME, conclusion: 'success' },
-      { name: 'preview', conclusion: 'success' },
+      { name: STATIC_JOB_NAME, conclusion: 'success', run_attempt: 1 },
+      { name: VERIFY_JOB_NAME, conclusion: 'success', run_attempt: 1 },
+      { name: 'preview', conclusion: 'success', run_attempt: 1 },
     ],
     artifacts: [
-      { id: 77, name: ARTIFACT_NAME, expired: false, digest: `sha256:${ZIP_DIGEST}`, workflow_run: { id: runId } },
+      { id: 77, name: artifactName(1), expired: false, digest: `sha256:${ZIP_DIGEST}`, workflow_run: { id: runId } },
     ],
     zipSha256: ZIP_DIGEST,
     manifest: {
@@ -88,6 +90,7 @@ function eligible(): Input {
       event: 'pull_request',
       ref: 'refs/pull/32/merge',
       runId: String(runId),
+      runAttempt: '1',
       tested: { commit: TESTED_SHA, tree: TREE, parents: [BASE_SHA, HEAD_SHA] },
       pullRequest: { number: 32, headSha: HEAD_SHA, headRef: 'develop', headRepository: repository, baseSha: BASE_SHA, baseRef: 'main' },
       config,
@@ -119,13 +122,16 @@ describe('verified artifact promotion', () => {
 
   describe('rejects missing, expired, corrupted and mismatched artifacts', () => {
     it('missing', () => {
-      expect(refusal((input) => (input.artifacts = []))).toMatch(/no site-release artifact/);
+      expect(refusal((input) => (input.artifacts = []))).toMatch(/no site-release-attempt-1 artifact/);
     });
 
-    it('from the previous workflow (site-dist only, no provenance)', () => {
+    it('from the previous workflows (site-dist without provenance, or site-release without an attempt)', () => {
       expect(
         refusal((input) => (input.artifacts = [{ ...input.artifacts![0], name: 'site-dist' }])),
-      ).toMatch(/no site-release artifact/);
+      ).toMatch(/no site-release-attempt-1 artifact/);
+      expect(
+        refusal((input) => (input.artifacts = [{ ...input.artifacts![0], name: 'site-release' }])),
+      ).toMatch(/no site-release-attempt-1 artifact \(only site-release, from other attempts or an older workflow\)/);
     });
 
     it('expired', () => {
@@ -208,6 +214,95 @@ describe('verified artifact promotion', () => {
       expect(refusal((input) => (input.run = null))).toMatch(/no verification run/);
       expect(refusal((input) => (input.jobs = null))).toMatch(/jobs could not be listed/);
       expect(refusal((input) => (input.artifacts = null))).toMatch(/artifacts could not be listed/);
+    });
+  });
+
+  describe('run attempts: reruns keep earlier attempts’ artifacts on the same run', () => {
+    const bundle = (attempt: number, id: number) => ({
+      id,
+      name: artifactName(attempt),
+      expired: false,
+      digest: `sha256:${ZIP_DIGEST}`,
+      workflow_run: { id: 9001 },
+    });
+    function rerun(staticAttempt: number, verifyAttempt: number, runAttempt: number, artifacts: ReturnType<typeof bundle>[]): Input {
+      const input = structuredClone(eligible());
+      input.run.run_attempt = runAttempt;
+      input.jobs = [
+        { name: STATIC_JOB_NAME, conclusion: 'success', run_attempt: staticAttempt },
+        { name: VERIFY_JOB_NAME, conclusion: 'success', run_attempt: verifyAttempt },
+        { name: 'preview', conclusion: 'success', run_attempt: runAttempt },
+      ];
+      input.artifacts = artifacts;
+      input.manifest.runAttempt = String(staticAttempt);
+      return input;
+    }
+
+    it('full rerun: selects the latest attempt’s bundle, never the earlier one', () => {
+      const result = evaluateRelease(rerun(2, 2, 2, [bundle(1, 71), bundle(2, 72)]));
+      expect(result).toMatchObject({ ok: true, attempt: 2 });
+      expect(result.artifact.id).toBe(72);
+    });
+
+    it('partial rerun of another job: keeps the static attempt’s bundle, which the later aggregate vouched for', () => {
+      const result = evaluateRelease(rerun(1, 2, 2, [bundle(1, 71)]));
+      expect(result).toMatchObject({ ok: true, attempt: 1 });
+      expect(result.artifact.id).toBe(71);
+    });
+
+    it('refuses a stale attempt: the latest static build uploaded nothing', () => {
+      expect(evaluateRelease(rerun(2, 2, 2, [bundle(1, 71)])).failures.join('\n')).toMatch(
+        /no site-release-attempt-2 artifact \(only site-release-attempt-1/,
+      );
+    });
+
+    it('refuses an ambiguous attempt with two bundles of the same name', () => {
+      expect(evaluateRelease(rerun(2, 2, 2, [bundle(2, 72), bundle(2, 73)])).failures.join('\n')).toMatch(
+        /more than one site-release-attempt-2 artifact/,
+      );
+    });
+
+    it('refuses a manifest written by another attempt', () => {
+      const input = rerun(2, 2, 2, [bundle(1, 71), bundle(2, 72)]);
+      input.manifest.runAttempt = '1';
+      expect(evaluateRelease(input).failures.join('\n')).toMatch(/written by attempt 1, not the verified attempt 2/);
+    });
+
+    it('refuses an aggregate verdict older than the static build it would vouch for', () => {
+      expect(evaluateRelease(rerun(2, 1, 2, [bundle(2, 72)])).failures.join('\n')).toMatch(
+        /verify \/ verify \(attempt 1\) predates the static build of attempt 2/,
+      );
+    });
+
+    it('refuses when the latest attempt failed, even though an earlier attempt passed and left its bundle', () => {
+      const input = rerun(1, 1, 2, [bundle(1, 71)]);
+      input.run.conclusion = 'failure';
+      expect(evaluateRelease(input).ok).toBe(false);
+    });
+
+    it('refuses a static job that did not pass or has no attempt, and duplicate latest jobs', () => {
+      expect(refusal((input) => (input.jobs![0].conclusion = 'failure'))).toMatch(/Static checks and builds concluded failure/);
+      expect(refusal((input) => delete input.jobs![0].run_attempt)).toMatch(/static job has no run attempt/);
+      expect(refusal((input) => (input.jobs = input.jobs!.filter((job) => job.name !== STATIC_JOB_NAME)))).toMatch(/no verify \/ Static/);
+      expect(refusal((input) => input.jobs!.push({ ...input.jobs![1] }))).toMatch(/more than one latest verify \/ verify/);
+    });
+
+    it('rebuild recovery rerun (same run): selects the current attempt’s bundle', () => {
+      const input = rerun(2, 2, 2, [bundle(1, 71), bundle(2, 72)]);
+      input.source = 'same-run';
+      input.currentRunId = '9001';
+      delete input.pr;
+      Object.assign(input.run, { event: 'workflow_dispatch', head_sha: MAIN_SHA, status: 'in_progress', conclusion: null });
+      Object.assign(input.manifest, {
+        event: 'workflow_dispatch',
+        ref: 'refs/heads/main',
+        workflowRef: `${repository}/${HOSTING_WORKFLOW_PATH}@refs/heads/main`,
+        pullRequest: null,
+        tested: { commit: MAIN_SHA, tree: TREE, parents: [sha('7')] },
+      });
+      const result = evaluateRelease(input);
+      expect(result).toMatchObject({ ok: true, attempt: 2 });
+      expect(result.artifact.id).toBe(72);
     });
   });
 
@@ -399,28 +494,44 @@ describe('release bundle integrity', () => {
 });
 
 describe('promotion against the GitHub API', () => {
-  function fakeGitHub({ zipBody, mutate }: { zipBody: Buffer; mutate?: (input: Input) => void }) {
+  function fakeGitHub({
+    zipBody,
+    mutate,
+    bodies = {},
+    artifactTotal,
+  }: {
+    zipBody: Buffer;
+    mutate?: (input: Input) => void;
+    /** Zip bodies of further artifacts, by artifact id (artifact 77 serves zipBody). */
+    bodies?: Record<number, Buffer>;
+    /** total_count reported by the artifact listing, when it differs from the page. */
+    artifactTotal?: number;
+  }) {
     const input = structuredClone(eligible());
     input.artifacts![0].digest = `sha256:${sha256(zipBody)}`;
     mutate?.(input);
+    const zips: Record<number, Buffer> = { 77: zipBody, ...bodies };
     const requests: Array<{ url: string; authorization: string | undefined }> = [];
     const routes: Record<string, unknown> = {
       [`/commits/${MAIN_SHA}/pulls?per_page=100`]: [input.pr],
       [`/actions/workflows/firebase-hosting.yml/runs?event=pull_request&head_sha=${input.pr.head.sha}&per_page=100`]: {
         workflow_runs: [input.run],
       },
-      [`/actions/runs/${input.run.id}/jobs?filter=latest&per_page=100`]: { jobs: input.jobs },
-      [`/actions/runs/${input.run.id}/artifacts?name=${ARTIFACT_NAME}&per_page=100`]: { artifacts: input.artifacts },
+      [`/actions/runs/${input.run.id}/jobs?filter=latest&per_page=100`]: { total_count: input.jobs!.length, jobs: input.jobs },
+      [`/actions/runs/${input.run.id}/artifacts?per_page=100`]: {
+        total_count: artifactTotal ?? input.artifacts!.length,
+        artifacts: input.artifacts,
+      },
     };
     const api = 'https://api.github.test';
     const fetchImpl = async (url: string, init: { headers?: Record<string, string>; redirect?: string } = {}) => {
       requests.push({ url, authorization: init.headers?.Authorization });
-      if (url.startsWith('https://storage.test/')) {
-        return new Response(new Uint8Array(zipBody), { status: 200 });
-      }
+      const stored = url.match(/^https:\/\/storage\.test\/(\d+)\.zip$/);
+      if (stored) return new Response(new Uint8Array(zips[Number(stored[1])]), { status: 200 });
       const route = url.slice(`${api}/repos/${repository}`.length);
-      if (route === `/actions/artifacts/${input.artifacts![0].id}/zip`) {
-        return new Response(null, { status: 302, headers: { location: 'https://storage.test/artifact.zip' } });
+      const download = route.match(/^\/actions\/artifacts\/(\d+)\/zip$/);
+      if (download && Number(download[1]) in zips) {
+        return new Response(null, { status: 302, headers: { location: `https://storage.test/${download[1]}.zip` } });
       }
       if (route in routes) return Response.json(routes[route]);
       return new Response('not found', { status: 404 });
@@ -457,6 +568,44 @@ describe('promotion against the GitHub API', () => {
     expect(result.ok).toBe(true);
     expect(requests.find((request) => request.url.startsWith('https://storage.test/'))?.authorization).toBeUndefined();
     expect(requests.filter((request) => request.url.startsWith('https://api.github.test')).every((request) => request.authorization === 'Bearer test-token')).toBe(true);
+  });
+
+  it('after a full rerun, downloads only the latest attempt’s bundle although the first attempt’s is still listed', async () => {
+    const firstAttempt = bundleZip({ runAttempt: '1' });
+    const secondAttempt = bundleZip({ runAttempt: '2' });
+    const { client, requests } = fakeGitHub({
+      zipBody: firstAttempt,
+      bodies: { 78: secondAttempt },
+      mutate: (input) => {
+        input.run.run_attempt = 2;
+        for (const job of input.jobs!) job.run_attempt = 2;
+        input.artifacts!.push({ ...input.artifacts![0], id: 78, name: artifactName(2), digest: `sha256:${sha256(secondAttempt)}` });
+      },
+    });
+    const result = await promote(client);
+    expect(result.failures).toEqual([]);
+    expect(result).toMatchObject({ ok: true, attempt: 2, manifest: { runAttempt: '2' } });
+    expect(requests.some((request) => request.url.endsWith('/actions/artifacts/78/zip'))).toBe(true);
+    expect(requests.some((request) => request.url.endsWith('/actions/artifacts/77/zip'))).toBe(false);
+  });
+
+  it('after a partial rerun that did not rebuild, promotes the earlier attempt’s still-verified bundle', async () => {
+    const { client } = fakeGitHub({
+      zipBody: bundleZip({ runAttempt: '1' }),
+      mutate: (input) => {
+        input.run.run_attempt = 2;
+        input.jobs![1].run_attempt = 2;
+        input.jobs![2].run_attempt = 2;
+      },
+    });
+    expect(await promote(client)).toMatchObject({ ok: true, attempt: 1 });
+  });
+
+  it('refuses when the artifact listing is incomplete, since a second candidate could be hidden', async () => {
+    const { client, requests } = fakeGitHub({ zipBody: bundleZip(), artifactTotal: 150 });
+    const result = await promote(client);
+    expect(result.failures.join('\n')).toMatch(/artifacts could not be listed/);
+    expect(requests.some((request) => request.url.includes('/zip'))).toBe(false);
   });
 
   it('refuses a download that does not match the artifact digest', async () => {

@@ -17,16 +17,17 @@ name: Firebase Hosting
 #   production        main only; live Hosting of the promoted artifact after Firestore succeeds
 #   recovery-request  manual rebuild recovery only; requires the typed confirmation (docs/DEPLOYMENT.md)
 #
-# Release ordering: concurrency groups serialize deploys but do not order them by commit, and GitHub keeps only one
-# pending job per group: a newly queued job cancels the pending one. A stale job that joins a queue can therefore
-# displace a newer release's pending deploy and then skip itself, so nothing deploys. To prevent that, freshness is
-# checked immediately before each queue is joined, not only inside it:
-#   release-gate   before promotion (keeps stale runs from doing any work)
-#   firestore      deploy-firestore.yml's prepare job re-checks as its last step, after a possibly slow promotion
-#   production     requires deploy-firestore.yml's post-deploy check ("current") from this same run attempt
-# Each deploy job re-checks again inside its lock before authenticating. A partial rerun ("Re-run failed jobs")
-# would skip the pre-queue checks, so it runs in a private group and fails with instructions instead.
+# Release ordering: the production Firestore and Hosting queues use concurrency queue: max. Up to 100 jobs wait
+# first in first out, and a newly queued job never cancels a pending one, so a slow or rerun older release cannot
+# displace a newer one. GitHub does not guarantee commit order inside a queue, so each deploy job re-checks
+# freshness after it holds its lock and before it authenticates, and a stale job skips every mutation.
+# release-gate also skips the whole release up front when the commit is no longer the main tip.
 # Active production deploys are never cancelled.
+#
+# Artifacts are named per run attempt (site-release-attempt-<n>, verified-release-attempt-<n>), because a rerun
+# keeps the artifacts of earlier attempts on the same run. Downloads use the exact name from the producing job's
+# output, through the run's artifact API, so a full rerun, a partial rerun and a recovery dispatch each get the
+# bundle their own checks verified, never an earlier attempt's.
 #
 # Fork / untrusted PRs never reach the auth or deploy steps, and their artifacts are never promoted.
 # See docs/DEPLOYMENT.md and scripts/setup-firebase-hosting-wif.ps1.
@@ -135,6 +136,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
       id-token: write
       pull-requests: write
     steps:
@@ -162,8 +164,11 @@ jobs:
         if: steps.current.outputs.current == 'true'
         uses: actions/download-artifact@v4
         with:
-          name: site-release
+          # The attempt-specific bundle of the static job that verify reported; never another attempt's.
+          name: ${{ needs.verify.outputs.artifact_name }}
           path: release
+          run-id: ${{ github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Set up Node.js
         if: steps.current.outputs.current == 'true'
@@ -270,8 +275,7 @@ jobs:
               });
             }
 
-  # Keeps stale releases out of the production deploy queues. GitHub keeps one pending job per concurrency group
-  # and a newly queued job replaces it, so a stale run must not queue at all: it could displace a newer release.
+  # Skips a stale release before it promotes or queues anything (the deploy jobs still re-check inside their locks).
   # Pushes and promotion retries have no verify job (skipped); a rebuild recovery requires its verification to pass.
   release-gate:
     name: Release freshness gate
@@ -314,7 +318,10 @@ jobs:
     outputs:
       dist_sha256: ${{ steps.promote.outputs.dist_sha256 }}
       verification_run: ${{ steps.promote.outputs.verification_run }}
+      verification_attempt: ${{ steps.promote.outputs.verification_attempt }}
       pull_request: ${{ steps.promote.outputs.pull_request }}
+      # The bundle this attempt uploaded; an earlier attempt's bundle on the same run is never used.
+      release_artifact: verified-release-attempt-${{ github.run_attempt }}
     env:
       # The production build configuration the artifact must have been built with.
       PUBLIC_FIREBASE_API_KEY: ${{ vars.PUBLIC_FIREBASE_API_KEY }}
@@ -346,20 +353,19 @@ jobs:
       - name: Hand the promoted bundle to the production job
         uses: actions/upload-artifact@v4
         with:
-          name: verified-release
+          name: verified-release-attempt-${{ github.run_attempt }}
           path: verified-release/
           retention-days: 1
           if-no-files-found: error
 
   # Production Firestore before Hosting, on every current release. Uses the Firestore-only identity — never the
-  # Hosting preview service account. Shared path: deploy-firestore.yml, which re-checks freshness after promotion
-  # and before joining its queue, inside its lock, and after deploying. actions: read is for its prepare job.
+  # Hosting preview service account. Shared path: deploy-firestore.yml (queue: max; re-checks freshness inside
+  # its lock).
   firestore:
     needs: [release-gate, promote]
     if: ${{ !cancelled() && needs.release-gate.outputs.fresh == 'true' && needs.promote.result == 'success' }}
     permissions:
       contents: read
-      actions: read
       id-token: write
     uses: ./.github/workflows/deploy-firestore.yml
     with:
@@ -374,14 +380,12 @@ jobs:
     # Runs only after promotion and the Firestore deploy succeeded for a release that was current at the gate.
     # A failed, cancelled, or skipped Firestore deploy or promotion blocks Hosting. "deployed" is set only by the
     # Firestore deploy step itself, so a reusable workflow whose deploy was skipped cannot pass as a deploy.
-    # "current" is the freshness check right after that deploy: a release superseded meanwhile never queues here.
     if: >
       !cancelled() &&
       needs.release-gate.outputs.fresh == 'true' &&
       needs.promote.result == 'success' &&
       needs.firestore.result == 'success' &&
       needs.firestore.outputs.deployed == 'true' &&
-      needs.firestore.outputs.current == 'true' &&
       vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
       vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT != '' &&
       vars.GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER != '' &&
@@ -389,25 +393,18 @@ jobs:
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
-    # Live deploys queue and are never cancelled midway. Ordering by commit comes from the freshness checks,
-    # not from this group. A partial rerun reuses the Firestore result of an earlier attempt, so its pre-queue check
-    # is stale: it gets a private group and fails instead of displacing a pending release.
+    # Live deploys queue first in first out (queue: max) and are never cancelled midway; a newly queued job never
+    # cancels a pending one. Ordering by commit comes from the in-lock freshness check, not from this group.
     concurrency:
-      group: >-
-        ${{ needs.firestore.outputs.attempt == github.run_attempt
-          && 'firebase-hosting-live'
-          || format('firebase-hosting-partial-rerun-{0}', github.run_id) }}
+      group: firebase-hosting-live
       cancel-in-progress: false
+      queue: max
+    # actions: read downloads the promoted bundle by its exact attempt-specific name through the run artifact API.
     permissions:
       contents: read
+      actions: read
       id-token: write
     steps:
-      - name: Refuse a partial rerun
-        if: needs.firestore.outputs.attempt != github.run_attempt
-        run: |
-          echo "::error title=Partial rerun refused::Re-run failed jobs skips the queue freshness checks. Use Re-run all jobs, or dispatch promote-verified-artifact (docs/DEPLOYMENT.md)."
-          exit 1
-
       - name: Check out repository
         uses: actions/checkout@v4
 
@@ -419,8 +416,10 @@ jobs:
         if: steps.fresh.outputs.fresh == 'true'
         uses: actions/download-artifact@v4
         with:
-          name: verified-release
+          name: ${{ needs.promote.outputs.release_artifact }}
           path: verified-release
+          run-id: ${{ github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Set up Node.js
         if: steps.fresh.outputs.fresh == 'true'
