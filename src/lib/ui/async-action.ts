@@ -11,17 +11,21 @@ export interface AsyncActionHandle {
 /**
  * Prevents duplicate submissions and shows immediate loading feedback on a button.
  * When a shared OperationLock is provided, all locked actions compete for one gate.
+ * `owns` lets a page hand the button to a newer action (for example after an account change): once it
+ * returns false, this action's cleanup no longer touches the button.
  */
 export function createAsyncAction(
   button: AsyncButton,
   labels?: { busy?: string },
   lock?: OperationLock,
+  options: { owns?: () => boolean } = {},
 ): AsyncActionHandle {
   let localBusy = false;
   const idleLabel = button.textContent ?? (button instanceof HTMLInputElement ? button.value : '');
 
   const setBusy = (next: boolean, message?: string) => {
     localBusy = next;
+    if (options.owns && !options.owns()) return;
     button.disabled = next;
     button.setAttribute('aria-busy', next ? 'true' : 'false');
     button.classList.toggle('is-loading', next);

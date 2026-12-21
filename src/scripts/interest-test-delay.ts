@@ -2,11 +2,18 @@ import { FIREBASE_USE_EMULATORS } from '../lib/firebase/config';
 
 /**
  * Emulator-only: lets browser tests hold an interest operation after its server response arrives and
- * before the page handles it, so account changes and access checks can be placed in between. Does
- * nothing in production builds.
+ * before the page handles it, so account changes and access checks can be placed in between. A point
+ * marked in `fail` rejects once released, standing in for a failed server read. Does nothing in
+ * production builds.
  */
 
-export type InterestDelayPoint = 'member-load' | 'submit' | 'withdraw' | 'my-committees' | 'admin-review';
+export type InterestDelayPoint =
+  | 'member-load'
+  | 'submit'
+  | 'submit-recheck'
+  | 'withdraw'
+  | 'my-committees'
+  | 'admin-review';
 
 const waiters = new Map<InterestDelayPoint, Array<() => void>>();
 
@@ -17,6 +24,7 @@ export function installInterestTestDelay(): void {
   if (typeof preset?.release === 'function') return;
   const gate: NonNullable<Window['__1907InterestDelay']> = {
     hold: { ...(preset?.hold ?? {}) },
+    fail: { ...(preset?.fail ?? {}) },
     waiting: {},
     release(point) {
       gate.hold[point] = false;
@@ -25,6 +33,13 @@ export function installInterestTestDelay(): void {
       waiters.delete(point);
       for (const resolve of pending) resolve();
     },
+    releaseOne(point) {
+      const pending = waiters.get(point) ?? [];
+      const first = pending.shift();
+      if (!first) return;
+      gate.waiting[point] = pending.length;
+      first();
+    },
   };
   window.__1907InterestDelay = gate;
 }
@@ -32,11 +47,14 @@ export function installInterestTestDelay(): void {
 export async function interestTestPause(point: InterestDelayPoint): Promise<void> {
   if (!FIREBASE_USE_EMULATORS || typeof window === 'undefined') return;
   const gate = window.__1907InterestDelay;
-  if (!gate?.hold[point]) return;
-  gate.waiting[point] = (gate.waiting[point] ?? 0) + 1;
-  await new Promise<void>((resolve) => {
-    const pending = waiters.get(point) ?? [];
-    pending.push(resolve);
-    waiters.set(point, pending);
-  });
+  if (!gate) return;
+  if (gate.hold[point]) {
+    gate.waiting[point] = (gate.waiting[point] ?? 0) + 1;
+    await new Promise<void>((resolve) => {
+      const pending = waiters.get(point) ?? [];
+      pending.push(resolve);
+      waiters.set(point, pending);
+    });
+  }
+  if (gate.fail?.[point]) throw new Error('Simulated server failure (emulator test).');
 }

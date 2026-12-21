@@ -11,7 +11,7 @@ import {
   type InterestAvailabilityResult,
 } from '../lib/organization/operations/interest';
 import type { InterestMode, OrganizationPublicGroupRecord } from '../lib/organization/operations/types';
-import { createAsyncAction } from '../lib/ui/async-action';
+import { createAsyncAction, type AsyncActionHandle } from '../lib/ui/async-action';
 import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
 import { OperationLock } from '../lib/ui/operation-lock';
@@ -52,9 +52,32 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
   const editButton = q<HTMLButtonElement>('[data-interest-edit]');
   const signInButton = q<HTMLButtonElement>('[data-interest-sign-in]');
 
-  const lock = new OperationLock();
-  const submitAction = submitButton ? createAsyncAction(submitButton, { busy: 'Submitting…' }, lock) : null;
-  const signInAction = signInButton ? createAsyncAction(signInButton, { busy: 'Signing in…' }, lock) : null;
+  /**
+   * Operations belong to one account epoch. Each epoch gets its own lock and action handles, so an
+   * earlier account's pending submission can neither block the new account nor reset its buttons.
+   * While the epoch's lock is held, Back is disabled so the selection cannot change mid-submission.
+   */
+  type Operations = { lock: OperationLock; submit: AsyncActionHandle | null; signIn: AsyncActionHandle | null };
+  let ops: Operations | null = null;
+  const createOperations = (): Operations => {
+    const lock = new OperationLock();
+    const mine: Operations = { lock, submit: null, signIn: null };
+    const owns = () => ops === mine;
+    mine.submit = submitButton ? createAsyncAction(submitButton, { busy: 'Submitting…' }, lock, { owns }) : null;
+    mine.signIn = signInButton ? createAsyncAction(signInButton, { busy: 'Signing in…' }, lock, { owns }) : null;
+    lock.subscribe((busy) => {
+      if (owns() && editButton) editButton.disabled = busy;
+    });
+    return mine;
+  };
+  const renewOperations = () => {
+    ops?.submit?.reset();
+    ops?.signIn?.reset();
+    ops = createOperations();
+    if (editButton) editButton.disabled = false;
+  };
+  renewOperations();
+  const currentOps = () => ops!;
 
   const setMessage = (text: string, isError = false) => {
     if (!message) return;
@@ -162,13 +185,17 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
     }
   };
 
-  /** Recruitment can close while the page is open; a refusal re-checks the server before explaining. */
+  /**
+   * Recruitment can close while the page is open; a refusal re-checks the server before explaining.
+   * Returns true when the caller must stop: recruitment closed, or the account changed meanwhile.
+   */
   const closeIfNoLongerOpen = async (token: number, uid: string): Promise<boolean> => {
     let latest: OrganizationPublicGroupRecord | null;
     try {
+      await interestTestPause('submit-recheck');
       latest = await readDisplay(groupId);
     } catch {
-      return false;
+      return !current(token, uid);
     }
     if (!current(token, uid)) return true;
     availability = interestAvailability(latest, new Date());
@@ -211,7 +238,7 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
 
   form?.addEventListener('submit', (event) => {
     event.preventDefault();
-    if (!activeUid || closed) return;
+    if (!activeUid || closed || currentOps().lock.isBusy) return;
     const picked = form.querySelector<HTMLInputElement>('input[name="interest-mode"]:checked');
     if (!picked) {
       if (chooseError) chooseError.hidden = false;
@@ -235,7 +262,7 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
   });
 
   editButton?.addEventListener('click', () => {
-    if (!activeUid || closed) return;
+    if (!activeUid || closed || currentOps().lock.isBusy) return;
     renderModes();
     show('choose');
   });
@@ -245,7 +272,7 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
     const mode = chosen;
     const token = epoch;
     if (!uid || !mode || closed) return;
-    void submitAction?.run(async () => {
+    void currentOps().submit?.run(async () => {
       try {
         const [{ submitInterest }, { organizationDb }] = await Promise.all([
           import('../lib/firebase/organization-interest'),
@@ -268,6 +295,7 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
       } catch (error) {
         if (!current(token, uid)) return;
         if (await closeIfNoLongerOpen(token, uid)) return;
+        if (!current(token, uid)) return;
         const text = humanizeError(error);
         setMessage(text, true);
         notify(text, 'error');
@@ -277,7 +305,7 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
 
   signInButton?.addEventListener('click', () => {
     const token = epoch;
-    void signInAction?.run(async () => {
+    void currentOps().signIn?.run(async () => {
       rememberReturnPath();
       try {
         await signInWithGoogle();
@@ -294,7 +322,10 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
     session = next;
     const uid = readyUid(next);
     if (uid !== activeUid || !uid) {
-      if (uid !== activeUid) epoch += 1;
+      if (uid !== activeUid) {
+        epoch += 1;
+        renewOperations();
+      }
       activeUid = uid;
       loaded = false;
       resetPrivate();

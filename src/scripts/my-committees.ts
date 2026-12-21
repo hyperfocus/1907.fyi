@@ -90,9 +90,11 @@ export function initMyCommittees(root: HTMLElement): void {
       button.textContent = 'Withdraw';
       button.setAttribute('aria-label', `Withdraw interest${name ? ` in the ${name}` : ''}`);
       button.dataset.withdrawInterest = interest.groupId;
-      const action = createAsyncAction(button, { busy: 'Withdrawing…' }, lock);
+      const action = createAsyncAction(button, { busy: 'Withdrawing…' }, lock, {
+        owns: () => current(token, forUid) && button.isConnected,
+      });
       button.addEventListener('click', () => {
-        if (!current(token, forUid)) return;
+        if (!current(token, forUid) || action.busy) return;
         if (!window.confirm(`Withdraw your interest${name ? ` in the ${name}` : ''}?`)) return;
         void action.run(async () => {
           try {

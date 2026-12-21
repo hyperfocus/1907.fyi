@@ -181,7 +181,7 @@ async function seedFictionalGroups() {
   await deleteDocument('organizationPublicGroups/activities');
 }
 
-type DelayPoint = 'member-load' | 'submit' | 'withdraw' | 'my-committees' | 'admin-review';
+type DelayPoint = 'member-load' | 'submit' | 'submit-recheck' | 'withdraw' | 'my-committees' | 'admin-review';
 
 /** Holds an interest operation after its server response and before the page handles it. */
 async function hold(page: Page, point: DelayPoint) {
@@ -208,6 +208,34 @@ async function waitHeld(page: Page, point: DelayPoint, count = 1) {
 
 async function release(page: Page, point: DelayPoint) {
   await page.evaluate((name) => window.__1907InterestDelay!.release(name), point);
+}
+
+/** Releases only the oldest held operation; later ones stay held. */
+async function releaseOne(page: Page, point: DelayPoint) {
+  await page.evaluate((name) => window.__1907InterestDelay!.releaseOne(name), point);
+}
+
+/** New operations pass straight through; ones already held stay held until released. */
+async function stopHolding(page: Page, point: DelayPoint) {
+  await page.evaluate((name) => {
+    window.__1907InterestDelay!.hold[name] = false;
+  }, point);
+}
+
+/** Makes the operation reject once it is released, standing in for a failed server read. */
+async function failAt(page: Page, point: DelayPoint, fail = true) {
+  await page.waitForFunction(() => typeof window.__1907InterestDelay?.release === 'function');
+  await page.evaluate(
+    ({ name, value }) => {
+      const gate = window.__1907InterestDelay!;
+      gate.fail = { ...(gate.fail ?? {}), [name]: value };
+    },
+    { name: point, value: fail },
+  );
+}
+
+async function kitchenRecords(uids: string[]) {
+  return (await listInterests()).filter((row) => uids.includes(String(row.uid)) && row.groupId === 'local-kitchen');
 }
 
 async function signInHere(page: Page, email: string, displayName: string) {
@@ -250,9 +278,10 @@ async function expectNoSuccessToast(page: Page) {
 /** Records every notice added from now on, including ones that have already faded. */
 async function recordToasts(page: Page) {
   await page.evaluate(() => {
-    const store = window as unknown as { __1907Toasts: string[] };
+    const store = window as unknown as { __1907Toasts: string[]; __1907ToastObserver?: MutationObserver };
     store.__1907Toasts = [];
-    new MutationObserver((changes) => {
+    store.__1907ToastObserver?.disconnect();
+    store.__1907ToastObserver = new MutationObserver((changes) => {
       for (const change of changes) {
         for (const node of change.addedNodes) {
           if (node instanceof HTMLElement && node.classList.contains('app-toast')) {
@@ -260,7 +289,8 @@ async function recordToasts(page: Page) {
           }
         }
       }
-    }).observe(document.body, { childList: true, subtree: true });
+    });
+    store.__1907ToastObserver.observe(document.body, { childList: true, subtree: true });
   });
 }
 
@@ -590,6 +620,185 @@ test.describe('committee sign-ups (1A)', () => {
     expect(await getDocument(`organizationInterests/${secondUid}__local-kitchen`)).toMatchObject({ status: 'submitted', version: 1 });
   });
 
+  test('account B submits while account A’s response is still held, and Back cannot interfere', async ({ page }) => {
+    const stamp = Date.now();
+    const firstEmail = `interest-overlap-a-${stamp}@example.com`;
+    const secondEmail = `interest-overlap-b-${stamp}@example.com`;
+    await signInAs(page, firstEmail, 'Fictional Overlap A');
+    const firstUid = await uidFor(firstEmail, 'Fictional Overlap A');
+    const flow = await reachKitchenReview(page);
+    const submit = flow.locator('[data-interest-submit]');
+    const back = flow.locator('[data-interest-edit]');
+
+    await hold(page, 'submit');
+    await submit.click();
+    await waitHeld(page, 'submit');
+    await expect(submit).toBeDisabled();
+    await expect(submit).toHaveText('Submitting…');
+    await expect(back).toBeDisabled();
+    // Even a forced activation of Back cannot change the selection mid-submission.
+    await page.evaluate(() => {
+      const button = document.querySelector<HTMLButtonElement>('[data-interest-edit]')!;
+      button.disabled = false;
+      button.click();
+      button.disabled = true;
+    });
+    await expect(flow).toHaveAttribute('data-interest-current', 'review');
+
+    await signOut(page);
+    await expect(flow.locator('[data-interest-step="signin"]')).toBeVisible();
+    await signInHere(page, secondEmail, 'Fictional Overlap B');
+    const secondUid = await uidFor(secondEmail, 'Fictional Overlap B');
+    await expect(flow.locator('[data-interest-step="choose"]')).toBeVisible();
+    await flow.getByLabel(/Help occasionally/).check();
+    await flow.getByRole('button', { name: 'Review' }).click();
+    await expect(flow.locator('[data-interest-review-account]')).toContainText(secondEmail);
+    await expect(submit).toBeEnabled();
+    await expect(submit).toHaveText('Submit interest');
+    await expect(back).toBeEnabled();
+
+    // Account A's response stays held while account B submits.
+    await stopHolding(page, 'submit');
+    await recordToasts(page);
+    await submit.click();
+    await expect(flow).toHaveAttribute('data-interest-current', 'done');
+    await expect(flow.locator('[data-interest-done-summary]')).toContainText('Kitchen Committee');
+    expect(await page.evaluate(() => window.__1907InterestDelay!.waiting.submit)).toBe(1);
+
+    await release(page, 'submit');
+    const toasts = await recordedToasts(page);
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toContain('Your interest was submitted.');
+    await expect(flow).toHaveAttribute('data-interest-current', 'done');
+    await expect(page.locator('[data-interest-message]')).toHaveText('');
+
+    const records = await kitchenRecords([firstUid, secondUid]);
+    expect(records).toHaveLength(2);
+    expect(records.find((row) => row.uid === firstUid)).toMatchObject({ id: `${firstUid}__local-kitchen`, status: 'submitted', version: 1 });
+    expect(records.find((row) => row.uid === secondUid)).toMatchObject({ id: `${secondUid}__local-kitchen`, status: 'submitted', version: 1 });
+  });
+
+  test('releasing account A’s held response cannot release account B’s busy state or lock', async ({ page }) => {
+    const stamp = Date.now();
+    const firstEmail = `interest-lock-a-${stamp}@example.com`;
+    const secondEmail = `interest-lock-b-${stamp}@example.com`;
+    await signInAs(page, firstEmail, 'Fictional Lock A');
+    const firstUid = await uidFor(firstEmail, 'Fictional Lock A');
+    const flow = await reachKitchenReview(page);
+    const submit = flow.locator('[data-interest-submit]');
+    const back = flow.locator('[data-interest-edit]');
+
+    await hold(page, 'submit');
+    await submit.click();
+    await waitHeld(page, 'submit');
+    await signOut(page);
+    await signInHere(page, secondEmail, 'Fictional Lock B');
+    const secondUid = await uidFor(secondEmail, 'Fictional Lock B');
+    await expect(flow.locator('[data-interest-step="choose"]')).toBeVisible();
+    await flow.getByLabel(/Help occasionally/).check();
+    await flow.getByRole('button', { name: 'Review' }).click();
+    await expect(flow.locator('[data-interest-review-account]')).toContainText(secondEmail);
+
+    await submit.click();
+    await waitHeld(page, 'submit', 2);
+    await expect(submit).toBeDisabled();
+    await expect(back).toBeDisabled();
+
+    // Account A's response finishes first; account B's submission must stay busy and locked.
+    await recordToasts(page);
+    await releaseOne(page, 'submit');
+    await page.waitForFunction(() => window.__1907InterestDelay!.waiting.submit === 1);
+    expect(await recordedToasts(page)).toEqual([]);
+    await expect(flow).toHaveAttribute('data-interest-current', 'review');
+    await expect(submit).toBeDisabled();
+    await expect(submit).toHaveText('Submitting…');
+    await expect(submit).toHaveAttribute('aria-busy', 'true');
+    await expect(back).toBeDisabled();
+    await expect(page.locator('[data-interest-message]')).not.toHaveClass(/text-red-800/);
+
+    await releaseOne(page, 'submit');
+    await expect(flow).toHaveAttribute('data-interest-current', 'done');
+    const toasts = await recordedToasts(page);
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toContain('Your interest was submitted.');
+    await release(page, 'submit');
+
+    const records = await kitchenRecords([firstUid, secondUid]);
+    expect(records).toHaveLength(2);
+    expect(records.find((row) => row.uid === firstUid)).toMatchObject({ status: 'submitted', version: 1 });
+    expect(records.find((row) => row.uid === secondUid)).toMatchObject({ status: 'submitted', version: 1 });
+  });
+
+  test('a failed recruitment recheck after sign-out or an account switch shows no stale error', async ({ page }) => {
+    const stamp = Date.now();
+    const firstEmail = `interest-recheck-a-${stamp}@example.com`;
+    const secondEmail = `interest-recheck-b-${stamp}@example.com`;
+    const message = page.locator('[data-interest-message]');
+    await signInAs(page, firstEmail, 'Fictional Recheck A');
+    const firstUid = await uidFor(firstEmail, 'Fictional Recheck A');
+    const secondUid = await uidFor(secondEmail, 'Fictional Recheck B');
+    const flow = await reachKitchenReview(page);
+
+    /** Submission is refused by the rules, then the recheck is held and made to fail. */
+    const refuseAndHoldRecheck = async () => {
+      await hold(page, 'submit-recheck');
+      await failAt(page, 'submit-recheck');
+      await patchDocument('organizationSettings/control', { enabled: false });
+      try {
+        await flow.locator('[data-interest-submit]').click();
+        await waitHeld(page, 'submit-recheck');
+      } finally {
+        await patchDocument('organizationSettings/control', { enabled: true });
+      }
+    };
+
+    try {
+      // Sign-out while the failed recheck is pending.
+      await refuseAndHoldRecheck();
+      await signOut(page);
+      await expect(flow.locator('[data-interest-step="signin"]')).toBeVisible();
+      await recordToasts(page);
+      await release(page, 'submit-recheck');
+      expect(await recordedToasts(page)).toEqual([]);
+      await expect(flow.locator('[data-interest-step="signin"]')).toBeVisible();
+      await expect(message).toHaveText('Sign in to express interest. You can browse committees without signing in.');
+      await expect(message).not.toHaveClass(/text-red-800/);
+
+      // Account switch while the failed recheck is pending.
+      await signInHere(page, firstEmail, 'Fictional Recheck A');
+      await expect(flow.locator('[data-interest-step="choose"]')).toBeVisible();
+      await flow.getByLabel(/Help occasionally/).check();
+      await flow.getByRole('button', { name: 'Review' }).click();
+      await refuseAndHoldRecheck();
+      await signOut(page);
+      await signInHere(page, secondEmail, 'Fictional Recheck B');
+      await expect(flow.locator('[data-interest-step="choose"]')).toBeVisible();
+      await recordToasts(page);
+      await release(page, 'submit-recheck');
+      expect(await recordedToasts(page)).toEqual([]);
+      await expect(flow).toHaveAttribute('data-interest-current', 'choose');
+      await expect(message).toHaveText('');
+      await expect(message).not.toHaveClass(/text-red-800/);
+
+      // For the account that is still signed in, the same failure is explained.
+      await flow.getByLabel(/Help occasionally/).check();
+      await flow.getByRole('button', { name: 'Review' }).click();
+      await refuseAndHoldRecheck();
+      await release(page, 'submit-recheck');
+      await expect(message).toHaveClass(/text-red-800/);
+      await expect(message).not.toHaveText('');
+      await expect(flow).toHaveAttribute('data-interest-current', 'review');
+      const toasts = await recordedToasts(page);
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0]).toContain('app-toast-error');
+    } finally {
+      await failAt(page, 'submit-recheck', false);
+      await patchDocument('organizationSettings/control', { enabled: true });
+    }
+
+    expect(await kitchenRecords([firstUid, secondUid])).toEqual([]);
+  });
+
   test('signing out while a request check is pending leaves nothing private on screen', async ({ page }) => {
     const email = `interest-pending-${Date.now()}@example.com`;
     await signInAs(page, email, 'Fictional Pending');
@@ -692,6 +901,51 @@ test.describe('committee sign-ups (1A)', () => {
     await release(page, 'my-committees');
     await expect(page.locator('[data-my-committees-list] li')).toHaveCount(0);
     await expect(page.locator('[data-my-committees-status]')).toHaveText('');
+  });
+
+  test('my committees: account B withdraws while account A’s withdrawal is still held', async ({ page }) => {
+    const stamp = Date.now();
+    const firstEmail = `interest-withdraw-a-${stamp}@example.com`;
+    const secondEmail = `interest-withdraw-b-${stamp}@example.com`;
+    const firstUid = await uidFor(firstEmail, 'Fictional Withdraw A');
+    const secondUid = await uidFor(secondEmail, 'Fictional Withdraw B');
+    await seedInterest(firstUid, 'local-kitchen', { mode: 'help-occasionally' });
+    await seedInterest(secondUid, 'local-kitchen', { mode: 'help-occasionally' });
+
+    await signInAs(page, firstEmail, 'Fictional Withdraw A');
+    const row = page.locator('[data-my-committee="local-kitchen"]');
+    await expect(row).toHaveAttribute('data-interest-status', 'submitted');
+    await hold(page, 'withdraw');
+    await row.locator('[data-withdraw-interest]').click();
+    await waitHeld(page, 'withdraw');
+    await expect(row.locator('[data-withdraw-interest]')).toBeDisabled();
+
+    await signOut(page);
+    await expect(page.locator('[data-my-committees-list] li')).toHaveCount(0);
+    await signInHere(page, secondEmail, 'Fictional Withdraw B');
+    await expect(row).toHaveAttribute('data-interest-status', 'submitted');
+    const secondButton = row.locator('[data-withdraw-interest]');
+    await expect(secondButton).toBeEnabled();
+    await expect(secondButton).toHaveText('Withdraw');
+
+    await stopHolding(page, 'withdraw');
+    await recordToasts(page);
+    await secondButton.click();
+    await expect(row).toHaveAttribute('data-interest-status', 'withdrawn');
+    expect(await page.evaluate(() => window.__1907InterestDelay!.waiting.withdraw)).toBe(1);
+
+    await release(page, 'withdraw');
+    const toasts = await recordedToasts(page);
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toContain('Your interest was withdrawn.');
+    await expect(page.locator('[data-my-committees-list] li')).toHaveCount(1);
+    await expect(row).toHaveAttribute('data-interest-status', 'withdrawn');
+    await expect(page.locator('[data-my-committees-status]')).toHaveText('');
+
+    const records = await kitchenRecords([firstUid, secondUid]);
+    expect(records).toHaveLength(2);
+    expect(records.find((item) => item.uid === firstUid)).toMatchObject({ status: 'withdrawn', version: 2 });
+    expect(records.find((item) => item.uid === secondUid)).toMatchObject({ status: 'withdrawn', version: 2 });
   });
 
   test('administrator review survives permission refresh, drops stale reads, pages and purges on revocation', async ({ page }) => {
