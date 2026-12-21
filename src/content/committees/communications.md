@@ -61,6 +61,10 @@ reporting:
     cite: [{ source: handbook-2023, pages: '26' }]
 safeguards:
   - 1907.fyi is independent. It is not a lodge publication and does not speak for the Communications Committee.
+startup:
+  - Agree on a newsletter schedule, preferably monthly and at least every two months, and who edits each issue.
+  - Confirm the lodge’s publications permit is valid.
+  - Ask the President whether the committee or the Administrator handles the lodge website and social media.
 relatedArticles: [committee-leadership, how-to-use-this-site]
 relatedCommittees: [activities]
 pubDate: '2026-12-18'

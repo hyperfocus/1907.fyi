@@ -1,0 +1,12 @@
+---
+import ArticlePage from '../../../components/ArticlePage.astro';
+import TemplateLibrary from '../../../components/toolkit/TemplateLibrary.astro';
+import { getArticle } from '../../../lib/content';
+
+const article = await getArticle('learning', 'committee-templates');
+if (!article) throw new Error('Missing learning article: committee-templates');
+---
+
+<ArticlePage article={article} leadHeadings={[{ depth: 2, slug: 'template-library-title', text: 'The eleven templates' }]}>
+  <TemplateLibrary slot="lead" />
+</ArticlePage>

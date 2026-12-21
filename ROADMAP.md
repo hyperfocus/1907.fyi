@@ -50,8 +50,8 @@ Each milestone is a product outcome, not necessarily one pull request. Deliver t
 
 | Order | Slice | Status |
 | --- | --- | --- |
-| 1 | 4A(i) Volunteer hours guide and official reporting link | Draft PR #25, awaiting review |
-| 2 | 4A(ii) Committee Startup Toolkit | Next; needs scope approval |
+| 1 | 4A(i) Volunteer hours guide and official reporting link | Done, PR #25 (`0e813a0`) |
+| 2 | 4A(ii) Committee Startup and Operating Toolkit | Draft PR, awaiting review |
 | 3 | 1A Committee page association and private interest | Not started |
 | 4 | 1B Group-scoped coordinator work queue | Not started |
 | 5 | 2A Group-linked opportunities with task and role capacity | Not started |
@@ -67,41 +67,36 @@ Milestone 4A (educational toolkit and official reporting link) runs first becaus
 
 A source-checked Learning Center guide at `/learn/volunteer-hours/` and one shared **Log Volunteer Hours** action that opens Moose International’s Volunteer Time page (`https://secure.mooseintl.org/MyRecord/VolunteerTime.aspx`) in a new tab, with a My Membership Record fallback. The destinations live only in `src/lib/volunteer-hours.ts` and render only through `VolunteerHoursAction.astro`. Shown on the volunteer board, live opportunity detail, My commitments, My 1907, the Learning Center, the Heart of the Community committee page, and the homepage quick links. Demonstration listings do not show it. No new data, collections, services, or notification channels. Recheck the portal address and the guide’s sources before each re-verification.
 
-#### 4A(ii). Committee Startup Toolkit
+#### 4A(ii). Committee Startup and Operating Toolkit
 
-Next pull request after PR #25 is accepted. It is educational and static: no new data, collections, services, roles, or notification channels.
+Implemented in the draft pull request that follows PR #25. It is educational and static: no new data, collections, services, roles, notification channels, or service-worker changes. File and route details are in [docs/ORGANIZATION.md](docs/ORGANIZATION.md#committee-startup-and-operating-toolkit).
 
-**Coverage of all eleven standing committees.** Startup and chair guidance applies to each of the eleven standing committees defined in Phase A. It links to each existing committee profile instead of duplicating it, and it uses only the source-verified definitions, citations, and authority labels already in `src/content/committees/`. It also explains how a proposed local committee or member-led initiative differs from a standing committee, without implying recognition.
+- **Committee Startup Guide** (`/learn/committee-startup-guide/`): ten steps — purpose and responsibilities, direction from lodge leadership, scope and authority, recruiting and skills, objectives, the first meeting, an initial operating plan, approvals, the meeting and reporting schedule, and measuring progress. Examples for all eleven standing committees are generated from the Phase A profiles (two cited responsibilities each) plus a short editorial `startup` list in each profile file. Proposed local committees (kitchen, technology, community volunteer) appear only as labeled hypothetical examples, with the special-committee path (handbook p. 41) and the activity-group path (General Laws §46.16–46.17).
+- **Committee authority and approval guide** (`/learn/committee-authority/`): routine planning, work within authorized responsibilities, recommendations for the Board of Officers, matters for the membership, money and other obligations, and activities that need Moose International. Every paragraph is labeled General Laws, handbook guidance or suggestion, with sections and pages. Where the sources are silent the guide says to ask the lodge.
+- **Template library** (`/learn/committee-templates/`): one source per template in `src/lib/toolkit/templates.ts`, rendered as a printable, mobile-friendly page, a Word-compatible `.rtf` download and a plain `.txt` download, plus a print-all page. No account, no new dependency, no document service, no stored documents. Offline use comes from downloaded or printed copies and the existing network-first page cache.
 
-**Committee authority and approval decision guide.** A source-checked guide to what a committee may decide or do on its own, what needs the chair, the Board of Officers, or a vote of the lodge, and where the answer depends on lodge bylaws. Every statement is labeled General Laws, handbook guidance, local bylaws, parliamentary practice, or recommendation, using `src/lib/authority.ts`, with section and page citations. Where a source is silent, the guide says to confirm with the lodge rather than inventing a rule. Neither the guide nor any template treats a website action as lodge approval.
+**The eleven templates** (replaces the list recorded with PR #25):
 
-**Eleven reusable templates.** Each is editable, printable, and usable offline:
+1. Committee charter — mission, objectives, scope, authority and responsibilities
+2. Startup checklist — committee initialization
+3. Initial meeting agenda — priorities, responsibilities and meeting cadence
+4. Recurring meeting agenda — routine committee discussions
+5. Meeting notes — discussions, recommendations and action items
+6. Annual operating plan — objectives, activities, resources and anticipated expenses
+7. Project proposal — proposed activities and required approvals
+8. Action item register — responsibilities, deadlines and progress
+9. Monthly committee report — accomplishments, activities and outstanding needs
+10. Written New Business — proposals requiring formal lodge consideration
+11. Leadership handoff — responsibilities, outstanding projects and relevant records
 
-1. Committee startup checklist
-2. Committee purpose and goals worksheet
-3. Meeting agenda
-4. Meeting notes summary (non-confidential)
-5. Action-item tracker
-6. Project plan and checklist
-7. Event planning checklist
-8. Volunteer needs and sign-up sheet (offline)
-9. Committee report to the general membership meeting
-10. Written New Business template
-11. Chair transition and handoff checklist
-
-- **Editable:** members can copy or download each template as a plain document they can fill in. No account is needed.
-- **Printable:** each template has a clean print layout through the existing print styles.
-- **Offline:** each is usable without a connection once downloaded or printed. Any service-worker change follows the existing network-first HTML rule and never caches `/account/` or `/admin/`.
-- Templates hold no names, member data, or lodge records. Each carries its authority labels and the independence disclaimer.
-- The Written New Business template follows the existing Written New Business guidance at `/meetings/written-new-business/`. It is never forwarded automatically and creates no submission.
-- The meeting notes summary is for non-confidential committee notes only. It is not official minutes and must never hold executive-session, Application Review, or Financial Review material.
-- The volunteer needs sheet is for paper use. Live opportunities and sign-ups stay in the existing volunteer system, and a paper sheet is never treated as a registration or as hours.
+- Templates hold no names, member data, or lodge records, and each says it is a recommended template, not a Moose International form. Meeting notes, the monthly report and the handoff carry a notice to keep Application Review, Financial Review, executive-session and personal member information out.
+- The Written New Business template follows `/meetings/written-new-business/`. It is never forwarded and creates no submission.
+- Live opportunities and sign-ups stay in the existing volunteer system. Hours are logged by each member with Moose International; the monthly report says it submits hours for no one.
 
 **Acceptance:**
-- A fictional committee coordinator can pick any of the eleven standing committees, follow the startup checklist, use the decision guide to see what needs approval, and prepare an agenda, action items, and a report from the templates.
-- Every template prints cleanly on paper and on a phone, and works after it is downloaded and the device is offline.
-- All guidance is source-checked or labeled a recommendation. Drafts stay unpublished until verified.
-- Nothing claims lodge approval or stores confidential material.
+- A new chair of any of the eleven standing committees can follow the ten steps, see what needs approval, and prepare a charter, agenda, plan, action items, report and handoff.
+- Every template prints cleanly, reads on a phone, downloads as `.rtf` and `.txt`, and works offline once downloaded or printed.
+- All guidance is cited and labeled; proposed local committees are never presented as approved; nothing claims lodge approval or stores confidential material.
 
 #### 1. Committee participation and coordination
 
@@ -144,14 +139,44 @@ Next pull request after PR #25 is accepted. It is educational and static: no new
 
 #### Incremental committee tools: private chair workspace
 
-Future and incremental, after 1B (group-scoped coordinators). Each capability needs its own scope approval and builds on the 4A(ii) templates; none is a prerequisite for basic participation.
+Future and incremental, after 1B (group-scoped coordinators). Roadmap only: nothing here is implemented. Each capability needs its own scope approval, follows the 4A(ii) templates, and starts as the simplest useful version. None is a prerequisite for sign-ups or volunteer participation, and the workspace is not a general project-management system.
 
-- **Scope:** a private workspace for a chair or authorized coordinator of one group only, using the scoped grants from B4/B5a and 1B. Access is enforced in security rules. There is no administrator-wide default view beyond existing administrator rights, and no access for unrelated coordinators or the public.
-- **Candidate capabilities, delivered one at a time as real needs arise:** saved drafts of agendas built from the templates; an action-item list with owners chosen from people who expressed interest or registered; project checklists; non-confidential meeting-note summaries; links to the group’s published events, opportunities, and announcements; and a coverage view of the group’s volunteer shifts (from milestone 2).
-- **Never stored:** confidential Application Review or Financial Review records, executive-session material, official minutes, personal member data beyond what the member already shared with the group, membership rolls, or financial records.
-- **No authority:** workspace content is never lodge approval or an official record, and nothing in it is forwarded automatically to the Board or the lodge. Chair eligibility, appointment, and recognition stay outside the site.
-- **No export or public view:** no bulk export, no public roster, and no member directory.
-- **Acceptance per capability:** only the scoped chair or coordinator can read and write it; revoking access removes it immediately; the fictional emulator scenario passes; no production writes during development.
+- **Scope:** a private workspace for a chair or authorized coordinator of one group only. Access is enforced in security rules and server code through the existing group-scoped grants (B4/B5a, 1B). There is no administrator-wide default view beyond existing administrator rights, and no access for unrelated coordinators or the public.
+- **Reuse, never duplicate:** the B5a group ids and records, scoped grants, 1A interest records, the calendar, volunteer opportunities and registrations (milestone 2), the skills registry (milestone 3), My 1907, the notification worker, `/admin/organization/`, and the future Community Partners Directory (D9). No second calendar, roster, contact directory, notification system or permission model.
+
+**Capabilities, in priority order by demonstrated need.** Each starts with the template it replaces, so a chair can stop using paper only when the stored version is clearly better.
+
+| Priority | Capability | Starts from | Reuses |
+| --- | --- | --- | --- |
+| 1 | Startup progress | Startup checklist | Group id; checklist item ids from the template |
+| 1 | Charter and annual operating plan | Committee charter, annual operating plan | Group id; links to approvals recorded below |
+| 1 | Meeting scheduling and agendas | Initial and recurring agendas | Calendar events (group-linked, private or published through existing approvals) |
+| 2 | Action items and assignments | Action item register | Assignees chosen from the group’s interest records or registrations, by display name only |
+| 3 | Monthly report preparation | Monthly committee report | Read-only counts from opportunities, registrations and 4B hours; never submits hours |
+| 4 | Private roster and responsibilities | Charter responsibilities table | Interest records and grants; no contact details beyond what each member shared with the group |
+| 4 | Meeting notes | Meeting notes | Group id and meeting (calendar) id |
+| 5 | Objectives and projects | Annual operating plan, project proposal | Opportunities for any volunteer work a project needs |
+| 5 | Recommendations and approval tracking | Project proposal, Written New Business | Records what the lodge decided and when, with a locator to the lodge’s own record |
+| 5 | Leadership transitions | Leadership handoff | Grants (revoke and grant), existing B4 assignment history |
+
+**Data model (proposed, keyed to the existing group).** Documents under the existing `organizationGroups/{groupId}`, for example a `workspace/{docId}` subcollection, each with `groupId`, `type` (`startup`, `charter`, `plan`, `agenda`, `notes`, `action`, `report`, `proposal`, `approval`, `handoff`), structured fields that mirror the template, `createdBy`, `updatedBy`, timestamps, and a `status`. Approval records hold only what was decided, by which body (Board of Officers, membership, Moose International), the date, and an evidence locator; they never hold the decision text of confidential matters. Append-only audits reuse `organizationAudits`, and access reuses `organizationGrants`. The final shape is set in each capability’s scope review.
+
+**Authorization boundaries.**
+- Read and write only with an active grant for that `groupId`, checked in rules and server code. Revoking a grant removes access immediately. Unrelated coordinators, signed-out visitors and plain members get nothing.
+- No public projection, shared download, public link or unrestricted query exposes workspace content. Exports, if ever approved, are scoped to one document and one group.
+- Organization operations stay fail-closed: everything requires `organizationSettings/control` and `PUBLIC_ORGANIZATION_OPERATIONS=true`, as in B4.
+- The service worker never caches workspace routes, which live under `/account/` or `/admin/`.
+
+**Privacy and records.**
+- **Never stored:** Application Review investigations or findings, Financial Review records, executive-session material, applications, restricted deliberations, official minutes, personal member information beyond what a member shared with the group, membership rolls, or financial records. Confidential document storage is out of scope.
+- **Not official:** workspace notes, plans and reports are planning records, not the lodge’s minutes, reports, appointments or decisions. Approval tracking records an outcome the lodge reached through its own procedure; it never substitutes for that procedure, and nothing is forwarded automatically to the Board or the lodge.
+- Chair eligibility, appointment and recognition stay outside the site. The permanent election editorial policy applies to every workspace surface.
+
+**Dependencies.** 1A (interest records) and 1B (scoped coordinators) before any capability; milestone 2 before report counts from opportunities; 4B before hours in reports; D9 before partner links.
+
+**Acceptance per capability.** Only the scoped chair or coordinator can read and write it; revocation removes access at once; a fictional Kitchen Committee emulator scenario passes end to end; the matching template still works for chairs who do not sign in; no production writes during development.
+
+**Testing per capability.** Firestore rules tests for every role and for revoked, unrelated and anonymous access; unit tests for the data shape and for refusing confidential fields; browser tests for the signed-in flow, empty states, phone layout and the signed-out fallback to templates; and the existing production-build checks that nothing is public or cached.
 
 #### MVP acceptance scenario
 

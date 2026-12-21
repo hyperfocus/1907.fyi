@@ -1,0 +1,106 @@
+---
+import TemplateDocument from '../../../components/toolkit/TemplateDocument.astro';
+import TemplateDownloads from '../../../components/toolkit/TemplateDownloads.astro';
+import DocumentLayout from '../../../layouts/DocumentLayout.astro';
+import { sectionMeta } from '../../../lib/site';
+import { templateSectionId } from '../../../lib/toolkit/anchors';
+import {
+  committeeTemplates,
+  getTemplate,
+  templateDates,
+  templateNotice,
+  templateSaveId,
+  toolkitHrefs,
+} from '../../../lib/toolkit/templates';
+
+export function getStaticPaths() {
+  return committeeTemplates.map((template) => ({ params: { template: template.slug } }));
+}
+
+const template = getTemplate(Astro.params.template);
+if (!template) throw new Error(`Missing committee template: ${Astro.params.template}`);
+const index = committeeTemplates.indexOf(template);
+const previous = committeeTemplates[index - 1];
+const next = committeeTemplates[index + 1];
+const card = 'rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2';
+---
+
+<DocumentLayout
+  title={template.title}
+  description={template.purpose}
+  crumbs={[
+    { label: 'Home', href: '/' },
+    { label: sectionMeta.learning.label, href: sectionMeta.learning.href },
+    { label: 'Committee templates', href: toolkitHrefs.templates },
+    { label: template.title },
+  ]}
+  section={sectionMeta.learning.label}
+  authority="recommended-practice"
+  author="1907.fyi Editors"
+  pubDate={templateDates.pubDate}
+  updatedDate={templateDates.updatedDate}
+  verifiedDate={templateDates.verifiedDate}
+  freshness="A recommended template. Adapt it to your committee and follow your lodge’s procedures and any official forms."
+  headings={template.sections.map((section) => ({ depth: 2, slug: templateSectionId(template.slug, section.heading), text: section.heading }))}
+  kicker="Recommended template"
+  saveType="article"
+  saveSourceId={templateSaveId(template.slug)}
+>
+  <Fragment slot="lead">
+    <div class="max-w-3xl" data-template-page={template.slug}>
+      <p class="callout" data-template-notice>{templateNotice}</p>
+      <p class="mt-4"><strong>Use it</strong> {template.useWhen.charAt(0).toLowerCase() + template.useWhen.slice(1)}</p>
+      <div class="mt-4">
+        <TemplateDownloads template={template} />
+      </div>
+      <p class="no-print mt-3 text-sm text-muted dark:text-mist">
+        No account needed. Downloaded files work offline in Word, Google Docs, LibreOffice, Pages or any text editor. You can also print
+        this page and fill it in by hand.
+      </p>
+      {
+        template.guidance.length > 0 && (
+          <p class="no-print mt-3 text-sm">
+            Related guidance:{' '}
+            {template.guidance.map((link, position) => (
+              <>
+                {position > 0 && ' · '}
+                <a class="font-bold text-navy-800 underline underline-offset-4 dark:text-sand" href={link.href}>
+                  {link.label}
+                </a>
+              </>
+            ))}
+          </p>
+        )
+      }
+    </div>
+    <div class="mt-6">
+      <TemplateDocument template={template} />
+    </div>
+  </Fragment>
+
+  <Fragment slot="after">
+    <nav class="no-print mt-10 grid gap-3 sm:grid-cols-2" aria-label="More templates">
+      {
+        previous ? (
+          <a class={`${card} block hover:border-navy-800`} href={`${toolkitHrefs.templates}${previous.slug}/`} rel="prev">
+            <span class="block text-sm text-muted dark:text-mist">Previous template</span>
+            <span class="font-bold text-navy-900 dark:text-fog">{previous.title}</span>
+          </a>
+        ) : (
+          <span />
+        )
+      }
+      {
+        next && (
+          <a class={`${card} block text-right hover:border-navy-800`} href={`${toolkitHrefs.templates}${next.slug}/`} rel="next">
+            <span class="block text-sm text-muted dark:text-mist">Next template</span>
+            <span class="font-bold text-navy-900 dark:text-fog">{next.title}</span>
+          </a>
+        )
+      }
+    </nav>
+    <p class="no-print mt-4">
+      <a class="font-bold text-navy-800 underline underline-offset-4 dark:text-sand" href={toolkitHrefs.templates}>All committee templates</a>
+    </p>
+  </Fragment>
+</DocumentLayout>

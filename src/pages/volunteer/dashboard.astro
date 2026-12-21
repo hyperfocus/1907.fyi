@@ -2,6 +2,7 @@
 import GoogleSignInNotice from '../../components/GoogleSignInNotice.astro';
 import PermissionMatrix from '../../components/PermissionMatrix.astro';
 import SectionLayout from '../../layouts/SectionLayout.astro';
+import { toolkitHrefs } from '../../lib/toolkit/templates';
 ---
 
 <SectionLayout
@@ -84,6 +85,19 @@ import SectionLayout from '../../layouts/SectionLayout.astro';
       <button type="button" class="btn btn-secondary mt-4" data-dash-load-more hidden>Load more opportunities</button>
     </div>
   </div>
+
+  <section class="mt-10 max-w-3xl" aria-labelledby="committee-toolkit-title" data-committee-toolkit-links>
+    <h2 id="committee-toolkit-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Committee toolkit</h2>
+    <p class="mt-2">
+      Organizing for a committee? The public toolkit covers starting a committee, what it can decide, and templates for agendas, plans,
+      reports and handoffs.
+    </p>
+    <ul class="mt-3 flex flex-wrap gap-2" role="list">
+      <li><a class="btn btn-secondary" href={toolkitHrefs.guide}>Committee Startup Guide</a></li>
+      <li><a class="btn btn-secondary" href={toolkitHrefs.authority}>What can a committee decide?</a></li>
+      <li><a class="btn btn-secondary" href={toolkitHrefs.templates}>Committee templates</a></li>
+    </ul>
+  </section>
 
   <section class="mt-10 max-w-3xl" aria-labelledby="not-available-title">
     <h2 id="not-available-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Not available</h2>

@@ -5,7 +5,7 @@ section: learning
 category: governance
 tags: [officers, committees, responsibilities]
 pubDate: '2026-12-18'
-updatedDate: '2026-12-18'
+updatedDate: '2026-12-20'
 verifiedDate: '2026-12-18'
 draft: false
 authority: moose-international
@@ -40,3 +40,7 @@ The Board itself reports each of its meetings to the membership, and no Board de
 The handbook describes special committees appointed for a specific task that end when they present a final report (p. 39). This site adds a local committee or initiative to the chart only after its authorization is documented. Before describing a project as lodge work, ask who authorized it and who coordinates the volunteers.
 
 [Explore committee service](/get-involved/committees/) or [look for a one-time task](/volunteer/).
+
+## Starting or leading a committee
+
+The [Committee Startup Guide](/learn/committee-startup-guide/) walks a new chair through ten steps, including how to propose a new local committee. [What can a committee decide?](/learn/committee-authority/) explains which decisions need the Board of Officers, the membership or Moose International. The [committee templates](/learn/committee-templates/) can be printed or downloaded.

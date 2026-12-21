@@ -7,7 +7,7 @@ tags:
   - participation
   - committees
 pubDate: '2026-12-16'
-updatedDate: '2026-12-18'
+updatedDate: '2026-12-20'
 verifiedDate: '2026-12-18'
 author: 1907.fyi Editors
 draft: false
@@ -47,6 +47,10 @@ Unless disqualified, the President is a member of every committee except Financi
 Try something like, “I can give two hours on Saturday. Does anyone need help setting up?” For a longer commitment, ask the lodge about serving on a committee or chairing one where you are eligible. Offering to help does not appoint you.
 
 [What does a committee chair do?](/learn/committee-leadership/) · [Find a one-time task](/volunteer/) · [How to submit written New Business](/meetings/written-new-business/)
+
+## Starting or leading a committee
+
+Chairs can follow the [Committee Startup Guide](/learn/committee-startup-guide/), check [what a committee can decide](/learn/committee-authority/), and use the [committee templates](/learn/committee-templates/), from a charter to a leadership handoff.
 
 ## How to read a profile
 

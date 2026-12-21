@@ -7,7 +7,7 @@ tags:
 - procedure
 - written new business
 pubDate: '2026-12-16'
-updatedDate: '2026-12-16'
+updatedDate: '2026-12-20'
 verifiedDate: '2026-12-16'
 author: 1907.fyi Editors
 draft: false
@@ -39,6 +39,8 @@ Here is an optional example you can adapt.
 > **First step** — Ask the library which books it accepts and whether it can receive donations.
 >
 > **Cost** — No spending is requested. I volunteer to confirm the details and report back.
+
+For a fill-in version you can print or edit, use the [Written New Business template](/learn/committee-templates/written-new-business/).
 
 ## Where do I send it?
 

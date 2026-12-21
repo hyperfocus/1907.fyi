@@ -1,0 +1,23 @@
+---
+import Icon from '../Icon.astro';
+import { templateFileHref, type CommitteeTemplate } from '../../lib/toolkit/templates';
+
+interface Props {
+  template: CommitteeTemplate;
+  /** Short link labels for the library list, where the title is already visible. */
+  compact?: boolean;
+}
+
+const { template, compact = false } = Astro.props;
+---
+
+<p class="no-print flex flex-wrap gap-3" data-template-downloads={template.slug}>
+  <a class="btn btn-primary" href={templateFileHref(template.slug, 'rtf')} download={`${template.slug}.rtf`} data-template-download="rtf">
+    <Icon name="download" class="h-5 w-5 shrink-0" />
+    <span>{compact ? 'Word (.rtf)' : 'Download for Word (.rtf)'}{compact && <span class="sr-only"> for {template.title}</span>}</span>
+  </a>
+  <a class="btn btn-secondary" href={templateFileHref(template.slug, 'txt')} download={`${template.slug}.txt`} data-template-download="txt">
+    <Icon name="download" class="h-5 w-5 shrink-0" />
+    <span>{compact ? 'Plain text (.txt)' : 'Download plain text (.txt)'}{compact && <span class="sr-only"> for {template.title}</span>}</span>
+  </a>
+</p>

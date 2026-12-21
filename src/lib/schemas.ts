@@ -195,6 +195,8 @@ export const committeeSchema = z
       .array(z.object({ text: z.string().min(20).max(500), cite: z.array(citationSchema).min(2) }).strict())
       .default([]),
     safeguards: z.array(z.string().min(12).max(300)).default([]),
+    /** Editorial first steps for a new chair, shown in the Committee Startup Guide. */
+    startup: z.array(z.string().min(12).max(300)).max(3).default([]),
     relatedArticles: z.array(slug).default([]),
     relatedCommittees: z.array(z.enum(standingCommitteeIds)).default([]),
     pubDate: calendarDate,
