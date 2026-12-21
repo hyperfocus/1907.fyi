@@ -8,6 +8,11 @@
 export const volunteerHoursReporting = {
   actionLabel: 'Log Volunteer Hours',
   portalUrl: 'https://secure.mooseintl.org/MyRecord/VolunteerTime.aspx',
+  appUrl: 'https://www.mooseintl.org/moose-membership-mobile-app/',
+  stores: [
+    { label: 'Google Play', url: 'https://play.google.com/store/apps/details?id=org.mooseintl.moosemembership' },
+    { label: 'Apple App Store', url: 'https://apps.apple.com/us/app/moose-membership/id1660975214' },
+  ],
   fallbackLabel: 'My Membership Record',
   fallbackUrl: 'https://secure.mooseintl.org/MyRecord/',
   newTabNotice: '(opens Moose International in a new tab)',

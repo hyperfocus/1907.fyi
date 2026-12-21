@@ -10,6 +10,23 @@ async function expectSharedAction(action: Locator, { guideLink }: { guideLink: b
   await expect(portal).toHaveAttribute('href', PORTAL);
   await expect(portal).toHaveAttribute('target', '_blank');
   await expect(portal).toHaveAttribute('rel', 'noopener noreferrer');
+  const app = action.locator('[data-volunteer-hours-app]');
+  await expect(app).toHaveAttribute('href', 'https://www.mooseintl.org/moose-membership-mobile-app/');
+  const stores = action.locator('[data-volunteer-hours-store]');
+  await expect(stores).toHaveCount(2);
+  await expect(stores.filter({ hasText: 'Google Play' })).toHaveAttribute(
+    'href',
+    'https://play.google.com/store/apps/details?id=org.mooseintl.moosemembership',
+  );
+  await expect(stores.filter({ hasText: 'Apple App Store' })).toHaveAttribute(
+    'href',
+    'https://apps.apple.com/us/app/moose-membership/id1660975214',
+  );
+  for (const link of [app, stores.first(), stores.last()]) {
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(link).toContainText('new tab');
+  }
   const fallback = action.locator('[data-volunteer-hours-fallback]');
   await expect(fallback).toHaveAttribute('href', FALLBACK);
   await expect(fallback).toHaveAttribute('target', '_blank');
