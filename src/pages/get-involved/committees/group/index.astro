@@ -1,0 +1,57 @@
+---
+import InterestBox from '../../../../components/organization/InterestBox.astro';
+import BaseLayout from '../../../../layouts/BaseLayout.astro';
+import { committeesHref } from '../../../../lib/organization/model';
+import { toolkitHrefs } from '../../../../lib/toolkit/templates';
+---
+
+<BaseLayout
+  title="Local committee"
+  description="Approved local information about a Lacey Moose Lodge #1907 committee or member-led initiative, and how to express interest."
+  section="Get involved"
+  noindex
+>
+  <div class="mx-auto max-w-3xl px-4 py-10" data-local-group-page>
+    <p class="text-sm font-bold uppercase tracking-wide text-muted dark:text-mist">
+      <a href={committeesHref}>Committees</a>
+    </p>
+    <p class="mt-6 font-bold" role="status" data-local-group-loading>Loading group…</p>
+    <div class="mt-6" hidden data-local-group-missing>
+      <h1 class="font-sans text-3xl text-navy-900 dark:text-fog">Group not listed</h1>
+      <p class="mt-3 text-muted dark:text-mist">
+        This site lists a local committee or member-led initiative only while the lodge-approved information about it is current. Ask
+        the lodge about this group, or browse the standing committees.
+      </p>
+      <p class="mt-4"><a class="font-bold underline underline-offset-4" href={committeesHref}>All committees</a></p>
+    </div>
+
+    <article class="mt-6" hidden data-local-group-ready>
+      <p class="text-sm font-bold uppercase tracking-wide text-muted dark:text-mist" data-local-group-kind></p>
+      <h1 class="mt-2 font-sans text-4xl text-navy-900 dark:text-fog" data-local-group-name></h1>
+      <p class="mt-3 text-muted dark:text-mist" data-local-group-recognition></p>
+      <p class="mt-2 font-bold" data-local-group-operating></p>
+
+      <section class="mt-8" aria-labelledby="local-group-about">
+        <h2 id="local-group-about" class="font-sans text-2xl text-navy-900 dark:text-fog">About this group</h2>
+        <p class="mt-3" data-local-group-summary></p>
+        <p class="mt-2 text-sm text-muted dark:text-mist" data-local-group-review></p>
+        <p class="mt-3 text-sm text-muted dark:text-mist">
+          This site does not publish rosters, chairs or assignments for any group.
+        </p>
+      </section>
+
+      <section class="mt-8" aria-labelledby="local-group-help">
+        <h2 id="local-group-help" class="font-sans text-2xl text-navy-900 dark:text-fog">How you can help</h2>
+        <InterestBox groupId="" name="group" profile={false} />
+      </section>
+
+      <section class="mt-8" aria-labelledby="local-group-related">
+        <h2 id="local-group-related" class="font-sans text-2xl text-navy-900 dark:text-fog">Related</h2>
+        <ul class="mt-3 grid gap-1" role="list">
+          <li><a class="inline-flex min-h-11 items-center font-bold underline underline-offset-4" href={toolkitHrefs.guide}>Committee Startup Guide</a></li>
+          <li><a class="inline-flex min-h-11 items-center font-bold underline underline-offset-4" href={committeesHref}>All committees</a></li>
+        </ul>
+      </section>
+    </article>
+  </div>
+</BaseLayout>

@@ -68,7 +68,18 @@ const pill =
   </div>
 </section>
 
+<section class="mt-10" aria-labelledby="local-groups-title" hidden data-local-groups>
+  <h2 id="local-groups-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Local committees and member-led initiatives</h2>
+  <p class="mt-2 text-muted dark:text-mist">
+    Groups listed here have local information approved for this site. A member-led initiative is not an official lodge committee
+    unless it says it is recognized.
+  </p>
+  <ul class="mt-5 grid gap-4 md:grid-cols-2" role="list" data-local-groups-list></ul>
+</section>
+
 <script>
+  import '../../scripts/committee-public';
+
   function setupCommitteeDirectory(root: HTMLElement) {
     const controls = root.querySelector<HTMLElement>('[data-committee-controls]');
     const search = root.querySelector<HTMLInputElement>('[data-committee-search]');

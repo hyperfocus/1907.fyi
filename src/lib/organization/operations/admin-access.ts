@@ -17,12 +17,16 @@ import type { GrantCapability, OrganizationGrantRecord } from './types';
 
 export const ORGANIZATION_ADMIN_PREFIX = '/admin/organization/';
 
-/** Paths under organization administration that stay administrator-only. */
+/**
+ * Paths under organization administration that stay administrator-only. Interest review is here
+ * because group grants confer no access to expressions of interest.
+ */
 export const ORGANIZATION_ADMINISTRATOR_ONLY_PREFIXES = [
   `${ORGANIZATION_ADMIN_PREFIX}settings/`,
+  `${ORGANIZATION_ADMIN_PREFIX}interest/`,
 ] as const;
 
-export type OrganizationAdminSurface = 'overview' | 'groups' | 'group-detail' | 'settings';
+export type OrganizationAdminSurface = 'overview' | 'groups' | 'group-detail' | 'settings' | 'interest';
 
 export function isOrganizationAdminPath(pathname: string): boolean {
   return normalizeAdminPath(pathname).startsWith(ORGANIZATION_ADMIN_PREFIX);
@@ -37,6 +41,7 @@ export function organizationAdminSurface(pathname: string): OrganizationAdminSur
   const normalized = normalizeAdminPath(pathname);
   if (!normalized.startsWith(ORGANIZATION_ADMIN_PREFIX)) return null;
   if (normalized.startsWith(`${ORGANIZATION_ADMIN_PREFIX}settings/`)) return 'settings';
+  if (normalized.startsWith(`${ORGANIZATION_ADMIN_PREFIX}interest/`)) return 'interest';
   if (normalized.startsWith(`${ORGANIZATION_ADMIN_PREFIX}group/`)) return 'group-detail';
   if (normalized.startsWith(`${ORGANIZATION_ADMIN_PREFIX}groups/`)) return 'groups';
   if (normalized === ORGANIZATION_ADMIN_PREFIX) return 'overview';

@@ -1,0 +1,98 @@
+---
+import GoogleSignInNotice from '../../../../components/GoogleSignInNotice.astro';
+import BaseLayout from '../../../../layouts/BaseLayout.astro';
+import { committeesHref, getCommittees } from '../../../../lib/organization/model';
+import { interestNotices, interestVisibilityNote } from '../../../../lib/organization/operations/interest';
+
+const committees = await getCommittees();
+const names = committees.map((item) => ({ id: item.id, name: `${item.data.name} Committee` }));
+const noticeList = 'mt-3 list-disc space-y-1 pl-5';
+---
+
+<BaseLayout
+  title="Express interest in a committee"
+  description="Tell the lodge’s website administrators you would like to help a committee. Expressing interest is not an appointment."
+  section="Get involved"
+  noindex
+>
+  <script type="application/json" id="committee-names" set:html={JSON.stringify(names).replace(/</g, '\\u003c')} />
+
+  <div class="mx-auto max-w-3xl px-4 py-10" data-interest-flow>
+    <p class="text-sm font-bold uppercase tracking-wide text-muted dark:text-mist">
+      <a href={committeesHref}>Committees</a>
+    </p>
+    <h1 class="mt-2 font-sans text-4xl text-navy-900 dark:text-fog">
+      Express interest<span data-interest-group-heading></span>
+    </h1>
+    <p class="mt-3 font-bold" role="status" aria-live="polite" data-interest-message>Loading…</p>
+
+    <section class="mt-6" hidden data-interest-step="unavailable" aria-label="Not available">
+      <p data-interest-unavailable-reason></p>
+      <p class="mt-4 flex flex-wrap gap-3">
+        <a class="btn btn-secondary" href={committeesHref} data-interest-back>Back to committees</a>
+      </p>
+    </section>
+
+    <section class="mt-6" hidden data-interest-step="signin" aria-label="Sign in">
+      <p>Sign in with Google so the request is tied to your website account. Signing in does not verify Moose membership.</p>
+      <button type="button" class="btn btn-primary mt-4 min-h-12" data-interest-sign-in>Sign in with Google</button>
+      <GoogleSignInNotice />
+    </section>
+
+    <section class="mt-6" hidden data-interest-step="already" aria-label="Already submitted">
+      <p>You have already expressed interest in this group. You can withdraw it from My 1907.</p>
+      <p class="mt-4 flex flex-wrap gap-3">
+        <a class="btn btn-primary" href="/account/#my1907-committees-title">Open My committees</a>
+        <a class="btn btn-secondary" href={committeesHref} data-interest-profile-link>Back to the group</a>
+      </p>
+    </section>
+
+    <form class="mt-6" hidden data-interest-step="choose" novalidate>
+      <fieldset>
+        <legend class="font-sans text-xl font-bold text-navy-900 dark:text-fog">How would you like to help?</legend>
+        <div class="mt-3 grid gap-3" data-interest-modes></div>
+      </fieldset>
+      <p class="mt-2 text-sm text-red-800 dark:text-red-200" hidden data-interest-choose-error>Choose one way to help.</p>
+      <p class="mt-6 flex flex-wrap gap-3">
+        <button type="submit" class="btn btn-primary min-h-12">Review</button>
+        <a class="btn btn-secondary min-h-12" href={committeesHref} data-interest-cancel>Cancel</a>
+      </p>
+    </form>
+
+    <section class="mt-6" hidden data-interest-step="review" aria-labelledby="interest-review-title">
+      <h2 id="interest-review-title" class="font-sans text-xl font-bold text-navy-900 dark:text-fog">Review before you submit</h2>
+      <dl class="mt-3 grid gap-2">
+        <div><dt class="text-sm font-bold text-muted dark:text-mist">Group</dt><dd data-interest-review-group></dd></div>
+        <div><dt class="text-sm font-bold text-muted dark:text-mist">How you would like to help</dt><dd data-interest-review-mode></dd></div>
+        <div><dt class="text-sm font-bold text-muted dark:text-mist">Website account</dt><dd class="break-all" data-interest-review-account></dd></div>
+      </dl>
+      <h3 class="mt-5 font-bold">Please understand</h3>
+      <ul class={noticeList} data-interest-notices>
+        {interestNotices.map((notice) => <li>{notice}</li>)}
+      </ul>
+      <h3 class="mt-5 font-bold">Who can see this</h3>
+      <p class="mt-2" data-interest-visibility>{interestVisibilityNote}</p>
+      <p class="mt-6 flex flex-wrap gap-3">
+        <button type="button" class="btn btn-primary min-h-12" data-interest-submit>Submit interest</button>
+        <button type="button" class="btn btn-secondary min-h-12" data-interest-edit>Back</button>
+      </p>
+    </section>
+
+    <section class="mt-6" hidden data-interest-step="done" aria-labelledby="interest-done-title" tabindex="-1">
+      <h2 id="interest-done-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Your interest was submitted</h2>
+      <p class="mt-2" data-interest-done-summary></p>
+      <ul class={noticeList}>
+        {interestNotices.map((notice) => <li>{notice}</li>)}
+      </ul>
+      <p class="mt-3">Ask the lodge for official committee information. You can withdraw this request at any time from My 1907.</p>
+      <p class="mt-6 flex flex-wrap gap-3">
+        <a class="btn btn-primary" href="/account/#my1907-committees-title">Open My committees</a>
+        <a class="btn btn-secondary" href={committeesHref} data-interest-profile-link>Back to the group</a>
+      </p>
+    </section>
+  </div>
+
+  <script>
+    import '../../../../scripts/committee-interest-flow';
+  </script>
+</BaseLayout>

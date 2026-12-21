@@ -1,0 +1,37 @@
+---
+import { interestHref, interestNotices } from '../../lib/organization/operations/interest';
+
+interface Props {
+  groupId: string;
+  name: string;
+  /** False on the local group page, which fills the group id from the query string. */
+  profile?: boolean;
+}
+
+const { groupId, name, profile = true } = Astro.props;
+---
+
+<div
+  class="mt-5 rounded-2xl border-2 border-navy-800 bg-cream p-5 dark:border-sand dark:bg-night-2"
+  data-committee-interest
+  data-committee-profile-interest={profile ? '' : undefined}
+  data-group-id={groupId}
+  data-interest-state="closed"
+>
+  <h3 class="font-sans text-lg font-bold text-navy-900 dark:text-fog">Interested in helping?</h3>
+  <p class="mt-2" role="status" data-interest-status>
+    This site is not taking expressions of interest for this group. Ask the lodge how to help.
+  </p>
+  <p class="mt-4">
+    <a class="btn btn-primary min-h-12 text-base" href={interestHref(groupId)} hidden data-interest-action>
+      I’m Interested<span class="sr-only"> in the {name}</span>
+    </a>
+  </p>
+  <p class="mt-3 text-sm text-muted dark:text-mist">
+    {interestNotices[0]} It does not establish Moose membership, is not a volunteer commitment and gives no website permissions.
+  </p>
+</div>
+
+<script>
+  import '../../scripts/committee-public';
+</script>

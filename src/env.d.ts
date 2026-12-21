@@ -19,6 +19,13 @@ interface ImportMeta {
 interface Window {
   __1907ApplyTheme?: (mode: string) => void;
   __1907OrganizationRevalidate?: () => void;
+  __1907InterestDelay?: {
+    hold: Partial<Record<import('./scripts/interest-test-delay').InterestDelayPoint, boolean>>;
+    fail?: Partial<Record<import('./scripts/interest-test-delay').InterestDelayPoint, boolean>>;
+    waiting: Partial<Record<import('./scripts/interest-test-delay').InterestDelayPoint, number>>;
+    release: (point: import('./scripts/interest-test-delay').InterestDelayPoint) => void;
+    releaseOne: (point: import('./scripts/interest-test-delay').InterestDelayPoint) => void;
+  };
   __1907OrganizationAccessDelay?: {
     holdChecks: boolean;
     checkWaiting: boolean;

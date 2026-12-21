@@ -1775,6 +1775,184 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // --- Public group display (milestone 1A) ---------------------------------------------------
+    // The only public view of a group. It may exist only while the group is approved, verified, has a
+    // review date, is active or paused and (for local and special committees) is recognized, and it
+    // carries only fields an administrator approved. Chair recruitment is never shown. A group save
+    // cannot leave a display behind that names an older approval or review date; the paired audit's
+    // rule checks this (the group rule is at the expression limit), and only in that direction. The
+    // adapter creates the display when a group becomes publishable.
+
+    function orgPublicGroupPath(id) {
+      return /databases/$(database)/documents/organizationPublicGroups/$(id);
+    }
+
+    function orgPublishable(g) {
+      return g.publication == 'approved'
+        && g.verificationStatus == 'verified'
+        && g.approvedVersion is int
+        && g.reviewBy != null
+        && g.operatingStatus in ['active', 'paused']
+        && (g.classification in ['standing-committee', 'member-initiative'] || g.recognition == 'recognized');
+    }
+
+    // Withdrawing approval nulls approvedVersion, and any material change replaces it, so a display
+    // that still matches both values still matches every approved field.
+    function orgPublicDisplayFollows(groupId, data) {
+      return !existsAfter(orgPublicGroupPath(groupId))
+        || (getAfter(orgPublicGroupPath(groupId)).data.approvedVersion == data.approvedVersion
+          && getAfter(orgPublicGroupPath(groupId)).data.visibleUntil == data.reviewBy);
+    }
+
+    function orgPublicDisplayDerived(groupId, p, g) {
+      return p.keys().hasOnly([
+          'groupId', 'classification', 'name', 'localSummary', 'recognition', 'operatingStatus',
+          'recruitment', 'approvedVersion', 'visibleUntil', 'updatedAt'
+        ])
+        && p.keys().size() == 10
+        && orgPublishable(g)
+        && p.groupId == groupId
+        && p.classification == g.classification
+        && p.name == g.name
+        && p.localSummary == g.localSummary
+        && p.recognition == g.recognition
+        && p.operatingStatus == g.operatingStatus
+        && p.recruitment is map
+        && p.recruitment.keys().hasOnly(['status', 'modes', 'opensOn', 'closesOn'])
+        && p.recruitment.keys().size() == 4
+        && p.recruitment.status == g.recruitment.status
+        && p.recruitment.modes == g.recruitment.modes.removeAll(['chair'])
+        && p.recruitment.opensOn == g.recruitment.opensOn
+        && p.recruitment.closesOn == g.recruitment.closesOn
+        && p.approvedVersion == g.approvedVersion
+        && p.visibleUntil == g.reviewBy
+        && p.updatedAt == request.time;
+    }
+
+    function orgPublicDisplayWriter(groupId) {
+      return orgOperationsEnabled()
+        && (isAdministrator() || hasOrgCapability(groupId, 'manage-group-config'))
+        && existsAfter(orgGroupPath(groupId));
+    }
+
+    // A display is public only through its review date, read against server time. Directory queries
+    // must filter on visibleUntil so the rule can prove every result is current. Administrators and
+    // the group's configuration managers can still read an expired display to replace or remove it.
+    // Kept to a single comparison: the rules engine must be able to match it to the query's filter.
+    function orgPublicDisplayCurrent(p) {
+      return p.visibleUntil >= lodgeTodayLatest();
+    }
+
+    match /organizationPublicGroups/{groupId} {
+      allow get: if orgPublicDisplayCurrent(resource.data)
+        || isAdministrator()
+        || hasOrgCapability(groupId, 'manage-group-config');
+      allow list: if orgPublicDisplayCurrent(resource.data) || isAdministrator();
+      allow create, update: if orgPublicDisplayWriter(groupId)
+        && orgPublicDisplayDerived(groupId, request.resource.data, getAfter(orgGroupPath(groupId)).data);
+      allow delete: if orgPublicDisplayWriter(groupId)
+        && !orgPublishable(getAfter(orgGroupPath(groupId)).data);
+    }
+
+    // --- Expressions of interest (milestone 1A) ------------------------------------------------
+    // One record per account and group at {uid}__{groupId}. Only the account writes it; the account and
+    // administrators read it. Organization grants give no access. It is never an appointment, a
+    // membership record or a volunteer commitment, and it is never deleted.
+
+    function orgInterestPath(id) {
+      return /databases/$(database)/documents/organizationInterests/$(id);
+    }
+
+    function isoDateOf(t) {
+      let m = t.month();
+      let d = t.day();
+      return string(t.year()) + '-' + (m < 10 ? '0' : '') + string(m) + '-' + (d < 10 ? '0' : '') + string(d);
+    }
+
+    // Lodge dates are America/New_York. A window opens on the later reading of today (UTC−5) and
+    // closes on the earlier (UTC−4), so it never opens early or closes late.
+    function lodgeTodayEarliest() {
+      return isoDateOf(request.time - duration.value(5, 'h'));
+    }
+
+    function lodgeTodayLatest() {
+      return isoDateOf(request.time - duration.value(4, 'h'));
+    }
+
+    function interestOpen(groupId, mode) {
+      let p = get(orgPublicGroupPath(groupId)).data;
+      return mode in ['serve', 'help-occasionally']
+        && exists(orgPublicGroupPath(groupId))
+        && p.operatingStatus == 'active'
+        && p.recruitment.status == 'open'
+        && mode in p.recruitment.modes
+        && (p.recruitment.opensOn == null || p.recruitment.opensOn <= lodgeTodayEarliest())
+        && (p.recruitment.closesOn == null || p.recruitment.closesOn >= lodgeTodayLatest())
+        && p.visibleUntil >= lodgeTodayLatest();
+    }
+
+    function orgInterestShape(interestId, data) {
+      return data.keys().hasOnly([
+          'uid', 'groupId', 'mode', 'status', 'version', 'createdAt', 'updatedAt', 'submittedAt', 'withdrawnAt'
+        ])
+        && data.keys().size() == 9
+        && data.uid == request.auth.uid
+        && data.groupId is string
+        && interestId == data.uid + '__' + data.groupId
+        && data.mode in ['serve', 'help-occasionally']
+        && data.status in ['submitted', 'withdrawn']
+        && data.version is int;
+    }
+
+    function interestWithdrawal(data) {
+      return resource.data.status == 'submitted'
+        && data.status == 'withdrawn'
+        && data.diff(resource.data).affectedKeys().hasOnly(['status', 'version', 'updatedAt', 'withdrawnAt'])
+        && data.withdrawnAt == request.time;
+    }
+
+    function interestResubmission(data) {
+      return resource.data.status == 'withdrawn'
+        && data.status == 'submitted'
+        && data.diff(resource.data).affectedKeys()
+          .hasOnly(['mode', 'status', 'version', 'updatedAt', 'submittedAt', 'withdrawnAt'])
+        && data.submittedAt == request.time
+        && data.withdrawnAt == null
+        && interestOpen(data.groupId, data.mode);
+    }
+
+    match /organizationInterests/{interestId} {
+      allow get: if signedIn()
+        && (isAdministrator()
+          || (resource == null
+            ? interestId.split('__')[0] == request.auth.uid
+            : resource.data.uid == request.auth.uid));
+      allow list: if signedIn() && (resource.data.uid == request.auth.uid || isAdministrator());
+
+      allow create: if signedIn()
+        && orgOperationsEnabled()
+        && orgInterestShape(interestId, request.resource.data)
+        && request.resource.data.status == 'submitted'
+        && request.resource.data.version == 1
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.submittedAt == request.time
+        && request.resource.data.withdrawnAt == null
+        && interestOpen(request.resource.data.groupId, request.resource.data.mode);
+
+      allow update: if signedIn()
+        && orgOperationsEnabled()
+        && resource.data.uid == request.auth.uid
+        && orgInterestShape(interestId, request.resource.data)
+        && request.resource.data.groupId == resource.data.groupId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.version == resource.data.version + 1
+        && request.resource.data.updatedAt == request.time
+        && (interestWithdrawal(request.resource.data) || interestResubmission(request.resource.data));
+
+      allow delete: if false;
+    }
+
     // --- Positions: seat identity, separate from whoever holds it ------------------------------
 
     function orgPositionKeys() {
@@ -2559,14 +2737,19 @@ service cloud.firestore {
         && (data.targetType == 'settings' || target.groupId == data.groupId);
     }
 
-    // Delegates create audits only alongside a change their capability already allows.
+    // Delegates create audits only alongside a change their capability already allows. Every group
+    // write must create its audit in the same request, so the public display check (milestone 1A)
+    // runs here, where it does not add to the group rule's expression count.
     match /organizationAudits/{auditId} {
       allow get, list: if isAdministrator();
       allow create: if orgOperationsEnabled()
         && (isAdministrator() || orgGrantUsable(request.resource.data.groupId))
         && validOrgAuditShape(request.resource.data)
         && !exists(orgAuditPath(auditId))
-        && orgAuditPaired(auditId, request.resource.data);
+        && orgAuditPaired(auditId, request.resource.data)
+        && (request.resource.data.targetType != 'group'
+          || orgPublicDisplayFollows(request.resource.data.targetId,
+            getAfter(orgGroupPath(request.resource.data.targetId)).data));
       allow update, delete: if false;
     }
 

@@ -1,6 +1,7 @@
 ---
 import BasisLabel from '../../../components/organization/BasisLabel.astro';
 import Citations from '../../../components/organization/Citations.astro';
+import InterestBox from '../../../components/organization/InterestBox.astro';
 import StatementList from '../../../components/organization/StatementList.astro';
 import RelatedList from '../../../components/RelatedList.astro';
 import Sources from '../../../components/Sources.astro';
@@ -137,6 +138,7 @@ const card = 'rounded-2xl border border-line bg-cream p-4 dark:border-line-dark 
         <ul class="mt-4 grid gap-3" role="list">
           {data.participation.map((idea) => <li class={card}>{idea}</li>)}
         </ul>
+        <InterestBox groupId={committee.id} name={`${data.name} Committee`} />
         <p class="mt-4 flex flex-wrap gap-3">
           <a class="btn btn-secondary" href="/volunteer/">Find a one-time task</a>
           <a class="btn btn-secondary" href="/calendar/">See the calendar</a>
@@ -221,6 +223,7 @@ const card = 'rounded-2xl border border-line bg-cream p-4 dark:border-line-dark 
             This site does not publish committee rosters, chairs or assignments, and a missing name says nothing about a vacancy. Ask the
             lodge who currently leads the {data.name} Committee and how to offer help.
           </p>
+          <div class="mt-3 border-t border-line pt-3 dark:border-line-dark" hidden data-committee-local-summary></div>
           {
             data.safeguards.length > 0 && (
               <ul class="mt-3 list-disc pl-5" role="list">

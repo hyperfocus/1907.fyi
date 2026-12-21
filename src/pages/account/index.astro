@@ -3,6 +3,7 @@ import GoogleSignInNotice from '../../components/GoogleSignInNotice.astro';
 import VolunteerHoursAction from '../../components/VolunteerHoursAction.astro';
 import SectionLayout from '../../layouts/SectionLayout.astro';
 import { getArticles } from '../../lib/content';
+import { organizationPersistenceAvailable } from '../../lib/access';
 import { isFirebaseConfigured } from '../../lib/firebase/config';
 import { committeeSaveId, getCommittees } from '../../lib/organization/model';
 import { sectionMeta } from '../../lib/site';
@@ -32,6 +33,7 @@ const articleCatalog: ArticleCatalogEntry[] = [
   })),
 ];
 const catalogJson = JSON.stringify(articleCatalog).replace(/</g, '\\u003c');
+const committeeNames = JSON.stringify(committees.map((item) => ({ id: item.id, name: `${item.data.name} Committee` }))).replace(/</g, '\\u003c');
 ---
 
 <SectionLayout
@@ -45,6 +47,7 @@ const catalogJson = JSON.stringify(articleCatalog).replace(/</g, '\\u003c');
   noindex
 >
   <script type="application/json" id="my1907-article-catalog" set:html={catalogJson} />
+  <script type="application/json" id="committee-names" set:html={committeeNames} />
 
   <div class="max-w-3xl" data-my1907>
     <div
@@ -128,6 +131,22 @@ const catalogJson = JSON.stringify(articleCatalog).replace(/</g, '\\u003c');
         <p class="mt-3 text-muted dark:text-mist" data-my1907-commitments-empty hidden>
           No upcoming confirmed commitments yet.
           <a class="font-bold underline-offset-4 hover:underline" href="/volunteer/">Find opportunities</a>
+        </p>
+      </section>
+
+      <section class="mt-8" aria-labelledby="my1907-committees-title" hidden={!organizationPersistenceAvailable()} data-my-committees>
+        <div class="flex items-end justify-between gap-3">
+          <h3 id="my1907-committees-title" class="scroll-mt-28 font-sans text-2xl text-navy-900 dark:text-fog">My committees</h3>
+          <a class="text-sm font-bold underline-offset-4 hover:underline" href="/get-involved/committees/">Browse committees</a>
+        </div>
+        <p class="mt-1 text-sm text-muted dark:text-mist">
+          Committees you have expressed interest in. Interest is not an appointment, a membership record or a volunteer commitment.
+        </p>
+        <p class="mt-3 font-bold" role="status" data-my-committees-status>Loading your requests…</p>
+        <ul class="mt-3 grid gap-3" role="list" data-my-committees-list></ul>
+        <p class="mt-3 text-muted dark:text-mist" hidden data-my-committees-empty>
+          You have not expressed interest in a committee.
+          <a class="font-bold underline-offset-4 hover:underline" href="/get-involved/committees/">See the committees</a>
         </p>
       </section>
 
@@ -227,4 +246,5 @@ const catalogJson = JSON.stringify(articleCatalog).replace(/</g, '\\u003c');
 
 <script>
   import '../../scripts/account-dashboard';
+  import '../../scripts/my-committees';
 </script>
