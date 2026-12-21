@@ -398,7 +398,9 @@ test.describe('committee sign-ups (1A)', () => {
     await page.screenshot({ path: path.join(ARTIFACTS, 'review.png'), fullPage: true });
     await review.locator('[data-interest-submit]').dblclick();
     await expect(flow.locator('[data-interest-step="done"]')).toBeVisible();
-    await expect(flow.locator('[data-interest-done-summary]')).toHaveText('Membership Committee: Participate regularly.');
+    await expect(flow.locator('[data-interest-done-summary]')).toHaveText(
+      'Membership Committee: Participate regularly. Not shared with coordinators. Only website administrators can see it.',
+    );
 
     let mine = (await listInterests()).filter((row) => row.uid === memberUid);
     expect(mine).toHaveLength(1);

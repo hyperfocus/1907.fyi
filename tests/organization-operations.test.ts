@@ -523,6 +523,13 @@ describe('organization operations: indexes', () => {
     expect(has('organizationEvidence', ['groupId:ASCENDING', 'targetType:ASCENDING', 'targetId:ASCENDING', 'observedDate:DESCENDING'])).toBe(true);
     expect(has('organizationAudits', ['groupId:ASCENDING', 'at:DESCENDING'])).toBe(true);
     expect(has('organizationAudits', ['targetType:ASCENDING', 'targetId:ASCENDING', 'at:DESCENDING'])).toBe(true);
+    expect(has('organizationInterests', [
+      'groupId:ASCENDING', 'status:ASCENDING', 'coordinatorSharing:ASCENDING', 'submittedAt:DESCENDING',
+    ])).toBe(true);
+    const coordinatorGrants = indexes.indexes.find(
+      (index) => index.collectionGroup === 'organizationGrants' && index.fields.map((field) => field.fieldPath).join() === 'groupId,capabilities,uid',
+    ) as { fields: { arrayConfig?: string }[] } | undefined;
+    expect(coordinatorGrants?.fields[1]?.arrayConfig).toBe('CONTAINS');
   });
 
   it('exempts private free text from indexing', () => {

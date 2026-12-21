@@ -8,9 +8,10 @@ import {
   interestGroupIdFromQuery,
   interestModeDescriptions,
   interestModeLabels,
+  interestSharingStatus,
   type InterestAvailabilityResult,
 } from '../lib/organization/operations/interest';
-import type { InterestMode, OrganizationPublicGroupRecord } from '../lib/organization/operations/types';
+import type { InterestContact, InterestMode, OrganizationPublicGroupRecord } from '../lib/organization/operations/types';
 import { createAsyncAction, type AsyncActionHandle } from '../lib/ui/async-action';
 import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
@@ -144,6 +145,10 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
   let loaded = false;
   let closed = false;
   let chosen: InterestMode | null = null;
+  /** The contact snapshot the member agreed to share at review, or null when not sharing. */
+  let chosenContact: InterestContact | null = null;
+  /** The revision of this account's record when the form was shown (0 for none); consent applies only to it. */
+  let reviewedVersion: number | null = null;
 
   const current = (token: number, uid: string) => token === epoch && activeUid === uid && !closed;
 
@@ -176,10 +181,17 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
 
   const resetPrivate = () => {
     chosen = null;
+    chosenContact = null;
+    reviewedVersion = null;
     form?.reset();
     modesHost?.replaceChildren();
     if (chooseError) chooseError.hidden = true;
-    for (const selector of ['[data-interest-review-account]', '[data-interest-review-mode]', '[data-interest-done-summary]']) {
+    for (const selector of [
+      '[data-interest-review-account]',
+      '[data-interest-review-mode]',
+      '[data-interest-review-sharing]',
+      '[data-interest-done-summary]',
+    ]) {
       const node = q(selector);
       if (node) node.textContent = '';
     }
@@ -217,6 +229,7 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
       const mine = await getMyInterest(organizationClientDb(), uid, groupId);
       await interestTestPause('member-load');
       if (!current(token, uid)) return;
+      reviewedVersion = mine?.version ?? 0;
       if (mine?.status === 'submitted') {
         setMessage('');
         show('already');
@@ -253,10 +266,18 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
     };
     set('[data-interest-review-group]', name);
     set('[data-interest-review-mode]', interestModeLabels[chosen]);
-    const account = [session?.profile?.displayName || session?.user?.displayName, session?.profile?.email || session?.user?.email]
-      .filter(Boolean)
-      .join(' · ');
+    const displayName = session?.profile?.displayName || session?.user?.displayName || '';
+    const email = session?.user?.email || '';
+    const account = [displayName, session?.profile?.email || email].filter(Boolean).join(' · ');
     set('[data-interest-review-account]', account);
+    const share = form.querySelector<HTMLInputElement>('[data-interest-share]')?.checked === true;
+    chosenContact = share && email ? { name: displayName || email, email } : null;
+    set(
+      '[data-interest-review-sharing]',
+      chosenContact
+        ? `Shared: they will see ${chosenContact.name} · ${chosenContact.email}, how you would like to help and when you submitted.`
+        : interestSharingStatus(false),
+    );
     show('review');
     submitButton?.focus();
   });
@@ -270,6 +291,8 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
   submitButton?.addEventListener('click', () => {
     const uid = activeUid;
     const mode = chosen;
+    const contact = chosenContact;
+    const reviewed = reviewedVersion;
     const token = epoch;
     if (!uid || !mode || closed) return;
     void currentOps().submit?.run(async () => {
@@ -279,7 +302,10 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
           import('../lib/firebase/organization'),
         ]);
         if (!current(token, uid)) return;
-        const result = await submitInterest(organizationDb(), uid, groupId, mode);
+        const result = await submitInterest(organizationDb(), uid, groupId, mode, {
+          contact,
+          reviewedVersion: reviewed ?? undefined,
+        });
         await interestTestPause('submit');
         if (!current(token, uid)) return;
         if (result.outcome === 'already-submitted') {
@@ -288,12 +314,22 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
           return;
         }
         const summary = q('[data-interest-done-summary]');
-        if (summary) summary.textContent = `${name}: ${interestModeLabels[mode]}.`;
+        if (summary) summary.textContent = `${name}: ${interestModeLabels[mode]}. ${interestSharingStatus(Boolean(contact))}`;
         setMessage('');
         show('done', true);
         notify('Your interest was submitted.', 'success');
       } catch (error) {
         if (!current(token, uid)) return;
+        if (error instanceof Error && error.name === 'InterestRevisionConflictError') {
+          // Reload the authoritative record and ask again; consent is never carried over.
+          const text = humanizeError(error);
+          resetPrivate();
+          await loadForUser(token, uid);
+          if (!current(token, uid)) return;
+          setMessage(text, true);
+          notify(text, 'error');
+          return;
+        }
         if (await closeIfNoLongerOpen(token, uid)) return;
         if (!current(token, uid)) return;
         const text = humanizeError(error);

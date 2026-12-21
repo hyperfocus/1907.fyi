@@ -155,9 +155,26 @@ export const interestNotices = [
   'It does not give you any website permissions.',
 ] as const;
 
-/** What an administrator can see, shown before submission. */
+/** Who can see a request, shown before submission. */
 export const interestVisibilityNote =
-  'Website administrators can see your website account (the name and email you signed in with), the group, how you would like to help, when you submitted and whether you have withdrawn. Nothing else is collected, and nothing is shown publicly.';
+  'Website administrators can see your website account (the name and email you signed in with), the group, how you would like to help, when you submitted, whether you have withdrawn and whether you shared your request with coordinators. If you choose to share it, the group’s website coordinators can also see your name, your email, how you would like to help and when you submitted, until you stop sharing or withdraw. Nobody else can see it: not other members, not coordinators of other groups, and nothing is shown publicly. No phone number or other details are collected.';
+
+/** Explains coordinator sharing next to the choice, before submission and in My committees. */
+export const interestSharingNote =
+  'Website coordinators are accounts a website administrator has designated to follow up on interest for this group. A coordinator designation is not a lodge office, a committee chair or proof of Moose membership. Sharing is optional: you can stop sharing at any time from My committees, and withdrawing stops it too.';
+
+export const interestSharingLabel = 'Share my name and email with this group’s website coordinators so they can contact me';
+
+/** Whether the group's website coordinators may see this record. Legacy records are never shared. */
+export function sharedWithCoordinators(record: { status: string; coordinatorSharing?: boolean }): boolean {
+  return record.status === 'submitted' && record.coordinatorSharing === true;
+}
+
+export function interestSharingStatus(shared: boolean): string {
+  return shared
+    ? 'Shared with this group’s website coordinators.'
+    : 'Not shared with coordinators. Only website administrators can see it.';
+}
 
 export function interestHref(groupId: string): string {
   return `/get-involved/committees/interest/?group=${encodeURIComponent(groupId)}`;

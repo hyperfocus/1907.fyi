@@ -3,7 +3,9 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   limit,
   orderBy,
   query,
@@ -136,6 +138,25 @@ export async function listManagedUsersPage(
       .filter((row): row is ManagedUserProfile => Boolean(row)),
     nextCursor: snap.docs.length === pageSize ? (snap.docs[snap.docs.length - 1] ?? null) : null,
   };
+}
+
+/** Administrator-only: the registered account with exactly this sign-in email, if any. */
+export async function findManagedUserByEmail(email: string): Promise<ManagedUserProfile | null> {
+  const wanted = email.trim();
+  if (!wanted) return null;
+  const snap = await getDocsFromServer(query(collection(db(), USERS), where('email', '==', wanted), limit(2)));
+  const rows = snap.docs
+    .map((row) => profileFromData(row.id, row.data() as Record<string, unknown>))
+    .filter((row): row is UserProfile => Boolean(row));
+  return rows.length === 1 ? asManaged(rows[0]!) : null;
+}
+
+/** Server-only profile read for privileged decisions; a cached profile is never used. */
+export async function getManagedUserFromServer(uid: string): Promise<ManagedUserProfile | null> {
+  const snap = await getDocFromServer(doc(db(), USERS, uid));
+  if (!snap.exists()) return null;
+  const parsed = profileFromData(snap.id, snap.data() as Record<string, unknown>);
+  return parsed ? asManaged(parsed) : null;
 }
 
 export async function getManagedUser(uid: string): Promise<ManagedUserProfile | null> {

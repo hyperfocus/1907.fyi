@@ -1,15 +1,20 @@
 import { organizationPersistenceAvailable } from '../lib/access';
 import { subscribeToAuthSession, type AuthSession } from '../lib/firebase/session';
 import { operationalMutationsAllowed } from '../lib/firebase/write-env';
+import type { Firestore } from 'firebase/firestore';
 import type { InterestWithId } from '../lib/firebase/organization-interest';
+import { coordinatorReviewGroupIds } from '../lib/organization/operations/admin-access';
 import {
   groupProfileHref,
   interestAvailability,
   interestHref,
   interestModeLabels,
+  interestSharingNote,
+  interestSharingStatus,
   interestStatusLabels,
+  sharedWithCoordinators,
 } from '../lib/organization/operations/interest';
-import type { OrganizationPublicGroupRecord } from '../lib/organization/operations/types';
+import type { InterestContact, OrganizationPublicGroupRecord } from '../lib/organization/operations/types';
 import { createAsyncAction } from '../lib/ui/async-action';
 import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
@@ -49,12 +54,18 @@ export function initMyCommittees(root: HTMLElement): void {
   installInterestTestDelay();
 
   const names = standingNames();
+  const queueLink = root.querySelector<HTMLElement>('[data-my-committees-queue]');
   let uid: string | null = null;
   let epoch = 0;
   let loadToken = 0;
   let lock = new OperationLock();
+  /** Name and sign-in email of the ready account, the only contact a member can share. */
+  let readyContact: { uid: string; contact: InterestContact | null } | null = null;
 
   const current = (token: number, forUid: string) => token === epoch && uid === forUid;
+  const shared = (interest: InterestWithId) => sharedWithCoordinators(interest);
+  const contactFor = (forUid: string): InterestContact | null =>
+    readyContact?.uid === forUid ? readyContact.contact : null;
 
   const row = (interest: InterestWithId, display: OrganizationPublicGroupRecord | null, token: number, forUid: string): HTMLLIElement => {
     const item = document.createElement('li');
@@ -81,40 +92,109 @@ export function initMyCommittees(root: HTMLElement): void {
     meta.textContent = `${interestModeLabels[interest.mode]} · ${interestStatusLabels[interest.status]}${when ? ` · ${when}` : ''}`;
     item.append(title, meta);
 
+    if (interest.status === 'submitted') {
+      const sharing = document.createElement('p');
+      sharing.className = 'mt-1 text-sm';
+      sharing.dataset.interestSharing = shared(interest) ? 'shared' : 'not-shared';
+      sharing.textContent = interestSharingStatus(shared(interest));
+      item.append(sharing);
+    }
+
     const actions = document.createElement('p');
     actions.className = 'mt-3 flex flex-wrap gap-2';
-    if (interest.status === 'submitted' && operationalMutationsAllowed()) {
+    const target = name ? ` in the ${name}` : '';
+
+    /** One account-owned action on this request. Every step re-checks that the account is unchanged. */
+    const addAction = (input: {
+      label: string;
+      busy: string;
+      ariaLabel: string;
+      dataKey: string;
+      confirmText: string;
+      success: string;
+      pause: 'withdraw' | 'sharing';
+      work: (db: Firestore) => Promise<unknown>;
+    }) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'btn btn-secondary';
-      button.textContent = 'Withdraw';
-      button.setAttribute('aria-label', `Withdraw interest${name ? ` in the ${name}` : ''}`);
-      button.dataset.withdrawInterest = interest.groupId;
-      const action = createAsyncAction(button, { busy: 'Withdrawing…' }, lock, {
+      button.textContent = input.label;
+      button.setAttribute('aria-label', input.ariaLabel);
+      button.dataset[input.dataKey] = interest.groupId;
+      const action = createAsyncAction(button, { busy: input.busy }, lock, {
         owns: () => current(token, forUid) && button.isConnected,
       });
       button.addEventListener('click', () => {
         if (!current(token, forUid) || action.busy) return;
-        if (!window.confirm(`Withdraw your interest${name ? ` in the ${name}` : ''}?`)) return;
+        if (!window.confirm(input.confirmText)) return;
         void action.run(async () => {
+          let conflict: string | null = null;
           try {
-            const [{ withdrawInterest }, { organizationDb }] = await Promise.all([
-              import('../lib/firebase/organization-interest'),
-              import('../lib/firebase/organization'),
-            ]);
+            const { organizationDb } = await import('../lib/firebase/organization');
             if (!current(token, forUid)) return;
-            await withdrawInterest(organizationDb(), forUid, interest.groupId);
-            await interestTestPause('withdraw');
+            await input.work(organizationDb());
+            await interestTestPause(input.pause);
             if (!current(token, forUid)) return;
-            notify('Your interest was withdrawn.', 'success');
+            notify(input.success, 'success');
           } catch (error) {
             if (!current(token, forUid)) return;
-            notify(humanizeError(error), 'error');
+            const text = humanizeError(error);
+            if (error instanceof Error && error.name === 'InterestRevisionConflictError') conflict = text;
+            notify(text, 'error');
           }
+          // A conflict reloads the authoritative request and leaves the decision to the member.
           await load(token, forUid);
+          if (conflict && current(token, forUid)) status.textContent = conflict;
         });
       });
       actions.append(button);
+    };
+
+    if (interest.status === 'submitted' && operationalMutationsAllowed()) {
+      addAction({
+        label: 'Withdraw',
+        busy: 'Withdrawing…',
+        ariaLabel: `Withdraw interest${target}`,
+        dataKey: 'withdrawInterest',
+        confirmText: `Withdraw your interest${target}? Coordinators will no longer see it.`,
+        success: 'Your interest was withdrawn.',
+        pause: 'withdraw',
+        work: async (db) => {
+          const { withdrawInterest } = await import('../lib/firebase/organization-interest');
+          await withdrawInterest(db, forUid, interest.groupId);
+        },
+      });
+      if (shared(interest)) {
+        addAction({
+          label: 'Stop sharing with coordinators',
+          busy: 'Updating…',
+          ariaLabel: `Stop sharing your interest${target} with its website coordinators`,
+          dataKey: 'unshareInterest',
+          confirmText: `Stop sharing your name and email with the website coordinators${name ? ` of the ${name}` : ''}? Your request stays active for website administrators.`,
+          success: 'Coordinators can no longer see this request.',
+          pause: 'sharing',
+          work: async (db) => {
+            const { setInterestSharing } = await import('../lib/firebase/organization-interest');
+            await setInterestSharing(db, forUid, interest.groupId, null, interest.version);
+          },
+        });
+      } else {
+        addAction({
+          label: 'Share with coordinators',
+          busy: 'Updating…',
+          ariaLabel: `Share your interest${target} with its website coordinators`,
+          dataKey: 'shareInterest',
+          confirmText: `Share your name and email with the website coordinators${name ? ` of the ${name}` : ''} so they can contact you? ${interestSharingNote}`,
+          success: 'This request is now shared with the group’s website coordinators.',
+          pause: 'sharing',
+          work: async (db) => {
+            const contact = contactFor(forUid);
+            if (!contact) throw new Error('Your account needs an email before it can be shared.');
+            const { setInterestSharing } = await import('../lib/firebase/organization-interest');
+            await setInterestSharing(db, forUid, interest.groupId, contact, interest.version);
+          },
+        });
+      }
     }
     if (interest.status === 'withdrawn' && interestAvailability(display, new Date()).state === 'open') {
       const again = document.createElement('a');
@@ -139,12 +219,14 @@ export function initMyCommittees(root: HTMLElement): void {
       ]);
       const db = organizationClientDb();
       // Names and "express interest again" come only from current public displays read from the server.
-      const [interests, displays] = await Promise.all([
+      const [interests, displays, reviewGroups] = await Promise.all([
         listMyInterests(db, forUid),
         listPublicGroups(db).catch(() => [] as OrganizationPublicGroupRecord[]),
+        coordinatorGroups(db, forUid),
       ]);
       await interestTestPause('my-committees');
       if (!fresh()) return;
+      if (queueLink) queueLink.hidden = reviewGroups.length === 0;
       const byId = new Map(displays.map((display) => [display.groupId, display]));
       list.replaceChildren(...interests.map((interest) => row(interest, byId.get(interest.groupId) ?? null, token, forUid)));
       empty.hidden = interests.length > 0;
@@ -159,6 +241,12 @@ export function initMyCommittees(root: HTMLElement): void {
 
   subscribeToAuthSession((session) => {
     const next = readyUid(session);
+    if (next && session.user?.email) {
+      const email = session.user.email;
+      readyContact = { uid: next, contact: { name: session.profile?.displayName || session.user.displayName || email, email } };
+    } else {
+      readyContact = next ? { uid: next, contact: null } : null;
+    }
     if (next === uid && next) return;
     if (next !== uid) {
       epoch += 1;
@@ -168,9 +256,21 @@ export function initMyCommittees(root: HTMLElement): void {
     list.replaceChildren();
     empty.hidden = true;
     status.textContent = '';
+    if (queueLink) queueLink.hidden = true;
     if (!next) return;
     void load(epoch, next);
   });
+}
+
+/** Groups this account may review as a website coordinator. Any failure hides the link. */
+async function coordinatorGroups(db: Firestore, uid: string): Promise<string[]> {
+  try {
+    const { listOwnGrantsFromServer } = await import('../lib/firebase/organization');
+    const page = await listOwnGrantsFromServer(db, uid);
+    return coordinatorReviewGroupIds(page.items, Date.now());
+  } catch {
+    return [];
+  }
 }
 
 const section = document.querySelector('[data-my-committees]');

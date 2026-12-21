@@ -1854,10 +1854,17 @@ service cloud.firestore {
         && !orgPublishable(getAfter(orgGroupPath(groupId)).data);
     }
 
-    // --- Expressions of interest (milestone 1A) ------------------------------------------------
+    // --- Expressions of interest (milestones 1A and 1B) ----------------------------------------
     // One record per account and group at {uid}__{groupId}. Only the account writes it; the account and
-    // administrators read it. Organization grants give no access. It is never an appointment, a
-    // membership record or a volunteer commitment, and it is never deleted.
+    // administrators read it. A website coordinator (an active 'review-interest' grant for the group,
+    // with operations on) may also read it while it is submitted and the member chose to share it.
+    // No other grant gives access. It is never an appointment, a membership record or a volunteer
+    // commitment, and it is never deleted.
+    //
+    // Sharing (1B): coordinatorSharing, contactName and contactEmail. When shared, the email is the
+    // account's own sign-in email and the name is a short string; otherwise both are null. Records
+    // written before 1B lack these fields, so they are never coordinator-visible; every write now
+    // stores all three.
 
     function orgInterestPath(id) {
       return /databases/$(database)/documents/organizationInterests/$(id);
@@ -1891,34 +1898,68 @@ service cloud.firestore {
         && p.visibleUntil >= lodgeTodayLatest();
     }
 
+    function interestSharingValid(data) {
+      return data.coordinatorSharing is bool
+        && (data.coordinatorSharing
+          ? data.status == 'submitted'
+            && data.contactEmail is string
+            && data.contactEmail == request.auth.token.email
+            && data.contactName is string
+            && data.contactName.size() >= 1
+            && data.contactName.size() <= 120
+          : data.contactName == null && data.contactEmail == null);
+    }
+
     function orgInterestShape(interestId, data) {
       return data.keys().hasOnly([
-          'uid', 'groupId', 'mode', 'status', 'version', 'createdAt', 'updatedAt', 'submittedAt', 'withdrawnAt'
+          'uid', 'groupId', 'mode', 'status', 'version', 'createdAt', 'updatedAt', 'submittedAt', 'withdrawnAt',
+          'coordinatorSharing', 'contactName', 'contactEmail'
         ])
-        && data.keys().size() == 9
+        && data.keys().size() == 12
         && data.uid == request.auth.uid
         && data.groupId is string
         && interestId == data.uid + '__' + data.groupId
         && data.mode in ['serve', 'help-occasionally']
         && data.status in ['submitted', 'withdrawn']
-        && data.version is int;
+        && data.version is int
+        && interestSharingValid(data);
     }
 
+    // Withdrawal always stops sharing and clears the contact snapshot.
     function interestWithdrawal(data) {
       return resource.data.status == 'submitted'
         && data.status == 'withdrawn'
-        && data.diff(resource.data).affectedKeys().hasOnly(['status', 'version', 'updatedAt', 'withdrawnAt'])
-        && data.withdrawnAt == request.time;
+        && data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'version', 'updatedAt', 'withdrawnAt', 'coordinatorSharing', 'contactName', 'contactEmail'
+        ])
+        && data.withdrawnAt == request.time
+        && data.coordinatorSharing == false;
     }
 
     function interestResubmission(data) {
       return resource.data.status == 'withdrawn'
         && data.status == 'submitted'
-        && data.diff(resource.data).affectedKeys()
-          .hasOnly(['mode', 'status', 'version', 'updatedAt', 'submittedAt', 'withdrawnAt'])
+        && data.diff(resource.data).affectedKeys().hasOnly([
+          'mode', 'status', 'version', 'updatedAt', 'submittedAt', 'withdrawnAt',
+          'coordinatorSharing', 'contactName', 'contactEmail'
+        ])
         && data.submittedAt == request.time
         && data.withdrawnAt == null
         && interestOpen(data.groupId, data.mode);
+    }
+
+    // Turning sharing on or off for a submitted request changes nothing else.
+    function interestSharingChange(data) {
+      return resource.data.status == 'submitted'
+        && data.status == 'submitted'
+        && data.diff(resource.data).affectedKeys()
+          .hasOnly(['coordinatorSharing', 'contactName', 'contactEmail', 'version', 'updatedAt']);
+    }
+
+    function coordinatorMayReadInterest(data) {
+      return data.status == 'submitted'
+        && data.coordinatorSharing == true
+        && hasOrgCapability(data.groupId, 'review-interest');
     }
 
     match /organizationInterests/{interestId} {
@@ -1926,8 +1967,9 @@ service cloud.firestore {
         && (isAdministrator()
           || (resource == null
             ? interestId.split('__')[0] == request.auth.uid
-            : resource.data.uid == request.auth.uid));
-      allow list: if signedIn() && (resource.data.uid == request.auth.uid || isAdministrator());
+            : resource.data.uid == request.auth.uid || coordinatorMayReadInterest(resource.data)));
+      allow list: if signedIn()
+        && (resource.data.uid == request.auth.uid || isAdministrator() || coordinatorMayReadInterest(resource.data));
 
       allow create: if signedIn()
         && orgOperationsEnabled()
@@ -1940,15 +1982,19 @@ service cloud.firestore {
         && request.resource.data.withdrawnAt == null
         && interestOpen(request.resource.data.groupId, request.resource.data.mode);
 
+      // A member may always stop sharing, even while operations are off; every other change needs them on.
       allow update: if signedIn()
-        && orgOperationsEnabled()
         && resource.data.uid == request.auth.uid
         && orgInterestShape(interestId, request.resource.data)
         && request.resource.data.groupId == resource.data.groupId
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.version == resource.data.version + 1
         && request.resource.data.updatedAt == request.time
-        && (interestWithdrawal(request.resource.data) || interestResubmission(request.resource.data));
+        && ((interestSharingChange(request.resource.data) && request.resource.data.coordinatorSharing == false)
+          || (orgOperationsEnabled()
+            && (interestWithdrawal(request.resource.data)
+              || interestResubmission(request.resource.data)
+              || interestSharingChange(request.resource.data))));
 
       allow delete: if false;
     }
@@ -2616,13 +2662,14 @@ service cloud.firestore {
     }
 
     // Each write capability needs its matching read capability, so a grant states everything it allows.
+    // 'review-interest' (milestone 1B) is a read on its own: it needs no other capability and implies none.
     function validGrantCapabilities(caps) {
       return caps is list
         && caps.size() >= 1
-        && caps.size() <= 6
+        && caps.size() <= 7
         && caps.hasOnly([
           'read-group-config', 'manage-group-config', 'read-assignments', 'propose-assignments',
-          'read-evidence', 'record-evidence'
+          'read-evidence', 'record-evidence', 'review-interest'
         ])
         && (!('manage-group-config' in caps) || 'read-group-config' in caps)
         && (!('propose-assignments' in caps) || 'read-assignments' in caps)

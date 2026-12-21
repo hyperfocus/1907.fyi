@@ -12,8 +12,13 @@ export type InterestDelayPoint =
   | 'submit'
   | 'submit-recheck'
   | 'withdraw'
+  | 'sharing'
   | 'my-committees'
-  | 'admin-review';
+  | 'admin-review'
+  | 'coordinator-list'
+  | 'coordinator-search'
+  | 'coordinator-start'
+  | 'coordinator-write';
 
 const waiters = new Map<InterestDelayPoint, Array<() => void>>();
 

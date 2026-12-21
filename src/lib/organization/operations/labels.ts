@@ -94,6 +94,7 @@ export const grantCapabilityLabels: Record<GrantCapability, string> = {
   'propose-assignments': 'Propose assignments',
   'read-evidence': 'Read group evidence',
   'record-evidence': 'Record group evidence',
+  'review-interest': 'Review expressions of interest members shared with coordinators',
 };
 
 export const groupClassificationOptions = groupClassifications.map((value) => ({

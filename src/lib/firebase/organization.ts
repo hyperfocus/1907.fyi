@@ -53,12 +53,19 @@ import {
 } from '../organization/operations/interest';
 import { grantCapabilityProblems } from '../organization/operations/permissions';
 import {
+  coordinatorReviewLapsed,
+  planCoordinatorGrant,
+  planCoordinatorRemoval,
+} from '../organization/operations/admin-access';
+import {
+  COORDINATOR_REVIEW_CAPABILITY,
   DEFAULT_GRANT_DAYS,
   MAX_GRANT_DAYS,
   ORGANIZATION_COLLECTIONS as C,
   ORGANIZATION_CONTROL_DOC,
   ORGANIZATION_LODGE_DOC,
   grantIdFor,
+  isGroupId,
   seatIdFor,
   type AssignmentEndReason,
   type AuditReasonCode,
@@ -1213,6 +1220,122 @@ export async function revokeGroupAccess(
       revokedAt: serverTimestamp(),
     }));
   });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Website coordinators (milestone 1B). Narrow wrappers over the grant record for one capability.
+
+export type CoordinatorGrantOutcome = 'created' | 'added' | 'renewed' | 'already';
+
+/**
+ * Give an account coordinator review for one group. Reads the grant in the transaction, so a repeat
+ * finds the result of the first. An active grant keeps its other capabilities and expiry; a lapsed one
+ * is renewed with coordinator review only (see `planCoordinatorGrant`).
+ */
+export async function grantCoordinatorReview(
+  db: Firestore,
+  actor: OrganizationActor,
+  input: { uid: string; groupId: string; days?: number },
+): Promise<CoordinatorGrantOutcome> {
+  if (input.uid === actor.uid) throw new OrganizationValidationError(['You cannot grant access to yourself.']);
+  if (!isGroupId(input.groupId)) throw new OrganizationValidationError(['Choose a listed group.']);
+  const days = input.days ?? DEFAULT_GRANT_DAYS;
+  const expiresAt = grantExpiry(days);
+  const id = grantIdFor(input.uid, input.groupId);
+  return runTransaction(db, async (tx) => {
+    const current = await readInTx<OrganizationGrantRecord>(tx, db, C.grants, id);
+    const plan = planCoordinatorGrant(current, Date.now());
+    if (plan.kind === 'already') return 'already';
+    if (plan.kind === 'create') {
+      writeCreate(tx, db, actor, grantSpec(id, input.groupId), {
+        uid: input.uid,
+        groupId: input.groupId,
+        capabilities: capabilityList(plan.capabilities),
+        status: 'active',
+        expiresAt,
+        revokedAt: null,
+      });
+      return 'created';
+    }
+    const next =
+      plan.kind === 'add'
+        ? { capabilities: capabilityList(plan.capabilities) }
+        : { capabilities: capabilityList(plan.capabilities), status: 'active' as const, expiresAt, revokedAt: null };
+    writeUpdate(tx, db, actor, grantSpec(id, input.groupId), current!, merged(current!, next));
+    return plan.kind === 'add' ? 'added' : 'renewed';
+  });
+}
+
+/** Renew lapsed coordinator review explicitly. Lapsed unrelated capabilities are not restored. */
+export async function renewCoordinatorReview(
+  db: Firestore,
+  actor: OrganizationActor,
+  grantId: string,
+  expectedVersion: number,
+  days: number = DEFAULT_GRANT_DAYS,
+): Promise<void> {
+  const expiresAt = grantExpiry(days);
+  await runTransaction(db, async (tx) => {
+    const current = await readInTx<OrganizationGrantRecord>(tx, db, C.grants, grantId);
+    requireVersion(current, expectedVersion);
+    if (!coordinatorReviewLapsed(current!, Date.now())) {
+      throw new OrganizationValidationError(['Coordinator access for this account has not lapsed.']);
+    }
+    writeUpdate(tx, db, actor, grantSpec(grantId, current!.groupId), current!, merged(current!, {
+      capabilities: [COORDINATOR_REVIEW_CAPABILITY],
+      status: 'active',
+      expiresAt,
+      revokedAt: null,
+    }));
+  });
+}
+
+/**
+ * Remove coordinator review only. Other capabilities on the same grant, and its expiry, stay as they
+ * were; a grant that allowed nothing else is revoked.
+ */
+export async function removeCoordinatorReview(
+  db: Firestore,
+  actor: OrganizationActor,
+  grantId: string,
+  expectedVersion: number,
+): Promise<'revoked' | 'removed'> {
+  return runTransaction(db, async (tx) => {
+    const current = await readInTx<OrganizationGrantRecord>(tx, db, C.grants, grantId);
+    requireVersion(current, expectedVersion);
+    const plan = planCoordinatorRemoval(current!, Date.now());
+    if (plan.kind === 'inactive') {
+      throw new OrganizationValidationError(['Coordinator access for this account is already inactive.']);
+    }
+    const spec = grantSpec(grantId, current!.groupId);
+    if (plan.kind === 'revoke') {
+      writeUpdate(tx, db, actor, spec, current!, merged(current!, { status: 'revoked', revokedAt: serverTimestamp() }));
+      return 'revoked';
+    }
+    writeUpdate(tx, db, actor, spec, current!, merged(current!, { capabilities: capabilityList(plan.capabilities) }));
+    return 'removed';
+  });
+}
+
+/**
+ * Administrator read: one page of the grants for a group that include coordinator review, any status,
+ * ordered by account, from the server. The capability filter runs in the query, so unrelated grants
+ * never use up a page; pass `nextCursor` back for the next page.
+ */
+export function listCoordinatorGrants(
+  db: Firestore,
+  groupId: string,
+  cursor: QueryDocumentSnapshot<DocumentData> | null = null,
+  pageSize = ORGANIZATION_QUERY_LIMIT,
+): Promise<OrganizationPage<OrganizationGrantRecord>> {
+  return page<OrganizationGrantRecord>(
+    db,
+    C.grants,
+    [where('groupId', '==', groupId), where('capabilities', 'array-contains', COORDINATOR_REVIEW_CAPABILITY), orderBy('uid')],
+    pageSize,
+    cursor,
+    true,
+  );
 }
 
 // ---------------------------------------------------------------------------------------------

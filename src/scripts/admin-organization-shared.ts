@@ -4,6 +4,7 @@ import {
   activeOwnGrants,
   canActOnOrganizationGroup,
   configReadableGroupIds,
+  coordinatorReviewGroupIds,
   grantForGroup,
 } from '../lib/organization/operations/admin-access';
 import type { OrganizationAction } from '../lib/organization/operations/permissions';
@@ -234,14 +235,22 @@ export async function loadOrganizationRuntime(session: AuthSession): Promise<Org
       controlKnown = true;
     } else {
       // Delegated group reads require read-group-config. An evidence-only first grant would deny
-      // the probe even when operations are on and another group is config-readable.
+      // the probe even when operations are on and another group is config-readable. A coordinator
+      // with only 'review-interest' probes with a one-row read of their own interest queue instead,
+      // which needs no access to group configuration.
       const probeId = configReadableGroupIds(grants, Date.now())[0];
-      if (!probeId) {
+      const queueProbeId = probeId ? undefined : coordinatorReviewGroupIds(grants, Date.now())[0];
+      if (!probeId && !queueProbeId) {
         operationsEnabled = false;
         controlKnown = true;
       } else {
         try {
-          await getOrganizationGroupFromServer(db, probeId);
+          if (probeId) {
+            await getOrganizationGroupFromServer(db, probeId);
+          } else {
+            const { listCoordinatorInterests } = await import('../lib/firebase/organization-interest');
+            await listCoordinatorInterests(db, queueProbeId!, null, 1);
+          }
           if (generation !== lookupGeneration) return null;
           operationsEnabled = true;
           controlKnown = true;
