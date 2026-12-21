@@ -142,6 +142,9 @@ const committeeNames = JSON.stringify(committees.map((item) => ({ id: item.id, n
         <p class="mt-1 text-sm text-muted dark:text-mist">
           Committees you have expressed interest in. Interest is not an appointment, a membership record or a volunteer commitment.
         </p>
+        <p class="mt-3" hidden data-my-committees-queue>
+          <a class="font-bold underline underline-offset-4" href="/admin/organization/interest/">Open the interest queue for groups you coordinate</a>
+        </p>
         <p class="mt-3 font-bold" role="status" data-my-committees-status>Loading your requests…</p>
         <ul class="mt-3 grid gap-3" role="list" data-my-committees-list></ul>
         <p class="mt-3 text-muted dark:text-mist" hidden data-my-committees-empty>

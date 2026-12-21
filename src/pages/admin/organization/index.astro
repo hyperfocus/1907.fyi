@@ -16,9 +16,9 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
   <div class="max-w-5xl" data-admin-organization data-organization-surface="overview">
     <nav aria-label="Organization sections" class="mb-6 flex flex-wrap gap-2">
       <a class="btn btn-secondary text-sm" href="/admin/organization/" aria-current="page">Overview</a>
-      <a class="btn btn-secondary text-sm" href="/admin/organization/groups/">Groups</a>
+      <a class="btn btn-secondary text-sm" href="/admin/organization/groups/" data-org-config-link>Groups</a>
       <a class="btn btn-secondary text-sm" href="/admin/organization/settings/" data-org-admin-only>Trustee settings</a>
-      <a class="btn btn-secondary text-sm" href="/admin/organization/interest/" data-org-admin-only>Interest review</a>
+      <a class="btn btn-secondary text-sm" href="/admin/organization/interest/" hidden data-org-interest-link>Interest review</a>
     </nav>
 
     <p id="organization-admin-status" class="font-bold" role="status" data-organization-status>
@@ -32,7 +32,18 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
     ></div>
 
     <div class="mt-8 grid gap-4 md:grid-cols-2">
-      <section class="rounded-xl border border-line p-5 dark:border-line-dark">
+      <section class="rounded-xl border border-line p-5 dark:border-line-dark" hidden data-org-interest-link>
+        <h2 class="font-sans text-2xl text-navy-900 dark:text-fog">Interest review</h2>
+        <p class="mt-2 text-muted dark:text-mist" data-org-interest-summary>
+          Expressions of interest members chose to share with the website coordinators of your groups.
+        </p>
+        <p class="mt-4">
+          <a class="font-bold text-navy-800 underline underline-offset-4 dark:text-river" href="/admin/organization/interest/">
+            Open interest review
+          </a>
+        </p>
+      </section>
+      <section class="rounded-xl border border-line p-5 dark:border-line-dark" data-org-config-link>
         <h2 class="font-sans text-2xl text-navy-900 dark:text-fog">Groups</h2>
         <p class="mt-2 text-muted dark:text-mist">
           Standing committee overlays stay keyed to the eleven educational profiles. Proposed local

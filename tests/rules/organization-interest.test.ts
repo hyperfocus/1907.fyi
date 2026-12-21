@@ -206,6 +206,9 @@ describe('milestone 1A: public group display and expressions of interest', () =>
       updatedAt: serverTimestamp(),
       submittedAt: serverTimestamp(),
       withdrawnAt: null,
+      coordinatorSharing: false,
+      contactName: null,
+      contactEmail: null,
       ...overrides,
     };
   }
@@ -487,8 +490,10 @@ describe('milestone 1A: public group display and expressions of interest', () =>
       const stored = await getMyInterest(as(MEMBER), MEMBER, 'communications');
       expect(stored).toMatchObject({ uid: MEMBER, groupId: 'communications', mode: 'serve', status: 'submitted', version: 1, withdrawnAt: null });
       expect(Object.keys(stored!).sort()).toEqual([
-        'createdAt', 'groupId', 'id', 'mode', 'status', 'submittedAt', 'uid', 'updatedAt', 'version', 'withdrawnAt',
+        'contactEmail', 'contactName', 'coordinatorSharing', 'createdAt', 'groupId', 'id', 'mode', 'status', 'submittedAt',
+        'uid', 'updatedAt', 'version', 'withdrawnAt',
       ]);
+      expect(stored).toMatchObject({ coordinatorSharing: false, contactName: null, contactEmail: null });
       expect((await listMyInterests(as(MEMBER), MEMBER)).map((row) => row.groupId)).toEqual(['communications']);
 
       expect((await withdrawInterest(as(MEMBER), MEMBER, 'communications')).outcome).toBe('withdrawn');

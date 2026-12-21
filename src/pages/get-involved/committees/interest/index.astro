@@ -2,7 +2,12 @@
 import GoogleSignInNotice from '../../../../components/GoogleSignInNotice.astro';
 import BaseLayout from '../../../../layouts/BaseLayout.astro';
 import { committeesHref, getCommittees } from '../../../../lib/organization/model';
-import { interestNotices, interestVisibilityNote } from '../../../../lib/organization/operations/interest';
+import {
+  interestNotices,
+  interestSharingLabel,
+  interestSharingNote,
+  interestVisibilityNote,
+} from '../../../../lib/organization/operations/interest';
 
 const committees = await getCommittees();
 const names = committees.map((item) => ({ id: item.id, name: `${item.data.name} Committee` }));
@@ -53,6 +58,14 @@ const noticeList = 'mt-3 list-disc space-y-1 pl-5';
         <div class="mt-3 grid gap-3" data-interest-modes></div>
       </fieldset>
       <p class="mt-2 text-sm text-red-800 dark:text-red-200" hidden data-interest-choose-error>Choose one way to help.</p>
+      <fieldset class="mt-6">
+        <legend class="font-sans text-xl font-bold text-navy-900 dark:text-fog">Website coordinators (optional)</legend>
+        <label class="mt-3 flex min-h-11 items-start gap-3">
+          <input type="checkbox" class="mt-1 h-5 w-5 shrink-0" name="interest-share" data-interest-share />
+          <span>{interestSharingLabel}</span>
+        </label>
+        <p class="mt-2 text-sm text-muted dark:text-mist" data-interest-sharing-note>{interestSharingNote}</p>
+      </fieldset>
       <p class="mt-6 flex flex-wrap gap-3">
         <button type="submit" class="btn btn-primary min-h-12">Review</button>
         <a class="btn btn-secondary min-h-12" href={committeesHref} data-interest-cancel>Cancel</a>
@@ -65,6 +78,7 @@ const noticeList = 'mt-3 list-disc space-y-1 pl-5';
         <div><dt class="text-sm font-bold text-muted dark:text-mist">Group</dt><dd data-interest-review-group></dd></div>
         <div><dt class="text-sm font-bold text-muted dark:text-mist">How you would like to help</dt><dd data-interest-review-mode></dd></div>
         <div><dt class="text-sm font-bold text-muted dark:text-mist">Website account</dt><dd class="break-all" data-interest-review-account></dd></div>
+        <div><dt class="text-sm font-bold text-muted dark:text-mist">Website coordinators</dt><dd data-interest-review-sharing></dd></div>
       </dl>
       <h3 class="mt-5 font-bold">Please understand</h3>
       <ul class={noticeList} data-interest-notices>

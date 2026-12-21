@@ -20,10 +20,12 @@ import {
   interestAvailabilityMessages,
 } from '../organization/operations/interest';
 import {
+  INTEREST_CONTACT_NAME_MAX,
   ORGANIZATION_COLLECTIONS as C,
   interestIdFor,
   interestModes,
   isGroupId,
+  type InterestContact,
   type InterestMode,
   type OrganizationInterestRecord,
   type OrganizationPublicGroupRecord,
@@ -35,6 +37,9 @@ import { OrganizationValidationError, isPermissionDenied } from './organization'
  * transaction that reads the record first, so a repeated, retried or concurrent submission finds the
  * existing record instead of creating another. Rules enforce ownership, the release control and the
  * group's public recruitment; the checks here only explain a refusal before it is sent.
+ *
+ * Milestone 1B: a member may also share a contact snapshot (name and sign-in email) with the group's
+ * website coordinators. Sharing is off unless the member turns it on, and withdrawal turns it off.
  */
 
 export const INTEREST_QUERY_LIMIT = 100;
@@ -43,6 +48,7 @@ export type InterestWithId = OrganizationInterestRecord & { id: string };
 
 export type SubmitOutcome = 'submitted' | 'resubmitted' | 'already-submitted';
 export type WithdrawOutcome = 'withdrawn' | 'already-withdrawn';
+export type SharingOutcome = 'shared' | 'unshared' | 'unchanged';
 
 function interestRef(db: Firestore, uid: string, groupId: string) {
   return doc(db, C.interests, interestIdFor(uid, groupId));
@@ -53,17 +59,33 @@ function checkInput(uid: string, groupId: string): void {
   if (!isGroupId(groupId)) throw new OrganizationValidationError(['That group is not listed on this site.']);
 }
 
+/** The three sharing fields for a record: the snapshot when shared, nulls when not. */
+export function sharingFields(contact: InterestContact | null): Pick<
+  OrganizationInterestRecord,
+  'coordinatorSharing' | 'contactName' | 'contactEmail'
+> {
+  if (!contact) return { coordinatorSharing: false, contactName: null, contactEmail: null };
+  const name = contact.name.trim().slice(0, INTEREST_CONTACT_NAME_MAX);
+  const email = contact.email.trim();
+  if (!name || !email) {
+    throw new OrganizationValidationError(['Your account needs a name and an email before they can be shared.']);
+  }
+  return { coordinatorSharing: true, contactName: name, contactEmail: email };
+}
+
 export async function submitInterest(
   db: Firestore,
   uid: string,
   groupId: string,
   mode: InterestMode,
-  now: () => Date = () => new Date(),
+  options: { contact?: InterestContact | null; now?: () => Date } = {},
 ): Promise<{ outcome: SubmitOutcome; record: OrganizationInterestRecord }> {
   checkInput(uid, groupId);
   if (!(interestModes as readonly string[]).includes(mode)) {
     throw new OrganizationValidationError(['Choose how you would like to help.']);
   }
+  const sharing = sharingFields(options.contact ?? null);
+  const now = options.now ?? (() => new Date());
   return runTransaction(db, async (tx) => {
     const ref = interestRef(db, uid, groupId);
     const existing = await tx.get(ref);
@@ -88,7 +110,16 @@ export async function submitInterest(
 
     const at = serverTimestamp();
     if (current) {
-      const next = { ...current, mode, status: 'submitted' as const, version: current.version + 1, updatedAt: at, submittedAt: at, withdrawnAt: null };
+      const next = {
+        ...current,
+        ...sharing,
+        mode,
+        status: 'submitted' as const,
+        version: current.version + 1,
+        updatedAt: at,
+        submittedAt: at,
+        withdrawnAt: null,
+      };
       tx.set(ref, next);
       return { outcome: 'resubmitted' as const, record: next };
     }
@@ -102,13 +133,17 @@ export async function submitInterest(
       updatedAt: at,
       submittedAt: at,
       withdrawnAt: null,
+      ...sharing,
     };
     tx.set(ref, record);
     return { outcome: 'submitted' as const, record };
   });
 }
 
-/** Withdrawal does not depend on recruitment: a member may withdraw after it closes. */
+/**
+ * Withdrawal does not depend on recruitment: a member may withdraw after it closes. It also stops
+ * sharing and clears the contact snapshot, so the request leaves every coordinator's queue.
+ */
 export async function withdrawInterest(
   db: Firestore,
   uid: string,
@@ -122,9 +157,48 @@ export async function withdrawInterest(
     const current = existing.data() as OrganizationInterestRecord;
     if (current.status === 'withdrawn') return { outcome: 'already-withdrawn' as const, record: current };
     const at = serverTimestamp();
-    const next = { ...current, status: 'withdrawn' as const, version: current.version + 1, updatedAt: at, withdrawnAt: at };
+    const next = {
+      ...current,
+      ...sharingFields(null),
+      status: 'withdrawn' as const,
+      version: current.version + 1,
+      updatedAt: at,
+      withdrawnAt: at,
+    };
     tx.set(ref, next);
     return { outcome: 'withdrawn' as const, record: next };
+  });
+}
+
+/**
+ * Turn coordinator sharing on (with a fresh snapshot) or off for a submitted request. Turning it off is
+ * always allowed, even while organization operations are switched off.
+ */
+export async function setInterestSharing(
+  db: Firestore,
+  uid: string,
+  groupId: string,
+  contact: InterestContact | null,
+): Promise<{ outcome: SharingOutcome; record: OrganizationInterestRecord }> {
+  checkInput(uid, groupId);
+  const sharing = sharingFields(contact);
+  return runTransaction(db, async (tx) => {
+    const ref = interestRef(db, uid, groupId);
+    const existing = await tx.get(ref);
+    if (!existing.exists()) throw new OrganizationValidationError(['There is no request for this group.']);
+    const current = existing.data() as OrganizationInterestRecord;
+    if (current.status !== 'submitted') {
+      throw new OrganizationValidationError(['Express interest again before sharing it with coordinators.']);
+    }
+    const unchanged =
+      (current.coordinatorSharing === true) === sharing.coordinatorSharing &&
+      (current.contactName ?? null) === sharing.contactName &&
+      (current.contactEmail ?? null) === sharing.contactEmail &&
+      'coordinatorSharing' in current;
+    if (unchanged) return { outcome: 'unchanged' as const, record: current };
+    const next = { ...current, ...sharing, version: current.version + 1, updatedAt: serverTimestamp() };
+    tx.set(ref, next);
+    return { outcome: sharing.coordinatorSharing ? ('shared' as const) : ('unshared' as const), record: next };
   });
 }
 
@@ -150,21 +224,49 @@ export interface InterestPage {
   nextCursor: InterestCursor | null;
 }
 
-/**
- * One page of a group's requests, newest first, from the server. Administrators only: rules refuse this
- * query for anyone else, including grant holders.
- */
-export async function listGroupInterests(
+async function interestPage(
   db: Firestore,
-  groupId: string,
-  cursor: InterestCursor | null = null,
-  pageSize = INTEREST_QUERY_LIMIT,
+  filters: QueryConstraint[],
+  cursor: InterestCursor | null,
+  pageSize: number,
 ): Promise<InterestPage> {
-  const constraints: QueryConstraint[] = [where('groupId', '==', groupId), orderBy('submittedAt', 'desc')];
+  const constraints: QueryConstraint[] = [...filters, orderBy('submittedAt', 'desc')];
   if (cursor) constraints.push(startAfter(cursor));
   const snap = await getDocsFromServer(query(collection(db, C.interests), ...constraints, limit(pageSize)));
   return {
     items: snap.docs.map((row) => ({ id: row.id, ...(row.data() as OrganizationInterestRecord) })),
     nextCursor: snap.docs.length === pageSize ? (snap.docs[snap.docs.length - 1] ?? null) : null,
   };
+}
+
+/**
+ * One page of a group's requests, newest first, from the server. Administrators only: rules refuse this
+ * query for anyone else, including grant holders.
+ */
+export function listGroupInterests(
+  db: Firestore,
+  groupId: string,
+  cursor: InterestCursor | null = null,
+  pageSize = INTEREST_QUERY_LIMIT,
+): Promise<InterestPage> {
+  return interestPage(db, [where('groupId', '==', groupId)], cursor, pageSize);
+}
+
+/**
+ * A website coordinator's queue for one group: active requests whose members chose to share them,
+ * newest first, from the server. Rules refuse any other shape of query, and refuse it entirely without
+ * an active `review-interest` grant for the group while operations are on.
+ */
+export function listCoordinatorInterests(
+  db: Firestore,
+  groupId: string,
+  cursor: InterestCursor | null = null,
+  pageSize = INTEREST_QUERY_LIMIT,
+): Promise<InterestPage> {
+  return interestPage(
+    db,
+    [where('groupId', '==', groupId), where('status', '==', 'submitted'), where('coordinatorSharing', '==', true)],
+    cursor,
+    pageSize,
+  );
 }

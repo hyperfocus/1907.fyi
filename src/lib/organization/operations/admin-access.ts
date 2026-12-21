@@ -6,7 +6,7 @@ import {
   organizationActionAllowed,
   type OrganizationAction,
 } from './permissions';
-import type { GrantCapability, OrganizationGrantRecord } from './types';
+import { COORDINATOR_REVIEW_CAPABILITY, type GrantCapability, type OrganizationGrantRecord } from './types';
 
 /**
  * Narrow organization-path helpers for Phase B5a. Website roles stay unchanged: only administrators
@@ -18,13 +18,12 @@ import type { GrantCapability, OrganizationGrantRecord } from './types';
 export const ORGANIZATION_ADMIN_PREFIX = '/admin/organization/';
 
 /**
- * Paths under organization administration that stay administrator-only. Interest review is here
- * because group grants confer no access to expressions of interest.
+ * Paths under organization administration that stay administrator-only. Interest review is not here:
+ * since milestone 1B it also opens for a `review-interest` grant, and rules limit what that grant reads.
  */
-export const ORGANIZATION_ADMINISTRATOR_ONLY_PREFIXES = [
-  `${ORGANIZATION_ADMIN_PREFIX}settings/`,
-  `${ORGANIZATION_ADMIN_PREFIX}interest/`,
-] as const;
+export const ORGANIZATION_ADMINISTRATOR_ONLY_PREFIXES = [`${ORGANIZATION_ADMIN_PREFIX}settings/`] as const;
+
+export const ORGANIZATION_INTEREST_PATH = `${ORGANIZATION_ADMIN_PREFIX}interest/`;
 
 export type OrganizationAdminSurface = 'overview' | 'groups' | 'group-detail' | 'settings' | 'interest';
 
@@ -92,6 +91,20 @@ export function configReadableGroupIds(
   return [...new Set(configReadableGrants(grants, nowMs).map((grant) => grant.groupId))];
 }
 
+/** Groups whose shared expressions of interest this account may review as a website coordinator. */
+export function coordinatorReviewGroupIds(
+  grants: readonly OrganizationGrantRecord[],
+  nowMs: number,
+): string[] {
+  return [
+    ...new Set(
+      activeOwnGrants(grants, nowMs)
+        .filter((grant) => grant.capabilities.includes(COORDINATOR_REVIEW_CAPABILITY))
+        .map((grant) => grant.groupId),
+    ),
+  ].sort();
+}
+
 /**
  * Whether the signed-in account may open an organization admin path. Role lists remain the default;
  * grant holders are a path-scoped exception that still needs Firestore rules to enforce data access.
@@ -117,15 +130,20 @@ export function canAccessOrganizationAdminPath(input: {
 
   const grants = activeOwnGrants(input.grants, input.nowMs);
   if (grants.length === 0) return false;
+  const configRead = grants.some((grant) => grant.capabilities.includes('read-group-config'));
+  const interestReview = grants.some((grant) => grant.capabilities.includes(COORDINATOR_REVIEW_CAPABILITY));
 
-  if (surface === 'overview' || surface === 'groups') {
-    return grants.some((grant) => grant.capabilities.includes('read-group-config'));
-  }
+  // The overview reads only the account's own grants, so either kind of grant may open it.
+  if (surface === 'overview') return configRead || interestReview;
+
+  if (surface === 'groups') return configRead;
 
   if (surface === 'group-detail') {
     // Group id is checked again after the query string is read; path entry only needs any config read.
-    return grants.some((grant) => grant.capabilities.includes('read-group-config'));
+    return configRead;
   }
+
+  if (surface === 'interest') return interestReview;
 
   return false;
 }
@@ -154,21 +172,84 @@ export function organizationGrantNav(grants: readonly OrganizationGrantRecord[],
   label: string;
   description: string;
 }[] {
-  if (!hasAnyOrganizationGrant(grants, nowMs, 'read-group-config')) return [];
-  return [
+  const configRead = hasAnyOrganizationGrant(grants, nowMs, 'read-group-config');
+  const interestReview = hasAnyOrganizationGrant(grants, nowMs, COORDINATOR_REVIEW_CAPABILITY);
+  if (!configRead && !interestReview) return [];
+  const items = [
     {
       href: ORGANIZATION_ADMIN_PREFIX,
       label: 'Organization',
       description: 'Groups you are permitted to review or configure on this website.',
     },
-    {
+  ];
+  if (configRead) {
+    items.push({
       href: `${ORGANIZATION_ADMIN_PREFIX}groups/`,
       label: 'Groups',
       description: 'Standing overlays and local groups within your grant.',
-    },
-  ];
+    });
+  }
+  if (interestReview) {
+    items.push({
+      href: ORGANIZATION_INTEREST_PATH,
+      label: 'Interest queue',
+      description: 'Expressions of interest that members chose to share with your groups’ website coordinators.',
+    });
+  }
+  return items;
 }
 
 export function isAdministratorOnlyOrganizationAction(action: OrganizationAction): boolean {
   return administratorOnlyActions.includes(action);
+}
+
+/**
+ * How giving coordinator review to an account changes its grant for one group. An active grant keeps
+ * its other capabilities and its expiry. A lapsed grant (revoked or expired) is renewed with coordinator
+ * review only, so lapsed unrelated capabilities never return as a side effect.
+ */
+export type CoordinatorGrantPlan =
+  | { kind: 'create'; capabilities: GrantCapability[] }
+  | { kind: 'add'; capabilities: GrantCapability[] }
+  | { kind: 'already' }
+  | { kind: 'renew'; capabilities: GrantCapability[] };
+
+export function planCoordinatorGrant(
+  existing: Pick<OrganizationGrantRecord, 'status' | 'expiresAt' | 'capabilities'> | null,
+  nowMs: number,
+): CoordinatorGrantPlan {
+  if (!existing) return { kind: 'create', capabilities: [COORDINATOR_REVIEW_CAPABILITY] };
+  if (!grantIsActive(existing, nowMs)) return { kind: 'renew', capabilities: [COORDINATOR_REVIEW_CAPABILITY] };
+  if (existing.capabilities.includes(COORDINATOR_REVIEW_CAPABILITY)) return { kind: 'already' };
+  return { kind: 'add', capabilities: [...existing.capabilities, COORDINATOR_REVIEW_CAPABILITY] };
+}
+
+/**
+ * How removing coordinator review changes a grant. A grant that allows only coordinator review is
+ * revoked. Otherwise only that capability is removed, keeping the rest and the expiry. An expired grant
+ * that still allows other work cannot be edited without renewing it, and its coordinator review has
+ * already stopped, so nothing changes.
+ */
+export type CoordinatorRemovalPlan =
+  | { kind: 'revoke' }
+  | { kind: 'remove-capability'; capabilities: GrantCapability[] }
+  | { kind: 'inactive' };
+
+export function planCoordinatorRemoval(
+  grant: Pick<OrganizationGrantRecord, 'status' | 'expiresAt' | 'capabilities'>,
+  nowMs: number,
+): CoordinatorRemovalPlan {
+  if (grant.status !== 'active' || !grant.capabilities.includes(COORDINATOR_REVIEW_CAPABILITY)) return { kind: 'inactive' };
+  const rest = grant.capabilities.filter((capability) => capability !== COORDINATOR_REVIEW_CAPABILITY);
+  if (rest.length === 0) return { kind: 'revoke' };
+  if (!grantIsActive(grant, nowMs)) return { kind: 'inactive' };
+  return { kind: 'remove-capability', capabilities: rest };
+}
+
+/** Whether coordinator review on this grant has lapsed and may be renewed explicitly. */
+export function coordinatorReviewLapsed(
+  grant: Pick<OrganizationGrantRecord, 'status' | 'expiresAt' | 'capabilities'>,
+  nowMs: number,
+): boolean {
+  return grant.capabilities.includes(COORDINATOR_REVIEW_CAPABILITY) && !grantIsActive(grant, nowMs);
 }

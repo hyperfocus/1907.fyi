@@ -3,8 +3,13 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   canAccessOrganizationAdminPath,
+  coordinatorReviewGroupIds,
+  coordinatorReviewLapsed,
   isOrganizationAdministratorOnlyPath,
   organizationAdminSurface,
+  organizationGrantNav,
+  planCoordinatorGrant,
+  planCoordinatorRemoval,
 } from '../src/lib/organization/operations/admin-access';
 import {
   groupProfileHref,
@@ -12,14 +17,22 @@ import {
   interestGroupIdFromQuery,
   interestHref,
   interestNotices,
+  interestSharingLabel,
+  interestSharingNote,
+  interestSharingStatus,
+  interestVisibilityNote,
   lodgeDateBounds,
   publicGroupCurrent,
   publicGroupFor,
   publicGroupMatches,
+  sharedWithCoordinators,
 } from '../src/lib/organization/operations/interest';
+import { grantCapabilityLabels } from '../src/lib/organization/operations/labels';
+import { grantCapabilityProblems } from '../src/lib/organization/operations/permissions';
 import {
   ORGANIZATION_COLLECTIONS,
   interestIdFor,
+  type GrantCapability,
   type OrganizationGrantRecord,
   type OrganizationGroupRecord,
 } from '../src/lib/organization/operations/types';
@@ -177,13 +190,102 @@ describe('interest review access', () => {
     updatedAt: null,
   } as unknown as OrganizationGrantRecord;
 
-  it('is an administrator-only organization surface', () => {
+  const coordinator = { ...grant, uid: 'u2', groupId: 'local-kitchen', capabilities: ['review-interest'] } as OrganizationGrantRecord;
+  const path = (pathname: string, grants: OrganizationGrantRecord[], role: 'administrator' | 'member' | 'volunteer-organizer' = 'member') =>
+    canAccessOrganizationAdminPath({ pathname, role, grants, nowMs: NOW.getTime(), persistenceAvailable: true });
+
+  it('opens to administrators and coordinator review holders, not to configuration-only holders', () => {
     expect(organizationAdminSurface('/admin/organization/interest/')).toBe('interest');
-    expect(isOrganizationAdministratorOnlyPath('/admin/organization/interest/')).toBe(true);
-    const input = { pathname: '/admin/organization/interest/', grants: [grant], nowMs: NOW.getTime(), persistenceAvailable: true };
-    expect(canAccessOrganizationAdminPath({ ...input, role: 'administrator' })).toBe(true);
-    expect(canAccessOrganizationAdminPath({ ...input, role: 'member' })).toBe(false);
-    expect(canAccessOrganizationAdminPath({ ...input, role: 'volunteer-organizer' })).toBe(false);
+    expect(isOrganizationAdministratorOnlyPath('/admin/organization/interest/')).toBe(false);
+    expect(path('/admin/organization/interest/', [grant], 'administrator')).toBe(true);
+    expect(path('/admin/organization/interest/', [grant])).toBe(false);
+    expect(path('/admin/organization/interest/', [], 'volunteer-organizer')).toBe(false);
+    expect(path('/admin/organization/interest/', [coordinator])).toBe(true);
+    expect(path('/admin/organization/interest/', [coordinator], 'volunteer-organizer')).toBe(true);
+  });
+
+  it('gives a review-only coordinator the overview and queue but nothing else', () => {
+    expect(path('/admin/organization/', [coordinator])).toBe(true);
+    expect(path('/admin/organization/groups/', [coordinator])).toBe(false);
+    expect(path('/admin/organization/group/', [coordinator])).toBe(false);
+    expect(path('/admin/organization/settings/', [coordinator])).toBe(false);
+    expect(isOrganizationAdministratorOnlyPath('/admin/organization/settings/')).toBe(true);
+    expect(path('/admin/organization/groups/', [grant])).toBe(true);
+    expect(path('/admin/organization/settings/', [grant, coordinator])).toBe(false);
+  });
+
+  it('fails closed for expired, revoked or build-disabled coordinator grants', () => {
+    const expired = { ...coordinator, expiresAt: new Date(NOW.getTime() - 1) } as unknown as OrganizationGrantRecord;
+    const revoked = { ...coordinator, status: 'revoked' } as OrganizationGrantRecord;
+    expect(path('/admin/organization/interest/', [expired])).toBe(false);
+    expect(path('/admin/organization/interest/', [revoked])).toBe(false);
+    expect(path('/admin/organization/', [revoked])).toBe(false);
+    expect(canAccessOrganizationAdminPath({
+      pathname: '/admin/organization/interest/', role: 'member', grants: [coordinator], nowMs: NOW.getTime(), persistenceAvailable: false,
+    })).toBe(false);
+  });
+
+  it('lists each actively reviewed group once and shows coordinators the matching navigation', () => {
+    const second = { ...coordinator, groupId: 'communications' } as OrganizationGrantRecord;
+    const expired = { ...coordinator, groupId: 'membership', expiresAt: new Date(NOW.getTime() - 1) } as unknown as OrganizationGrantRecord;
+    expect(coordinatorReviewGroupIds([coordinator, second, expired, grant], NOW.getTime())).toEqual(['communications', 'local-kitchen']);
+    expect(organizationGrantNav([coordinator], NOW.getTime()).map((item) => item.label)).toEqual(['Organization', 'Interest queue']);
+    expect(organizationGrantNav([grant], NOW.getTime()).map((item) => item.label)).toEqual(['Organization', 'Groups']);
+    expect(organizationGrantNav([expired], NOW.getTime())).toEqual([]);
+  });
+});
+
+describe('coordinator grant planning', () => {
+  const future = new Date(NOW.getTime() + 86_400_000);
+  const past = new Date(NOW.getTime() - 1);
+  const at = NOW.getTime();
+  const g = (capabilities: GrantCapability[], status: 'active' | 'revoked' = 'active', expiresAt: Date = future) =>
+    ({ capabilities, status, expiresAt }) as unknown as OrganizationGrantRecord;
+
+  it('creates, adds, recognizes and renews without reviving unrelated capabilities', () => {
+    expect(planCoordinatorGrant(null, at)).toEqual({ kind: 'create', capabilities: ['review-interest'] });
+    expect(planCoordinatorGrant(g(['read-group-config']), at)).toEqual({ kind: 'add', capabilities: ['read-group-config', 'review-interest'] });
+    expect(planCoordinatorGrant(g(['read-group-config', 'review-interest']), at)).toEqual({ kind: 'already' });
+    expect(planCoordinatorGrant(g(['read-group-config', 'manage-group-config'], 'revoked'), at)).toEqual({ kind: 'renew', capabilities: ['review-interest'] });
+    expect(planCoordinatorGrant(g(['review-interest', 'read-evidence'], 'active', past), at)).toEqual({ kind: 'renew', capabilities: ['review-interest'] });
+  });
+
+  it('removes only coordinator review and never edits an expired grant that holds more', () => {
+    expect(planCoordinatorRemoval(g(['review-interest']), at)).toEqual({ kind: 'revoke' });
+    expect(planCoordinatorRemoval(g(['review-interest'], 'active', past), at)).toEqual({ kind: 'revoke' });
+    expect(planCoordinatorRemoval(g(['read-group-config', 'review-interest']), at)).toEqual({ kind: 'remove-capability', capabilities: ['read-group-config'] });
+    expect(planCoordinatorRemoval(g(['read-group-config', 'review-interest'], 'active', past), at)).toEqual({ kind: 'inactive' });
+    expect(planCoordinatorRemoval(g(['review-interest'], 'revoked'), at)).toEqual({ kind: 'inactive' });
+    expect(planCoordinatorRemoval(g(['read-group-config']), at)).toEqual({ kind: 'inactive' });
+    expect(coordinatorReviewLapsed(g(['review-interest'], 'revoked'), at)).toBe(true);
+    expect(coordinatorReviewLapsed(g(['review-interest'], 'active', past), at)).toBe(true);
+    expect(coordinatorReviewLapsed(g(['review-interest']), at)).toBe(false);
+    expect(coordinatorReviewLapsed(g(['read-group-config'], 'revoked'), at)).toBe(false);
+  });
+
+  it('accepts coordinator review as a standalone capability with no prerequisite', () => {
+    expect(grantCapabilityProblems(['review-interest'])).toEqual([]);
+    expect(grantCapabilityProblems(['review-interest', 'review-interest'])).toEqual(['List each capability once.']);
+    expect(grantCapabilityLabels['review-interest']).toMatch(/shared with coordinators/);
+  });
+});
+
+describe('coordinator disclosure copy', () => {
+  it('shares only submitted requests a member opted into', () => {
+    expect(sharedWithCoordinators({ status: 'submitted', coordinatorSharing: true })).toBe(true);
+    expect(sharedWithCoordinators({ status: 'submitted' })).toBe(false);
+    expect(sharedWithCoordinators({ status: 'submitted', coordinatorSharing: false })).toBe(false);
+    expect(sharedWithCoordinators({ status: 'withdrawn', coordinatorSharing: true })).toBe(false);
+  });
+
+  it('says who can see the request and never mentions telephone contact as shared', () => {
+    expect(interestVisibilityNote).toMatch(/administrators/i);
+    expect(interestVisibilityNote).toMatch(/coordinator/i);
+    expect(interestSharingLabel).toMatch(/name and email/i);
+    expect(interestSharingNote).toMatch(/not a lodge office/i);
+    expect(`${interestVisibilityNote} ${interestSharingNote}`).not.toMatch(/phone number (is|will be) (shared|shown)/i);
+    expect(interestSharingStatus(true)).toMatch(/Shared/);
+    expect(interestSharingStatus(false)).toMatch(/Not shared/);
   });
 });
 

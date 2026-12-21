@@ -12,6 +12,7 @@ export type InterestDelayPoint =
   | 'submit'
   | 'submit-recheck'
   | 'withdraw'
+  | 'sharing'
   | 'my-committees'
   | 'admin-review';
 

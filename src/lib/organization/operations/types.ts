@@ -384,8 +384,16 @@ export const grantCapabilities = [
   'propose-assignments',
   'read-evidence',
   'record-evidence',
+  'review-interest',
 ] as const;
 export type GrantCapability = (typeof grantCapabilities)[number];
+
+/**
+ * Milestone 1B: a website coordinator reviews the group's active expressions of interest that members
+ * chose to share with coordinators. It is a read on its own, needs no other capability, and confers
+ * no access to group configuration, evidence, audits or account profiles.
+ */
+export const COORDINATOR_REVIEW_CAPABILITY = 'review-interest' as const satisfies GrantCapability;
 
 /** Each write capability needs its read capability, so a grant lists everything it allows. */
 export const capabilityPrerequisites: Partial<Record<GrantCapability, GrantCapability>> = {
@@ -491,7 +499,12 @@ export type InterestStatus = (typeof interestStatuses)[number];
 
 /**
  * One account's interest in one group, at `{uid}__{groupId}`. Owned by the account; readable by that
- * account and administrators only. It is not an appointment, a membership record or a commitment.
+ * account and administrators. It is not an appointment, a membership record or a commitment.
+ *
+ * Milestone 1B: when the member opts in, `contactName` and `contactEmail` are a snapshot of the account's
+ * name and sign-in email, and the group's website coordinators may read the record while it stays
+ * submitted. Opting out or withdrawing clears the snapshot. Records written before 1B have none of the
+ * three fields and are never visible to coordinators.
  */
 export interface OrganizationInterestRecord {
   uid: string;
@@ -503,7 +516,18 @@ export interface OrganizationInterestRecord {
   updatedAt: unknown;
   submittedAt: unknown;
   withdrawnAt: unknown | null;
+  coordinatorSharing?: boolean;
+  contactName?: string | null;
+  contactEmail?: string | null;
 }
+
+/** The contact snapshot a member agrees to share with the group's website coordinators. */
+export interface InterestContact {
+  name: string;
+  email: string;
+}
+
+export const INTEREST_CONTACT_NAME_MAX = 120;
 
 // ---------------------------------------------------------------------------------------------
 // Ids

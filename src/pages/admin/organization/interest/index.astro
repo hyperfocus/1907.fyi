@@ -8,49 +8,54 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
 
 <AdminLayout
   title="Interest review"
-  description="Administrator-only review of members’ expressions of interest in committees. Interest is not an appointment, a membership record or a volunteer commitment."
+  description="Members’ expressions of interest in committees. Website administrators review every group; a group’s website coordinators see only requests members chose to share with them. Interest is not an appointment, a membership record or a volunteer commitment."
 >
   <script type="application/json" id="organization-standing-labels" set:html={JSON.stringify(standingLabels)} />
 
   <div class="max-w-5xl" data-admin-organization data-organization-surface="interest">
     <nav aria-label="Organization sections" class="mb-6 flex flex-wrap gap-2">
       <a class="btn btn-secondary text-sm" href="/admin/organization/">Overview</a>
-      <a class="btn btn-secondary text-sm" href="/admin/organization/groups/">Groups</a>
-      <a class="btn btn-secondary text-sm" href="/admin/organization/settings/">Trustee settings</a>
+      <a class="btn btn-secondary text-sm" href="/admin/organization/groups/" hidden data-interest-admin-link>Groups</a>
+      <a class="btn btn-secondary text-sm" href="/admin/organization/settings/" hidden data-interest-admin-link>Trustee settings</a>
       <a class="btn btn-secondary text-sm" href="/admin/organization/interest/" aria-current="page">Interest review</a>
     </nav>
 
     <p id="organization-admin-status" class="font-bold" role="status" data-organization-status>Loading interest review…</p>
     <div id="organization-control-banner" class="callout mt-4 max-w-3xl" hidden></div>
     <div class="callout mt-4" hidden data-interest-denied>
-      <p class="font-bold">Administrators only</p>
-      <p class="mt-1">Group grants do not include access to members’ expressions of interest.</p>
+      <p class="font-bold">No interest review access</p>
+      <p class="mt-1">
+        Website administrators review expressions of interest. A group’s website coordinators see the requests members chose to
+        share with them. This account has neither access.
+      </p>
+    </div>
+    <div class="callout mt-4" hidden data-interest-unavailable>
+      <p class="font-bold">Interest review is unavailable</p>
+      <p class="mt-1" data-interest-unavailable-reason></p>
     </div>
 
     <div class="mt-6" hidden data-interest-review>
-      <p class="max-w-3xl text-muted dark:text-mist">
+      <p class="max-w-3xl text-muted dark:text-mist" data-interest-intro></p>
+      <p class="mt-2 max-w-3xl text-muted dark:text-mist">
         Each row is one website account’s request. It is not an appointment, does not establish Moose membership and is not a
-        confirmed volunteer commitment. Pass requests to the lodge; accepting members and appointing chairs happen outside this
-        site.
+        confirmed volunteer commitment. A website coordinator designation is not a lodge office or committee chair. Accepting
+        members and appointing chairs happen through the lodge, outside this site.
       </p>
-      <div class="field mt-4 max-w-md">
-        <label class="field-label" for="interest-group">Group</label>
-        <select id="interest-group" class="field-control" data-interest-group>
-          <option value="">Choose a group</option>
-        </select>
+      <div class="mt-4 flex flex-wrap items-end gap-3">
+        <div class="field max-w-md grow">
+          <label class="field-label" for="interest-group">Group</label>
+          <select id="interest-group" class="field-control" data-interest-group>
+            <option value="">Choose a group</option>
+          </select>
+        </div>
+        <button type="button" class="btn btn-secondary min-h-11" hidden data-interest-refresh>Refresh</button>
       </div>
       <p class="mt-4 font-bold" role="status" data-interest-review-status></p>
       <div class="mt-3 overflow-x-auto">
-        <table class="w-full min-w-[40rem] text-left text-sm" hidden data-interest-table>
+        <table class="w-full min-w-[36rem] text-left text-sm" hidden data-interest-table>
           <caption class="sr-only">Expressions of interest for the selected group</caption>
           <thead>
-            <tr class="border-b border-line dark:border-line-dark">
-              <th scope="col" class="py-2 pr-3">Account</th>
-              <th scope="col" class="py-2 pr-3">Preference</th>
-              <th scope="col" class="py-2 pr-3">Status</th>
-              <th scope="col" class="py-2 pr-3">Submitted</th>
-              <th scope="col" class="py-2 pr-3">Withdrawn</th>
-            </tr>
+            <tr class="border-b border-line dark:border-line-dark" data-interest-head></tr>
           </thead>
           <tbody data-interest-rows></tbody>
         </table>

@@ -138,6 +138,17 @@ export async function listManagedUsersPage(
   };
 }
 
+/** Administrator-only: the registered account with exactly this sign-in email, if any. */
+export async function findManagedUserByEmail(email: string): Promise<ManagedUserProfile | null> {
+  const wanted = email.trim();
+  if (!wanted) return null;
+  const snap = await getDocs(query(collection(db(), USERS), where('email', '==', wanted), limit(2)));
+  const rows = snap.docs
+    .map((row) => profileFromData(row.id, row.data() as Record<string, unknown>))
+    .filter((row): row is UserProfile => Boolean(row));
+  return rows.length === 1 ? asManaged(rows[0]!) : null;
+}
+
 export async function getManagedUser(uid: string): Promise<ManagedUserProfile | null> {
   const snap = await getDoc(doc(db(), USERS, uid));
   if (!snap.exists()) return null;

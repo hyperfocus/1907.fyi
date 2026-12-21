@@ -224,6 +224,35 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
         <a class="btn btn-secondary" href="/admin/organization/groups/">Back to list</a>
       </div>
     </form>
+
+    <section class="mt-10 rounded-xl border border-line p-5 dark:border-line-dark" hidden data-coordinator-access aria-labelledby="coordinator-access-title">
+      <h2 id="coordinator-access-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Website coordinators</h2>
+      <p class="mt-2 text-muted dark:text-mist">
+        A website coordinator can review the expressions of interest members chose to share for this group, and nothing else.
+        It is a website permission only: not a lodge appointment, a committee chair designation or verification of Moose
+        membership. Other capabilities an account holds for this group are kept as they are.
+      </p>
+      <p class="mt-3 font-bold" role="status" data-coordinator-status></p>
+      <ul class="mt-3 grid gap-3" role="list" data-coordinator-list></ul>
+
+      <form class="mt-6 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end" novalidate data-coordinator-find>
+        <label class="field">
+          <span class="field-label">Registered account email</span>
+          <input type="email" class="field-control" autocomplete="off" maxlength="254" data-coordinator-email />
+        </label>
+        <button type="submit" class="btn btn-secondary min-h-11">Find account</button>
+      </form>
+      <div class="mt-3 rounded-lg border border-line p-3 dark:border-line-dark" hidden data-coordinator-candidate>
+        <p data-coordinator-candidate-text></p>
+        <div class="mt-3 flex flex-wrap items-end gap-3">
+          <label class="field">
+            <span class="field-label">Access lasts (days)</span>
+            <input type="number" class="field-control w-28" min="1" max="400" value="365" data-coordinator-days />
+          </label>
+          <button type="button" class="btn btn-primary min-h-11" data-coordinator-grant>Grant coordinator access</button>
+        </div>
+      </div>
+    </section>
   </div>
 
   <script>

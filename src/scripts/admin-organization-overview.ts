@@ -1,3 +1,4 @@
+import { configReadableGroupIds, coordinatorReviewGroupIds } from '../lib/organization/operations/admin-access';
 import { grantCapabilityLabels } from '../lib/organization/operations/labels';
 import {
   clearDerivedOrganizationText,
@@ -20,8 +21,22 @@ function clearPrivateOverview(): void {
   const grantList = document.querySelector('[data-organization-grant-list]');
   if (summary) summary.textContent = '';
   if (grantList) grantList.replaceChildren();
-  document.querySelectorAll('[data-org-admin-only]').forEach((node) => {
+  document.querySelectorAll('[data-org-admin-only], [data-org-interest-link]').forEach((node) => {
     if (node instanceof HTMLElement) node.hidden = true;
+  });
+}
+
+/** Interest review for administrators and website coordinators; group links only with a config read. */
+function applySectionLinks(state: OrganizationRuntimeState | null): void {
+  const admin = state?.role === 'administrator';
+  const now = Date.now();
+  const interest = admin || (state ? coordinatorReviewGroupIds(state.grants, now).length > 0 : false);
+  const config = admin || (state ? configReadableGroupIds(state.grants, now).length > 0 : true);
+  document.querySelectorAll('[data-org-interest-link]').forEach((node) => {
+    if (node instanceof HTMLElement) node.hidden = !interest;
+  });
+  document.querySelectorAll('[data-org-config-link]').forEach((node) => {
+    if (node instanceof HTMLElement) node.hidden = !config;
   });
 }
 
@@ -42,6 +57,7 @@ function render(state: OrganizationRuntimeState | null, meta?: { error?: string;
     if (!(node instanceof HTMLElement)) return;
     node.hidden = !(state?.role === 'administrator');
   });
+  applySectionLinks(meta?.error ? null : state);
 
   if (meta?.error || !state) {
     clearPrivateOverview();

@@ -28,7 +28,8 @@ export type OrganizationAction =
   | 'end-assignment'
   | 'record-vacancy'
   | 'set-trustee-configuration'
-  | 'manage-grants';
+  | 'manage-grants'
+  | 'review-interest';
 
 const capabilityFor: Partial<Record<OrganizationAction, GrantCapability>> = {
   'read-group-config': 'read-group-config',
@@ -37,6 +38,7 @@ const capabilityFor: Partial<Record<OrganizationAction, GrantCapability>> = {
   'propose-assignment': 'propose-assignments',
   'read-evidence': 'read-evidence',
   'record-evidence': 'record-evidence',
+  'review-interest': 'review-interest',
 };
 
 /** Reads an administrator keeps while operations are switched off. */
@@ -46,6 +48,7 @@ const readActions: readonly OrganizationAction[] = [
   'read-evidence',
   'read-audits',
   'read-vacancies',
+  'review-interest',
 ];
 
 /**
