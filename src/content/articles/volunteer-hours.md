@@ -9,8 +9,8 @@ tags:
   - fraternal recognition
   - heart of the community
 pubDate: "2026-12-20"
-updatedDate: "2026-12-20"
-verifiedDate: "2026-12-20"
+updatedDate: "2026-12-21"
+verifiedDate: "2026-12-21"
 author: 1907.fyi Editors
 draft: false
 authority: moose-international
@@ -54,6 +54,10 @@ sources:
     publisher: Moose International
     url: https://www.mooseintl.org/moose-membership-mobile-app/
     note: The app uses the same My Membership Record user name and password.
+  - title: Moose Mobile App Instructions
+    publisher: Moose International
+    url: https://www.mooseintl.org/wp-content/uploads/2023/02/Moose-Mobile-App-Instructions.pdf
+    note: How to find and install the official Moose Membership app on iPhone or Android.
 related:
   - membership-rights-and-responsibilities
   - committee-leadership
@@ -110,7 +114,9 @@ These details come from the screenshots in the January 2026 instructions (p. 2).
 
 ## Log hours in the Moose Membership app
 
-You can also log hours in the Moose Membership mobile app (instructions, p. 1). Sign in to your My Membership Record in the app, choose **Volunteer Time**, and add your hours (program information, p. 11). The app uses the same My Membership Record user name and password as the website ([app page](https://www.mooseintl.org/moose-membership-mobile-app/)).
+1. Install **Moose Membership** from Google Play on Android or the App Store on iPhone. Use the store links on this page or follow [Moose International’s installation instructions (PDF)](https://www.mooseintl.org/wp-content/uploads/2023/02/Moose-Mobile-App-Instructions.pdf).
+2. Open the app and sign in with your **My Membership Record** user name and password. If you don’t have a login, you can register in the app ([Moose International’s app guide](https://www.mooseintl.org/moose-membership-mobile-app/)).
+3. Choose **Volunteer Time** and add the hours you actually worked (program information, p. 11).
 
 ## Log the hours you actually worked
 

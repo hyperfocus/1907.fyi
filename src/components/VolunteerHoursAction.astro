@@ -34,7 +34,7 @@ const headingClass =
         the date you worked them.
       </p>
     ) : (
-      <p class="mt-2">Log the hours you actually worked in your Moose International membership record.</p>
+      <p class="mt-2">Log your hours on the Moose International website or in the app.</p>
     )
   }
   <div class="mt-4 flex flex-wrap items-center gap-3">
@@ -73,7 +73,8 @@ const headingClass =
     </a>{' '}
     and choose Volunteer Time.
   </p>
-  <div class="mt-4 border-t border-line pt-4 dark:border-line-dark">
+  <details class="mt-3 border-t border-line pt-2 dark:border-line-dark" open={variant === 'full'}>
+    <summary class="cursor-pointer py-3 font-bold">Log hours in the Moose Membership app</summary>
     <a
       class="inline-flex items-center gap-2 font-bold underline underline-offset-2"
       href={reporting.appUrl}
@@ -81,7 +82,7 @@ const headingClass =
       rel={reporting.externalRel}
       data-volunteer-hours-app
     >
-      Moose Membership app
+      About the app
       <Icon name="external" class="h-4 w-4" />
       <span class="sr-only">{reporting.newTabNotice}</span>
     </a>
@@ -105,5 +106,5 @@ const headingClass =
         ))
       }
     </div>
-  </div>
+  </details>
 </section>

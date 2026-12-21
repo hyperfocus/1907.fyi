@@ -10,6 +10,19 @@ async function expectSharedAction(action: Locator, { guideLink }: { guideLink: b
   await expect(portal).toHaveAttribute('href', PORTAL);
   await expect(portal).toHaveAttribute('target', '_blank');
   await expect(portal).toHaveAttribute('rel', 'noopener noreferrer');
+  const summary = action.locator('summary');
+  await expect(summary).toContainText('Moose Membership app');
+  if (await summary.isVisible()) {
+    const details = action.locator('details');
+    await expect(details).toHaveJSProperty('open', !guideLink);
+    if (guideLink) await summary.press('Enter');
+    for (const link of await details.getByRole('link').all()) {
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAccessibleName(/new tab/);
+    }
+    await expect(details).toContainText('Volunteer Time');
+    expect(await action.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
   const app = action.locator('[data-volunteer-hours-app]');
   await expect(app).toHaveAttribute('href', 'https://www.mooseintl.org/moose-membership-mobile-app/');
   const stores = action.locator('[data-volunteer-hours-store]');
@@ -62,6 +75,12 @@ test.describe('volunteer hours guide and Log Volunteer Hours action', () => {
       await expect(action.locator('[data-volunteer-hours-portal]')).toBeVisible();
       await expect(action).toContainText('never sees your user name or password');
       // Article prose link styles must not repaint the button text in the button's own color.
+      const install = page.getByRole('link', { name: /installation instructions \(PDF\)/ });
+      await expect(install).toHaveAttribute(
+        'href',
+        'https://www.mooseintl.org/wp-content/uploads/2023/02/Moose-Mobile-App-Instructions.pdf',
+      );
+      await expect(install.locator('xpath=ancestor::ol[1]/li')).toHaveCount(3);
       const colors = await action
         .locator('[data-volunteer-hours-portal]')
         .evaluate((el) => ({ fg: getComputedStyle(el).color, bg: getComputedStyle(el).backgroundColor }));
