@@ -539,13 +539,15 @@ export async function listMyRegistrations(uid: string): Promise<
  * submission can never add a second place. A failed post-commit refresh never turns a committed write
  * into a thrown failure.
  *
- * `roleId` may be omitted only when the opportunity has a single role.
+ * `roleId` is the role the member reviewed (the general role's id on an opportunity without named
+ * roles). If that role has since been removed, the sign-up is refused rather than counted in another
+ * role.
  */
 export async function registerForOpportunity(
   opportunityId: string,
   uid: string,
   displayName: string,
-  roleId?: string | null,
+  roleId: string,
 ): Promise<VolunteerCommitResult<VolunteerRegistrationDoc>> {
   assertOperationalMutationsAllowed('Volunteer');
   const safeName = displayName.trim().slice(0, 120) || 'Member';
@@ -581,10 +583,8 @@ export async function registerForOpportunity(
     }
 
     // Opportunities saved before roles keep their single general role implicit (no `roles` map).
-    const roles = opportunityRoles(opportunity);
-    const chosenId = roleId ?? (roles.length === 1 ? roles[0]!.id : null);
-    if (!chosenId) throw new Error('Choose a role to sign up for.');
-    const role = roles.find((item) => item.id === chosenId);
+    if (!roleId) throw new Error('Choose a role to sign up for.');
+    const role = opportunityRoles(opportunity).find((item) => item.id === roleId);
     if (!role) throw new Error('That role is no longer offered. Reload the page and choose another.');
     if (role.full) throw new Error(`“${role.name}” is full. Choose another role.`);
     const hasRoles = Boolean(opportunity.roles);

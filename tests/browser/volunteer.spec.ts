@@ -169,13 +169,13 @@ test.describe('volunteer opportunities and registration', () => {
         const api = window.__1907TestAuth;
         const uid = api?.getAuthSession().user?.uid;
         if (!api?.registerForOpportunity || !uid) throw new Error('register hook missing');
-        return api.registerForOpportunity(id, uid, 'Member One');
+        return api.registerForOpportunity(id, uid, 'Member One', 'general');
       }, opportunityId),
       member2Page.evaluate(async (id) => {
         const api = window.__1907TestAuth;
         const uid = api?.getAuthSession().user?.uid;
         if (!api?.registerForOpportunity || !uid) throw new Error('register hook missing');
-        return api.registerForOpportunity(id, uid, 'Member Two');
+        return api.registerForOpportunity(id, uid, 'Member Two', 'general');
       }, opportunityId),
     ]);
 

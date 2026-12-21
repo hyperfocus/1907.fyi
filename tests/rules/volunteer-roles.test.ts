@@ -174,20 +174,24 @@ describe('volunteer roles and sponsors', () => {
     return batch.commit();
   }
 
-  function update(db: Firestore, id: string, before: Data, after: Data, byUid = 'organizer') {
+  /** `audit` overrides fields of the paired update audit; `null` leaves the audit out. */
+  function update(db: Firestore, id: string, before: Data, after: Data, byUid = 'organizer', audit: Data | null = {}) {
     const auditId = nextAudit();
     const batch = writeBatch(db);
-    batch.set(doc(db, `volunteerAudits/${auditId}`), {
-      opportunityId: id,
-      action: 'update',
-      at: serverTimestamp(),
-      byUid,
-      summary: 'Updated opportunity.',
-      beforeStatus: before.status,
-      afterStatus: after.status,
-      registrationUid: null,
-      registrationStatus: null,
-    });
+    if (audit) {
+      batch.set(doc(db, `volunteerAudits/${auditId}`), {
+        opportunityId: id,
+        action: 'update',
+        at: serverTimestamp(),
+        byUid,
+        summary: 'Updated opportunity.',
+        beforeStatus: before.status,
+        afterStatus: after.status,
+        registrationUid: null,
+        registrationStatus: null,
+        ...audit,
+      });
+    }
     batch.update(doc(db, `volunteerOpportunityPrivate/${id}`), {
       updatedByUid: byUid,
       lastAuditId: auditId,
@@ -377,19 +381,79 @@ describe('volunteer roles and sponsors', () => {
       await assertSucceeds(create(organizer, 'details-none', opportunity({ details: null, serviceScope: null })));
     });
 
-    it('accepts the largest save: six roles and every detail at their limits, with a local sponsor', async () => {
-      const roles = Object.fromEntries(
-        Array.from({ length: 6 }, (_, i) => [
-          `role-${i}-${'x'.repeat(31)}`,
-          { name: `${i}${'n'.repeat(79)}`, description: 'd'.repeat(500), capacity: i === 0 ? 495 : 1, order: 5 - i },
-        ]),
+    it('creates, signs up for, edits every role and detail of, and cancels the largest opportunity at its limits', async () => {
+      const organizer = as('organizer');
+      const ids = Array.from({ length: 6 }, (_, i) => `role-${i}-${'x'.repeat(33)}`);
+      const detailKeys = ['tasks', 'physical', 'age', 'supplies', 'dress', 'instructions'];
+      const rolesWith = (fill: string, first: number, reverse: boolean): Roles =>
+        Object.fromEntries(
+          ids.map((id, i) => [
+            id,
+            {
+              name: `${i}${fill.repeat(79)}`,
+              description: fill.repeat(500),
+              capacity: i === 0 ? first : 1,
+              order: reverse ? 5 - i : i,
+            },
+          ]),
+        );
+      const detailsWith = (fill: string) => Object.fromEntries(detailKeys.map((key) => [key, fill.repeat(1000)]));
+      const largest = opportunity({
+        volunteersRequested: 500,
+        roles: rolesWith('a', 495, false),
+        details: detailsWith('a'),
+        groupId: 'local-kitchen-crew',
+        serviceScope: 'community',
+      });
+
+      // Authorized creation, with its audit and private document, at every limit.
+      await assertSucceeds(create(organizer, 'largest', largest));
+      let before = await stored('largest');
+      await assertSucceeds(register(as('member-a'), 'member-a', 'largest', before, ids[5]!));
+      before = await stored('largest');
+      expect(confirmedIn(before, ids[5]!)).toBe(1);
+
+      // One organizer save rewrites all six roles (names, descriptions, capacities, orders) and every detail.
+      const edited = {
+        ...before,
+        title: 'Friday Night Kitchen (revised)',
+        volunteersRequested: 499,
+        roles: rolesWith('b', 494, true),
+        details: detailsWith('b'),
+      };
+      await assertSucceeds(update(organizer, 'largest', before, edited));
+      const after = await stored('largest');
+      expect(after.roles).toEqual(edited.roles);
+      expect(after.details).toEqual(edited.details);
+      expect(after.roleConfirmed).toEqual({ [ids[5]!]: 1 });
+      expect(after.confirmedCount).toBe(1);
+
+      // The same full rewrite is refused when it would squeeze out a confirmed volunteer…
+      const squeezed = rolesWith('c', 495, false);
+      squeezed[ids[5]!] = { ...squeezed[ids[5]!]!, capacity: 0 };
+      await assertFails(update(organizer, 'largest', after, { ...after, roles: squeezed, details: detailsWith('c') }));
+      // …or rewrite the confirmed counts…
+      await assertFails(
+        update(organizer, 'largest', after, {
+          ...after,
+          roles: rolesWith('c', 494, false),
+          details: detailsWith('c'),
+          roleConfirmed: { [ids[0]!]: 1 },
+        }),
       );
-      const details = Object.fromEntries(
-        ['tasks', 'physical', 'age', 'supplies', 'dress', 'instructions'].map((key) => [key, 'v'.repeat(1000)]),
-      );
-      const largest = opportunity({ volunteersRequested: 500, roles, details, groupId: 'local-kitchen-crew' });
-      const before = await seed('largest', largest);
-      await assertSucceeds(update(as('organizer'), 'largest', before, { ...largest, title: 'Friday Night Kitchen (revised)' }));
+      // …or when its audit is missing or does not match this organizer, time, opportunity or status.
+      const rewrite = { ...after, roles: rolesWith('c', 494, false), details: detailsWith('c') };
+      await assertFails(update(organizer, 'largest', after, rewrite, 'organizer', null));
+      await assertFails(update(organizer, 'largest', after, rewrite, 'organizer', { opportunityId: 'kitchen' }));
+      await assertFails(update(organizer, 'largest', after, rewrite, 'organizer', { byUid: 'member-a' }));
+      await assertFails(update(organizer, 'largest', after, rewrite, 'organizer', { afterStatus: 'cancelled' }));
+      await assertFails(update(organizer, 'largest', after, rewrite, 'organizer', { at: new Date(0) }));
+      expect(await stored('largest')).toEqual(after);
+
+      await assertSucceeds(cancel(as('member-a'), 'member-a', 'largest', after, ids[5]!));
+      const released = await stored('largest');
+      expect(released.roleConfirmed).toEqual({});
+      expect(released.confirmedCount).toBe(0);
     });
 
     it('refuses role ids that are not lowercase words joined by hyphens', async () => {

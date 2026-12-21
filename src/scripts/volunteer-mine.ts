@@ -10,8 +10,9 @@ import {
 import { operationalMutationsAllowed } from '../lib/firebase/write-env';
 import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
-import { OperationLock } from '../lib/ui/operation-lock';
+import { createAccountScope } from '../lib/ui/account-scope';
 import type { VolunteerOpportunityDoc, VolunteerRegistrationDoc } from '../lib/volunteers/types';
+import { installInterestTestDelay, interestTestPause } from './interest-test-delay';
 import { commitmentRoleName, h, isOpportunityOver, kindLabel, opportunityWhen, setHidden, statusLabel } from './volunteer-ui';
 
 type Bucket = 'upcoming' | 'completed' | 'cancelled';
@@ -84,9 +85,8 @@ function initVolunteerMine(root: HTMLElement) {
   const signedOut = root.querySelector('[data-mine-signed-out]');
   const ready = root.querySelector('[data-mine-ready]');
   const loadMore = root.querySelector('[data-mine-load-more]');
-  const lock = new OperationLock();
-  let uid: string | null = null;
-  let loadGeneration = 0;
+  /** Lists and cancellations belong to one account epoch; see createAccountScope. */
+  const scope = createAccountScope({});
   let entries: Entry[] = [];
   let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
   let hasMore = false;
@@ -146,9 +146,10 @@ function initVolunteerMine(root: HTMLElement) {
     }
     try {
       const page = await listMyRegistrationsPage(expectedUid, undefined, append ? cursor : null);
-      if (generation !== loadGeneration || uid !== expectedUid) return;
+      await interestTestPause('volunteer-mine');
+      if (!scope.current(generation, expectedUid)) return;
       const nextEntries = await enrichMyRegistrationRows(page.items);
-      if (generation !== loadGeneration || uid !== expectedUid) return;
+      if (!scope.current(generation, expectedUid)) return;
       if (append) {
         const seen = new Set(entries.map((entry) => entry.registration.opportunityId));
         for (const entry of nextEntries) {
@@ -163,7 +164,7 @@ function initVolunteerMine(root: HTMLElement) {
       setHidden(ready, false);
       setStatus(entries.length === 0 ? 'You have no volunteer registrations yet.' : '');
     } catch (error) {
-      if (generation !== loadGeneration || uid !== expectedUid) return;
+      if (!scope.current(generation, expectedUid)) return;
       if (!append) {
         setHidden(ready, true);
         clearLists();
@@ -175,10 +176,11 @@ function initVolunteerMine(root: HTMLElement) {
   };
 
   const cancel = async (entry: Entry) => {
-    const owner = uid;
-    const generation = loadGeneration;
-    if (!owner) return;
-    const ownsList = () => uid === owner && loadGeneration === generation;
+    const owner = scope.uid;
+    const generation = scope.epoch;
+    const lock = scope.lock;
+    if (!owner || lock.isBusy) return;
+    const ownsList = () => scope.current(generation, owner);
     const title = entry.opportunity?.title ?? 'this opportunity';
     const when = entry.opportunity ? opportunityWhen(entry.opportunity) : 'the scheduled date';
     if (
@@ -192,7 +194,12 @@ function initVolunteerMine(root: HTMLElement) {
       if (!ownsList()) return;
       for (const button of root.querySelectorAll<HTMLButtonElement>('[data-mine-cancel]')) button.disabled = true;
       try {
-        const result = await cancelOpportunityRegistration(entry.registration.opportunityId, owner);
+        let result: Awaited<ReturnType<typeof cancelOpportunityRegistration>>;
+        try {
+          result = await cancelOpportunityRegistration(entry.registration.opportunityId, owner);
+        } finally {
+          await interestTestPause('volunteer-mine-cancel');
+        }
         if (!ownsList()) return;
         notify('Your registration was cancelled.', 'success');
         setStatus('Your registration was cancelled.');
@@ -228,8 +235,8 @@ function initVolunteerMine(root: HTMLElement) {
     void signInWithGoogle().catch((error: unknown) => setStatus(humanizeError(error), true));
   });
   loadMore?.addEventListener('click', () => {
-    if (!uid || !hasMore) return;
-    void load(uid, loadGeneration, true).catch(() => undefined);
+    if (!scope.uid || !hasMore) return;
+    void load(scope.uid, scope.epoch, true).catch(() => undefined);
   });
 
   if (!isFirebaseConfigured()) {
@@ -239,15 +246,13 @@ function initVolunteerMine(root: HTMLElement) {
     return;
   }
 
-  /** True once the list for `uid` has been requested; reset whenever the account changes. */
+  /** True once the list for the current epoch has been requested. */
   let requested = false;
   subscribeToAuthSession((session) => {
-    const nextUid = session.user?.uid ?? null;
-    if (nextUid !== uid) {
-      // A different account (or none): never leave the previous account's commitments on screen.
-      uid = nextUid;
+    if (scope.update(session)) {
+      // Another account, none, or a profile that failed or is reloading: never leave the previous
+      // commitments on screen, even while its work is still running.
       requested = false;
-      loadGeneration += 1;
       clearLists();
       setHidden(ready, true);
     }
@@ -260,21 +265,21 @@ function initVolunteerMine(root: HTMLElement) {
       setStatus('You are signed out.');
       return;
     }
-    if (session.status === 'error' || !session.profile) {
-      requested = false;
-      loadGeneration += 1;
-      setHidden(ready, true);
-      clearLists();
+    setHidden(signedOut, true);
+    const uid = scope.uid;
+    if (!uid) {
       setStatus(session.error || 'Your profile could not be loaded. Sign out and sign in again.', true);
       return;
     }
-    setHidden(signedOut, true);
     if (!requested) {
       requested = true;
-      void load(session.user.uid, loadGeneration, false).catch(() => undefined);
+      void load(uid, scope.epoch, false).catch(() => undefined);
     }
   });
 }
 
 const page = document.querySelector('[data-volunteer-mine]');
-if (page instanceof HTMLElement) initVolunteerMine(page);
+if (page instanceof HTMLElement) {
+  installInterestTestDelay();
+  initVolunteerMine(page);
+}

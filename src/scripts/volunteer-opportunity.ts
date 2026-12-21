@@ -9,10 +9,9 @@ import {
   registerForOpportunity,
 } from '../lib/firebase/volunteer-opportunities';
 import { operationalMutationsAllowed } from '../lib/firebase/write-env';
-import { createAsyncAction } from '../lib/ui/async-action';
+import { createAccountScope } from '../lib/ui/account-scope';
 import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
-import { OperationLock } from '../lib/ui/operation-lock';
 import { volunteerDetailLabels, volunteerServiceScopeLabels } from '../lib/site';
 import { safeSourceHref } from '../lib/volunteers/validate';
 import {
@@ -35,6 +34,7 @@ import {
   setHidden,
   statusLabel,
 } from './volunteer-ui';
+import { installInterestTestDelay, interestTestPause } from './interest-test-delay';
 import { resolveSponsor } from './volunteer-sponsor';
 
 function query<T extends Element = HTMLElement>(root: ParentNode, selector: string): T | null {
@@ -107,13 +107,6 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
   }
 
   let current: VolunteerOpportunityDoc = opportunity;
-  let myRegistration: VolunteerRegistrationDoc | null = null;
-  /** The account `myRegistration` belongs to; null when signed out. */
-  let registrationOwner: string | null = null;
-  /** Changes with every account change, so work started for another account is ignored. */
-  let registrationEpoch = 0;
-  let registrationLoaded = false;
-  let latestSession: AuthSession | null = null;
 
   const renderDetails = () => {
     const item = current;
@@ -249,10 +242,32 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
   const signInButton = query<HTMLButtonElement>(root, '[data-opp-sign-in]');
   const volunteerButton = query<HTMLButtonElement>(root, '[data-opp-volunteer]');
   const cancelButton = query<HTMLButtonElement>(root, '[data-opp-cancel-registration]');
-  const lock = new OperationLock();
-  const signInAction = signInButton ? createAsyncAction(signInButton, { busy: 'Signing in…' }, lock) : null;
-  const volunteerAction = volunteerButton ? createAsyncAction(volunteerButton, { busy: 'Signing you up…' }, lock) : null;
-  const cancelAction = cancelButton ? createAsyncAction(cancelButton, { busy: 'Cancelling…' }, lock) : null;
+
+  /** Set while this account's sign-up or cancellation runs; the page renders once it finishes. */
+  let renderPending = false;
+  const scope = createAccountScope(
+    {
+      signIn: { button: signInButton, busy: 'Signing in…' },
+      volunteer: { button: volunteerButton, busy: 'Signing you up…' },
+      cancel: { button: cancelButton, busy: 'Cancelling…' },
+    },
+    {
+      onBusy: (busy) => {
+        if (busy || !renderPending) return;
+        renderPending = false;
+        renderRegistration();
+      },
+    },
+  );
+
+  /**
+   * The ready account's registration: `loading` until its read finishes, `failed` when the read
+   * failed (never taken to mean “not signed up”), and `loaded` with `myRegistration` (null: none).
+   */
+  let registrationState: 'loading' | 'loaded' | 'failed' = 'loading';
+  let registrationError = '';
+  let myRegistration: VolunteerRegistrationDoc | null = null;
+  let latestSession: AuthSession | null = null;
 
   const setMessage = (text: string, isError = false) => {
     if (!message) return;
@@ -335,7 +350,7 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
       setHidden(signInButton, false);
       return;
     }
-    if (session.status === 'error' || !session.profile) {
+    if (!scope.uid) {
       setMessage(session.error || 'Your profile could not be loaded. Sign out and sign in again.', true);
       return;
     }
@@ -343,8 +358,15 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
       setMessage('Sign-up is disabled on Hosting preview domains. It works on the live site and the emulators.');
       return;
     }
-    if (session.user.uid !== registrationOwner || !registrationLoaded) {
+    if (registrationState === 'loading') {
       setMessage('Checking your registration…');
+      return;
+    }
+    if (registrationState === 'failed') {
+      setMessage(
+        `Your registration could not be checked (${registrationError}). Reload the page before signing up or cancelling.`,
+        true,
+      );
       return;
     }
 
@@ -387,93 +409,100 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     showRoleChoice();
   };
 
-  const ownsRegistration = (epoch: number) => epoch === registrationEpoch;
-
-  /** Renders now, or once the running sign-up or cancellation has finished. */
-  let renderPending = false;
   const requestRender = () => {
-    if (lock.isBusy) {
+    if (scope.lock.isBusy) {
       renderPending = true;
       return;
     }
     renderRegistration();
   };
-  lock.subscribe((busy) => {
-    if (busy || !renderPending) return;
-    renderPending = false;
-    renderRegistration();
-  });
+
+  const loadRegistration = async (epoch: number, uid: string) => {
+    try {
+      const registration = await readMyRegistration(id, uid);
+      await interestTestPause('volunteer-load');
+      if (!scope.current(epoch, uid)) return;
+      myRegistration = registration;
+      registrationState = 'loaded';
+    } catch (error) {
+      if (!scope.current(epoch, uid)) return;
+      myRegistration = null;
+      registrationState = 'failed';
+      registrationError = humanizeError(error);
+    }
+    requestRender();
+  };
 
   /**
-   * Refresh opportunity + registration for the account that started the work (`epoch`). When
-   * `preserveRegistration` is set, a failed or empty registration read keeps that committed value
-   * instead of clearing the UI. After an account change only the public details are refreshed.
+   * Re-reads the opportunity and the registration of the account that made a change. `committed` is
+   * the registration the write returned: a failed or empty re-read keeps it. Without it, a failed read
+   * leaves the registration unknown, never absent. Work for an earlier account refreshes only the
+   * public details.
    */
   const reload = async (
-    uid: string,
     epoch: number,
-    options: { preserveRegistration?: VolunteerRegistrationDoc } = {},
+    uid: string,
+    committed?: VolunteerRegistrationDoc,
   ): Promise<{ refreshError?: string }> => {
     let refreshError: string | undefined;
-    const fallback = options.preserveRegistration ?? myRegistration;
-    let nextRegistration: VolunteerRegistrationDoc | null = myRegistration;
-
-    const freshPromise = readOpportunity(id).catch((error: unknown) => {
-      refreshError = humanizeError(error);
-      return null;
-    });
-
-    const minePromise = readMyRegistration(id, uid)
-      .then((registration) => {
-        if (registration) {
-          nextRegistration = registration;
-          return;
-        }
-        if (options.preserveRegistration) {
-          nextRegistration = options.preserveRegistration;
-          refreshError = refreshError || 'Could not re-read your registration after the write succeeded.';
-        } else {
-          nextRegistration = null;
-        }
-      })
-      .catch((error: unknown) => {
-        nextRegistration = fallback;
+    const [fresh, mine] = await Promise.all([
+      readOpportunity(id).catch((error: unknown) => {
         refreshError = humanizeError(error);
-      });
-
-    const fresh = await freshPromise;
-    await minePromise;
+        return null;
+      }),
+      readMyRegistration(id, uid).then(
+        (registration) => ({ ok: true as const, registration }),
+        (error: unknown) => ({ ok: false as const, error: humanizeError(error) }),
+      ),
+    ]);
     if (fresh) current = fresh;
     renderDetails();
-    if (!ownsRegistration(epoch)) {
+    if (!scope.current(epoch, uid)) {
       requestRender();
       return {};
     }
-    myRegistration = nextRegistration;
-    registrationLoaded = true;
+    if (mine.ok && mine.registration) {
+      myRegistration = mine.registration;
+      registrationState = 'loaded';
+    } else if (committed) {
+      myRegistration = committed;
+      registrationState = 'loaded';
+      refreshError ||= mine.ok ? 'Could not re-read your registration after the write succeeded.' : mine.error;
+    } else if (mine.ok) {
+      myRegistration = null;
+      registrationState = 'loaded';
+    } else {
+      myRegistration = null;
+      registrationState = 'failed';
+      registrationError = mine.error;
+      refreshError ||= mine.error;
+    }
     renderRegistration();
     return refreshError ? { refreshError } : {};
   };
 
   signInButton?.addEventListener('click', () => {
-    void signInAction?.run(async () => {
+    const token = scope.epoch;
+    void scope.action('signIn')?.run(async () => {
       rememberReturnPath();
       try {
         await signInWithGoogle();
         const back = consumeReturnPath();
         if (back && back !== `${location.pathname}${location.search}`) location.assign(back);
       } catch (error) {
-        setMessage(humanizeError(error), true);
-        notify(humanizeError(error), 'error');
+        if (token !== scope.epoch || scope.uid) return;
+        const text = humanizeError(error);
+        setMessage(text, true);
+        notify(text, 'error');
       }
     });
   });
 
   volunteerButton?.addEventListener('click', () => {
+    const uid = scope.uid;
+    const epoch = scope.epoch;
     const session = latestSession;
-    const user = session?.user;
-    if (!user || !current || user.uid !== registrationOwner || !registrationLoaded) return;
-    const epoch = registrationEpoch;
+    if (!uid || registrationState !== 'loaded' || scope.lock.isBusy) return;
     const roles = opportunityRoles(current);
     const multiRole = roles.length > 1;
     if (multiRole && !chosenRoleId) {
@@ -481,30 +510,41 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
       roleOptions?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus();
       return;
     }
-    const roleId = multiRole ? chosenRoleId : null;
+    // The role the member reviews in the confirmation. If it is removed before the write, the
+    // transaction refuses the sign-up instead of counting it in another role.
+    const roleId = multiRole ? chosenRoleId : (roles[0]?.id ?? null);
+    if (!roleId) return;
     const when = opportunityWhen(current);
     if (
       !window.confirm(
-        `Volunteer${asRole(roleId ?? roles[0]?.id)} for “${current.title}” on ${when}?\n\nChoose OK to create your registration, or Cancel to leave without writing anything.`,
+        `Volunteer${asRole(roleId)} for “${current.title}” on ${when}?\n\nChoose OK to create your registration, or Cancel to leave without writing anything.`,
       )
     ) {
       return;
     }
-    void volunteerAction?.run(async () => {
+    if (!scope.current(epoch, uid)) return;
+    const name = session?.profile?.displayName || session?.user?.displayName || 'Member';
+    void scope.action('volunteer')?.run(async () => {
       try {
-        const name = session?.profile?.displayName || user.displayName || 'Member';
-        const result = await registerForOpportunity(id, user.uid, name, roleId ?? undefined);
-        if (!ownsRegistration(epoch)) return;
+        let result: Awaited<ReturnType<typeof registerForOpportunity>>;
+        try {
+          result = await registerForOpportunity(id, uid, name, roleId);
+        } finally {
+          await interestTestPause('volunteer-register');
+        }
+        if (!scope.current(epoch, uid)) return;
         myRegistration = result.value;
+        registrationState = 'loaded';
         renderRegistration();
         const done = `You're signed up${asRole(result.value.roleId)} for this opportunity.`;
         notify(done, 'success');
         setMessage(done);
-        const followUp = await reload(user.uid, epoch, { preserveRegistration: result.value });
-        if (!ownsRegistration(epoch)) return;
+        const followUp = await reload(epoch, uid, result.value);
+        if (!scope.current(epoch, uid)) return;
         const refreshError = followUp.refreshError || result.refreshError;
         if (refreshError) {
           myRegistration = result.value;
+          registrationState = 'loaded';
           renderRegistration();
           setMessage(
             `You're signed up. Details could not refresh (${refreshError}). Do not volunteer again.`,
@@ -513,21 +553,25 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
           notify("You're signed up, but the page could not refresh. Do not duplicate the registration.", 'error');
         }
       } catch (error) {
-        if (!ownsRegistration(epoch)) return;
+        if (!scope.current(epoch, uid)) return;
         const text = humanizeError(error);
-        setMessage(text, true);
         notify(text, 'error');
-        await reload(user.uid, epoch).catch(() => undefined);
-        if (!ownsRegistration(epoch)) return;
-        setMessage(text, true);
+        await reload(epoch, uid);
+        if (!scope.current(epoch, uid)) return;
+        setMessage(
+          registrationState === 'failed'
+            ? `${text} Your registration could not be checked afterwards. Reload the page before trying again.`
+            : text,
+          true,
+        );
       }
     });
   });
 
   cancelButton?.addEventListener('click', () => {
-    const user = latestSession?.user;
-    if (!user || !current || user.uid !== registrationOwner || !registrationLoaded) return;
-    const epoch = registrationEpoch;
+    const uid = scope.uid;
+    const epoch = scope.epoch;
+    if (!uid || registrationState !== 'loaded' || scope.lock.isBusy) return;
     if (
       !window.confirm(
         `Cancel your registration for “${current.title}” on ${opportunityWhen(current)}?\n\nChoose OK to release your place, or Cancel to keep your registration.`,
@@ -535,19 +579,27 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     ) {
       return;
     }
-    void cancelAction?.run(async () => {
+    if (!scope.current(epoch, uid)) return;
+    void scope.action('cancel')?.run(async () => {
       try {
-        const result = await cancelOpportunityRegistration(id, user.uid);
-        if (!ownsRegistration(epoch)) return;
+        let result: Awaited<ReturnType<typeof cancelOpportunityRegistration>>;
+        try {
+          result = await cancelOpportunityRegistration(id, uid);
+        } finally {
+          await interestTestPause('volunteer-cancel');
+        }
+        if (!scope.current(epoch, uid)) return;
         myRegistration = result.value;
+        registrationState = 'loaded';
         renderRegistration();
         notify('Your registration was cancelled.', 'success');
         setMessage('Your registration was cancelled.');
-        const followUp = await reload(user.uid, epoch, { preserveRegistration: result.value });
-        if (!ownsRegistration(epoch)) return;
+        const followUp = await reload(epoch, uid, result.value);
+        if (!scope.current(epoch, uid)) return;
         const refreshError = followUp.refreshError || result.refreshError;
         if (refreshError) {
           myRegistration = result.value;
+          registrationState = 'loaded';
           renderRegistration();
           setMessage(
             `Your registration was cancelled. Details could not refresh (${refreshError}). Do not cancel again.`,
@@ -556,7 +608,7 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
           notify('Cancelled, but the page could not refresh.', 'error');
         }
       } catch (error) {
-        if (!ownsRegistration(epoch)) return;
+        if (!scope.current(epoch, uid)) return;
         const text = humanizeError(error);
         setMessage(text, true);
         notify(text, 'error');
@@ -569,29 +621,18 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
   setHidden(missing, true);
   setHidden(ready, false);
 
-  let loadingEpoch = -1;
   subscribeToAuthSession((session) => {
     latestSession = session;
-    const uid = session.user?.uid ?? null;
-    if (uid !== registrationOwner) {
-      // A different account (or none): forget everything shown for the previous one at once.
-      registrationOwner = uid;
-      registrationEpoch += 1;
-      registrationLoaded = false;
+    if (scope.update(session)) {
+      // Another account, none, or a profile that failed or is reloading: forget everything private
+      // at once, even while an earlier account's work is still running.
+      renderPending = false;
       myRegistration = null;
+      registrationState = 'loading';
+      registrationError = '';
       chosenRoleId = null;
-    }
-    if (uid && session.status === 'ready' && session.profile && !registrationLoaded && loadingEpoch !== registrationEpoch) {
-      const epoch = registrationEpoch;
-      loadingEpoch = epoch;
-      void readMyRegistration(id, uid)
-        .catch(() => null)
-        .then((registration) => {
-          if (!ownsRegistration(epoch) || registrationLoaded) return;
-          myRegistration = registration;
-          registrationLoaded = true;
-          requestRender();
-        });
+      const uid = scope.uid;
+      if (uid) void loadRegistration(scope.epoch, uid);
     }
     requestRender();
   });
@@ -599,5 +640,6 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
 
 const page = document.querySelector('[data-volunteer-opportunity]');
 if (page instanceof HTMLElement) {
+  installInterestTestDelay();
   void initVolunteerOpportunityPage(page);
 }
