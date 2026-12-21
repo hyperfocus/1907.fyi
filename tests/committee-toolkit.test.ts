@@ -247,7 +247,12 @@ describe('committee startup guidance', () => {
   });
 
   it('states the §43.4 approval procedures instead of a single regular-meeting route', () => {
-    expect(guide).toContain('Contracts and leases also need a Chief Compliance Officer dispensation.');
+    expect(guide).toContain('Contracts and leases need membership approval and a Chief Compliance Officer dispensation.');
+    expect(guide).toContain('Purchases of personal property or equipment under $10,000 need membership approval.');
+    expect(guide).toContain('A cash payment is allowed only when a reimbursement check is written immediately');
+    expect(guide).toContain('Refinancing an existing approved loan at a lower rate or shorter term, with no funds to the lodge, needs no dispensation');
+    expect(guide).toContain('§43.4 does not say how a purchase of exactly $10,000 is treated.');
+    expect(guide).not.toMatch(/Every contract, lease and purchase|A contract, lease or purchase needs membership approval/);
     expect(guide).toMatch(/need approval at a special meeting and a dispensation \(§43\.4, pp\. 75–76\)/);
     expect(guide).toContain('An approved plan or budget does not replace the approvals §43.4 requires.');
     expect(guide).not.toContain('Bring anything new or outside the plan back for approval.');
@@ -287,6 +292,15 @@ describe('committee authority guide', () => {
     expect(money).toContain('Withdrawals from an authorized committee savings account need lodge approval but no Chief Compliance Officer dispensation (§43.3, p. 75).');
     expect(money).toContain('refinanced at a lower rate or shorter term');
     expect(money).toContain('does not say how a purchase of exactly $10,000 is treated');
+    expect(money).toContain('The table compares what §43.4 requires for each transaction it lists');
+    expect(money).not.toMatch(/These transactions need membership approval \*\*and\*\* a dispensation/);
+    expect(money).toContain('| Borrowing money, including using a credit card | Yes, at a special meeting | Yes, except a qualifying refinancing (below) |');
+    expect(money).toContain('| Withdrawing or reducing savings | Yes, at a special meeting | Yes, except committee savings under §43.3 (below) |');
+    expect(money).toContain('A cash payment is allowed only when a reimbursement check is written immediately and included in the next deposit');
+    const moose = authority.slice(authority.indexOf('## 6. '), authority.indexOf('## Common misunderstandings'));
+    expect(moose).toContain('subject to the exceptions listed there');
+    expect(moose).toContain('apart from the immediate reimbursement-check exception');
+    expect(moose).not.toMatch(/savings withdrawals, encumbrances|Any expenditure made other than by official check \(/);
     expect(money).toContain('An approved plan or budget does not replace the approvals §43.4 requires');
     expect(authority).toContain('§42.3, pp. 72–73');
     expect(authority).toContain('§43.4, pp. 75–76');
@@ -325,7 +339,14 @@ describe('template approval routes', () => {
       ]),
     );
     const note = approvals.blocks.find((block) => block.kind === 'note');
-    expect(note && note.kind === 'note' ? note.text : '').toMatch(/^General Laws §43\.4: .*special meeting and a dispensation.*\(§43\.3\)\. An approved plan or budget does not replace these approvals\.$/);
+    const noteText = note && note.kind === 'note' ? note.text : '';
+    expect(noteText).toMatch(/^General Laws §43\.4: contracts and leases need membership approval and a Chief Compliance Officer dispensation\. /);
+    expect(noteText).toContain('Purchases of personal property or equipment under $10,000 need membership approval.');
+    expect(noteText).toContain('needs no dispensation (§43.4)');
+    expect(noteText).toContain('need lodge approval but no dispensation (§43.3)');
+    expect(noteText).toContain('§43.4 does not say how a purchase of exactly $10,000 is treated.');
+    expect(noteText).not.toMatch(/every contract, lease and purchase/i);
+    expect(noteText).toMatch(/An approved plan or budget does not replace these approvals\.$/);
     const fields = approvals.blocks.flatMap((block) => (block.kind === 'fields' ? block.fields.map((field) => field.label) : []));
     expect(fields).toContain('Approval procedure that applies');
   });
@@ -344,6 +365,8 @@ describe('template approval routes', () => {
   it('flags §43.4 in the charter and operating plan', () => {
     const plan = committeeTemplates.find((template) => template.slug === 'annual-operating-plan')!;
     expect(templateToText(plan)).toContain('An approved budget does not replace those approvals.');
+    expect(templateToText(plan)).toContain('with the exceptions in §43.3 and §43.4');
+    expect(templateToText(plan)).not.toContain('Contracts, leases and purchases need membership approval');
     expect(templateToText(plan)).toContain('Meeting type or dispensation');
     const charter = committeeTemplates.find((template) => template.slug === 'committee-charter')!;
     expect(templateToText(charter)).toContain('Note whether a regular or special meeting is required (General Laws §43.4).');

@@ -136,7 +136,7 @@ Reviewed 2026-12-20 against the official PDFs, including page images where text 
 | §42.2 p. 72, §42.3 pp. 72–73 | Board decisions bind the lodge only when it concurs; special meetings (call, seven days’ notice, only noticed business) |
 | §42.8 p. 74 | Written new business goes to the Board of Officers first, which reports at the next regular meeting |
 | §43.3 p. 75 | Committee funds to the Administrator; no checking account, and no savings account, without the Chief Compliance Officer; committee savings withdrawals need lodge approval but no dispensation |
-| §43.4 pp. 75–76 | Expenditures by official check; membership approval for contracts, leases and purchases; special meeting and Chief Compliance Officer dispensation for the listed transactions; refinancing exception |
+| §43.4 pp. 75–76 | Expenditures by official check (immediate reimbursement-check exception); membership approval and dispensation for contracts and leases; membership approval only for purchases under $10,000; special meeting and dispensation for the other listed transactions; refinancing exception; exactly $10,000 not addressed |
 | §46.11 p. 83, §46.12 pp. 83–84 | Publication permits; political-use prohibitions (political purposes, fundraisers and rallies, not ordinary lodge fundraising) |
 | §46.16–46.17 p. 85 | Activity groups: lodge-authorized, Board-supervised; Board **and** membership approval for functions, fundraisers and obligations |
 | Handbook (2023) pp. 25–26 | Direction from leadership; plan, approve, implement; authority limited to what is granted; finances through the Administrator; meetings and reports |

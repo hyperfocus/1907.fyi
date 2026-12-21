@@ -76,7 +76,7 @@ Examples: approval of a committee’s plan, a contract or purchase, and activity
 
 **Handbook.** A committee’s plan needs approval from the officers *and the lodge* (p. 25).
 
-**General Laws.** No decision of the Board of Officers binds the lodge until the lodge concurs (§42.2, p. 72). Contracts, leases, purchases and certain other transactions need membership approval, some of them at a special meeting (§43.4, pp. 75–76; see [Money and other obligations](#5-money-and-other-obligations)). An activity group may not hold a social function or fundraiser, or incur any obligation, unless the Board of Officers *and the membership at a regular meeting* authorize and approve it (§46.17, p. 85). The cited sections do not state that activity-group rule for standing committees.
+**General Laws.** No decision of the Board of Officers binds the lodge until the lodge concurs (§42.2, p. 72). Contracts, leases and the other transactions listed in §43.4 need membership approval, some of them at a special meeting (§43.4, pp. 75–76; see [Money and other obligations](#5-money-and-other-obligations)). An activity group may not hold a social function or fundraiser, or incur any obligation, unless the Board of Officers *and the membership at a regular meeting* authorize and approve it (§46.17, p. 85). The cited sections do not state that activity-group rule for standing committees.
 
 **General Laws.** A special meeting is a separate meeting, not part of a general membership meeting. The President may call one, and must call one when eight members or two percent of the active members, whichever is greater, request it in writing. Every active member gets at least seven days’ notice, and only the business stated in the notice may be considered (§42.3, pp. 72–73).
 
@@ -88,20 +88,25 @@ Examples: an expense, a fundraiser, a contract, an order with a vendor, or a pro
 
 **General Laws.** Committee funds go to the Administrator on receipt and are deposited in the lodge’s general fund. A committee may not have a checking account unless the law requires one and the Chief Compliance Officer approves it in writing. Withdrawals from an authorized committee savings account need lodge approval but no Chief Compliance Officer dispensation (§43.3, p. 75).
 
-**General Laws.** Unless the Chief Compliance Officer authorizes otherwise, every expenditure is made by official check, and only as authorized and lawful. Cash payments are prohibited unless a reimbursement check is written immediately and included in the next deposit (§43.4, p. 75). These transactions need membership approval **and** a dispensation from the Chief Compliance Officer (§43.4, pp. 75–76):
+**General Laws.** Unless the Chief Compliance Officer authorizes otherwise, every expenditure is made by official check, and only as authorized and lawful. Cash payments are prohibited unless a reimbursement check is written immediately and included in the next deposit (§43.4, p. 75). The table compares what §43.4 requires for each transaction it lists (§43.4, pp. 75–76). The exceptions follow the table.
 
 | Transaction | Membership approval | Chief Compliance Officer dispensation |
 | --- | --- | --- |
 | Entering into any contract or lease | Yes | Yes |
 | Buying personal property or equipment over $10,000 | Yes, at a special meeting | Yes |
-| Borrowing money, including using a credit card | Yes, at a special meeting | Yes |
-| Withdrawing or reducing savings | Yes, at a special meeting | Yes |
+| Borrowing money, including using a credit card | Yes, at a special meeting | Yes, except a qualifying refinancing (below) |
+| Withdrawing or reducing savings | Yes, at a special meeting | Yes, except committee savings under §43.3 (below) |
 | Encumbering assets | Yes, at a special meeting | Yes |
 | Any other transaction affecting the lodge’s balance sheet | Yes, at a special meeting | Yes |
 | Buying personal property or equipment for less than $10,000 | Yes | No |
 | Any real estate transaction (governed by §46.6) | Yes, at a special meeting | Yes |
 
-§43.4 also says no dispensation is needed when an existing approved loan is only refinanced at a lower rate or shorter term and the lodge receives no funds. For committee savings, §43.3 sets its own rule, described above. §43.4 does not say how a purchase of exactly $10,000 is treated; ask the Administrator.
+Exceptions and limits:
+
+- No dispensation is needed when an existing approved loan is only refinanced at a lower rate or shorter term and the lodge receives no funds (§43.4, p. 76).
+- Withdrawals from an authorized committee savings account need lodge approval but no dispensation (§43.3, p. 75).
+- A cash payment is allowed only when a reimbursement check is written immediately and included in the next deposit (§43.4, p. 75).
+- §43.4 does not say how a purchase of exactly $10,000 is treated; ask the Administrator.
 
 **Handbook.** The Administrator handles all of a committee’s financial transactions. Lodge money for a committee is allocated for the uses its approved plan provides, not transferred to the committee (p. 25). Special committees incur no obligation without advance approval (p. 41).
 
@@ -111,8 +116,8 @@ Examples: an expense, a fundraiser, a contract, an order with a vendor, or a pro
 
 **General Laws.** These need Moose International’s authorization:
 
-- The contracts, leases, purchases over $10,000, borrowing, savings withdrawals, encumbrances, real estate and other balance-sheet transactions listed above, which need a Chief Compliance Officer dispensation in addition to membership approval (§43.4, pp. 75–76).
-- Any expenditure made other than by official check (§43.4, p. 75).
+- The §43.4 transactions that the table in [Money and other obligations](#5-money-and-other-obligations) marks as needing a Chief Compliance Officer dispensation, subject to the exceptions listed there (§43.4, pp. 75–76; §43.3, p. 75).
+- Any expenditure made other than by official check, apart from the immediate reimbursement-check exception described there (§43.4, p. 75).
 - A checking account for committee funds, which requires the Chief Compliance Officer’s written approval (§43.3, p. 75).
 - A savings account for committee funds, which requires the Chief Compliance Officer’s authorization (§43.3, p. 75).
 - A periodical represented as devoted to the fraternity, or as a Moose publication, which requires written permission from the Moose International Board of Directors (§46.11, p. 83).

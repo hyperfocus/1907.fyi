@@ -411,7 +411,7 @@ export const committeeTemplates: CommitteeTemplate[] = [
           { kind: 'table', caption: 'Budget', columns: ['Item', 'Estimated cost', 'Estimated income', 'Notes'], rows: 6 },
           {
             kind: 'note',
-            text: 'Committee money is handled by the lodge Administrator and deposited in the lodge’s general fund (General Laws §43.3). Contracts, leases and purchases need membership approval, and some also need a special meeting and a Chief Compliance Officer dispensation (§43.4). An approved budget does not replace those approvals.',
+            text: 'Committee money is handled by the lodge Administrator and deposited in the lodge’s general fund (General Laws §43.3). Contracts, leases and the other transactions listed in §43.4 need membership approval, and some also need a special meeting, a Chief Compliance Officer dispensation or both, with the exceptions in §43.3 and §43.4. An approved budget does not replace those approvals.',
           },
         ],
       },
@@ -496,7 +496,7 @@ export const committeeTemplates: CommitteeTemplate[] = [
           },
           {
             kind: 'note',
-            text: 'General Laws §43.4: every contract, lease and purchase of personal property or equipment needs membership approval. Contracts and leases also need a Chief Compliance Officer dispensation. Purchases over $10,000, borrowing (including credit cards), withdrawing or reducing savings, encumbering assets, real estate and other balance-sheet transactions need a special meeting and a dispensation. Withdrawals from an authorized committee savings account need lodge approval but no dispensation (§43.3). An approved plan or budget does not replace these approvals.',
+            text: 'General Laws §43.4: contracts and leases need membership approval and a Chief Compliance Officer dispensation. Purchases of personal property or equipment under $10,000 need membership approval. Purchases over $10,000, borrowing (including credit cards), withdrawing or reducing savings, encumbering assets, real estate and other balance-sheet transactions need a special meeting and a dispensation. Exceptions: refinancing an existing approved loan at a lower rate or shorter term, with no funds to the lodge, needs no dispensation (§43.4); withdrawals from an authorized committee savings account need lodge approval but no dispensation (§43.3). §43.4 does not say how a purchase of exactly $10,000 is treated. An approved plan or budget does not replace these approvals.',
           },
           {
             kind: 'fields',
