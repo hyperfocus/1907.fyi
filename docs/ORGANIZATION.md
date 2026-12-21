@@ -131,10 +131,13 @@ Reviewed 2026-12-20 against the official PDFs, including page images where text 
 
 | Source | Used for |
 | --- | --- |
-| General Laws (Aug 2025) §35.1 p. 58, §35.5 p. 59 | President appoints chairs and establishes the standing committees; President’s committee membership and reports |
+| General Laws (Aug 2025) §35.1 p. 58, §35.5 p. 59 | President appoints chairs and establishes the standing committees; President’s committee membership (not Financial Review; Moose Legion only as an active Legionnaire) and reports |
+| §35.7 p. 60, §40.3 p. 70 | Financial Review membership (no other elected officer); a Trustee chairs Loss Prevention |
+| §42.2 p. 72, §42.3 pp. 72–73 | Board decisions bind the lodge only when it concurs; special meetings (call, seven days’ notice, only noticed business) |
 | §42.8 p. 74 | Written new business goes to the Board of Officers first, which reports at the next regular meeting |
-| §43.3 p. 75 | Committee funds to the Administrator; no checking account, and no savings account, without the Chief Compliance Officer |
-| §46.11 p. 83, §46.12 pp. 83–84 | Publication permits; political-use prohibitions |
+| §43.3 p. 75 | Committee funds to the Administrator; no checking account, and no savings account, without the Chief Compliance Officer; committee savings withdrawals need lodge approval but no dispensation |
+| §43.4 pp. 75–76 | Expenditures by official check; membership approval for contracts, leases and purchases; special meeting and Chief Compliance Officer dispensation for the listed transactions; refinancing exception |
+| §46.11 p. 83, §46.12 pp. 83–84 | Publication permits; political-use prohibitions (political purposes, fundraisers and rallies, not ordinary lodge fundraising) |
 | §46.16–46.17 p. 85 | Activity groups: lodge-authorized, Board-supervised; Board **and** membership approval for functions, fundraisers and obligations |
 | Handbook (2023) pp. 25–26 | Direction from leadership; plan, approve, implement; authority limited to what is granted; finances through the Administrator; meetings and reports |
 | Handbook pp. 39, 41 | Special committees; other special committees and activity groups; no obligation without advance approval |
@@ -145,7 +148,7 @@ Reviewed 2026-12-20 against the official PDFs, including page images where text 
 
 - The handbook says committees report regularly (p. 26); the General Laws say the President *may* require reports (§35.5).
 - The handbook asks for plan approval by the officers and the lodge (p. 25); the General Laws state a Board-and-membership rule for activity groups (§46.17) but not for standing committees in the cited sections.
-- The Administrator’s Manual says the President chairs a standing committee until a chair is appointed (p. 64); the cited General Laws sections do not.
+- The Administrator’s Manual says the President chairs a standing committee until a chair is appointed (p. 64). The General Laws do not mention an interim chair, but they bar the President from Financial Review (§§35.5, 35.7), limit Moose Legion to active Legionnaires (§35.5) and name a Trustee as Loss Prevention chair (§40.3). The guide applies the manual only where those rules allow.
 
 **Gaps.** Lacey’s bylaws and approval practice are not available, so the guides say to ask the lodge. Moose University’s Lodge Leadership course content requires a login and was not reviewed. Nominating and Election Committees are excluded under the election editorial policy.
 
@@ -153,7 +156,8 @@ Reviewed 2026-12-20 against the official PDFs, including page images where text 
 
 - A template is a recommendation. Never call one a Moose International form, and never add fields for confidential material, names of applicants, or financial review findings.
 - The link validator rejects the capitalized text `Template:` in built HTML (it marks unpublished drafts). Do not use it as a label.
-- Hypothetical local committees stay labeled as illustrations. Do not name a real Lacey committee until its authorization is documented and Scott approves publishing it.
+- Hypothetical local committees stay labeled as illustrations. Do not state whether Lacey has formally created any local committee; that status is unverified. Do not name a real Lacey committee until its authorization is documented and Scott approves publishing it.
+- Do not imply that an approved plan or budget replaces the approvals in General Laws §43.4, or that every new decision needs its own motion. Point to the applicable procedure.
 
 ## Phase B4: operational data foundation
 

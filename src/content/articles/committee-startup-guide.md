@@ -15,7 +15,7 @@ draft: false
 authority: moose-international
 authorityNotes:
   - level: moose-international
-    summary: Paragraphs marked “General Laws” come from the August 2025 General Laws (§§35.1, 35.5, 42.8, 43.3, 46.16 and 46.17). Paragraphs marked “Handbook” or “Administrator’s Manual” are official Moose International guidance, not General Laws requirements.
+    summary: Paragraphs marked “General Laws” come from the August 2025 General Laws (§§35.1, 35.5, 35.7, 40.3, 42.3, 42.8, 43.3, 43.4, 46.16 and 46.17). Paragraphs marked “Handbook” or “Administrator’s Manual” are official Moose International guidance, not General Laws requirements.
   - level: recommended-practice
     summary: Paragraphs marked “Suggestion,” the first steps for each committee, the hypothetical local committees and the templates are independent recommendations from this site.
   - level: lodge-bylaws
@@ -24,7 +24,7 @@ sources:
   - title: The General Laws, effective August 1, 2025
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
-    note: §35.1, p. 58 • §35.5, p. 59 • §42.8, p. 74 • §43.3, p. 75 • §46.16 and §46.17, p. 85 (printed pages).
+    note: §35.1, p. 58 • §35.5, p. 59 • §35.7, p. 60 • §40.3, p. 70 • §42.3, pp. 72–73 • §42.8, p. 74 • §43.3, p. 75 • §43.4, pp. 75–76 • §46.16 and §46.17, p. 85 (printed pages).
   - title: Officers’ & Committeemen’s Handbook (2023)
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2021/06/2023-Officer-Committeemen-Handbook.pdf
@@ -58,6 +58,8 @@ Each paragraph starts with where it comes from. **General Laws** paragraphs are 
 **Handbook.** A standing committee performs a continuing function and usually meets regularly (p. 26). A special committee is appointed for a specific task and ends when it presents its final report (p. 39).
 
 **Administrator’s Manual.** The Board of Officers sets goals and manages much of the lodge’s business, while committees do much of the work. The President acts as chair of a standing committee until a chair is appointed (February 2023, p. 64).
+
+**General Laws.** That interim role applies only where the President is eligible to serve. The President may not serve on the Financial Review Committee, which is the Chaplain and two members the President appoints, one of them as chair; no other elected officer may serve on it (§35.5, p. 59; §35.7, p. 60). The chair and every member of the Moose Legion Committee must be active Moose Legionnaires, so the President may serve on it only as one (§35.5, p. 59). A Trustee chairs the Loss Prevention Committee (§40.3, p. 70).
 
 **Suggestion.** Start with the committee’s [profile](/get-involved/committees/). It lists the committee’s responsibilities, who may serve and how it reports, each with its source.
 
@@ -99,6 +101,8 @@ Signing up on this website, holding a website role, or keeping planning records 
 
 **General Laws.** Committee funds go to the Administrator on receipt and are deposited in the lodge’s general fund, recorded as the committee’s funds. A committee may not have its own checking account unless the law requires one and the Chief Compliance Officer approves it in writing (§43.3, p. 75).
 
+**General Laws.** Expenditures are made by official check and only as authorized. Every contract, lease and purchase of personal property or equipment needs membership approval. Contracts and leases also need a Chief Compliance Officer dispensation. Purchases over $10,000, borrowing (including credit cards), withdrawing or reducing savings, encumbering assets, real estate and other transactions affecting the lodge’s balance sheet need approval at a special meeting and a dispensation (§43.4, pp. 75–76). Withdrawals from an authorized committee savings account need lodge approval but no dispensation (§43.3, p. 75). [What can a committee decide?](/learn/committee-authority/#5-money-and-other-obligations) lists each rule.
+
 **Handbook.** The Administrator handles all of a committee’s financial transactions. A committee that needs money from the lodge should have it allocated for the uses its approved plan provides, not transferred to the committee (p. 25).
 
 **Suggestion.** Keep the plan short: objectives, activities by month, volunteers and resources, and expected costs and income. Use the [annual operating plan](/learn/committee-templates/annual-operating-plan/) template.
@@ -109,7 +113,9 @@ Signing up on this website, holding a website role, or keeping planning records 
 
 **General Laws.** New business presented to the lodge must be in writing and is first referred to the Board of Officers, which considers it and reports at the next regular meeting (§42.8, p. 74).
 
-**Suggestion.** Approval is not only about money. Once a plan is approved, routine work within it does not need a separate motion for every step. Bring anything new or outside the plan back for approval. [What can a committee decide?](/learn/committee-authority/) explains which decisions go where.
+**General Laws.** Some approvals have a set procedure. A contract, lease or purchase needs membership approval, and several transactions need a special meeting and a Chief Compliance Officer dispensation (§43.4, pp. 75–76). A special meeting is called with at least seven days’ notice to every active member and may consider only the business in the notice (§42.3, pp. 72–73).
+
+**Suggestion.** Approval is not only about money. Once a plan is approved, routine work within it does not need a separate motion for every step. For anything new or outside the plan, find out which authorization applies, such as the Board of Officers, a regular or special membership meeting, or a Chief Compliance Officer dispensation, and get it first. An approved plan or budget does not replace the approvals §43.4 requires. [What can a committee decide?](/learn/committee-authority/) explains which decisions go where.
 
 How Lacey gives these approvals, such as which items go to the Board and which to the membership, depends on its bylaws and practice. Ask the President or Administrator.
 
@@ -145,7 +151,7 @@ A lodge can have more than the eleven standing committees. The sources describe 
 
 **General Laws.** A lodge may organize activity groups as the lodge authorizes. Membership is restricted to active members of the lodge or its affiliated chapter, and the Board of Officers supervises every activity group (§46.16, p. 85). An activity group may not hold a social function or fundraiser, or incur any obligation, unless the Board of Officers and the membership at a regular meeting authorize and approve it (§46.17, p. 85).
 
-**Hypothetical examples.** A member might propose a kitchen committee to coordinate meal events, a technology committee to help with the lodge’s equipment and online tools, or a community volunteer committee for local service projects. **These are illustrations only. Lodge #1907 has not established them, and this site does not list any local committee.** Whether a proposal becomes a special committee, an activity group or part of a standing committee’s work is for the President and the lodge to decide.
+**Hypothetical examples.** A member might propose a kitchen committee to coordinate meal events, a technology committee to help with the lodge’s equipment and online tools, or a community volunteer committee for local service projects. **These are illustrations only. This site has not verified the formal status of any local committee at Lodge #1907; ask the lodge.** Whether a proposal becomes a special committee, an activity group or part of a standing committee’s work is for the President and the lodge to decide.
 
 **Suggestion.** Describe the idea with the [project proposal](/learn/committee-templates/project-proposal/) or [committee charter](/learn/committee-templates/committee-charter/) template and talk with the President. If it is new business, put it in writing for the Board of Officers. Until the lodge acts, it is a proposal, not a committee.
 
@@ -153,7 +159,7 @@ A lodge can have more than the eleven standing committees. The sources describe 
 
 - **Reports.** The handbook says every committee must report regularly (p. 26). The General Laws say the President *may* require reports (§35.5, p. 59). Both are shown, each with its label.
 - **Approving a plan.** The handbook asks committees to gain approval from the officers and the lodge (p. 25). The General Laws state a Board-and-membership approval rule for activity groups (§46.17) but do not set one for standing committees in the cited sections. Follow your lodge’s bylaws and practice.
-- **Chairing before an appointment.** The Administrator’s Manual says the President acts as chair until one is appointed (p. 64). The cited General Laws sections do not say this.
+- **Chairing before an appointment.** The Administrator’s Manual says the President acts as chair until one is appointed (p. 64). The General Laws do not mention an interim chair. They do restrict who may serve: the President may not serve on the Financial Review Committee (§35.5, p. 59; §35.7, p. 60), only active Moose Legionnaires may serve on the Moose Legion Committee (§35.5, p. 59), and a Trustee chairs Loss Prevention (§40.3, p. 70). The manual’s guidance applies only where those rules allow.
 
 ## Not covered here
 

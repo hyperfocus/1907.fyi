@@ -15,7 +15,7 @@ draft: false
 authority: moose-international
 authorityNotes:
   - level: moose-international
-    summary: Paragraphs marked “General Laws” come from the August 2025 General Laws (§§35.5, 42.8, 43.3, 46.11, 46.12, 46.16 and 46.17). Paragraphs marked “Handbook” are official Moose International guidance from the 2023 Officers’ & Committeemen’s Handbook.
+    summary: Paragraphs marked “General Laws” come from the August 2025 General Laws (§§35.5, 42.2, 42.3, 42.8, 43.3, 43.4, 46.11, 46.12, 46.16 and 46.17). Paragraphs marked “Handbook” are official Moose International guidance from the 2023 Officers’ & Committeemen’s Handbook.
   - level: recommended-practice
     summary: Paragraphs marked “Suggestion” and the examples are independent recommendations from this site.
   - level: lodge-bylaws
@@ -24,7 +24,7 @@ sources:
   - title: The General Laws, effective August 1, 2025
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
-    note: §35.5, p. 59 • §42.8, p. 74 • §43.3, p. 75 • §46.11, p. 83 • §46.12, pp. 83–84 • §46.16 and §46.17, p. 85 (printed pages).
+    note: §35.5, p. 59 • §42.2, p. 72 • §42.3, pp. 72–73 • §42.8, p. 74 • §43.3, p. 75 • §43.4, pp. 75–76 • §46.11, p. 83 • §46.12, pp. 83–84 • §46.16 and §46.17, p. 85 (printed pages).
   - title: Officers’ & Committeemen’s Handbook (2023)
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2021/06/2023-Officer-Committeemen-Handbook.pdf
@@ -54,11 +54,11 @@ Examples: scheduling committee meetings, brainstorming, drafting a plan or propo
 
 ## 2. Work within responsibilities already authorized
 
-Examples: choosing which members staff each shift of an event the lodge approved, or buying supplies within an approved budget through the Administrator.
+Examples: choosing which members staff each shift of an event the lodge approved, or arranging setup and cleanup the approved plan describes.
 
 **Handbook.** Once a plan is approved, the committee carries it out (p. 25). Its authority never goes beyond what was granted (p. 41).
 
-**Suggestion.** Work inside an approved plan does not need a separate motion for every step. Keep a note of which approval the work falls under, with its date. If the work would change the plan’s cost, scope or dates, treat it as a new request.
+**Suggestion.** Work inside an approved plan does not need a separate motion for every step. Keep a note of which approval the work falls under, with its date. If the work would change the plan’s cost, scope or dates, find out which approval procedure applies before going ahead. An approved plan or budget does not replace the specific approvals the General Laws require for contracts, purchases and other transactions (see [Money and other obligations](#5-money-and-other-obligations)).
 
 ## 3. Recommendations for the Board of Officers
 
@@ -72,42 +72,61 @@ See [How to submit written New Business](/meetings/written-new-business/) and th
 
 ## 4. Matters for the membership
 
-Examples: approval of a committee’s plan, and activities the lodge must approve at a regular meeting.
+Examples: approval of a committee’s plan, a contract or purchase, and activity-group functions.
 
 **Handbook.** A committee’s plan needs approval from the officers *and the lodge* (p. 25).
 
-**General Laws.** An activity group may not hold a social function or fundraiser, or incur any obligation, unless the Board of Officers *and the membership at a regular meeting* authorize and approve it (§46.17, p. 85). The cited sections do not state the same rule for standing committees.
+**General Laws.** No decision of the Board of Officers binds the lodge until the lodge concurs (§42.2, p. 72). Contracts, leases, purchases and certain other transactions need membership approval, some of them at a special meeting (§43.4, pp. 75–76; see [Money and other obligations](#5-money-and-other-obligations)). An activity group may not hold a social function or fundraiser, or incur any obligation, unless the Board of Officers *and the membership at a regular meeting* authorize and approve it (§46.17, p. 85). The cited sections do not state that activity-group rule for standing committees.
 
-**Suggestion.** Ask the President which of your committee’s items go to the membership, and when. The answer depends on the lodge’s bylaws and practice.
+**General Laws.** A special meeting is a separate meeting, not part of a general membership meeting. The President may call one, and must call one when eight members or two percent of the active members, whichever is greater, request it in writing. Every active member gets at least seven days’ notice, and only the business stated in the notice may be considered (§42.3, pp. 72–73).
+
+**Suggestion.** Ask the President which of your committee’s items go to the membership, and whether a regular or special meeting is required. Apart from the rules above, the answer depends on the lodge’s bylaws and practice.
 
 ## 5. Money and other obligations
 
 Examples: an expense, a fundraiser, a contract, an order with a vendor, or a promise of lodge space or equipment.
 
-**General Laws.** Committee funds go to the Administrator on receipt and are deposited in the lodge’s general fund. A committee may not have a checking account unless the law requires one and the Chief Compliance Officer approves it in writing (§43.3, p. 75).
+**General Laws.** Committee funds go to the Administrator on receipt and are deposited in the lodge’s general fund. A committee may not have a checking account unless the law requires one and the Chief Compliance Officer approves it in writing. Withdrawals from an authorized committee savings account need lodge approval but no Chief Compliance Officer dispensation (§43.3, p. 75).
+
+**General Laws.** Unless the Chief Compliance Officer authorizes otherwise, every expenditure is made by official check, and only as authorized and lawful. Cash payments are prohibited unless a reimbursement check is written immediately and included in the next deposit (§43.4, p. 75). These transactions need membership approval **and** a dispensation from the Chief Compliance Officer (§43.4, pp. 75–76):
+
+| Transaction | Membership approval | Chief Compliance Officer dispensation |
+| --- | --- | --- |
+| Entering into any contract or lease | Yes | Yes |
+| Buying personal property or equipment over $10,000 | Yes, at a special meeting | Yes |
+| Borrowing money, including using a credit card | Yes, at a special meeting | Yes |
+| Withdrawing or reducing savings | Yes, at a special meeting | Yes |
+| Encumbering assets | Yes, at a special meeting | Yes |
+| Any other transaction affecting the lodge’s balance sheet | Yes, at a special meeting | Yes |
+| Buying personal property or equipment for less than $10,000 | Yes | No |
+| Any real estate transaction (governed by §46.6) | Yes, at a special meeting | Yes |
+
+§43.4 also says no dispensation is needed when an existing approved loan is only refinanced at a lower rate or shorter term and the lodge receives no funds. For committee savings, §43.3 sets its own rule, described above. §43.4 does not say how a purchase of exactly $10,000 is treated; ask the Administrator.
 
 **Handbook.** The Administrator handles all of a committee’s financial transactions. Lodge money for a committee is allocated for the uses its approved plan provides, not transferred to the committee (p. 25). Special committees incur no obligation without advance approval (p. 41).
 
-**Suggestion.** Get approval before committing the lodge to anything, whether or not money changes hands. Approval is not only about money.
+**Suggestion.** Get approval before committing the lodge to anything, whether or not money changes hands. Approval is not only about money. An approved plan or budget does not replace the approvals §43.4 requires for a specific contract, purchase or other listed transaction. Ask the Administrator which approvals an expense needs before you commit to it.
 
 ## 6. Activities that need Moose International
 
 **General Laws.** These need Moose International’s authorization:
 
+- The contracts, leases, purchases over $10,000, borrowing, savings withdrawals, encumbrances, real estate and other balance-sheet transactions listed above, which need a Chief Compliance Officer dispensation in addition to membership approval (§43.4, pp. 75–76).
+- Any expenditure made other than by official check (§43.4, p. 75).
 - A checking account for committee funds, which requires the Chief Compliance Officer’s written approval (§43.3, p. 75).
 - A savings account for committee funds, which requires the Chief Compliance Officer’s authorization (§43.3, p. 75).
 - A periodical represented as devoted to the fraternity, or as a Moose publication, which requires written permission from the Moose International Board of Directors (§46.11, p. 83).
 
 Activity groups also follow rules adopted by the Moose International Board of Directors (§46.16 and §46.17, p. 85).
 
-Some things cannot be approved at all. The lodge home may not be used for political purposes, fundraisers or rallies, and neither the lodge nor a member acting for it may endorse a candidate or party (§46.12, pp. 83–84).
+**General Laws.** Section 46.12, “Use of Lodge Home for Political Purposes,” restricts political activity. The lodge home may not be used for political purposes, including political fundraisers or rallies, or to promote a political cause or agenda. The lodge may not take part in or put funds toward political activity, and neither the lodge nor a member acting for it may endorse a candidate or party. The section allows only narrow exceptions, each requiring Chief Compliance Officer approval or an approved dispensation (§46.12, pp. 83–84). The section is about political activity. Ordinary lodge fundraisers are not political fundraisers, and they follow the approval rules above, such as §46.17 for activity groups.
 
 **Suggestion.** If you are not sure whether something needs Moose International’s approval, ask the Administrator before you start.
 
 ## Common misunderstandings
 
 - **“Only spending needs approval.”** No. Plans, obligations, and use of the lodge’s name, space or equipment can all need approval.
-- **“Every decision needs a motion.”** No. Routine planning and work within an approved plan do not each need a separate motion. New or changed work does.
+- **“Every decision needs a motion.”** No. Routine planning and work within an approved plan do not each need a separate motion. New or changed work needs whatever authorization applies to it: Board consideration, membership approval at a regular or special meeting, a Chief Compliance Officer dispensation, or an existing grant that already covers it.
 - **“Committees can only submit New Business.”** No. Committees carry out the plans the lodge approves.
 - **“A website record means it is approved.”** No. Signing up on this site, a website role or permission, or a planning record kept here never appoints anyone or approves anything. Approvals come from the Board of Officers, the membership or Moose International, and the lodge’s own records, such as its [minutes](/meetings/meeting-minutes/), show them.
 

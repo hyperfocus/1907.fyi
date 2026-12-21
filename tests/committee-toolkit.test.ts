@@ -192,7 +192,18 @@ describe('committee startup guidance', () => {
   });
 
   it('cites the verified sections and pages', () => {
-    for (const citation of ['§35.1, p. 58', '§35.5, p. 59', '§42.8, p. 74', '§43.3, p. 75', '§46.16, p. 85', '§46.17, p. 85']) {
+    for (const citation of [
+      '§35.1, p. 58',
+      '§35.5, p. 59',
+      '§35.7, p. 60',
+      '§40.3, p. 70',
+      '§42.3, pp. 72–73',
+      '§42.8, p. 74',
+      '§43.3, p. 75',
+      '§43.4, pp. 75–76',
+      '§46.16, p. 85',
+      '§46.17, p. 85',
+    ]) {
       expect(guide).toContain(citation);
     }
     expect(guide).toContain('(p. 25)');
@@ -209,14 +220,37 @@ describe('committee startup guidance', () => {
   });
 
   it('never presents a proposed local committee as approved', () => {
-    expect(guide).toContain('These are illustrations only. Lodge #1907 has not established them, and this site does not list any local committee.');
+    expect(guide).toContain('These are illustrations only. This site has not verified the formal status of any local committee at Lodge #1907; ask the lodge.');
     expect(guide).toContain('Until the lodge acts, it is a proposal, not a committee.');
     expect(guide).not.toMatch(/Lacey(?:’s)? (?:kitchen|technology|community volunteer) committee/i);
+  });
+
+  it('does not claim to know which local committees Lodge #1907 has', () => {
+    for (const source of [guide, authority, library, read('docs/ORGANIZATION.md')]) {
+      expect(source).not.toMatch(/has not established|does not list any local committee|has no local committees/i);
+    }
   });
 
   it('records where the sources differ instead of choosing silently', () => {
     expect(guide).toContain('## Where the sources differ');
     expect(guide).toContain('but do not set one for standing committees in the cited sections');
+  });
+
+  it('limits the interim chair role to committees the President is eligible for', () => {
+    const interim = guide.slice(guide.indexOf('February 2023, p. 64'), guide.indexOf('**Suggestion.** Start with the committee’s'));
+    expect(interim).toContain('applies only where the President is eligible to serve');
+    expect(interim).toMatch(/may not serve on the Financial Review Committee[^\n]*§35\.7, p\. 60/);
+    expect(interim).toMatch(/Moose Legion Committee must be active Moose Legionnaires/);
+    const differ = guide.slice(guide.indexOf('**Chairing before an appointment.**'));
+    expect(differ).toContain('The General Laws do not mention an interim chair. They do restrict who may serve');
+    expect(differ).not.toContain('The cited General Laws sections do not say this.');
+  });
+
+  it('states the §43.4 approval procedures instead of a single regular-meeting route', () => {
+    expect(guide).toContain('Contracts and leases also need a Chief Compliance Officer dispensation.');
+    expect(guide).toMatch(/need approval at a special meeting and a dispensation \(§43\.4, pp\. 75–76\)/);
+    expect(guide).toContain('An approved plan or budget does not replace the approvals §43.4 requires.');
+    expect(guide).not.toContain('Bring anything new or outside the plan back for approval.');
   });
 
   it('keeps election committees out under the editorial policy', () => {
@@ -240,6 +274,31 @@ describe('committee authority guide', () => {
     expect(authority).toContain('Bringing ideas forward as written New Business is one part of that, not the whole job.');
     expect(authority).toContain('Approval is not only about money.');
     expect(authority).toContain('Work inside an approved plan does not need a separate motion for every step.');
+    expect(authority).toContain('New or changed work needs whatever authorization applies to it');
+    expect(authority).not.toMatch(/New or changed work does\./);
+  });
+
+  it('sets out the §43.4 transactions, meeting types and dispensations, with the §43.3 exception', () => {
+    const money = authority.slice(authority.indexOf('## 5. Money'), authority.indexOf('## 6. '));
+    expect(money).toContain('| Entering into any contract or lease | Yes | Yes |');
+    expect(money).toContain('| Buying personal property or equipment over $10,000 | Yes, at a special meeting | Yes |');
+    expect(money).toContain('| Buying personal property or equipment for less than $10,000 | Yes | No |');
+    expect(money).toContain('| Any real estate transaction (governed by §46.6) | Yes, at a special meeting | Yes |');
+    expect(money).toContain('Withdrawals from an authorized committee savings account need lodge approval but no Chief Compliance Officer dispensation (§43.3, p. 75).');
+    expect(money).toContain('refinanced at a lower rate or shorter term');
+    expect(money).toContain('does not say how a purchase of exactly $10,000 is treated');
+    expect(money).toContain('An approved plan or budget does not replace the approvals §43.4 requires');
+    expect(authority).toContain('§42.3, pp. 72–73');
+    expect(authority).toContain('§43.4, pp. 75–76');
+  });
+
+  it('reads §46.12 as a political restriction, not a ban on lodge fundraising', () => {
+    expect(authority).not.toMatch(/political purposes, fundraisers or rallies/);
+    expect(authority).toContain('political purposes, including political fundraisers or rallies');
+    expect(authority).toContain('Ordinary lodge fundraisers are not political fundraisers');
+    const profile = read('src/content/committees/government-relations.md');
+    expect(profile).not.toMatch(/political purposes, fundraisers or rallies/);
+    expect(authority).not.toMatch(/candidates forum|polling place/i);
   });
 
   it('says website activity never establishes lodge authority', () => {
@@ -247,7 +306,47 @@ describe('committee authority guide', () => {
   });
 
   it('keeps the activity-group rule attributed to activity groups', () => {
-    expect(authority).toContain('The cited sections do not state the same rule for standing committees.');
+    expect(authority).toContain('The cited sections do not state that activity-group rule for standing committees.');
+  });
+});
+
+describe('template approval routes', () => {
+  const proposal = committeeTemplates.find((template) => template.slug === 'project-proposal')!;
+  const approvals = proposal.sections.find((section) => section.heading === 'Approvals needed')!;
+
+  it('lets a project proposal identify a regular or special meeting and a dispensation', () => {
+    const items = approvals.blocks.flatMap((block) => (block.kind === 'checklist' ? block.items : []));
+    expect(items).toEqual(
+      expect.arrayContaining([
+        'Membership approval at a regular meeting',
+        'Membership approval at a special meeting',
+        'Chief Compliance Officer dispensation',
+        'A contract, lease or purchase',
+      ]),
+    );
+    const note = approvals.blocks.find((block) => block.kind === 'note');
+    expect(note && note.kind === 'note' ? note.text : '').toMatch(/^General Laws §43\.4: .*special meeting and a dispensation.*\(§43\.3\)\. An approved plan or budget does not replace these approvals\.$/);
+    const fields = approvals.blocks.flatMap((block) => (block.kind === 'fields' ? block.fields.map((field) => field.label) : []));
+    expect(fields).toContain('Approval procedure that applies');
+  });
+
+  it('keeps the approval routes the same in every format', () => {
+    const text = templateToText(proposal);
+    const rtf = templateToRtf(proposal);
+    for (const phrase of ['Membership approval at a special meeting', 'Chief Compliance Officer dispensation', 'Approval procedure that applies']) {
+      expect(text).toContain(phrase);
+      expect(rtf).toContain(phrase);
+    }
+    expect(text).toContain('General Laws §43.4');
+    expect(rtf).toContain('General Laws \\u167?43.4');
+  });
+
+  it('flags §43.4 in the charter and operating plan', () => {
+    const plan = committeeTemplates.find((template) => template.slug === 'annual-operating-plan')!;
+    expect(templateToText(plan)).toContain('An approved budget does not replace those approvals.');
+    expect(templateToText(plan)).toContain('Meeting type or dispensation');
+    const charter = committeeTemplates.find((template) => template.slug === 'committee-charter')!;
+    expect(templateToText(charter)).toContain('Note whether a regular or special meeting is required (General Laws §43.4).');
   });
 });
 

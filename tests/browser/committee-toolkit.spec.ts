@@ -154,7 +154,8 @@ test.describe('committee startup guide', () => {
       await expect(example.locator(`a[href="/get-involved/committees/${id}/"]`)).toBeVisible();
     }
     await expect(examples.locator('xpath=ancestor::*[contains(@class, "prose")]')).toHaveCount(0);
-    await expect(page.locator('article')).toContainText('Lodge #1907 has not established them');
+    await expect(page.locator('article')).toContainText('This site has not verified the formal status of any local committee at Lodge #1907');
+    await expect(page.locator('article')).not.toContainText('has not established');
     await expect(page.locator('#sources')).toContainText('Administrator’s Manual');
     await expectNoHorizontalOverflow(page);
   });
@@ -218,7 +219,9 @@ test.describe('committee templates without JavaScript', () => {
   test('the template and its downloads still render', async ({ page }) => {
     await page.goto(`${LIBRARY}project-proposal/`);
     await expect(page.getByRole('heading', { level: 2, name: 'Approvals needed' })).toBeVisible();
-    await expect(page.locator('[data-template-checklist] li')).toHaveCount(7);
+    await expect(page.locator('[data-template-checklist] li')).toHaveCount(10);
+    await expect(page.locator('[data-template-checklist]')).toContainText('Membership approval at a special meeting');
+    await expect(page.locator('[data-template-checklist]')).toContainText('Chief Compliance Officer dispensation');
     await expect(page.locator('[data-template-download="rtf"]')).toHaveAttribute('href', `${LIBRARY}files/project-proposal.rtf`);
   });
 });

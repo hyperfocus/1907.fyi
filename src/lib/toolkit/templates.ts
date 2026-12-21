@@ -140,8 +140,8 @@ export const committeeTemplates: CommitteeTemplate[] = [
             fields: [
               { label: 'We may decide on our own', hint: 'Routine planning and work within plans already approved.', lines: 2 },
               { label: 'Needs Board of Officers consideration', lines: 2 },
-              { label: 'Needs membership approval', lines: 2 },
-              { label: 'Needs Moose International authorization', lines: 2 },
+              { label: 'Needs membership approval', hint: 'Note whether a regular or special meeting is required (General Laws §43.4).', lines: 2 },
+              { label: 'Needs Moose International authorization', hint: 'Such as a Chief Compliance Officer dispensation (General Laws §43.3, §43.4).', lines: 2 },
               { label: 'Approved budget or spending, and who approved it', lines: 2 },
             ],
           },
@@ -411,13 +411,20 @@ export const committeeTemplates: CommitteeTemplate[] = [
           { kind: 'table', caption: 'Budget', columns: ['Item', 'Estimated cost', 'Estimated income', 'Notes'], rows: 6 },
           {
             kind: 'note',
-            text: 'Committee money is handled by the lodge Administrator and deposited in the lodge’s general fund (General Laws §43.3). Spending follows the lodge’s approval process.',
+            text: 'Committee money is handled by the lodge Administrator and deposited in the lodge’s general fund (General Laws §43.3). Contracts, leases and purchases need membership approval, and some also need a special meeting and a Chief Compliance Officer dispensation (§43.4). An approved budget does not replace those approvals.',
           },
         ],
       },
       {
         heading: 'Approvals',
-        blocks: [{ kind: 'table', caption: 'Approvals', columns: ['What needs approval', 'Who approves', 'Date requested', 'Outcome'], rows: 4 }],
+        blocks: [
+          {
+            kind: 'table',
+            caption: 'Approvals',
+            columns: ['What needs approval', 'Who approves', 'Meeting type or dispensation', 'Date requested', 'Outcome'],
+            rows: 4,
+          },
+        ],
       },
     ],
   },
@@ -475,13 +482,26 @@ export const committeeTemplates: CommitteeTemplate[] = [
           {
             kind: 'checklist',
             items: [
-              'Already covered by an approved plan or budget (say which and when)',
+              'Already covered by an approved plan or grant (say which and when)',
               'Board of Officers consideration',
               'Membership approval at a regular meeting',
+              'Membership approval at a special meeting',
+              'Chief Compliance Officer dispensation',
               'Spending, fundraising or any other obligation for the lodge',
+              'A contract, lease or purchase',
               'Use of the lodge home, equipment or name',
-              'Moose International authorization',
+              'Other Moose International authorization',
               'Other',
+            ],
+          },
+          {
+            kind: 'note',
+            text: 'General Laws §43.4: every contract, lease and purchase of personal property or equipment needs membership approval. Contracts and leases also need a Chief Compliance Officer dispensation. Purchases over $10,000, borrowing (including credit cards), withdrawing or reducing savings, encumbering assets, real estate and other balance-sheet transactions need a special meeting and a dispensation. Withdrawals from an authorized committee savings account need lodge approval but no dispensation (§43.3). An approved plan or budget does not replace these approvals.',
+          },
+          {
+            kind: 'fields',
+            fields: [
+              { label: 'Approval procedure that applies', hint: 'For example, Board consideration, then membership approval at a regular or special meeting, and any dispensation. Confirm with the President or Administrator.', lines: 2 },
             ],
           },
         ],

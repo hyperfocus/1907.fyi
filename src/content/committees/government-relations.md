@@ -44,7 +44,7 @@ requirements:
   - text: Government Relations is one of the eleven regular standing committees every lodge maintains.
     basis: general-laws
     cite: [{ source: general-laws-2025, section: '35.5', pages: '59' }]
-  - text: A lodge home may not be used for political purposes, fundraisers or rallies. A lodge may not take part in or fund political activity, and neither the lodge nor a member acting for it may endorse a political candidate or party.
+  - text: A lodge home may not be used for political purposes, including political fundraisers or rallies. A lodge may not take part in or fund political activity, and neither the lodge nor a member acting for it may endorse a political candidate or party.
     basis: general-laws
     cite: [{ source: general-laws-2025, section: '46.12', pages: '83–84' }]
 reporting:
@@ -63,7 +63,7 @@ startup:
 relatedArticles: [committee-leadership]
 relatedCommittees: [communications]
 pubDate: '2026-12-18'
-updatedDate: '2026-12-18'
-verifiedDate: '2026-12-18'
+updatedDate: '2026-12-20'
+verifiedDate: '2026-12-20'
 draft: false
 ---
