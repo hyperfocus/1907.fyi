@@ -841,19 +841,49 @@ test.describe('committee sign-ups (1A)', () => {
     expect(await getDocument(`organizationInterests/${uid}__local-kitchen`)).toMatchObject({ status: 'submitted', version: 1 });
   });
 
-  test('duplicate and concurrent submissions from two tabs leave one record', async ({ page, context }) => {
+  test('overlapping submissions from two tabs leave one record', async ({ page, context }) => {
     const email = `interest-concurrent-${Date.now()}@example.com`;
     await signInAs(page, email, 'Fictional Concurrent');
     const uid = await uidFor(email, 'Fictional Concurrent');
+    const recordPath = `organizationInterests/${uid}__local-kitchen`;
+
+    // Keep this browser test independent of simultaneous Chromium input and emulator transaction
+    // lock timing. Both tabs review the same absent record before either submits. Actual contending
+    // transactions are tested separately in tests/rules/organization-interest.test.ts.
+    const firstFlow = await test.step('first tab reviews', () => reachKitchenReview(page));
     const second = await context.newPage();
-    const flows = [await reachKitchenReview(page), await reachKitchenReview(second)];
-    await Promise.all(flows.map((flow) => flow.locator('[data-interest-submit]').click()));
-    for (const flow of flows) {
-      await expect(flow).toHaveAttribute('data-interest-current', /^(done|already)$/);
-    }
-    const mine = (await listInterests()).filter((row) => row.uid === uid);
-    expect(mine).toHaveLength(1);
-    expect(mine[0]).toMatchObject({ id: `${uid}__local-kitchen`, status: 'submitted', version: 1 });
+    const secondFlow = await test.step('second tab reviews the same absent record', async () => {
+      const flow = await reachKitchenReview(second);
+      expect(await getDocument(recordPath)).toBeNull();
+      return flow;
+    });
+
+    await test.step('first tab commits but its response remains pending', async () => {
+      await page.bringToFront();
+      await hold(page, 'submit');
+      await firstFlow.locator('[data-interest-submit]').click();
+      await waitHeld(page, 'submit');
+      await expect(firstFlow).toHaveAttribute('data-interest-current', 'review');
+      await expect(firstFlow.locator('[data-interest-submit]')).toBeDisabled();
+      expect(await getDocument(recordPath)).toMatchObject({ status: 'submitted', version: 1 });
+    });
+
+    await test.step('second tab submits its stale review while the first is busy', async () => {
+      await second.bringToFront();
+      await secondFlow.locator('[data-interest-submit]').click();
+      await expect(secondFlow).toHaveAttribute('data-interest-current', 'already');
+      await expect(secondFlow.locator('[data-interest-submit]')).toBeEnabled();
+    });
+
+    await test.step('first tab confirms and exactly one record remains', async () => {
+      await page.bringToFront();
+      await release(page, 'submit');
+      await expect(firstFlow).toHaveAttribute('data-interest-current', 'done');
+      await expect(firstFlow.locator('[data-interest-submit]')).toBeEnabled();
+      const mine = (await listInterests()).filter((row) => row.uid === uid);
+      expect(mine).toHaveLength(1);
+      expect(mine[0]).toMatchObject({ id: `${uid}__local-kitchen`, status: 'submitted', version: 1 });
+    });
     await second.close();
   });
 
