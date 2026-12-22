@@ -104,6 +104,15 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
         <GoogleSignInNotice />
       </section>
 
+      <section class="mt-8" aria-labelledby="opp-series-title" data-opp-series hidden>
+        <h2 id="opp-series-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Other dates in this schedule</h2>
+        <p class="mt-2 text-sm" data-opp-series-summary></p>
+        <p class="mt-2 text-sm text-muted dark:text-mist">
+          Each date has its own sign-up. Signing up for this date does not sign you up for any other date.
+        </p>
+        <ul class="mt-3 grid gap-2" data-opp-series-list></ul>
+      </section>
+
       <div class="mt-8 flex flex-wrap gap-3">
         <span data-opp-save hidden>
           <SaveControl type="volunteer" sourceId="pending" />

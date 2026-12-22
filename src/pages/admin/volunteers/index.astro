@@ -5,6 +5,7 @@ import { eventOrigins, eventSourceTypes, eventVerificationStatuses } from '../..
 import { MAX_VOLUNTEER_ROLES, opportunityStatuses, VOLUNTEER_TIMEZONE } from '../../../lib/volunteers/types';
 import { volunteerDetailLabels, volunteerKindLabels, volunteerStatusLabels } from '../../../lib/site';
 import { getCommittees } from '../../../lib/organization/model';
+import { MAX_SERIES_OCCURRENCES, seriesRepeatLabels, seriesRepeatOptions } from '../../../lib/volunteers/series';
 
 const committees = await getCommittees();
 const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.name }));
@@ -117,6 +118,41 @@ const contactLabels: Record<(typeof contactVisibilities)[number], string> = {
               <input id="vo-endTime" name="endTime" type="time" class="field-control" aria-describedby="vo-time-hint" />
             </label>
             <p id="vo-time-hint" class="field-hint sm:col-span-2">Required only when “Time known” is checked.</p>
+            <p id="vo-schedule-lock" class="field-hint sm:col-span-2" hidden data-schedule-lock></p>
+
+            <fieldset
+              id="vo-repeat"
+              class="sm:col-span-2 grid gap-3 sm:grid-cols-2 rounded-2xl border border-line p-4 dark:border-line-dark"
+              aria-describedby="vo-repeat-hint"
+              data-repeat-editor
+            >
+              <legend class="px-1 font-bold">Repeat</legend>
+              <p id="vo-repeat-hint" class="field-hint sm:col-span-2">
+                For regular shifts, such as kitchen help every Friday. Each date becomes its own shift with its own sign-ups
+                and places, and members choose dates one at a time. Up to {MAX_SERIES_OCCURRENCES} dates; each shift starts
+                and ends on the same day. The start date above is the first date.
+              </p>
+              <label class="field">
+                <span class="field-label">Repeats</span>
+                <select id="vo-repeats" class="field-control">
+                  {seriesRepeatOptions.map((value) => <option value={value}>{seriesRepeatLabels[value]}</option>)}
+                </select>
+              </label>
+              <label class="field" id="vo-ordinal-field" hidden>
+                <span class="field-label">Which week of the month</span>
+                <select id="vo-ordinalWeek" class="field-control"></select>
+              </label>
+              <label class="field" id="vo-lastDate-field" hidden>
+                <span class="field-label field-required">Last date</span>
+                <input id="vo-lastDate" type="date" class="field-control" aria-describedby="vo-repeat-hint" />
+              </label>
+              <div id="vo-schedule" class="sm:col-span-2 grid gap-3" hidden data-schedule-preview>
+                <p class="font-bold text-navy-900 dark:text-fog" data-schedule-summary aria-live="polite"></p>
+                <p class="field-error" role="alert" data-schedule-error hidden></p>
+                <p class="field-hint">Clear a date to skip it, for example a holiday. Nothing is saved until you choose Save or Publish.</p>
+                <ul class="grid gap-1 sm:grid-cols-2" role="list" data-schedule-dates></ul>
+              </div>
+            </fieldset>
             <label class="field sm:col-span-2">
               <span class="field-label field-optional">Location</span>
               <input id="vo-location" name="location" class="field-control" />
@@ -262,6 +298,26 @@ const contactLabels: Record<(typeof contactVisibilities)[number], string> = {
               <div id="vo-preview-body" class="mt-3 grid gap-2 text-sm"></div>
             </div>
           </form>
+        </section>
+
+        <section
+          id="vo-series-section"
+          class="rounded-2xl border border-line p-4 dark:border-line-dark sm:p-5"
+          aria-labelledby="vo-series-title"
+          hidden
+          data-series-panel
+        >
+          <h2 id="vo-series-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Repeating schedule</h2>
+          <p class="mt-2 text-sm text-muted dark:text-mist" data-series-summary></p>
+          <p class="mt-2 font-bold" role="status" data-series-message></p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button type="button" id="vo-series-finish" class="btn btn-primary" hidden>Finish saving</button>
+            <button type="button" id="vo-series-publish" class="btn btn-secondary" hidden>Publish draft dates</button>
+          </div>
+          <p class="mt-3 text-sm text-muted dark:text-mist">
+            Each date has its own sign-ups. Select a date to edit it, cancel it or see its roster; other dates are not changed.
+          </p>
+          <ul class="mt-3 grid gap-2" role="list" data-series-dates></ul>
         </section>
 
         <section aria-labelledby="vo-staffing-title">

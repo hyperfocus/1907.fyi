@@ -376,7 +376,16 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
             const owner = scope.uid;
             const lock = scope.lock;
             if (!owner || !isAuthorized(authGen) || lock.isBusy) return;
-            if (!window.confirm(`Cancel your registration for “${entry.opportunity.title}”?`)) return;
+            const series = entry.opportunity.seriesId
+              ? '\n\nOnly this date is cancelled. Your sign-ups for other dates stay as they are.'
+              : '';
+            if (
+              !window.confirm(
+                `Cancel your registration${role ? ` as ${role}` : ''} for “${entry.opportunity.title}” on ${opportunityWhen(entry.opportunity)}?${series}`,
+              )
+            ) {
+              return;
+            }
             void lock.run(async () => {
               if (!isAuthorized(authGen)) return;
               try {

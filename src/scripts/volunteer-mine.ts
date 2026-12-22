@@ -59,6 +59,9 @@ function buildRow(entry: Entry, bucket: Bucket, onCancel: (entry: Entry) => void
     roleLine.setAttribute('data-mine-role', registration.roleId ?? '');
     li.appendChild(roleLine);
   }
+  if (opportunity.seriesId) {
+    li.appendChild(h('p', 'mt-1 text-sm text-muted dark:text-mist', 'One date of a repeating schedule. Other dates are separate sign-ups.'));
+  }
   if (bucket === 'cancelled') {
     li.appendChild(
       h(
@@ -121,7 +124,11 @@ function initVolunteerMine(root: HTMLElement) {
   const render = () => {
     const buckets: Record<Bucket, Entry[]> = { upcoming: [], completed: [], cancelled: [] };
     for (const entry of entries) buckets[bucketFor(entry)].push(entry);
-    buckets.upcoming.sort((a, b) => (a.opportunity?.startDate ?? '').localeCompare(b.opportunity?.startDate ?? ''));
+    buckets.upcoming.sort(
+      (a, b) =>
+        (a.opportunity?.startDate ?? '').localeCompare(b.opportunity?.startDate ?? '') ||
+        (a.opportunity?.startTime ?? '').localeCompare(b.opportunity?.startTime ?? ''),
+    );
     buckets.completed.sort((a, b) => (b.opportunity?.startDate ?? '').localeCompare(a.opportunity?.startDate ?? ''));
     buckets.cancelled.sort((a, b) => (b.opportunity?.startDate ?? '').localeCompare(a.opportunity?.startDate ?? ''));
     const canCancel = operationalMutationsAllowed();
@@ -186,9 +193,13 @@ function initVolunteerMine(root: HTMLElement) {
     const ownsList = () => scope.current(generation, owner);
     const title = entry.opportunity?.title ?? 'this opportunity';
     const when = entry.opportunity ? opportunityWhen(entry.opportunity) : 'the scheduled date';
+    const role = entry.opportunity ? commitmentRoleName(entry.opportunity, entry.registration) : null;
+    const series = entry.opportunity?.seriesId
+      ? 'Only this date is cancelled. Your sign-ups for other dates stay as they are.\n\n'
+      : '';
     if (
       !window.confirm(
-        `Cancel your registration for “${title}” on ${when}?\n\nChoose OK to release your place, or Cancel to keep your registration.`,
+        `Cancel your registration${role ? ` as ${role}` : ''} for “${title}” on ${when}?\n\n${series}Choose OK to release your place, or Cancel to keep your registration.`,
       )
     ) {
       return;

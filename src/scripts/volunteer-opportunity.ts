@@ -6,8 +6,12 @@ import {
   cancelOpportunityRegistration,
   getMyRegistration,
   getVolunteerOpportunity,
+  listPublicSeriesOccurrences,
+  opportunityDetailHref,
   registerForOpportunity,
 } from '../lib/firebase/volunteer-opportunities';
+import { formatDateWithWeekday } from '../lib/dates';
+import { seriesSummary } from '../lib/volunteers/series';
 import { operationalMutationsAllowed } from '../lib/firebase/write-env';
 import { createAccountScope } from '../lib/ui/account-scope';
 import { humanizeError } from '../lib/ui/errors';
@@ -28,11 +32,13 @@ import {
   h,
   isOpportunityOver,
   kindLabel,
+  opportunityTimes,
   opportunityWhen,
   rememberReturnPath,
   roleAvailability,
   setHidden,
   statusLabel,
+  timestampMillis,
 } from './volunteer-ui';
 import { installInterestTestDelay, interestTestPause } from './interest-test-delay';
 import { resolveSponsor } from './volunteer-sponsor';
@@ -107,6 +113,58 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
   }
 
   let current: VolunteerOpportunityDoc = opportunity;
+  let seriesShownFor: string | null = null;
+
+  /** Published dates of the same schedule, each linking to its own sign-up. Counts only. */
+  const renderSeries = async (item: VolunteerOpportunityDoc) => {
+    const section = query(root, '[data-opp-series]');
+    const list = query(root, '[data-opp-series-list]');
+    if (!section || !list) return;
+    if (!item.seriesId) {
+      section.hidden = true;
+      return;
+    }
+    const key = `${item.id}:${item.updatedAt ? timestampMillis(item.updatedAt) : ''}`;
+    if (seriesShownFor === key) return;
+    seriesShownFor = key;
+    let dates: VolunteerOpportunityDoc[];
+    try {
+      dates = await listPublicSeriesOccurrences(item.seriesId);
+    } catch {
+      setText(root, '[data-opp-series-summary]', 'Other dates could not be loaded. See the volunteer board.');
+      list.replaceChildren();
+      section.hidden = false;
+      return;
+    }
+    if (seriesShownFor !== key) return;
+    const others = dates.filter((date) => date.id !== item.id && !isOpportunityOver(date) && date.status !== 'completed');
+    if (!others.length) {
+      section.hidden = true;
+      return;
+    }
+    setText(root, '[data-opp-series-summary]', seriesSummary(dates.map((date) => date.startDate)));
+    list.replaceChildren(
+      ...others.map((date) => {
+        const li = h('li', 'flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-xl border border-line p-3 dark:border-line-dark');
+        li.setAttribute('data-opp-series-date', date.id);
+        const link = h('a', 'font-bold', formatDateWithWeekday(date.startDate));
+        link.href = opportunityDetailHref(date.id);
+        li.appendChild(link);
+        const remaining = Math.max(0, date.volunteersRequested - date.confirmedCount);
+        li.appendChild(
+          h(
+            'span',
+            'text-sm',
+            date.status === 'open'
+              ? `${opportunityTimes(date)} · ${remaining} of ${date.volunteersRequested} ${date.volunteersRequested === 1 ? 'place' : 'places'} left`
+              : `${opportunityTimes(date)} · ${statusLabel(date.status)}`,
+          ),
+        );
+        return li;
+      }),
+    );
+    section.hidden = false;
+  };
 
   const renderDetails = () => {
     const item = current;
@@ -227,6 +285,8 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
       if (item.relatedCalendarEventId) relatedLink.href = eventDetailHref(item.relatedCalendarEventId);
     }
 
+    void renderSeries(item);
+
     const verified = item.verificationStatus === 'verified' && item.origin === 'lodge-official';
     setText(
       root,
@@ -321,6 +381,18 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     if (!hasNamedRoles(current)) return '';
     const name = roleNameFor(current, registrationRoleId({ roleId }));
     return name ? ` as ${name}` : '';
+  };
+
+  /** Everything the member is agreeing to, for exactly one date and one role. */
+  const signUpConfirmText = (item: VolunteerOpportunityDoc, roleId: string): string => {
+    const lines = [`Volunteer${asRole(roleId)} for “${item.title}”?`, '', `When: ${opportunityWhen(item)}`];
+    if (item.location) lines.push(`Where: ${item.location}`);
+    const role = opportunityRoles(item).find((entry) => entry.id === roleId);
+    if (hasNamedRoles(item) && role) lines.push(`Role: ${role.name}${role.description ? ` — ${role.description}` : ''}`);
+    if (item.details?.instructions) lines.push(`Instructions: ${item.details.instructions}`);
+    if (item.seriesId) lines.push('', 'This signs you up for this date only. Other dates in the schedule need their own sign-up.');
+    lines.push('', 'Choose OK to create your registration, or Cancel to leave without writing anything.');
+    return lines.join('\n');
   };
 
   const hideButtons = () => {
@@ -514,12 +586,7 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     // transaction refuses the sign-up instead of counting it in another role.
     const roleId = multiRole ? chosenRoleId : (roles[0]?.id ?? null);
     if (!roleId) return;
-    const when = opportunityWhen(current);
-    if (
-      !window.confirm(
-        `Volunteer${asRole(roleId)} for “${current.title}” on ${when}?\n\nChoose OK to create your registration, or Cancel to leave without writing anything.`,
-      )
-    ) {
+    if (!window.confirm(signUpConfirmText(current, roleId))) {
       return;
     }
     if (!scope.current(epoch, uid)) return;
@@ -574,7 +641,9 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     if (!uid || registrationState !== 'loaded' || scope.lock.isBusy) return;
     if (
       !window.confirm(
-        `Cancel your registration for “${current.title}” on ${opportunityWhen(current)}?\n\nChoose OK to release your place, or Cancel to keep your registration.`,
+        `Cancel your registration${asRole(myRegistration?.roleId)} for “${current.title}” on ${opportunityWhen(current)}?\n\n${
+          current.seriesId ? 'Only this date is cancelled. Your sign-ups for other dates stay as they are.\n\n' : ''
+        }Choose OK to release your place, or Cancel to keep your registration.`,
       )
     ) {
       return;

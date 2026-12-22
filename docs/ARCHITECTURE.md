@@ -174,7 +174,55 @@ Rules do not check that orders are unique, because the expression budget does no
 
 Details, and roles with an unchanged total, that a save leaves as they were are not checked again. The matching audit's details (author, time, opportunity) are enforced once, by the audit's own rule. The six-role cap keeps the largest case (six roles and all details at their limits, with a local sponsor) within that limit, and rules tests exercise it. Staffing summaries (needed, confirmed and remaining by role) appear in the admin editor and the organizer dashboard; rosters show role names to managers only. Public pages show counts, never names. A sign-up is a commitment, not proof of attendance or hours.
 
-Hours tracking, waitlists, recurring per-occurrence registration, email and SMS reminders, and member-submitted opportunity moderation remain deferred. Web inbox reminders and optional browser push are the Cloud Run worker below.
+#### Recurring shifts (milestone 2B)
+
+A repeating schedule is a set of ordinary opportunities, one per date, that share a public `seriesId`. There is no series document, scheduling engine, second registration system or migration. This is the simplest design that gives every date its own identity: each date already needs its own capacity, roles, role counts, status, closing time, cancellation notice, registrations (`registrations/{uid}`), private record and audit, and the existing documents, rules, transactions, notifications and calendar mapping already work per opportunity.
+
+**Planning.** `planVolunteerSeries` in `src/lib/volunteers/series.ts` reuses the calendar's `expandRecurrence` (weekly, monthly on the same date, monthly on an ordinal weekday). It requires a last date, never allows unlimited repeats, and refuses the following:
+
+- a first date in the past;
+- a last date on or before the first date;
+- a span of more than two years;
+- an ordinal that does not describe the first date;
+- duplicate dates, or excluded dates that are not in the schedule;
+- a schedule with every date excluded;
+- more than `MAX_SERIES_OCCURRENCES` (24, the calendar's limit).
+
+A schedule over the limit is refused with the limit explained, never shortened. Month ends clamp, as in the calendar (January 31 is followed by February 28, or 29 in a leap year). Times are wall-clock Eastern time on each date, so each date's closing time (`registrationClosesAtDate`) moves with daylight saving time instead of drifting.
+
+**Identity.** `seriesId` matches `s` followed by 12 lowercase letters or digits. A date's document id is `${seriesId}-${startDate}`, and a date in a schedule is a single day (`endDate` is null). Rules bind the id to the series and date on create. They also keep `seriesId` and the date unchanged on every later write, and keep the times unchanged once `confirmedCount` is above zero. A member's sign-up or cancellation cannot change `seriesId`. A series id is not a credential: reads and writes are authorized exactly as for any opportunity, and the public query on a series (`seriesId`, `status`, `startDate`) returns only published dates. Two composite indexes support the series queries.
+
+**The approved plan.** The create audit of each date (`volunteerAudits/{opportunityId}`, already append-only and manager-only) records `seriesDates`, the full list of approved dates. Rules allow it only on a create audit, as a list of at most 24. The plan lives on the audit rather than the private record because the private rule is within a few expressions of Firestore's 1,000-expression limit for the largest opportunity.
+
+**Saving and recovery.** `saveVolunteerSeries` in `src/lib/firebase/volunteer-opportunities.ts` writes the dates one at a time, each with the existing opportunity, private-record and audit batch, as a draft. One batch per date keeps every request within the rules' per-request limits.
+
+- **Repeats are harmless.** The id is deterministic and the rules refuse to create an existing document. A double submit, a retry or a second organizer saving the same schedule therefore cannot duplicate a date.
+- **Every failed write is re-read.** If the date exists (a lost response, or another organizer saved it), the save continues. If it does not, the save stops with `VolunteerSeriesIncompleteError`. The editor then lists saved and unsaved dates and offers Finish saving, which reads the stored plan and copies the earliest saved date. A retry never mixes two versions of a schedule.
+- **Publishing comes last.** It happens only once every approved date exists, one date at a time. If publishing is interrupted, Publish draft dates finishes it. Until then the board shows only the dates already published, and the editor shows the rest as drafts.
+- **Losing permission** stops the save, because every write is a manager write.
+
+The editor keeps one series id per unsaved schedule, so pressing Save or Publish again continues the same schedule.
+
+**Managing one date.** Each date is edited, cancelled, completed or archived on its own with the existing controls and checks (stale-editor refusal, role and capacity floors, cancellation notice). Its date never moves, and its times are locked once anyone signs up; to change either, cancel the date and post another. A cancelled date keeps its registrations and history, refuses new sign-ups, and leaves every other date alone. Volunteers are never moved to another date. Operations across a whole schedule are limited to Finish saving and Publish draft dates.
+
+**Member surfaces.**
+
+- The board groups dates of one schedule into one card: a summary, then every listed date with its own link, times, status and places by role. A full or cancelled date never hides the others.
+- The opportunity page lists the other published dates. The sign-up confirmation names the title, the date with its weekday, the times, location, role and instructions, and says that it covers this date only.
+- My commitments and My 1907 list each date as a separate commitment, soonest first, with the weekday. Cancelling names the date, time and role.
+- The calendar maps each published date once, as before (`repeats: 'none'`), so nothing is expanded twice and no calendar event records are created for shifts.
+- The committee page groups a sponsor's upcoming dates, and says when more are listed on the board.
+- The organizer dashboard shows a summary row per schedule, then each date's staffing by role (“Cook 2 / 2”), with full, understaffed, empty and cancelled marked, and the private roster per date.
+
+**Notifications.** Reminders and cancellation notices already run per registration and per opportunity, so each date gets its own reminder and no reminder is sent twice. There are no new categories or channels. Members receive one reminder per date they signed up for.
+
+**Limits.**
+
+- A saved schedule cannot be extended, shortened or edited as a whole. Edit dates one at a time, or post a new schedule.
+- Rules do not check that a plan's dates follow a pattern. They check its size and that each date's id matches its own date, and the client planner does the rest.
+- Separately, and already true before 2B, one organizer save that rewrites six maximum-length roles and all six details at their limits while also changing the sponsor exceeds the expression limit. Rules tests save those as two changes.
+
+Hours tracking, waitlists, email and SMS reminders, and member-submitted opportunity moderation remain deferred. Web inbox reminders and optional browser push are the Cloud Run worker below.
 
 ### Logging volunteer hours with Moose International
 

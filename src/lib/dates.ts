@@ -15,6 +15,21 @@ export function formatDate(isoDate: string): string {
   return monthFormat.format(new Date(year, month - 1, day));
 }
 
+const weekdayFormat = new Intl.DateTimeFormat('en-US', { weekday: 'long' });
+
+/** Weekday name of an ISO calendar date, for example “Friday”. */
+export function weekdayName(isoDate: string): string {
+  const [year, month, day] = isoDate.slice(0, 10).split('-').map(Number);
+  if (!year || !month || !day) return '';
+  return weekdayFormat.format(new Date(year, month - 1, day));
+}
+
+/** “Friday, March 5, 2027”. */
+export function formatDateWithWeekday(isoDate: string): string {
+  const weekday = weekdayName(isoDate);
+  return weekday ? `${weekday}, ${formatDate(isoDate)}` : formatDate(isoDate);
+}
+
 export function formatTime(clock: string | undefined): string | null {
   if (!clock) return null;
   const [hour, minute] = clock.split(':').map(Number);

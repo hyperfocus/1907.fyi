@@ -376,6 +376,8 @@ export function toOpportunityFirestorePayload(
     hasRegistrationHistory?: boolean;
     registrationClosesAt?: unknown;
     roles?: PlannedRoles;
+    /** Recurring schedule this date belongs to; set at creation and never changed. */
+    seriesId?: string | null;
   } = {},
 ): Omit<VolunteerOpportunityRecord, 'createdAt' | 'updatedAt' | 'registrationClosesAt'> & {
   createdAt: unknown;
@@ -420,6 +422,7 @@ export function toOpportunityFirestorePayload(
     serviceScope: input.serviceScope ?? null,
     details: normalizeVolunteerDetails(input.details),
     ...(options.roles ? { roles: options.roles.roles, roleConfirmed: options.roles.roleConfirmed } : {}),
+    ...(options.seriesId ? { seriesId: options.seriesId } : {}),
     registrationClosesAt: options.registrationClosesAt ?? registrationClosesAtDate(schedule),
     hasRegistrationHistory: options.hasRegistrationHistory ?? false,
     createdAt: timestamps.createdAt,

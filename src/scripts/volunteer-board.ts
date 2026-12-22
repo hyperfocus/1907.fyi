@@ -10,7 +10,19 @@ import { humanizeError } from '../lib/ui/errors';
 import { mergeById } from '../lib/volunteers/paging';
 import type { VolunteerOpportunityDoc } from '../lib/volunteers/types';
 import { volunteerServiceScopeLabels } from '../lib/site';
-import { capacityLine, h, isOpportunityOver, kindLabel, opportunityWhen, rolesList, statusLabel } from './volunteer-ui';
+import { formatDateWithWeekday } from '../lib/dates';
+import { seriesSummary } from '../lib/volunteers/series';
+import {
+  capacityLine,
+  groupBySeries,
+  h,
+  isOpportunityOver,
+  kindLabel,
+  opportunityTimes,
+  opportunityWhen,
+  rolesList,
+  statusLabel,
+} from './volunteer-ui';
 import { resolveSponsor } from './volunteer-sponsor';
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 
@@ -21,6 +33,96 @@ function sortChronological(items: VolunteerOpportunityDoc[]): VolunteerOpportuni
       (a.startTime ?? '').localeCompare(b.startTime ?? '') ||
       a.title.localeCompare(b.title),
   );
+}
+
+function appendSponsor(article: HTMLElement, groupId: string | null | undefined) {
+  if (!groupId) return;
+  const sponsor = h('p', 'mt-1 text-sm');
+  sponsor.setAttribute('data-volunteer-sponsor', '');
+  sponsor.hidden = true;
+  article.appendChild(sponsor);
+  void resolveSponsor(groupId).then((found) => {
+    if (!found) return;
+    const sponsorLink = h('a', undefined, found.name);
+    sponsorLink.href = found.href;
+    sponsor.replaceChildren(document.createTextNode('Sponsored by '), sponsorLink);
+    sponsor.hidden = false;
+  });
+}
+
+/** One line per date: its own link, times, status and places by role. Counts only, never names. */
+function seriesDateItem(item: VolunteerOpportunityDoc, sharedTimes: boolean): HTMLElement {
+  const li = h('li', 'rounded-xl border border-line p-3 dark:border-line-dark');
+  li.setAttribute('data-series-date', item.id);
+  li.setAttribute('data-status', item.status);
+  const top = h('div', 'flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1');
+  const link = h('a', 'font-bold', formatDateWithWeekday(item.startDate));
+  link.href = opportunityDetailHref(item.id);
+  top.appendChild(link);
+  const remaining = Math.max(0, item.volunteersRequested - item.confirmedCount);
+  top.appendChild(
+    h(
+      'span',
+      item.status === 'open' ? 'text-sm text-navy-800 dark:text-sand' : 'text-sm font-bold text-muted dark:text-mist',
+      item.status === 'open'
+        ? `${remaining} of ${item.volunteersRequested} ${item.volunteersRequested === 1 ? 'place' : 'places'} left`
+        : statusLabel(item.status),
+    ),
+  );
+  li.appendChild(top);
+  if (!sharedTimes) li.appendChild(h('p', 'text-sm', opportunityTimes(item)));
+  if (item.status === 'open' || item.status === 'filled') {
+    const roles = rolesList(item, 'mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm');
+    if (roles) li.appendChild(roles);
+  }
+  if (item.status === 'cancelled' && item.cancellationNotice) li.appendChild(h('p', 'mt-1 text-sm', item.cancellationNotice));
+  return li;
+}
+
+/**
+ * A repeating schedule: one card listing every published date that is still listed. The summary
+ * describes only those dates, never dates that were not published.
+ */
+function buildSeriesCard(items: VolunteerOpportunityDoc[]): HTMLElement {
+  const first = items[0]!;
+  const next = items.find((item) => item.status === 'open') ?? first;
+  const article = h(
+    'article',
+    'rounded-2xl border border-l-4 border-line bg-cream p-4 cat-volunteer dark:border-line-dark dark:bg-night-2',
+  );
+  article.style.borderLeftColor = 'var(--cat)';
+  article.setAttribute('data-volunteer-card', '');
+  article.setAttribute('data-volunteer-series', first.seriesId ?? '');
+  article.setAttribute('data-kind', first.kind);
+
+  const meta = h('div', 'flex flex-wrap items-center gap-x-3 gap-y-1');
+  meta.appendChild(h('span', 'text-sm font-bold', kindLabel(first.kind)));
+  meta.appendChild(h('span', 'text-sm font-bold', 'Repeating shifts'));
+  if (first.serviceScope) meta.appendChild(h('span', 'text-sm', volunteerServiceScopeLabels[first.serviceScope]));
+  article.appendChild(meta);
+
+  const heading = h('h3', 'mt-2 font-sans text-2xl text-navy-900 dark:text-fog');
+  const link = h('a', 'no-underline', first.title);
+  link.href = opportunityDetailHref(next.id);
+  heading.appendChild(link);
+  article.appendChild(heading);
+
+  const summary = h('p', 'mt-1', seriesSummary(items.map((item) => item.startDate)));
+  summary.setAttribute('data-series-summary', '');
+  article.appendChild(summary);
+  const sharedTimes = new Set(items.map(opportunityTimes)).size === 1;
+  if (sharedTimes) article.appendChild(h('p', 'mt-1', `${opportunityTimes(first)}${first.timeKnown ? ' Eastern time' : ''}`));
+  if (first.location) article.appendChild(h('p', 'mt-1 text-muted dark:text-mist', first.location));
+  appendSponsor(article, first.groupId);
+  article.appendChild(
+    h('p', 'mt-2 text-sm', 'Each date has its own sign-up. Choose a date to see its roles and sign up for that date only.'),
+  );
+
+  const dates = h('ul', 'mt-2 grid gap-2');
+  dates.setAttribute('data-series-dates', '');
+  for (const item of items) dates.appendChild(seriesDateItem(item, sharedTimes));
+  article.appendChild(dates);
+  return article;
 }
 
 function buildCard(item: VolunteerOpportunityDoc): HTMLElement {
@@ -46,19 +148,7 @@ function buildCard(item: VolunteerOpportunityDoc): HTMLElement {
 
   article.appendChild(h('p', 'mt-1', opportunityWhen(item)));
   if (item.location) article.appendChild(h('p', 'mt-1 text-muted dark:text-mist', item.location));
-  if (item.groupId) {
-    const sponsor = h('p', 'mt-1 text-sm');
-    sponsor.setAttribute('data-volunteer-sponsor', '');
-    sponsor.hidden = true;
-    article.appendChild(sponsor);
-    void resolveSponsor(item.groupId).then((found) => {
-      if (!found) return;
-      const sponsorLink = h('a', undefined, found.name);
-      sponsorLink.href = found.href;
-      sponsor.replaceChildren(document.createTextNode('Sponsored by '), sponsorLink);
-      sponsor.hidden = false;
-    });
-  }
+  appendSponsor(article, item.groupId);
   article.appendChild(h('p', 'mt-2', capacityLine(item)));
   const roles = item.status === 'open' || item.status === 'filled' ? rolesList(item, 'mt-2 grid gap-1 text-sm') : null;
   if (roles) article.appendChild(roles);
@@ -133,9 +223,9 @@ export async function initVolunteerBoard(root: HTMLElement) {
         (selectedKinds.size === 0 || selectedKinds.has(item.kind)),
     );
     list.replaceChildren();
-    for (const item of visible) {
+    for (const group of groupBySeries(visible)) {
       const li = h('li');
-      li.appendChild(buildCard(item));
+      li.appendChild(group.seriesId ? buildSeriesCard(group.items) : buildCard(group.items[0]!));
       list.appendChild(li);
     }
     setEmpty(visible.length === 0);
