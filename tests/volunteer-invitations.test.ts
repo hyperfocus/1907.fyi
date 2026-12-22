@@ -9,10 +9,15 @@ import {
   INVITATION_LIMITS,
   invitationDisplayStatus,
   invitationIdFor,
+  invitationOutcomeNote,
   invitationPreviewText,
+  invitationStatusLabels,
+  myInvitationOutcomeNote,
+  invitationSponsorCurrent,
   invitationStaffing,
   matchesDiscoveryFilters,
   opportunityStillInvitable,
+  sponsorChangeInvitationsNote,
   suggestedRoleState,
   validateInvitationMessage,
   type DiscoveryRow,
@@ -61,6 +66,26 @@ describe('invitation status', () => {
     expect(invitationDisplayStatus({ status: 'registered' }, null, NOW)).toBe('registered');
     expect(invitationDisplayStatus({ status: 'withdrawn' }, null, NOW)).toBe('withdrawn');
     expect(opportunityStillInvitable({ status: 'open', registrationClosesAt: 'not a timestamp' }, NOW)).toBe(false);
+  });
+
+  it('a pending invitation from a group that no longer sponsors the date is no longer available', () => {
+    const open = { status: 'open' as const, registrationClosesAt: future, groupId: 'kitchen' };
+    expect(invitationDisplayStatus({ status: 'pending', groupId: 'kitchen' }, open, NOW)).toBe('pending');
+    expect(invitationDisplayStatus({ status: 'pending', groupId: 'kitchen' }, { ...open, groupId: 'activities' }, NOW)).toBe('unavailable');
+    expect(invitationDisplayStatus({ status: 'pending', groupId: 'kitchen' }, { ...open, groupId: null }, NOW)).toBe('unavailable');
+    // Answers are history and stay as recorded.
+    expect(invitationDisplayStatus({ status: 'registered', groupId: 'kitchen' }, { ...open, groupId: 'activities' }, NOW)).toBe('registered');
+    expect(invitationSponsorCurrent({ groupId: 'kitchen' }, open)).toBe(true);
+    expect(invitationSponsorCurrent({ groupId: 'kitchen' }, { groupId: 'activities' })).toBe(false);
+    expect(invitationSponsorCurrent({ groupId: 'kitchen' }, null)).toBe(false);
+    expect(sponsorChangeInvitationsNote).toContain('Sign-ups are not affected');
+  });
+
+  it('labels an accepted invitation as an answer, not as a current sign-up', () => {
+    expect(invitationStatusLabels.registered).toBe('Accepted');
+    expect(Object.values(invitationStatusLabels)).not.toContain('Signed up');
+    expect(invitationOutcomeNote).toContain('may cancel later');
+    expect(myInvitationOutcomeNote).toContain('not whether you are signed up now');
   });
 
   it('uses one deterministic id per member and date', () => {

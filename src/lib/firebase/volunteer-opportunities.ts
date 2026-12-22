@@ -57,6 +57,7 @@ import {
 import {
   VOLUNTEER_INVITATIONS_COLLECTION,
   invitationIdFor,
+  invitationSponsorCurrent,
   type VolunteerInvitationRecord,
 } from '../volunteers/invitations';
 import { formatDateWithWeekday } from '../dates';
@@ -1103,8 +1104,9 @@ export async function registerForOpportunity(
       }
       preservedCreatedAt = existing.createdAt;
     }
-    // An invitation to this date records the sign-up in the same write. It never chose the role,
-    // reserved the place or decided anything: the checks below are the same with or without one.
+    // An invitation to this date records the sign-up in the same write, unless the group that sent it
+    // no longer sponsors the date. It never chose the role, reserved the place or decided anything:
+    // the checks below are the same with or without one.
     const invitationSnap = await tx.get(invitationRef);
     const invitation = invitationSnap.exists() ? (invitationSnap.data() as VolunteerInvitationRecord) : null;
 
@@ -1158,7 +1160,11 @@ export async function registerForOpportunity(
       registrationStatus: 'confirmed',
     });
 
-    if (invitation && (invitation.status === 'pending' || invitation.status === 'declined')) {
+    if (
+      invitation &&
+      (invitation.status === 'pending' || invitation.status === 'declined') &&
+      invitationSponsorCurrent(invitation, opportunity)
+    ) {
       tx.update(invitationRef, { status: 'registered', version: invitation.version + 1, updatedAt: now, respondedAt: now });
     }
   });

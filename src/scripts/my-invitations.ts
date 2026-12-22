@@ -8,6 +8,7 @@ import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
 import {
   invitationDisplayStatus,
+  invitationSponsorCurrent,
   invitationStatusLabels,
   suggestedRoleState,
   type VolunteerInvitationDoc,
@@ -79,7 +80,10 @@ export function initMyInvitations(): void {
     if (invitation.message) li.appendChild(h('p', 'mt-2 text-sm italic', `Note from the organizer: ${invitation.message}`));
     li.appendChild(h('p', 'mt-2 text-sm font-bold', invitationStatusLabels[shown]));
     if (shown === 'unavailable') {
-      li.appendChild(h('p', 'text-sm text-muted dark:text-mist', 'This opportunity is no longer taking sign-ups. Nothing is needed from you.'));
+      const text = invitationSponsorCurrent(invitation, opportunity)
+        ? 'This opportunity is no longer taking sign-ups. Nothing is needed from you.'
+        : 'Another group now runs this opportunity, so this invitation has ended. Nothing is needed from you; you can still sign up from the opportunity if it is open.';
+      li.appendChild(h('p', 'text-sm text-muted dark:text-mist', text));
     }
     if (shown === 'pending') {
       const actions = h('p', 'mt-3 flex flex-wrap gap-2');

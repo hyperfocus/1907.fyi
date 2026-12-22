@@ -117,6 +117,8 @@ const invitationFrom = (id: string, data: DocumentData): VolunteerInvitationDoc 
 const permissionDenied = (error: unknown) =>
   Boolean(error && typeof error === 'object' && (error as { code?: string }).code === 'permission-denied');
 
+const sponsorChangedMessage = 'This date is no longer sponsored by this group, so no invitation was sent.';
+
 export function volunteerInvitationsStore(db: Firestore) {
   const invitationRef = (id: string) => doc(db, VOLUNTEER_INVITATIONS_COLLECTION, id);
   const scopeRef = (uid: string) => doc(db, VOLUNTEER_FINDER_SCOPES_COLLECTION, uid);
@@ -140,7 +142,6 @@ export function volunteerInvitationsStore(db: Firestore) {
       cursor: DiscoveryCursor = null,
     ): Promise<{ rows: DiscoveryRow[]; checked: number; nextCursor: DiscoveryCursor }> {
       return withFault('search', async () => {
-        await setScope(uid, opportunity);
         const scopeField = opportunity.serviceScope === 'community' ? 'shareCommunity' : 'shareLodge';
         const constraints = [
           where('consentVersion', '==', DISCOVERY_CONSENT_VERSION),
@@ -150,7 +151,16 @@ export function volunteerInvitationsStore(db: Firestore) {
           limit(INVITATION_LIMITS.searchPage),
           ...(cursor ? [startAfter(cursor)] : []),
         ];
-        const snap = await getDocsFromServer(query(collection(db, VOLUNTEER_DISCOVERY_COLLECTION), ...constraints));
+        const run = async () => {
+          await setScope(uid, opportunity);
+          return getDocsFromServer(query(collection(db, VOLUNTEER_DISCOVERY_COLLECTION), ...constraints));
+        };
+        // Another window of the same account may point the scope at a different opportunity between
+        // the two steps; one retry tells that apart from lost access, which is refused again.
+        const snap = await run().catch((error: unknown) => {
+          if (permissionDenied(error)) return run();
+          throw error;
+        });
         const rows = snap.docs
           .map((row) => rowFrom(row.data()))
           .filter((row) => row.uid !== uid && matchesDiscoveryFilters(row, filters));
@@ -187,6 +197,12 @@ export function volunteerInvitationsStore(db: Firestore) {
       try {
         const outcome = await withFault('invite', () =>
           runTransaction(db, async (tx): Promise<InviteOutcome> => {
+            // Reading the opportunity makes a sponsor change committed meanwhile restart this
+            // transaction, so an invitation is never written for a group that no longer runs the date.
+            const oppSnap = await tx.get(doc(db, 'volunteerOpportunities', opportunity.id));
+            if (!oppSnap.exists() || oppSnap.data().groupId !== opportunity.groupId) {
+              return { kind: 'not-eligible', message: sponsorChangedMessage };
+            }
             const snap = await tx.get(invitationRef(id));
             const current = snap.exists() ? invitationFrom(id, snap.data()) : null;
             const known = current ? existingOutcome(current) : null;
@@ -235,7 +251,7 @@ export function volunteerInvitationsStore(db: Firestore) {
         return {
           kind: 'not-eligible',
           message: permissionDenied(error)
-            ? 'This member can no longer be invited: they may have paused, stopped organizer search or withdrawn, or your access has changed.'
+            ? 'This member cannot be invited to this date: they may already be signed up, or have paused, stopped organizer search or withdrawn, or your access has changed.'
             : 'The invitation was not sent. Try again.',
         };
       }

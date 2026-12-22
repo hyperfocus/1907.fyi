@@ -136,6 +136,15 @@ async function seedShift(id: string, title: string, startDate: string) {
     createdAt: stamp(),
     updatedAt: stamp(),
   });
+  await patchDocument(`volunteerOpportunityPrivate/${id}`, {
+    opportunityId: id,
+    createdByUid: 'seed-organizer',
+    updatedByUid: 'seed-organizer',
+    lastAuditId: id,
+    organizerContactLabel: null,
+    createdAt: stamp(),
+    updatedAt: stamp(),
+  });
 }
 
 async function waitForSession(page: Page) {
@@ -406,5 +415,103 @@ test.describe('authorized skills search and private invitations (3B)', () => {
     await expect(page.locator('[data-my1907-skills]')).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('[data-my1907-invitations]')).toBeHidden();
     await page.context().close();
+  });
+
+  test('an answer stays "Accepted" through cancellation and sign-up again while staffing follows sign-ups; moving the sponsor moves nothing', async ({ browser }) => {
+    test.setTimeout(240_000);
+    const run = Date.now();
+    const friday = `inv-answer-${run}`;
+    await seedShift(friday, `Answer Kitchen ${run}`, '2027-05-14');
+    const setup = await newPage(browser);
+    const cook = await member(setup, `inv-r-${run}@example.com`, 'Fictional Robin Cook', { level: 'some', sharing: { lodge: true, community: false }, agree: true });
+    await setup.context().close();
+
+    const coordinator = await newPage(browser);
+    await coordinator.goto('/account/');
+    await waitForSession(coordinator);
+    const coordUid = await signInHere(coordinator, `inv-rc-${run}@example.com`, 'Fictional Answer Coordinator');
+    await seedGrant(coordUid);
+    await openFinder(coordinator, friday);
+    await searchCooks(coordinator);
+    await row(coordinator, cook).locator('input[data-finder-select]').check();
+    await coordinator.locator('[data-finder-role]').selectOption('cook');
+    await coordinator.locator('[data-finder-preview]').click();
+    await coordinator.locator('[data-finder-send]').click();
+    await expect(coordinator.locator('[data-finder-send-result="invited"]')).toHaveCount(1, { timeout: 15_000 });
+
+    // The member accepts by signing up, then cancels through the usual cancellation.
+    const memberPage = await newPage(browser);
+    await memberPage.goto('/account/');
+    await waitForSession(memberPage);
+    await signInHere(memberPage, `inv-r-${run}@example.com`, 'Fictional Robin Cook');
+    await memberPage.goto(`/volunteer/opportunity/?id=${friday}&role=cook`);
+    await expect(memberPage.locator('[data-opp-role-option="cook"]')).toBeChecked({ timeout: 20_000 });
+    await memberPage.locator('[data-opp-volunteer]').click();
+    await expect(memberPage.locator('[data-opp-reg-message]')).toContainText("You're signed up as Cook", { timeout: 15_000 });
+    await memberPage.locator('[data-opp-cancel-registration]').click();
+    await expect(memberPage.locator('[data-opp-reg-message]')).toContainText('cancelled', { timeout: 15_000 });
+    expect(await getDocument(`volunteerOpportunities/${friday}/registrations/${cook}`)).toMatchObject({ status: 'cancelled' });
+    expect(await getDocument(`volunteerInvitations/${friday}__${cook}`)).toMatchObject({ status: 'registered', version: 2 });
+
+    // The organizer sees the answer as history, and staffing from the registrations: nobody confirmed, nothing pending.
+    await openFinder(coordinator, friday);
+    const sent = coordinator.locator(`[data-finder-invitation="${cook}"]`);
+    await expect(sent).toHaveAttribute('data-finder-invitation-status', 'registered');
+    await expect(sent).toContainText('Accepted');
+    await expect(coordinator.locator('[data-finder-outcome-note]')).toContainText('current sign-ups are the Confirmed numbers');
+    await expect(staffing(coordinator, 'Cook')).toHaveText(['Cook', '2', '0', '0', '2']);
+
+    // The member's history says the same, and points to current sign-ups.
+    await memberPage.goto('/account/invitations/');
+    const mine = memberPage.locator(`[data-invitations-history] [data-invitation="${friday}"]`);
+    await expect(mine).toHaveAttribute('data-invitation-status', 'registered', { timeout: 20_000 });
+    await expect(mine).toContainText('Accepted');
+    await expect(memberPage.locator('[data-invitations-outcome-note]')).toContainText('not whether you are signed up now');
+
+    // Signing up again counts once more in staffing; the answer is unchanged.
+    await memberPage.goto(`/volunteer/opportunity/?id=${friday}`);
+    await memberPage.locator('[data-opp-role-option="cook"]').check({ timeout: 20_000 });
+    await memberPage.locator('[data-opp-volunteer]').click();
+    await expect(memberPage.locator('[data-opp-reg-message]')).toContainText("You're signed up as Cook", { timeout: 15_000 });
+    expect(await getDocument(`volunteerInvitations/${friday}__${cook}`)).toMatchObject({ status: 'registered', version: 2 });
+    await openFinder(coordinator, friday);
+    await expect(staffing(coordinator, 'Cook')).toHaveText(['Cook', '2', '1', '0', '1']);
+
+    // An organizer moves the date to another sponsor, warned what happens to its invitations.
+    const organizer = await newPage(browser);
+    organizer.on('dialog', (dialog) => void dialog.accept());
+    await organizer.goto('/account/');
+    await waitForSession(organizer);
+    const organizerUid = await signInHere(organizer, `inv-ro-${run}@example.com`, 'Fictional Answer Organizer');
+    const roleSet = await fetch(`${documentUrl(`users/${organizerUid}`)}?updateMask.fieldPaths=role&updateMask.fieldPaths=updatedAt`, {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { role: { stringValue: 'volunteer-organizer' }, updatedAt: stamp() } }),
+    });
+    expect(roleSet.ok).toBe(true);
+    await organizer.evaluate(async () => {
+      await window.__1907TestAuth?.refreshAuthProfile();
+    });
+    await organizer.waitForFunction(() => window.__1907AuthSession?.role === 'volunteer-organizer', undefined, { timeout: 15_000 });
+    await organizer.goto('/admin/volunteers/');
+    await expect(organizer.locator('#volunteer-admin-status')).toContainText('Ready', { timeout: 15_000 });
+    await organizer.locator(`[data-opportunity-id="${friday}"]`).click();
+    await expect(organizer.locator('#vo-id')).toHaveValue(friday, { timeout: 15_000 });
+    await expect(organizer.locator('#vo-groupId')).toHaveValue(KITCHEN);
+    await expect(organizer.locator('[data-vo-sponsor-change]')).toBeHidden();
+    await organizer.locator('#vo-groupId').selectOption('activities');
+    await expect(organizer.locator('[data-vo-sponsor-change]')).toContainText('the earlier group loses access to them');
+    await organizer.locator('#vo-save').click();
+    await expect(organizer.locator('#volunteer-admin-status')).toContainText('Saved changes', { timeout: 15_000 });
+    expect(await getDocument(`volunteerOpportunities/${friday}`)).toMatchObject({ groupId: 'activities', confirmedCount: 1, roleConfirmed: { cook: 1 } });
+    await expect(organizer.locator('[data-vo-sponsor-change]')).toBeHidden();
+
+    // Nothing moved: the invitation keeps its group and answer, the sign-up stands, and the member still sees it.
+    expect(await getDocument(`volunteerInvitations/${friday}__${cook}`)).toMatchObject({ groupId: KITCHEN, status: 'registered', version: 2 });
+    expect(await getDocument(`volunteerOpportunities/${friday}/registrations/${cook}`)).toMatchObject({ status: 'confirmed', roleId: 'cook' });
+    await memberPage.goto('/account/invitations/');
+    await expect(memberPage.locator(`[data-invitations-history] [data-invitation="${friday}"]`)).toContainText('Accepted', { timeout: 20_000 });
+
+    for (const page of [coordinator, memberPage, organizer]) await page.context().close();
   });
 });

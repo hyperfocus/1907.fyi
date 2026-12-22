@@ -3360,7 +3360,33 @@ service cloud.firestore {
         && d.createdAt == request.time
         && d.respondedAt == null
         && exists(volunteerOpportunityPath(d.opportunityId))
-        && invitationOpportunityOk(d, get(volunteerOpportunityPath(d.opportunityId)).data);
+        && invitationOpportunityOk(d, get(volunteerOpportunityPath(d.opportunityId)).data)
+        && !invitationRecipientSignedUp(d);
+    }
+
+    // A member already signed up for the date is not invited to it. Organizers learn only that the
+    // invitation was refused, never the roster.
+    function invitationRecipientSignedUp(d) {
+      return exists(registrationPath(d.opportunityId, d.recipientUid))
+        && get(registrationPath(d.opportunityId, d.recipientUid)).data.status == 'confirmed';
+    }
+
+    // Searchers for the group that sent an invitation, only while that group still sponsors the
+    // opportunity. If an organizer moves the sponsor, the former group's searchers lose the
+    // invitations and the new group's never gain them; recipients keep theirs. Queries must filter
+    // on opportunityId and groupId.
+    function invitationOrganizer(inv) {
+      return invitationReader(inv.groupId)
+        && exists(volunteerOpportunityPath(inv.opportunityId))
+        && get(volunteerOpportunityPath(inv.opportunityId)).data.get('groupId', '') == inv.groupId;
+    }
+
+    // "registered" only together with a write that confirms the member's registration (a new sign-up
+    // or a sign-up again after cancelling): every registration write stamps updatedAt with its time.
+    function invitationRegistrationConfirmedNow(opportunityId) {
+      return existsAfter(registrationPath(opportunityId, request.auth.uid))
+        && getAfter(registrationPath(opportunityId, request.auth.uid)).data.status == 'confirmed'
+        && getAfter(registrationPath(opportunityId, request.auth.uid)).data.updatedAt == request.time;
     }
 
     function invitationOpportunityOk(d, opp) {
@@ -3397,9 +3423,9 @@ service cloud.firestore {
             && (invitationId.split('__')[1] == request.auth.uid
               || (exists(volunteerOpportunityPath(invitationId.split('__')[0]))
                 && invitationReader(get(volunteerOpportunityPath(invitationId.split('__')[0])).data.get('groupId', '')))))
-          : (resource.data.recipientUid == request.auth.uid || invitationReader(resource.data.groupId)));
+          : (resource.data.recipientUid == request.auth.uid || invitationOrganizer(resource.data)));
       allow list: if signedIn()
-        && (resource.data.recipientUid == request.auth.uid || invitationReader(resource.data.groupId))
+        && (resource.data.recipientUid == request.auth.uid || invitationOrganizer(resource.data))
         && request.query.limit <= 100;
 
       allow create: if validInvitationShape(invitationId, request.resource.data)
@@ -3416,12 +3442,12 @@ service cloud.firestore {
           (resource.data.recipientUid == request.auth.uid
             && (invitationResponse(['pending'], 'declined')
               || (invitationResponse(['pending', 'declined'], 'registered')
-                && getAfter(registrationPath(resource.data.opportunityId, request.auth.uid)).data.status == 'confirmed')))
+                && invitationRegistrationConfirmedNow(resource.data.opportunityId))))
           // A searcher for the group withdraws a pending invitation.
           || (resource.data.status == 'pending'
             && request.resource.data.status == 'withdrawn'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'version', 'updatedAt'])
-            && invitationReader(resource.data.groupId))
+            && invitationOrganizer(resource.data))
           // A searcher invites again after a withdrawal, under the same checks as a first invitation.
           || (resource.data.status == 'withdrawn' && invitationIssued(request.resource.data))
         );

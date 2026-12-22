@@ -9,6 +9,7 @@ import {
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -34,11 +35,13 @@ import {
 } from '../../src/lib/firebase/volunteer-skills-store';
 import {
   armVolunteerInvitationFaultForTests,
+  releaseVolunteerInvitationPauseForTests,
+  volunteerInvitationPausedForTests,
   volunteerInvitationsStore,
   type FinderOpportunity,
 } from '../../src/lib/firebase/volunteer-invitations-store';
 import { ORGANIZATION_COLLECTIONS as C, grantIdFor } from '../../src/lib/organization/operations/types';
-import { invitationIdFor, type DiscoveryFilters } from '../../src/lib/volunteers/invitations';
+import { invitationDisplayStatus, invitationIdFor, invitationStaffing, type DiscoveryFilters } from '../../src/lib/volunteers/invitations';
 import { DISCOVERY_CONSENT_VERSION, emptySkillsInput, type VolunteerSkillsInput } from '../../src/lib/volunteers/skills';
 import { VOLUNTEER_TIMEZONE } from '../../src/lib/volunteers/types';
 
@@ -62,6 +65,9 @@ const OLD_3A = 'inv-old-3a';
 const PAUSED = 'inv-paused';
 const COMMUNITY_ONLY = 'inv-community';
 const STRANGER = 'inv-stranger';
+/** A standing committee, so an organizer may move a sponsor to it without a public profile record. */
+const ACTIVITIES = 'activities';
+const ACTIVITIES_FINDER = 'inv-activities-finder';
 
 const FRIDAY = 'friday-kitchen-2027-03-19';
 const SATURDAY = 'friday-kitchen-2027-03-20';
@@ -194,18 +200,22 @@ describe('milestone 3B: authorized skills search and private invitations', () =>
     );
   }
 
-  /** Mirrors registerForOpportunity: registration, counts and audit, and the invitation in the same write. */
+  /**
+   * Mirrors registerForOpportunity: registration, counts and audit, and the invitation in the same
+   * write. Signing up again after cancelling keeps the registration's createdAt.
+   */
   async function register(uid: string, opportunityId: string, roleId: string, withInvitation = true) {
     const db = as(uid);
     const before = (await read(`volunteerOpportunities/${opportunityId}`))!;
     const invitation = await read(`volunteerInvitations/${invitationIdFor(opportunityId, uid)}`);
+    const earlier = await read(`volunteerOpportunities/${opportunityId}/registrations/${uid}`);
     const auditId = `audit-inv-${++auditSeq}`;
     const nextCount = Number(before.confirmedCount) + 1;
     const nextStatus = nextCount >= Number(before.volunteersRequested) ? 'filled' : 'open';
     const batch = writeBatch(db);
     batch.set(doc(db, `volunteerOpportunities/${opportunityId}/registrations/${uid}`), {
       opportunityId, uid, status: 'confirmed', displayName: `Fictional ${uid}`, roleId, lastAuditId: auditId,
-      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      createdAt: earlier ? earlier.createdAt : serverTimestamp(), updatedAt: serverTimestamp(),
     });
     batch.update(doc(db, `volunteerOpportunities/${opportunityId}`), {
       confirmedCount: nextCount, status: nextStatus, hasRegistrationHistory: true, updatedAt: serverTimestamp(),
@@ -215,12 +225,63 @@ describe('milestone 3B: authorized skills search and private invitations', () =>
       opportunityId, action: 'register', at: serverTimestamp(), byUid: uid, summary: 'Registration confirmed.',
       beforeStatus: before.status, afterStatus: nextStatus, registrationUid: uid, registrationStatus: 'confirmed',
     });
-    if (withInvitation && invitation) {
+    if (withInvitation && invitation && ['pending', 'declined'].includes(String(invitation.status))) {
       batch.update(doc(db, `volunteerInvitations/${invitationIdFor(opportunityId, uid)}`), {
         status: 'registered', version: Number(invitation.version) + 1, updatedAt: serverTimestamp(), respondedAt: serverTimestamp(),
       });
     }
     return batch.commit();
+  }
+
+  /** Mirrors cancelRegistration: the registration, counts and audit together; optionally an invitation change too. */
+  async function cancel(uid: string, opportunityId: string, invitationChange: Data | null = null) {
+    const db = as(uid);
+    const before = (await read(`volunteerOpportunities/${opportunityId}`))!;
+    const registration = (await read(`volunteerOpportunities/${opportunityId}/registrations/${uid}`))!;
+    const roleId = String(registration.roleId);
+    const auditId = `audit-inv-${++auditSeq}`;
+    const nextCount = Number(before.confirmedCount) - 1;
+    const roleCount = Number((before.roleConfirmed as Record<string, number>)[roleId] ?? 0) - 1;
+    const batch = writeBatch(db);
+    batch.set(doc(db, `volunteerOpportunities/${opportunityId}/registrations/${uid}`), {
+      ...registration, status: 'cancelled', lastAuditId: auditId, updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, `volunteerOpportunities/${opportunityId}`), {
+      confirmedCount: nextCount, status: 'open', updatedAt: serverTimestamp(),
+      [`roleConfirmed.${roleId}`]: roleCount > 0 ? roleCount : deleteField(),
+    });
+    batch.set(doc(db, `volunteerAudits/${auditId}`), {
+      opportunityId, action: 'cancel-registration', at: serverTimestamp(), byUid: uid, summary: 'Registration cancelled.',
+      beforeStatus: before.status, afterStatus: 'open', registrationUid: uid, registrationStatus: 'cancelled',
+    });
+    if (invitationChange) batch.update(doc(db, 'volunteerInvitations', invitationIdFor(opportunityId, uid)), invitationChange);
+    return batch.commit();
+  }
+
+  async function untilPaused() {
+    await expect.poll(() => volunteerInvitationPausedForTests(), { timeout: 10_000 }).toBe(true);
+  }
+
+  /** An organizer save through the paired private and audit writes, as the editor does. */
+  async function organizerSave(opportunityId: string, changes: Data) {
+    const db = as(ORGANIZER);
+    const before = (await read(`volunteerOpportunities/${opportunityId}`))!;
+    const auditId = `audit-inv-${++auditSeq}`;
+    const batch = writeBatch(db);
+    batch.set(doc(db, `volunteerAudits/${auditId}`), {
+      opportunityId, action: 'update', at: serverTimestamp(), byUid: ORGANIZER, summary: 'Updated opportunity.',
+      beforeStatus: before.status, afterStatus: before.status, registrationUid: null, registrationStatus: null,
+    });
+    batch.update(doc(db, `volunteerOpportunityPrivate/${opportunityId}`), { updatedByUid: ORGANIZER, lastAuditId: auditId, updatedAt: serverTimestamp() });
+    batch.set(doc(db, `volunteerOpportunities/${opportunityId}`), { ...before, ...changes, updatedAt: serverTimestamp() });
+    return batch.commit();
+  }
+
+  /** The staffing table as the Find Volunteers page computes it, from the stored records. */
+  async function staffingFor(opportunityId: string, byUid = FINDER) {
+    const opp = (await read(`volunteerOpportunities/${opportunityId}`))! as unknown as Parameters<typeof invitationStaffing>[0];
+    const rows = await invites(byUid).listForOpportunity(finderOpp(opportunityId));
+    return invitationStaffing(opp, rows);
   }
 
   beforeAll(async () => {
@@ -254,6 +315,14 @@ describe('milestone 3B: authorized skills search and private invitations', () =>
     await seed(`volunteerOpportunities/${SATURDAY}`, opportunity({ startDate: '2027-03-20' }));
     await seed(`volunteerOpportunities/${COMMUNITY_EVENT}`, opportunity({ title: 'Park cleanup', serviceScope: 'community' }));
     await seed(`volunteerOpportunities/${GROUNDS_DAY}`, opportunity({ title: 'Grounds day', groupId: GROUNDS }));
+    for (const id of [FRIDAY, SATURDAY]) {
+      await seed(`volunteerOpportunityPrivate/${id}`, {
+        opportunityId: id, createdByUid: ORGANIZER, updatedByUid: ORGANIZER, lastAuditId: id,
+        organizerContactLabel: null, createdAt: now, updatedAt: now,
+      });
+    }
+    await seed(`users/${ACTIVITIES_FINDER}`, account(ACTIVITIES_FINDER));
+    await grant(ACTIVITIES_FINDER, ACTIVITIES, ['find-volunteers']);
 
     await share(COOK_A);
     await share(COOK_B, { skills: { cooking: 'some' }, availability: ['weekend-mornings'] });
@@ -466,12 +535,14 @@ describe('milestone 3B: authorized skills search and private invitations', () =>
         roleId: 'cook', message: null, invitedByUid: FINDER, status: 'pending', version: 1, attemptId: `i${'a'.repeat(15)}`,
         createdAt: serverTimestamp(), updatedAt: serverTimestamp(), respondedAt: null,
       };
-      const ref = doc(as(FINDER), 'volunteerInvitations', invitationIdFor(FRIDAY, COOK_A));
+      const db = as(FINDER);
+      const ref = doc(db, 'volunteerInvitations', invitationIdFor(FRIDAY, COOK_A));
       await assertFails(setDoc(ref, { ...base, invitedByUid: FINDER2 }));
       await assertFails(setDoc(ref, { ...base, status: 'registered' }));
       await assertFails(setDoc(ref, { ...base, recipientName: 'Edited Name' }));
       await assertFails(setDoc(ref, { ...base, email: `${COOK_A}@example.com` }));
-      await assertFails(setDoc(doc(as(FINDER), 'volunteerInvitations', invitationIdFor(SATURDAY, COOK_A)), base));
+      await assertFails(setDoc(ref, { ...base, groupId: GROUNDS }));
+      await assertFails(setDoc(doc(db, 'volunteerInvitations', invitationIdFor(SATURDAY, COOK_A)), base));
       await assertFails(setDoc(doc(as(COOK_A), 'volunteerInvitations', invitationIdFor(FRIDAY, COOK_A)), { ...base, invitedByUid: COOK_A }));
       await assertSucceeds(setDoc(ref, base));
       await assertFails(deleteDoc(ref));
@@ -577,6 +648,172 @@ describe('milestone 3B: authorized skills search and private invitations', () =>
       armVolunteerInvitationFaultForTests({ operation: 'invite', mode: 'after-write', reconcile: 'fail' });
       expect((await invite(FINDER, COOK_C)).kind).toBe('unconfirmed');
       expect(await read(`volunteerInvitations/${invitationIdFor(FRIDAY, COOK_C)}`)).toMatchObject({ status: 'pending' });
+    });
+  });
+
+  describe('sponsor changes', () => {
+    const id = invitationIdFor(FRIDAY, COOK_A);
+
+    it('reassigning after invitations: the former group loses them, the new group never gains them, the member keeps them', async () => {
+      await invite(FINDER, COOK_A);
+      await invite(FINDER, COOK_B);
+      await invites(COOK_B).decline(COOK_B, invitationIdFor(FRIDAY, COOK_B));
+      const before = (await invites(FINDER).listForOpportunity(finderOpp(FRIDAY))).map((row) => row.id).sort();
+      expect(before).toEqual([id, invitationIdFor(FRIDAY, COOK_B)].sort());
+
+      // An organizer moves the sponsor through the usual editor save.
+      await assertSucceeds(organizerSave(FRIDAY, { groupId: ACTIVITIES }));
+      expect(await read(`volunteerOpportunities/${FRIDAY}`)).toMatchObject({ groupId: ACTIVITIES });
+
+      // The former sponsor's searchers, though their grant is still active: no reads, list, withdrawal, invitations or search.
+      await assertFails(getDoc(doc(as(FINDER), 'volunteerInvitations', id)));
+      await expect(invites(FINDER).listForOpportunity(finderOpp(FRIDAY))).rejects.toMatchObject({ code: 'permission-denied' });
+      await expect(invites(FINDER).withdraw(id)).rejects.toMatchObject({ code: 'permission-denied' });
+      await assertFails(updateDoc(doc(as(FINDER), 'volunteerInvitations', id), { status: 'withdrawn', version: 2, updatedAt: serverTimestamp() }));
+      expect((await invite(FINDER, COOK_C)).kind).toBe('not-eligible');
+      await expect(invites(FINDER).search(FINDER, finderOpp(FRIDAY), cooking)).rejects.toMatchObject({ code: 'permission-denied' });
+
+      // The new sponsor's searchers see none of the earlier group's invitations and cannot act on them.
+      await assertFails(getDoc(doc(as(ACTIVITIES_FINDER), 'volunteerInvitations', id)));
+      expect(await invites(ACTIVITIES_FINDER).listForOpportunity(finderOpp(FRIDAY, ACTIVITIES))).toEqual([]);
+      await expect(invites(ACTIVITIES_FINDER).withdraw(id)).rejects.toMatchObject({ code: 'permission-denied' });
+      await assertFails(updateDoc(doc(as(ACTIVITIES_FINDER), 'volunteerInvitations', id), { status: 'withdrawn', version: 2, updatedAt: serverTimestamp() }));
+      // Nor can they invite over them: one invitation per member and date, and the earlier one stays unreadable to them.
+      expect((await invite(ACTIVITIES_FINDER, COOK_A, finderOpp(FRIDAY, ACTIVITIES))).kind).toBe('not-eligible');
+      expect(await read(`volunteerInvitations/${id}`)).toMatchObject({ groupId: KITCHEN, status: 'pending', version: 1 });
+      // Members never invited to this date can be invited by the new sponsor, under its own name.
+      expect((await invite(ACTIVITIES_FINDER, COOK_C, finderOpp(FRIDAY, ACTIVITIES))).kind).toBe('invited');
+      expect(await read(`volunteerInvitations/${invitationIdFor(FRIDAY, COOK_C)}`)).toMatchObject({ groupId: ACTIVITIES, invitedByUid: ACTIVITIES_FINDER });
+      expect((await invites(ACTIVITIES_FINDER).listForOpportunity(finderOpp(FRIDAY, ACTIVITIES))).map((row) => row.id)).toEqual([invitationIdFor(FRIDAY, COOK_C)]);
+
+      // The recipient keeps the invitation, shown as no longer available, and signs up as anyone can.
+      const mine = (await invites(COOK_A).listMine(COOK_A))[0]!;
+      expect(mine).toMatchObject({ id, status: 'pending', groupId: KITCHEN });
+      const opp = (await read(`volunteerOpportunities/${FRIDAY}`))!;
+      expect(invitationDisplayStatus(mine, opp as never, Date.now())).toBe('unavailable');
+      await assertSucceeds(register(COOK_A, FRIDAY, 'cook', false));
+      expect(await read(`volunteerOpportunities/${FRIDAY}/registrations/${COOK_A}`)).toMatchObject({ status: 'confirmed', roleId: 'cook' });
+      expect(await read(`volunteerInvitations/${id}`)).toMatchObject({ status: 'pending', groupId: KITCHEN });
+
+      // Moving the sponsor back restores the original group's access; nothing was copied or changed meanwhile.
+      await assertSucceeds(organizerSave(FRIDAY, { groupId: KITCHEN }));
+      expect((await invites(FINDER).listForOpportunity(finderOpp(FRIDAY))).map((row) => row.id).sort()).toEqual(before);
+      await expect(invites(ACTIVITIES_FINDER).listForOpportunity(finderOpp(FRIDAY, ACTIVITIES))).rejects.toMatchObject({ code: 'permission-denied' });
+    });
+
+    it('an invitation and a sponsor change at once never leave the invitation readable to the wrong group', async () => {
+      const [sent, moved] = await Promise.allSettled([invite(FINDER, COOK_A), organizerSave(FRIDAY, { groupId: ACTIVITIES })]);
+      expect(moved.status).toBe('fulfilled');
+      const opp = (await read(`volunteerOpportunities/${FRIDAY}`))!;
+      expect(opp.groupId).toBe(ACTIVITIES);
+      const stored = await read(`volunteerInvitations/${id}`);
+      if (sent.status === 'fulfilled' && sent.value.kind === 'invited') {
+        // Sent first, for the group that sponsored the date then; neither group can read it now.
+        expect(stored).toMatchObject({ groupId: KITCHEN, status: 'pending' });
+        await assertFails(getDoc(doc(as(FINDER), 'volunteerInvitations', id)));
+        await assertFails(getDoc(doc(as(ACTIVITIES_FINDER), 'volunteerInvitations', id)));
+      } else {
+        // Refused once the transaction saw the new sponsor: nothing was written.
+        expect(sent).toMatchObject({ status: 'fulfilled', value: { kind: 'not-eligible' } });
+        expect(stored).toBeUndefined();
+      }
+      await expect(invites(FINDER).listForOpportunity(finderOpp(FRIDAY))).rejects.toMatchObject({ code: 'permission-denied' });
+      expect(await invites(ACTIVITIES_FINDER).listForOpportunity(finderOpp(FRIDAY, ACTIVITIES))).toEqual([]);
+    });
+
+    it('a sponsor change, or revoked access, while a send is under way sends nothing', async () => {
+      armVolunteerInvitationFaultForTests({ operation: 'invite', mode: 'pause' });
+      const paused = invite(FINDER, COOK_A);
+      await untilPaused();
+      await assertSucceeds(organizerSave(FRIDAY, { groupId: ACTIVITIES }));
+      releaseVolunteerInvitationPauseForTests();
+      expect(await paused).toMatchObject({ kind: 'not-eligible', message: expect.stringContaining('no longer sponsored') });
+      expect(await read(`volunteerInvitations/${id}`)).toBeUndefined();
+
+      armVolunteerInvitationFaultForTests({ operation: 'invite', mode: 'pause' });
+      const second = invite(FINDER, COOK_A, finderOpp(SATURDAY));
+      await untilPaused();
+      await grant(FINDER, KITCHEN, ['find-volunteers'], { status: 'revoked', revokedAt: Timestamp.now(), version: 2 });
+      releaseVolunteerInvitationPauseForTests();
+      expect((await second).kind).toBe('not-eligible');
+      expect(await read(`volunteerInvitations/${invitationIdFor(SATURDAY, COOK_A)}`)).toBeUndefined();
+    });
+  });
+
+  describe('registration and invitation consistency', () => {
+    const id = invitationIdFor(FRIDAY, COOK_A);
+
+    it('"accepted" needs a registration confirmed in the same write, never an older one or a cancellation', async () => {
+      await invite(FINDER, COOK_A);
+      // A registration written on its own, without answering the invitation.
+      await assertSucceeds(register(COOK_A, FRIDAY, 'cook', false));
+      expect(await read(`volunteerInvitations/${id}`)).toMatchObject({ status: 'pending', version: 1 });
+      const answer = { status: 'registered', version: 2, updatedAt: serverTimestamp(), respondedAt: serverTimestamp() };
+      // An existing confirmed registration does not let the member (or anyone) mark the invitation later.
+      await assertFails(updateDoc(doc(as(COOK_A), 'volunteerInvitations', id), answer));
+      await assertFails(updateDoc(doc(as(FINDER), 'volunteerInvitations', id), answer));
+      // Nor does a valid cancellation in the same write; the cancellation alone succeeds.
+      await assertFails(cancel(COOK_A, FRIDAY, answer));
+      expect(await read(`volunteerOpportunities/${FRIDAY}/registrations/${COOK_A}`)).toMatchObject({ status: 'confirmed' });
+      await assertSucceeds(cancel(COOK_A, FRIDAY));
+      expect(await read(`volunteerInvitations/${id}`)).toMatchObject({ status: 'pending', version: 1 });
+      // The member can still decline it.
+      expect((await invites(COOK_A).decline(COOK_A, id)).status).toBe('declined');
+    });
+
+    it('a member already signed up is not invited; after cancelling they can be', async () => {
+      await assertSucceeds(register(COOK_A, FRIDAY, 'server', false));
+      const refused = await invite(FINDER, COOK_A);
+      expect(refused).toMatchObject({ kind: 'not-eligible', message: expect.stringContaining('already be signed up') });
+      expect(await read(`volunteerInvitations/${id}`)).toBeUndefined();
+      // The organizer learns nothing more: the registration stays unreadable.
+      await assertFails(getDoc(doc(as(FINDER), `volunteerOpportunities/${FRIDAY}/registrations/${COOK_A}`)));
+      await assertSucceeds(cancel(COOK_A, FRIDAY));
+      expect((await invite(FINDER, COOK_A)).kind).toBe('invited');
+    });
+
+    it('sign-up, cancellation and sign-up again: the answer stays "accepted" while staffing follows the registrations', async () => {
+      await invite(FINDER, COOK_A, finderOpp(FRIDAY), 'cook');
+      await invite(FINDER, COOK_B, finderOpp(FRIDAY), 'cook');
+      expect(await staffingFor(FRIDAY)).toEqual([
+        { label: 'Cook', needed: 2, confirmed: 0, pending: 2, remaining: 2 },
+        { label: 'Server', needed: 1, confirmed: 0, pending: 0, remaining: 1 },
+        { label: 'All roles', needed: 3, confirmed: 0, pending: 2, remaining: 3 },
+      ]);
+      // The suggestion is not a choice: the member signs up as a server.
+      await assertSucceeds(register(COOK_A, FRIDAY, 'server'));
+      expect(await read(`volunteerOpportunities/${FRIDAY}/registrations/${COOK_A}`)).toMatchObject({ roleId: 'server' });
+      expect(await read(`volunteerInvitations/${id}`)).toMatchObject({ status: 'registered', roleId: 'cook', version: 2 });
+      expect((await staffingFor(FRIDAY))[1]).toEqual({ label: 'Server', needed: 1, confirmed: 1, pending: 0, remaining: 0 });
+
+      await assertSucceeds(cancel(COOK_A, FRIDAY));
+      expect(await read(`volunteerInvitations/${id}`)).toMatchObject({ status: 'registered', version: 2 });
+      expect(await staffingFor(FRIDAY)).toEqual([
+        { label: 'Cook', needed: 2, confirmed: 0, pending: 1, remaining: 2 },
+        { label: 'Server', needed: 1, confirmed: 0, pending: 0, remaining: 1 },
+        { label: 'All roles', needed: 3, confirmed: 0, pending: 1, remaining: 3 },
+      ]);
+
+      await assertSucceeds(register(COOK_A, FRIDAY, 'cook'));
+      expect(await read(`volunteerInvitations/${id}`)).toMatchObject({ status: 'registered', version: 2 });
+      expect((await staffingFor(FRIDAY))[0]).toEqual({ label: 'Cook', needed: 2, confirmed: 1, pending: 1, remaining: 1 });
+    });
+
+    it('nobody else changes an invitation: no answers, edits, moves or withdrawals outside the rules', async () => {
+      await invite(FINDER, COOK_A);
+      const ref = (uid: string) => doc(as(uid), 'volunteerInvitations', id);
+      const step = { version: 2, updatedAt: serverTimestamp() };
+      for (const uid of [FINDER, FINDER2, ORGANIZER, ADMIN, COOK_B]) {
+        await assertFails(updateDoc(ref(uid), { ...step, status: 'declined', respondedAt: serverTimestamp() }));
+      }
+      for (const uid of [GROUNDS_FINDER, ACTIVITIES_FINDER, REVIEWER, ORGANIZER, ADMIN, COOK_A]) {
+        await assertFails(updateDoc(ref(uid), { ...step, status: 'withdrawn' }));
+      }
+      await assertFails(updateDoc(ref(FINDER), { ...step, status: 'withdrawn', message: 'Edited later' }));
+      await assertFails(updateDoc(ref(FINDER), { ...step, groupId: GROUNDS }));
+      await assertFails(updateDoc(ref(COOK_A), { ...step, opportunityId: SATURDAY }));
+      await assertFails(updateDoc(ref(COOK_A), { ...step, status: 'declined', respondedAt: serverTimestamp(), roleId: 'server' }));
+      expect(await read(`volunteerInvitations/${id}`)).toMatchObject({ status: 'pending', version: 1, groupId: KITCHEN, roleId: 'cook' });
     });
   });
 });

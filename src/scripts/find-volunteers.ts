@@ -51,7 +51,7 @@ const outcomeText: Record<InviteOutcome['kind'], string> = {
   invited: 'Invitation sent.',
   'already-invited': 'Already invited; nothing new was sent.',
   'declined-earlier': 'Declined an earlier invitation to this date; nothing was sent.',
-  registered: 'Already signed up for this date; nothing was sent.',
+  registered: 'Accepted an earlier invitation to this date; nothing was sent.',
   'not-eligible': 'Not sent.',
   unconfirmed: 'Not confirmed. Check the invitation list below before trying again.',
 };

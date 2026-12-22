@@ -23,13 +23,25 @@ export type InvitationDisplayStatus = InvitationStatus | 'unavailable';
 export const invitationStatusLabels: Record<InvitationDisplayStatus, string> = {
   pending: 'Pending',
   declined: 'Declined',
-  registered: 'Signed up',
+  registered: 'Accepted',
   withdrawn: 'Withdrawn by organizer',
   unavailable: 'No longer available',
 };
 
+/**
+ * An invitation records the member's answer, not their current sign-up: someone who accepted may
+ * cancel later, and current sign-ups are counted from registrations.
+ */
+export const invitationOutcomeNote =
+  'Answers show how each member replied to the invitation. A member who accepted may cancel later; current sign-ups are the Confirmed numbers.';
+export const myInvitationOutcomeNote =
+  'These show how you answered each invitation, not whether you are signed up now. For your current sign-ups, see';
+
 export const VOLUNTEER_INVITATIONS_COLLECTION = 'volunteerInvitations';
 export const VOLUNTEER_FINDER_SCOPES_COLLECTION = 'volunteerFinderScopes';
+/** Shown to organizers when changing the sponsor of a date that has invitations. */
+export const sponsorChangeInvitationsNote =
+  'If anyone was invited to this date on behalf of its current sponsor, changing the sponsor ends those invitations: they stay private to the members who received them and show as no longer available, the earlier group loses access to them, and the new group does not see them. Sign-ups are not affected.';
 
 /** Recipients per send, search page size and invitation note length; the rules enforce the last two. */
 export const INVITATION_LIMITS = {
@@ -84,16 +96,26 @@ export function opportunityStillInvitable(opportunity: OpportunityState | null, 
 
 /**
  * The status to show. A pending invitation lapses (No longer available) once its opportunity is
- * filled, cancelled, completed, closed for registration or unreadable; it is never stored that way,
- * so reopening the opportunity makes it pending again. Responses stay as recorded.
+ * filled, cancelled, completed, closed for registration or unreadable, or is now sponsored by a
+ * group other than the one that sent it; it is never stored that way, so reopening the opportunity
+ * makes it pending again. Responses stay as recorded.
  */
 export function invitationDisplayStatus(
-  invitation: Pick<VolunteerInvitationRecord, 'status'>,
-  opportunity: OpportunityState | null,
+  invitation: Pick<VolunteerInvitationRecord, 'status'> & { groupId?: string },
+  opportunity: (OpportunityState & { groupId?: string | null }) | null,
   nowMs: number,
 ): InvitationDisplayStatus {
   if (invitation.status !== 'pending') return invitation.status;
+  if (!invitationSponsorCurrent(invitation, opportunity)) return 'unavailable';
   return opportunityStillInvitable(opportunity, nowMs) ? 'pending' : 'unavailable';
+}
+
+/** Whether the group that sent the invitation still sponsors the opportunity. */
+export function invitationSponsorCurrent(
+  invitation: { groupId?: string },
+  opportunity: { groupId?: string | null } | null,
+): boolean {
+  return invitation.groupId === undefined || (opportunity?.groupId ?? null) === invitation.groupId;
 }
 
 /** The suggested role as it stands now: offered with places, full, or no longer offered. */

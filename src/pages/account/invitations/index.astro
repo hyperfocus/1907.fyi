@@ -2,6 +2,7 @@
 import SectionLayout from '../../../layouts/SectionLayout.astro';
 import GoogleSignInNotice from '../../../components/GoogleSignInNotice.astro';
 import { isFirebaseConfigured } from '../../../lib/firebase/config';
+import { myInvitationOutcomeNote } from '../../../lib/volunteers/invitations';
 
 const configured = isFirebaseConfigured();
 ---
@@ -60,6 +61,9 @@ const configured = isFirebaseConfigured();
         </section>
         <section class="mt-10" aria-labelledby="invitations-history-title">
           <h2 id="invitations-history-title" class="font-sans text-2xl text-navy-900 dark:text-fog">History</h2>
+          <p class="mt-1 text-sm text-muted dark:text-mist" data-invitations-outcome-note>
+            {myInvitationOutcomeNote} <a class="font-bold underline underline-offset-4" href="/volunteer/mine/">My commitments</a>.
+          </p>
           <ul class="mt-3 grid gap-3" role="list" data-invitations-history></ul>
           <p class="mt-3 text-muted dark:text-mist" data-invitations-history-empty hidden>No earlier invitations.</p>
         </section>

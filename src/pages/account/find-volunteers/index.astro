@@ -2,7 +2,7 @@
 import SectionLayout from '../../../layouts/SectionLayout.astro';
 import GoogleSignInNotice from '../../../components/GoogleSignInNotice.astro';
 import { isFirebaseConfigured } from '../../../lib/firebase/config';
-import { INVITATION_LIMITS } from '../../../lib/volunteers/invitations';
+import { INVITATION_LIMITS, invitationOutcomeNote } from '../../../lib/volunteers/invitations';
 import {
   availabilityLabels,
   availabilityOptions,
@@ -200,6 +200,7 @@ const control = 'field-control';
             Members may sign up, decline or not answer; no answer is required. Withdrawing an invitation does not affect a
             sign-up.
           </p>
+          <p class="mt-1 text-sm text-muted dark:text-mist" data-finder-outcome-note>{invitationOutcomeNote}</p>
           <p class="mt-3 font-bold" role="status" data-finder-sent-status></p>
           <ul class="mt-3 grid gap-3" role="list" data-finder-sent></ul>
         </section>
