@@ -11,8 +11,16 @@ import {
   planVolunteerSeries,
   seriesOccurrenceId,
   seriesScheduleChangeError,
+  canonicalJson,
+  isValidStoredApproval,
+  sameSeriesApproval,
+  seriesApprovalChanges,
+  seriesChangeGroupKeys,
+  seriesDateInput,
   seriesSummary,
-  seriesTemplateInput,
+  seriesTemplateFrom,
+  seriesTemplateKeys,
+  type SeriesApproval,
 } from '../src/lib/volunteers/series';
 import { VOLUNTEER_TIMEZONE, type VolunteerOpportunityDoc } from '../src/lib/volunteers/types';
 import { parseVolunteerOpportunityInput } from '../src/lib/volunteers/validate';
@@ -192,50 +200,51 @@ describe('changing one date of a schedule', () => {
 });
 
 describe('finishing an interrupted schedule', () => {
-  it('copies a saved date without its counts, status or registrations', () => {
-    const occurrence = {
-      id: 'sabcdefabcdef-2027-03-05',
-      title: 'Friday kitchen help',
-      description: 'Fictional example: cook, prepare and clean up.',
-      kind: 'preparation',
-      origin: 'independent',
-      startDate: '2027-03-05',
-      endDate: null,
-      timeKnown: true,
-      startTime: '16:00',
-      endTime: '20:00',
-      location: 'Lodge kitchen',
-      timezone: VOLUNTEER_TIMEZONE,
-      skills: null,
-      volunteersRequested: 5,
-      confirmedCount: 2,
-      status: 'filled',
-      cancellationNotice: null,
-      contactVisibility: 'organizers-only',
-      contactLabel: null,
-      demonstration: false,
-      sourceUrl: null,
-      sourceType: null,
-      verificationStatus: 'unverified',
-      verifiedDate: null,
-      relatedCalendarEventId: null,
-      groupId: null,
-      serviceScope: 'lodge',
-      details: { instructions: 'Use the side door.' },
-      roles: {
-        cook: { name: 'Cook', description: null, capacity: 2, order: 0 },
-        prep: { name: 'Prep helper', description: null, capacity: 2, order: 1 },
-        cleanup: { name: 'Cleanup', description: null, capacity: 1, order: 2 },
-      },
-      roleConfirmed: { cook: 2 },
-      seriesId: 'sabcdefabcdef',
-      registrationClosesAt: null,
-      hasRegistrationHistory: true,
-      createdAt: null,
-      updatedAt: null,
-    } as unknown as VolunteerOpportunityDoc;
-    const template = seriesTemplateInput(occurrence, 'Kitchen lead at the lodge office');
-    const parsed = parseVolunteerOpportunityInput(template);
+  const editorInput = {
+    title: 'Friday kitchen help',
+    description: 'Fictional example: cook, prepare and clean up.',
+    kind: 'preparation',
+    origin: 'independent',
+    startDate: '2027-03-05',
+    endDate: null,
+    timeKnown: true,
+    startTime: '16:00',
+    endTime: '20:00',
+    location: 'Lodge kitchen',
+    timezone: VOLUNTEER_TIMEZONE,
+    skills: null,
+    volunteersRequested: 5,
+    status: 'draft',
+    cancellationNotice: null,
+    contactVisibility: 'organizers-only',
+    contactLabel: 'Kitchen lead at the lodge office',
+    demonstration: false,
+    sourceUrl: null,
+    sourceType: null,
+    verificationStatus: 'unverified',
+    verifiedDate: null,
+    relatedCalendarEventId: null,
+    groupId: null,
+    serviceScope: 'lodge',
+    details: { instructions: 'Use the side door.' },
+    roles: [
+      { id: 'cook', name: 'Cook', description: null, capacity: 2 },
+      { id: 'prep', name: 'Prep helper', description: null, capacity: 2 },
+      { id: 'cleanup', name: 'Cleanup', description: null, capacity: 1 },
+    ],
+  };
+  const dates = ['2027-03-05', '2027-03-12', '2027-03-19'];
+  const approval = (overrides: Record<string, unknown> = {}, list = dates): SeriesApproval => ({
+    dates: list,
+    template: seriesTemplateFrom({ ...editorInput, ...overrides }),
+  });
+
+  it('creates each missing date from the approved details, without counts, status or registrations', () => {
+    const saved = approval({ confirmedCount: 2, roleConfirmed: { cook: 2 }, status: 'filled', hasRegistrationHistory: true });
+    expect(Object.keys(saved.template).sort()).toEqual([...seriesTemplateKeys].sort());
+    const input = seriesDateInput(saved, '2027-03-19', 'draft');
+    const parsed = parseVolunteerOpportunityInput(input);
+    expect(parsed.startDate).toBe('2027-03-19');
     expect(parsed.status).toBe('draft');
     expect(parsed.contactLabel).toBe('Kitchen lead at the lodge office');
     expect(parsed.roles?.map((role) => [role.id, role.capacity])).toEqual([
@@ -243,8 +252,62 @@ describe('finishing an interrupted schedule', () => {
       ['prep', 2],
       ['cleanup', 1],
     ]);
-    expect(template).not.toHaveProperty('confirmedCount');
-    expect(template).not.toHaveProperty('roleConfirmed');
+    expect(input).not.toHaveProperty('confirmedCount');
+    expect(input).not.toHaveProperty('roleConfirmed');
+    expect(input).not.toHaveProperty('hasRegistrationHistory');
+    expect(seriesDateInput(saved, '2027-03-12', 'open').status).toBe('open');
+  });
+
+  it('finds no change when only role ids differ, and names each changed part of the schedule', () => {
+    const saved = approval();
+    const renumbered = approval({
+      roles: editorInput.roles.map((role, index) => ({ ...role, id: `role-${index}` })),
+    });
+    expect(seriesApprovalChanges(saved, renumbered)).toEqual([]);
+    expect(sameSeriesApproval(saved, renumbered)).toBe(false);
+    expect(sameSeriesApproval(saved, approval())).toBe(true);
+
+    expect(seriesApprovalChanges(saved, approval({}, ['2027-03-05', '2027-03-12', '2027-03-26']))).toEqual(['dates or skipped dates']);
+    expect(seriesApprovalChanges(saved, approval({}, ['2027-03-05', '2027-03-19']))).toEqual(['dates or skipped dates']);
+    expect(seriesApprovalChanges(saved, approval({ startTime: '17:00' }))).toEqual(['times']);
+    expect(seriesApprovalChanges(saved, approval({ location: 'Lodge hall' }))).toEqual(['location']);
+    expect(seriesApprovalChanges(saved, approval({ groupId: 'activities' }))).toEqual(['sponsor']);
+    expect(seriesApprovalChanges(saved, approval({ serviceScope: 'community' }))).toEqual(['lodge or community service']);
+    expect(seriesApprovalChanges(saved, approval({ details: { instructions: 'Use the front door.' } }))).toEqual(['skills or details']);
+    expect(seriesApprovalChanges(saved, approval({ contactLabel: 'Front desk' }))).toEqual(['contact']);
+    expect(
+      seriesApprovalChanges(
+        saved,
+        approval({ roles: editorInput.roles.map((role) => (role.id === 'cleanup' ? { ...role, capacity: 2 } : role)) }),
+      ),
+    ).toEqual(['roles or capacity']);
+    expect(seriesApprovalChanges(saved, approval({ title: 'Saturday kitchen help', location: 'Lodge hall' }, dates.slice(1)))).toEqual([
+      'dates or skipped dates',
+      'title or description',
+      'location',
+    ]);
+  });
+
+  it('compares every approved field', () => {
+    expect([...seriesChangeGroupKeys].sort()).toEqual([...seriesTemplateKeys].sort());
+  });
+
+  it('accepts only complete stored approvals', () => {
+    const saved = approval();
+    expect(isValidStoredApproval(saved)).toBe(true);
+    expect(isValidStoredApproval(JSON.parse(JSON.stringify(saved)))).toBe(true);
+    expect(isValidStoredApproval(null)).toBe(false);
+    expect(isValidStoredApproval({ dates: saved.dates })).toBe(false);
+    expect(isValidStoredApproval({ dates: [], template: saved.template })).toBe(false);
+    expect(isValidStoredApproval({ dates: ['2027-03-05', '2027-03-05'], template: saved.template })).toBe(false);
+    const { location: _location, ...partial } = saved.template;
+    void _location;
+    expect(isValidStoredApproval({ dates: saved.dates, template: partial })).toBe(false);
+    expect(isValidStoredApproval({ dates: saved.dates, template: { ...saved.template, roles: null } })).toBe(false);
+  });
+
+  it('writes canonical JSON regardless of key order', () => {
+    expect(canonicalJson({ b: 1, a: [{ d: 2, c: undefined }] })).toBe(canonicalJson({ a: [{ d: 2 }], b: 1 }));
   });
 });
 

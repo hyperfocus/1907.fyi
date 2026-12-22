@@ -154,6 +154,11 @@ export interface VolunteerAuditRecord {
    * date the organizer approved, so an interrupted save can be finished. Audits never change.
    */
   seriesDates?: string[];
+  /**
+   * Only alongside `seriesDates`: the details every date of the schedule is created from
+   * (`SeriesTemplate`), so finishing an interrupted save never copies a date edited since.
+   */
+  seriesTemplate?: Record<string, unknown>;
 }
 
 /**

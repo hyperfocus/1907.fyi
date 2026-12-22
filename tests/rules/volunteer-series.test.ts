@@ -92,6 +92,23 @@ function shift(startDate: string, overrides: Data = {}): Data {
 
 const idFor = (date: string, series = SERIES) => `${series}-${date}`;
 
+/** The approved details recorded with the dates on each create audit. */
+function template(overrides: Data = {}): Data {
+  const { startDate: _start, endDate: _end, status: _status, confirmedCount: _count, roleConfirmed: _confirmed, ...rest } = shift(FRIDAYS[0]!);
+  void [_start, _end, _status, _count, _confirmed];
+  const { seriesId: _series, registrationClosesAt: _closes, hasRegistrationHistory: _history, cancellationNotice: _notice, ...fields } = rest;
+  void [_series, _closes, _history, _notice];
+  return {
+    ...fields,
+    roles: [
+      { id: 'cook', name: 'Cook', description: null, capacity: 2 },
+      { id: 'prep', name: 'Prep helper', description: null, capacity: 2 },
+      { id: 'cleanup', name: 'Cleanup', description: null, capacity: 1 },
+    ],
+    ...overrides,
+  };
+}
+
 describe('recurring volunteer shifts', () => {
   let env: RulesTestEnvironment;
   let auditSeq = 0;
@@ -135,7 +152,7 @@ describe('recurring volunteer shifts', () => {
       afterStatus: data.status,
       registrationUid: null,
       registrationStatus: null,
-      ...(data.seriesId ? { seriesDates: FRIDAYS } : {}),
+      ...(data.seriesId ? { seriesDates: FRIDAYS, seriesTemplate: template() } : {}),
       ...extra.audit,
     });
     batch.set(doc(db, `volunteerOpportunityPrivate/${id}`), {
@@ -300,6 +317,25 @@ describe('recurring volunteer shifts', () => {
       await assertSucceeds(create(organizer, 'one-time', once));
     });
 
+    it('records the approved details only with the dates on a create audit', async () => {
+      const organizer = as('organizer');
+      const date = FRIDAYS[1]!;
+      await assertFails(create(organizer, idFor(date), shift(date), { audit: { seriesDates: null } }));
+      await assertFails(create(organizer, idFor(date), shift(date), { audit: { seriesTemplate: 'Cook 2, Prep 2' } }));
+      await assertFails(create(organizer, idFor(date), shift(date), { private: { seriesTemplate: template() } }));
+      const once = shift('2027-03-06');
+      delete once.seriesId;
+      await assertFails(create(organizer, 'one-time', once, { audit: { seriesTemplate: template() } }));
+      await assertSucceeds(create(organizer, idFor(date), shift(date)));
+      expect((await stored(`volunteerAudits/${idFor(date)}`))?.seriesTemplate).toEqual(template());
+      // The approved details are never on the public date.
+      expect(await stored(`volunteerOpportunities/${idFor(date)}`)).not.toHaveProperty('seriesTemplate');
+      await assertFails(getDoc(doc(as('member-a'), `volunteerAudits/${idFor(date)}`)));
+      await assertFails(
+        setDoc(doc(organizer, `volunteerAudits/${idFor(date)}`), { seriesTemplate: template({ location: 'Lodge hall' }) }, { merge: true }),
+      );
+    });
+
     it('validates the organizer-only contact label on the private record', async () => {
       const organizer = as('organizer');
       const once = shift(FRIDAYS[0]!);
@@ -459,7 +495,12 @@ describe('recurring volunteer shifts', () => {
         details,
       });
       await assertSucceeds(
-        create(as('organizer'), id, largest, { audit: { seriesDates: Array.from({ length: 24 }, (_, i) => (i === 0 ? date : `2027-09-${String(i).padStart(2, '0')}`)) } }),
+        create(as('organizer'), id, largest, {
+          audit: {
+            seriesDates: Array.from({ length: 24 }, (_, i) => (i === 0 ? date : `2027-09-${String(i).padStart(2, '0')}`)),
+            seriesTemplate: template({ roles: Object.entries(roles).map(([roleId, role]) => ({ id: roleId, ...role })), details }),
+          },
+        }),
       );
       let before = (await stored(`volunteerOpportunities/${id}`))!;
       await assertSucceeds(register(as('member-a'), 'member-a', id, before, ids[5]!));

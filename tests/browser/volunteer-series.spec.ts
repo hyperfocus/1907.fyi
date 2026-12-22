@@ -160,19 +160,145 @@ function kitchenTemplate(title: string) {
   };
 }
 
-type SeriesOutcome = { ok: true; created: number; published: number; resumed: boolean } | { ok: false; name: string; message: string };
+type Failure = { ok: false; name: string; message: string };
+type PublishOutcome = { ok: true; published: number; alreadyPublished: number; leftAsIs: Array<{ date: string; status: string }> } | Failure;
+type SeriesOutcome = { ok: true; created: number; published: number; alreadyPublished: number; resumed: boolean } | Failure;
 
-/** Runs the organizer's series save inside the page, as the editor does. */
+/**
+ * Runs the organizer's series save inside the page, as the editor does: with `raw`, the form is
+ * approved for `dates` first; without it, the stored schedule is finished.
+ */
 function runSave(page: Page, request: { seriesId: string; raw?: unknown; dates?: string[]; publish: boolean }) {
-  return page.evaluate(async (input): Promise<SeriesOutcome> => {
+  return page.evaluate(async ({ seriesId, raw, dates, publish }): Promise<SeriesOutcome> => {
     const api = window.__1907TestAuth!;
     try {
-      const result = await api.saveVolunteerSeries!(input, api.getAuthSession().user!.uid);
-      return { ok: true, created: result.created, published: result.published, resumed: result.resumed };
+      const approval = raw ? api.prepareVolunteerSeriesApproval!(raw, dates!) : undefined;
+      const result = await api.saveVolunteerSeries!({ seriesId, approval, publish }, api.getAuthSession().user!.uid);
+      return {
+        ok: true,
+        created: result.created,
+        resumed: result.resumed,
+        published: result.publication?.published ?? 0,
+        alreadyPublished: result.publication?.alreadyPublished ?? 0,
+      };
     } catch (error) {
       return { ok: false, name: (error as Error).name, message: (error as Error).message };
     }
   }, request);
+}
+
+type RunWindow = Window & { __seriesRun?: Promise<PublishOutcome> };
+
+/** Starts publishing a schedule inside the page without waiting, so a test can act while it runs. */
+function startPublish(page: Page, seriesId: string) {
+  return page.evaluate((id) => {
+    const api = window.__1907TestAuth!;
+    (window as RunWindow).__seriesRun = api.publishVolunteerSeries!(id, api.getAuthSession().user!.uid).then(
+      (result): PublishOutcome => ({ ok: true, published: result.published, alreadyPublished: result.alreadyPublished, leftAsIs: result.leftAsIs }),
+      (error: Error): PublishOutcome => ({ ok: false, name: error.name, message: error.message }),
+    );
+  }, seriesId);
+}
+
+function finishPublish(page: Page): Promise<PublishOutcome> {
+  return page.evaluate(() => (window as RunWindow).__seriesRun!);
+}
+
+async function runPublish(page: Page, seriesId: string) {
+  await startPublish(page, seriesId);
+  return finishPublish(page);
+}
+
+async function waitForPausedWrite(page: Page) {
+  await page.waitForFunction(() => window.__1907TestAuth!.volunteerSeriesPausedForTests!(), undefined, { timeout: 30_000 });
+}
+
+async function releasePausedWrite(page: Page) {
+  await page.evaluate(() => window.__1907TestAuth!.releaseVolunteerSeriesPauseForTests!());
+}
+
+function armFault(page: Page, fault: Parameters<NonNullable<NonNullable<Window['__1907TestAuth']>['armVolunteerSeriesFaultForTests']>>[0]) {
+  return page.evaluate((value) => window.__1907TestAuth!.armVolunteerSeriesFaultForTests!(value), fault);
+}
+
+/** Another organizer, or a lodge administrator in the console, changing one date's status directly. */
+async function setStatusDirectly(id: string, status: string) {
+  const response = await fetch(`${documentUrl(`volunteerOpportunities/${id}`)}?updateMask.fieldPaths=status`, {
+    method: 'PATCH',
+    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: { status: { stringValue: status } } }),
+  });
+  if (!response.ok) throw new Error(`Failed to set status: ${response.status}`);
+}
+
+/** Every audit entry for one date, as `action:afterStatus`, sorted. */
+async function auditTrail(opportunityId: string): Promise<string[]> {
+  const [host, port] = FIRESTORE_HOST.split(':');
+  const response = await fetch(`http://${host}:${port}/v1/projects/${PROJECT_ID}/databases/(default)/documents:runQuery`, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: 'volunteerAudits' }],
+        where: { fieldFilter: { field: { fieldPath: 'opportunityId' }, op: 'EQUAL', value: { stringValue: opportunityId } } },
+      },
+    }),
+  });
+  if (!response.ok) throw new Error(`Failed to query audits: ${response.status}`);
+  const rows = (await response.json()) as Array<{ document?: { fields?: Record<string, unknown> } }>;
+  return rows
+    .filter((row) => row.document)
+    .map((row) => `${decode(row.document!.fields!.action)}:${decode(row.document!.fields!.afterStatus)}`)
+    .sort();
+}
+
+/** Four Friday drafts of one schedule, saved through the production handler. */
+async function savedDrafts(page: Page, title: string, dates: string[]) {
+  const seriesId = await newSeriesIdIn(page);
+  expect(await runSave(page, { seriesId, raw: kitchenTemplate(title), dates, publish: false })).toMatchObject({ ok: true, created: 4 });
+  return { seriesId, ids: dates.map((date) => `${seriesId}-${date}`) };
+}
+
+async function statuses(ids: string[]) {
+  return Promise.all(ids.map(async (id) => (await getDocument(`volunteerOpportunities/${id}`))?.status ?? null));
+}
+
+const JANUARY = ['2028-01-07', '2028-01-14', '2028-01-21', '2028-01-28'];
+
+/** Fills the editor with a new weekly schedule of the four January Fridays. */
+async function fillSchedule(page: Page, title: string) {
+  await page.locator('#vo-new').click();
+  await expect(page.locator('#vo-id')).toHaveValue('');
+  await page.locator('#vo-title').fill(title);
+  await page.locator('#vo-description').fill('Fictional example: schedule recovery.');
+  await page.locator('#vo-origin').selectOption('independent');
+  await page.locator('#vo-startDate').fill(JANUARY[0]!);
+  await page.locator('#vo-timeKnown').check();
+  await page.locator('#vo-startTime').fill('16:00');
+  await page.locator('#vo-endTime').fill('20:00');
+  await page.locator('#vo-location').fill('Lodge kitchen');
+  const row = page.locator('[data-role-row]').first();
+  await row.locator('[data-role-name]').fill('Cook');
+  await row.locator('[data-role-capacity]').fill('2');
+  await page.locator('#vo-repeats').selectOption('weekly');
+  await page.locator('#vo-lastDate').fill(JANUARY[3]!);
+  await expect(page.locator('#vo-save')).toHaveText('Save 4 draft dates');
+}
+
+/** Saves the form's schedule with the third date's write interrupted; two of four dates are saved. */
+async function interruptedSave(page: Page) {
+  await armFault(page, { phase: 'save', at: 3, mode: 'before-write' });
+  await page.locator('#vo-save').click();
+  await expect(page.locator('#volunteer-admin-status')).toContainText('2 of 4 dates are saved. Nothing has been published.', {
+    timeout: 30_000,
+  });
+  const pending = await page.evaluate(() => sessionStorage.getItem('1907:volunteer-series-pending'));
+  const seriesId = (JSON.parse(pending!) as { seriesId: string }).seriesId;
+  const panel = page.locator('#vo-series-section');
+  await expect(panel).toHaveAttribute('data-series-id', seriesId);
+  await expect(panel).toHaveAttribute('data-series-missing', '2');
+  expect(await statuses(JANUARY.map((date) => `${seriesId}-${date}`))).toEqual(['draft', 'draft', null, null]);
+  return seriesId;
 }
 
 function seriesState(page: Page, seriesId: string) {
@@ -263,7 +389,9 @@ test.describe('recurring volunteer shifts (2B)', () => {
     await expect(page.locator('#vo-publish')).toHaveText('Publish 7 dates');
 
     await page.locator('#vo-publish').click();
-    await expect(page.locator('#volunteer-admin-status')).toContainText(`Published 7 dates of “${title}”`, { timeout: 60_000 });
+    await expect(page.locator('#volunteer-admin-status')).toContainText(`Saved 7 dates of “${title}”. Published 7 dates.`, {
+      timeout: 60_000,
+    });
     const firstId = await page.locator('#vo-id').inputValue();
     const seriesId = firstId.slice(0, 13);
     expect(firstId).toBe(`${seriesId}-${FRIDAYS[0]}`);
@@ -446,7 +574,7 @@ test.describe('recurring volunteer shifts (2B)', () => {
     await expect(panel.locator('[data-series-missing-date]')).toHaveCount(0);
     await expect(page.locator('#vo-series-publish')).toHaveText('Publish 4 draft dates');
     await page.locator('#vo-series-publish').click();
-    await expect(page.locator('#volunteer-admin-status')).toContainText('Published 4 dates of the schedule.', { timeout: 30_000 });
+    await expect(page.locator('#volunteer-admin-status')).toContainText('Published 4 dates.', { timeout: 30_000 });
     const done = await seriesState(page, seriesId);
     expect(done.statuses.map(([, status]) => status)).toEqual(['open', 'open', 'open', 'open']);
     expect(done.ids).toHaveLength(new Set(done.ids).size);
@@ -482,7 +610,7 @@ test.describe('recurring volunteer shifts (2B)', () => {
     expect(halfResult).toMatchObject({ ok: false, name: 'VolunteerSeriesIncompleteError' });
     expect(halfResult.ok ? '' : halfResult.message).toContain('1 of 4 draft dates were published');
     expect((await seriesState(page, halfway)).statuses.map(([, status]) => status)).toEqual(['open', 'draft', 'draft', 'draft']);
-    await page.evaluate((id) => window.__1907TestAuth!.publishVolunteerSeries!(id, window.__1907TestAuth!.getAuthSession().user!.uid), halfway);
+    expect(await runPublish(page, halfway)).toEqual({ ok: true, published: 3, alreadyPublished: 0, leftAsIs: [] });
     expect((await seriesState(page, halfway)).statuses.map(([, status]) => status)).toEqual(['open', 'open', 'open', 'open']);
 
     // A double submit and a second organizer saving the same schedule at the same time.
@@ -520,5 +648,324 @@ test.describe('recurring volunteer shifts (2B)', () => {
     await setRole(organizerUid, 'volunteer-organizer');
     await refreshRole(page, 'volunteer-organizer');
     expect(await runSave(page, { seriesId: revoked, publish: true })).toMatchObject({ ok: true, created: 2, published: 4, resumed: true });
+  });
+
+  test('a retry that changes dates, capacity or skipped dates is saved as a separate schedule; an unchanged retry finishes the same one', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    const stamp = Date.now();
+    const dialogs: string[] = [];
+    page.on('dialog', (dialog) => {
+      dialogs.push(dialog.message());
+      void dialog.accept();
+    });
+    await signInWithRole(page, `organizer-retry-${stamp}@example.com`, 'Organizer Retry', 'volunteer-organizer');
+    await openAdmin(page);
+    const status = page.locator('#volunteer-admin-status');
+    const savedSeriesId = async () => (await page.locator('#vo-id').inputValue()).slice(0, 13);
+
+    /** The interrupted schedule is untouched: still its two drafts, approved as first saved. */
+    const expectUntouched = async (seriesId: string, capacity = 2) => {
+      const ids = JANUARY.map((date) => `${seriesId}-${date}`);
+      expect(await statuses(ids)).toEqual(['draft', 'draft', null, null]);
+      for (const id of ids.slice(0, 2)) {
+        expect(await auditTrail(id)).toEqual(['create:draft']);
+        const audit = await getDocument(`volunteerAudits/${id}`);
+        expect(audit?.seriesDates).toEqual(JANUARY);
+        expect((audit?.seriesTemplate as { roles: Array<{ capacity: number }> }).roles[0]!.capacity).toBe(capacity);
+      }
+    };
+
+    // Changed schedule: one more Friday.
+    await fillSchedule(page, `Retry dates ${stamp}`);
+    const datesInterrupted = await interruptedSave(page);
+    await page.locator('#vo-lastDate').fill('2028-02-04');
+    await expect(page.locator('#vo-save')).toHaveText('Save 5 draft dates');
+    await page.locator('#vo-save').click();
+    await expect(status).toContainText(`Saved 5 dates of “Retry dates ${stamp}” as drafts.`, { timeout: 30_000 });
+    expect(dialogs.at(-1)).toContain('no longer matches it (changed: dates or skipped dates)');
+    expect(dialogs.at(-1)).toContain('saves this form as a separate, new schedule');
+    const datesNew = await savedSeriesId();
+    expect(datesNew).not.toBe(datesInterrupted);
+    expect(await statuses([...JANUARY, '2028-02-04'].map((date) => `${datesNew}-${date}`))).toEqual(Array(5).fill('draft'));
+    await expectUntouched(datesInterrupted);
+
+    // Changed role capacity.
+    await fillSchedule(page, `Retry capacity ${stamp}`);
+    const capacityInterrupted = await interruptedSave(page);
+    await page.locator('[data-role-row]').first().locator('[data-role-capacity]').fill('3');
+    await page.locator('#vo-save').click();
+    await expect(status).toContainText(`Saved 4 dates of “Retry capacity ${stamp}” as drafts.`, { timeout: 30_000 });
+    expect(dialogs.at(-1)).toContain('changed: roles or capacity');
+    const capacityNew = await savedSeriesId();
+    expect(capacityNew).not.toBe(capacityInterrupted);
+    for (const date of JANUARY) {
+      const roles = (await getDocument(`volunteerOpportunities/${capacityNew}-${date}`))?.roles as Record<string, { capacity: number }>;
+      expect(roles.cook!.capacity).toBe(3);
+    }
+    await expectUntouched(capacityInterrupted, 2);
+
+    // Changed skipped dates.
+    await fillSchedule(page, `Retry skipped ${stamp}`);
+    const skippedInterrupted = await interruptedSave(page);
+    await page.getByLabel('Friday, January 21, 2028').uncheck();
+    await expect(page.locator('#vo-save')).toHaveText('Save 3 draft dates');
+    await page.locator('#vo-save').click();
+    await expect(status).toContainText(`Saved 3 dates of “Retry skipped ${stamp}” as drafts.`, { timeout: 30_000 });
+    expect(dialogs.at(-1)).toContain('changed: dates or skipped dates');
+    const skippedNew = await savedSeriesId();
+    expect(await statuses(JANUARY.map((date) => `${skippedNew}-${date}`))).toEqual(['draft', 'draft', null, 'draft']);
+    await expectUntouched(skippedInterrupted);
+
+    // Unchanged: the same schedule is finished, without duplicates.
+    await fillSchedule(page, `Retry unchanged ${stamp}`);
+    const unchanged = await interruptedSave(page);
+    await page.locator('#vo-save').click();
+    await expect(status).toContainText(`Saved 2 more of the 4 dates of “Retry unchanged ${stamp}” as drafts.`, { timeout: 30_000 });
+    expect(dialogs.at(-1)).toContain('Finish saving the interrupted schedule');
+    expect(dialogs.at(-1)).toContain('2 of 4 dates are already saved; the other 2 dates will be saved now as drafts');
+    expect(await savedSeriesId()).toBe(unchanged);
+    const state = await seriesState(page, unchanged);
+    expect(state.ids).toEqual(JANUARY.map((date) => `${unchanged}-${date}`));
+    expect(state.statuses.map(([, value]) => value)).toEqual(['draft', 'draft', 'draft', 'draft']);
+    for (const id of state.ids) expect(await auditTrail(id)).toEqual(['create:draft']);
+  });
+
+  test('after a reload, Finish saving copies the approved details, not a date edited since', async ({ page }) => {
+    test.setTimeout(150_000);
+    const stamp = Date.now();
+    const dialogs: string[] = [];
+    page.on('dialog', (dialog) => {
+      dialogs.push(dialog.message());
+      void dialog.accept();
+    });
+    await signInWithRole(page, `organizer-reload-${stamp}@example.com`, 'Organizer Reload', 'volunteer-organizer');
+    await openAdmin(page);
+    const title = `Reload recovery ${stamp}`;
+    await fillSchedule(page, title);
+    const seriesId = await interruptedSave(page);
+    const ids = JANUARY.map((date) => `${seriesId}-${date}`);
+
+    // The reload reopens the interrupted schedule.
+    await page.reload();
+    const panel = page.locator('#vo-series-section');
+    await expect(page.locator('#volunteer-admin-status')).toContainText('A save of this repeating schedule was interrupted', {
+      timeout: 15_000,
+    });
+    await expect(panel).toHaveAttribute('data-series-id', seriesId);
+    await expect(panel.locator('[data-series-missing-date]')).toHaveCount(2);
+
+    // The first saved date is edited before the schedule is finished.
+    await panel.locator(`[data-series-occurrence="${ids[0]}"]`).click();
+    await expect(page.locator('#vo-id')).toHaveValue(ids[0]!, { timeout: 15_000 });
+    await page.locator('#vo-location').fill('Lodge hall, side room');
+    await page.locator('[data-role-row]').first().locator('[data-role-capacity]').fill('4');
+    await page.locator('#vo-save').click();
+    await expect(page.locator('#volunteer-admin-status')).toContainText('Saved', { timeout: 15_000 });
+
+    await page.locator('#vo-series-finish').click();
+    await expect(page.locator('#volunteer-admin-status')).toContainText('Finished saving the schedule: 2 more dates saved as drafts.', {
+      timeout: 30_000,
+    });
+    const confirm = dialogs.at(-1)!;
+    expect(confirm).toContain('Friday, January 21, 2028, Friday, January 28, 2028');
+    expect(confirm).toContain('Lodge kitchen');
+    expect(confirm).toContain('Cook (2 places)');
+    expect(confirm).toContain('Changes made to individual dates since then are not copied.');
+
+    const docs = await Promise.all(ids.map((id) => getDocument(`volunteerOpportunities/${id}`)));
+    expect(docs.map((item) => item?.location)).toEqual(['Lodge hall, side room', 'Lodge kitchen', 'Lodge kitchen', 'Lodge kitchen']);
+    expect(docs.map((item) => (item?.roles as Record<string, { capacity: number }>).cook!.capacity)).toEqual([4, 2, 2, 2]);
+    expect(await auditTrail(ids[0]!)).toEqual(['create:draft', 'update:draft']);
+    for (const id of ids.slice(1)) expect(await auditTrail(id)).toEqual(['create:draft']);
+    await expect(panel.locator('[data-series-missing-date]')).toHaveCount(0);
+    await expect(page.locator('#vo-series-publish')).toHaveText('Publish 4 draft dates');
+  });
+
+  test('a date cancelled while the schedule is being published stays cancelled and is reported, not counted', async ({ page }) => {
+    test.setTimeout(150_000);
+    const stamp = Date.now();
+    const dialogs: string[] = [];
+    page.on('dialog', (dialog) => {
+      dialogs.push(dialog.message());
+      void dialog.accept();
+    });
+    await signInWithRole(page, `organizer-cancel-race-${stamp}@example.com`, 'Organizer Race', 'volunteer-organizer');
+    await openAdmin(page);
+    const title = `Cancelled meanwhile ${stamp}`;
+    await fillSchedule(page, title);
+    await page.locator('#vo-save').click();
+    await expect(page.locator('#volunteer-admin-status')).toContainText(`Saved 4 dates of “${title}” as drafts.`, { timeout: 30_000 });
+    const seriesId = (await page.locator('#vo-id').inputValue()).slice(0, 13);
+    const ids = JANUARY.map((date) => `${seriesId}-${date}`);
+
+    await armFault(page, { phase: 'publish', at: 2, mode: 'pause' });
+    await page.locator('#vo-series-publish').click();
+    await waitForPausedWrite(page);
+    expect(dialogs.at(-1)).toContain('are left as they are');
+    await expect(page.locator('#volunteer-admin-status')).toContainText('Publishing dates: 1 of 4 checked, 1 published');
+    await setStatusDirectly(ids[1]!, 'cancelled');
+    await releasePausedWrite(page);
+    await expect(page.locator('#volunteer-admin-status')).toContainText(
+      'Published 3 dates. Left as they are: Friday, January 14, 2028 (cancelled).',
+      { timeout: 30_000 },
+    );
+    expect(await statuses(ids)).toEqual(['open', 'cancelled', 'open', 'open']);
+    expect(await auditTrail(ids[1]!)).toEqual(['create:draft']);
+    for (const id of [ids[0]!, ids[2]!, ids[3]!]) expect(await auditTrail(id)).toEqual(['create:draft', 'status:open']);
+    await expect(page.locator('#vo-series-publish')).toBeHidden();
+  });
+
+  test('publication reconciles archived, already published, ambiguous, unconfirmed and unauthorized dates', async ({ page, browser }) => {
+    test.setTimeout(240_000);
+    const stamp = Date.now();
+    const organizerUid = await signInWithRole(page, `organizer-publish-${stamp}@example.com`, 'Organizer Publish', 'volunteer-organizer');
+    const dates = ['2028-05-05', '2028-05-12', '2028-05-19', '2028-05-26'];
+
+    // Archived by another organizer while publishing: left archived, not counted.
+    const archived = await savedDrafts(page, `Archived meanwhile ${stamp}`, dates);
+    await armFault(page, { phase: 'publish', at: 3, mode: 'pause' });
+    await startPublish(page, archived.seriesId);
+    await waitForPausedWrite(page);
+    await setStatusDirectly(archived.ids[2]!, 'archived');
+    await releasePausedWrite(page);
+    expect(await finishPublish(page)).toEqual({ ok: true, published: 3, alreadyPublished: 0, leftAsIs: [{ date: dates[2], status: 'archived' }] });
+    expect(await statuses(archived.ids)).toEqual(['open', 'open', 'archived', 'open']);
+    expect(await auditTrail(archived.ids[2]!)).toEqual(['create:draft']);
+
+    // Published by another organizer, who then gets a sign-up: counted as already published,
+    // with that organizer's audit, the registration and its counts untouched.
+    const second = await browser.newPage();
+    const secondUid = await signInWithRole(second, `organizer-other-${stamp}@example.com`, 'Organizer Other', 'volunteer-organizer');
+    const shared = await savedDrafts(page, `Published elsewhere ${stamp}`, dates);
+    await armFault(page, { phase: 'publish', at: 1, mode: 'pause' });
+    await startPublish(page, shared.seriesId);
+    await waitForPausedWrite(page);
+    await second.evaluate(
+      async ({ id, uid }) => {
+        await window.__1907TestAuth!.setVolunteerOpportunityStatus!(id, 'open', uid);
+      },
+      { id: shared.ids[0]!, uid: secondUid },
+    );
+    const member = await memberPage(browser, `member-publish-${stamp}@example.com`, 'Member Publish');
+    await signUp(member, shared.ids[0]!, 'cook', 'Cook');
+    await releasePausedWrite(page);
+    expect(await finishPublish(page)).toEqual({ ok: true, published: 3, alreadyPublished: 1, leftAsIs: [] });
+    const first = await getDocument(`volunteerOpportunities/${shared.ids[0]}`);
+    expect(first).toMatchObject({ status: 'open', confirmedCount: 1, roleConfirmed: { cook: 1 } });
+    expect(await auditTrail(shared.ids[0]!)).toEqual(['create:draft', 'register:open', 'status:open']);
+    expect(await statuses(shared.ids)).toEqual(['open', 'open', 'open', 'open']);
+    await member.context().close();
+    await second.close();
+
+    // The response is lost after the publish committed: counted once, and a retry writes nothing.
+    const ambiguous = await savedDrafts(page, `Lost publish response ${stamp}`, dates);
+    await armFault(page, { phase: 'publish', at: 2, mode: 'after-write' });
+    expect(await runPublish(page, ambiguous.seriesId)).toEqual({ ok: true, published: 4, alreadyPublished: 0, leftAsIs: [] });
+    expect(await runPublish(page, ambiguous.seriesId)).toEqual({ ok: true, published: 0, alreadyPublished: 0, leftAsIs: [] });
+    for (const id of ambiguous.ids) expect(await auditTrail(id)).toEqual(['create:draft', 'status:open']);
+
+    // A failed publish whose outcome cannot be read: the run stops, says so, and the retry finishes.
+    const unconfirmed = await savedDrafts(page, `Unconfirmed publish ${stamp}`, dates);
+    await armFault(page, { phase: 'publish', at: 2, mode: 'before-write', reconcile: 'fail' });
+    const stopped = await runPublish(page, unconfirmed.seriesId);
+    expect(stopped).toMatchObject({ ok: false, name: 'VolunteerSeriesIncompleteError' });
+    expect(stopped.ok ? '' : stopped.message).toContain(
+      '1 of 4 draft dates were published. Whether Friday, May 12, 2028 was published could not be confirmed.',
+    );
+    expect(await statuses(unconfirmed.ids)).toEqual(['open', 'draft', 'draft', 'draft']);
+    expect(await runPublish(page, unconfirmed.seriesId)).toEqual({ ok: true, published: 3, alreadyPublished: 0, leftAsIs: [] });
+    for (const id of unconfirmed.ids) expect(await auditTrail(id)).toEqual(['create:draft', 'status:open']);
+
+    // Organizer permission is removed while publishing: nothing more is published.
+    const revoked = await savedDrafts(page, `Revoked while publishing ${stamp}`, dates);
+    await armFault(page, { phase: 'publish', at: 2, mode: 'pause' });
+    await startPublish(page, revoked.seriesId);
+    await waitForPausedWrite(page);
+    await setRole(organizerUid, 'member');
+    await refreshRole(page, 'member');
+    await releasePausedWrite(page);
+    const denied = await finishPublish(page);
+    expect(denied).toMatchObject({ ok: false, name: 'VolunteerSeriesIncompleteError' });
+    expect(denied.ok ? '' : denied.message).toContain('1 of 4 draft dates were published.');
+    expect(await statuses(revoked.ids)).toEqual(['open', 'draft', 'draft', 'draft']);
+    await setRole(organizerUid, 'volunteer-organizer');
+    await refreshRole(page, 'volunteer-organizer');
+    expect(await runPublish(page, revoked.seriesId)).toEqual({ ok: true, published: 3, alreadyPublished: 0, leftAsIs: [] });
+    for (const id of revoked.ids) expect(await auditTrail(id)).toEqual(['create:draft', 'status:open']);
+  });
+
+  test('a changed schedule or an unconfirmable approval is never finished from the earlier one', async ({ page }) => {
+    test.setTimeout(120_000);
+    const stamp = Date.now();
+    await signInWithRole(page, `organizer-review-${stamp}@example.com`, 'Organizer Review', 'volunteer-organizer');
+    const dates = ['2028-06-02', '2028-06-09', '2028-06-16', '2028-06-23'];
+    const seriesId = await newSeriesIdIn(page);
+    const ids = dates.map((date) => `${seriesId}-${date}`);
+    const raw = kitchenTemplate(`Review ${stamp}`);
+    await armFault(page, { phase: 'save', at: 3, mode: 'before-write' });
+    expect(await runSave(page, { seriesId, raw, dates, publish: true })).toMatchObject({ ok: false, name: 'VolunteerSeriesIncompleteError' });
+
+    // The production handler refuses to continue the same id with different details.
+    const changed = await runSave(page, { seriesId, raw: { ...raw, location: 'Lodge hall' }, dates, publish: true });
+    expect(changed).toMatchObject({ ok: false, name: 'VolunteerSeriesMismatchError' });
+    expect(changed.ok ? '' : changed.message).toContain('changed: location');
+    expect(await statuses(ids)).toEqual(['draft', 'draft', null, null]);
+
+    // A date whose recorded approval differs from the others: stop for review, write nothing.
+    const response = await fetch(`${documentUrl(`volunteerAudits/${ids[1]}`)}?updateMask.fieldPaths=seriesDates`, {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { seriesDates: { arrayValue: { values: dates.slice(0, 3).map((date) => ({ stringValue: date })) } } } }),
+    });
+    expect(response.ok).toBe(true);
+    const review = await runSave(page, { seriesId, publish: true });
+    expect(review).toMatchObject({ ok: false, name: 'VolunteerSeriesReviewError' });
+    expect(await runPublish(page, seriesId)).toMatchObject({ ok: false, name: 'VolunteerSeriesReviewError' });
+    expect(await statuses(ids)).toEqual(['draft', 'draft', null, null]);
+    for (const id of ids.slice(0, 2)) expect(await auditTrail(id)).toEqual(['create:draft']);
+    const state = await page.evaluate((id) => window.__1907TestAuth!.getVolunteerSeriesState!(id).then((value) => value.problem), seriesId);
+    expect(state).toContain('could not be confirmed for every saved date');
+  });
+
+  test('switching accounts during recovery drops the interrupted schedule and blocks schedule actions', async ({ page, browser }) => {
+    test.setTimeout(150_000);
+    const stamp = Date.now();
+    page.on('dialog', (dialog) => void dialog.accept());
+    const otherEmail = `organizer-switch-b-${stamp}@example.com`;
+    const other = await browser.newPage();
+    await signInWithRole(other, otherEmail, 'Organizer Switch B', 'volunteer-organizer');
+    await other.close();
+
+    await signInWithRole(page, `organizer-switch-a-${stamp}@example.com`, 'Organizer Switch A', 'volunteer-organizer');
+    await openAdmin(page);
+    const title = `Account switch ${stamp}`;
+    await fillSchedule(page, title);
+    const seriesId = await interruptedSave(page);
+    expect(await page.evaluate(() => sessionStorage.getItem('1907:volunteer-series-pending'))).toContain(seriesId);
+
+    await page.evaluate(async () => {
+      await window.__1907TestAuth!.signOutCurrentUser();
+    });
+    await page.evaluate(async (email) => {
+      await window.__1907TestAuth!.signInWithEmulatorGoogle(email, 'Organizer Switch B');
+    }, otherEmail);
+    await page.waitForFunction(() => window.__1907AuthSession?.status === 'ready' && window.__1907AuthSession.signedIn);
+    const status = page.locator('#volunteer-admin-status');
+    await expect(status).toContainText('The signed-in account changed', { timeout: 15_000 });
+    await expect(page.locator('#vo-series-section')).toBeHidden();
+    expect(await page.evaluate(() => sessionStorage.getItem('1907:volunteer-series-pending'))).toBeNull();
+
+    // Saving the same form as the other account neither continues nor duplicates the schedule.
+    await fillSchedule(page, title);
+    await page.locator('#vo-save').click();
+    await expect(status).toContainText('The signed-in account changed');
+    expect(await statuses(JANUARY.map((date) => `${seriesId}-${date}`))).toEqual(['draft', 'draft', null, null]);
+
+    // After a reload, the new account sees no recovery for a schedule it did not start.
+    await openAdmin(page);
+    await expect(page.locator('#vo-series-section')).toBeHidden();
+    await expect(status).not.toContainText('was interrupted');
   });
 });

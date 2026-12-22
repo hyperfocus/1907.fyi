@@ -809,9 +809,10 @@ service cloud.firestore {
     // document per date with id `${seriesId}-${startDate}`, so a repeated or concurrent create of
     // the same date is refused by the existing does-not-exist checks. The series id is set only at
     // creation and never changes; it groups dates for display and grants nothing. The create audit
-    // of each date (append-only, managers only) records every approved date in `seriesDates`, so
-    // an interrupted save can be finished. These checks run in the opportunity rule because the
-    // private rule has no expression budget left.
+    // of each date (append-only, managers only) records every approved date in `seriesDates` and
+    // the approved details in `seriesTemplate`, so an interrupted save is finished from what the
+    // organizer approved, never from a date edited since. These checks run in the opportunity rule
+    // because the private rule has no expression budget left.
     function volunteerSeriesCreateValid(opportunityId, data) {
       return data.get('seriesId', null) == null
         || (data.seriesId.matches('s[a-z0-9]{12}')
@@ -1064,10 +1065,14 @@ service cloud.firestore {
     function validVolunteerManagerAuditShape(data) {
       return data.keys().hasOnly([
           'opportunityId', 'action', 'at', 'byUid', 'summary',
-          'beforeStatus', 'afterStatus', 'registrationUid', 'registrationStatus', 'seriesDates'
+          'beforeStatus', 'afterStatus', 'registrationUid', 'registrationStatus', 'seriesDates',
+          'seriesTemplate'
         ])
         && (data.get('seriesDates', null) == null
           || (data.action == 'create' && data.seriesDates is list && data.seriesDates.size() <= 24))
+        && (data.get('seriesTemplate', null) == null
+          || (data.get('seriesDates', null) != null && data.seriesTemplate is map
+            && data.seriesTemplate.size() <= 30))
         && data.opportunityId is string
         && data.action is string
         && data.at == request.time

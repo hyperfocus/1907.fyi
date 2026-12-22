@@ -10,23 +10,32 @@ import {
   listManagedVolunteerOpportunitiesPage,
   listOpportunityAuditsPage,
   listOpportunityRegistrationsPage,
+  prepareVolunteerSeriesApproval,
   publishVolunteerSeries,
   saveVolunteerSeries,
   setVolunteerOpportunityStatus,
   updateVolunteerOpportunity,
   VolunteerSeriesIncompleteError,
+  VolunteerSeriesMismatchError,
+  VolunteerSeriesReviewError,
   type VolunteerSeriesProgress,
+  type VolunteerSeriesPublishResult,
+  type VolunteerSeriesResult,
+  type VolunteerSeriesState,
 } from '../lib/firebase/volunteer-opportunities';
 import { formatDate, formatDateWithWeekday, formatTime, weekdayName } from '../lib/dates';
 import type { OrdinalWeek } from '../lib/events/types';
 import { todayEastern } from '../lib/volunteers/schedule';
 import {
+  isSeriesId,
   monthlyWeekdayOrdinals,
   newSeriesId,
   ordinalLabels,
   planVolunteerSeries,
+  seriesApprovalChanges,
   seriesRepeatOptions,
   seriesSummary,
+  type SeriesApproval,
   type SeriesPlan,
   type SeriesRepeat,
   type SeriesRequest,
@@ -43,7 +52,7 @@ import {
   type VolunteerAuditRecord,
   type VolunteerRegistrationDoc,
 } from '../lib/volunteers/types';
-import { subscribeToAuthSession } from '../lib/firebase/session';
+import { subscribeToAuthSession, type AuthSession } from '../lib/firebase/session';
 import { createAsyncAction } from '../lib/ui/async-action';
 import { fieldErrorsFromZod, humanizeError } from '../lib/ui/errors';
 import { FormController } from '../lib/ui/form-controller';
@@ -666,9 +675,66 @@ function setPagedButton(id: string, visible: boolean, label: string) {
   button.textContent = label;
 }
 
+/** Session storage key for the interrupted schedule's id and the account that started it. */
+const PENDING_SERIES_KEY = '1907:volunteer-series-pending';
+
+/** The settled account allowed to manage volunteers; null when signed out or not permitted. */
+let sessionAccount: string | null = null;
+let onAccountChange: (() => void) | null = null;
+
+function trackSessionAccount(session: AuthSession) {
+  if (session.status === 'initializing') return;
+  const next =
+    session.user && session.profile && canManageVolunteers(session.profile.role as SiteRole) ? session.user.uid : null;
+  if (next === sessionAccount) return;
+  sessionAccount = next;
+  onAccountChange?.();
+}
+
+function countDates(count: number) {
+  return `${count} ${count === 1 ? 'date' : 'dates'}`;
+}
+
+/** The approved details a finished save copies, for its confirmation. */
+function approvalText(approval: SeriesApproval) {
+  const template = approval.template;
+  const start = typeof template.startTime === 'string' ? template.startTime : '';
+  const end = typeof template.endTime === 'string' ? template.endTime : '';
+  const time =
+    template.timeKnown && start ? `${formatTime(start)}${end ? `–${formatTime(end)}` : ''} Eastern time` : 'Time to be announced';
+  const roles = Array.isArray(template.roles)
+    ? (template.roles as Array<{ name?: unknown; capacity?: unknown }>)
+        .map((role) => `${String(role.name)} (${String(role.capacity)} ${role.capacity === 1 ? 'place' : 'places'})`)
+        .join(', ')
+    : '';
+  const location = typeof template.location === 'string' && template.location.trim() ? `\n${template.location.trim()}` : '';
+  return `${time}${location}\nRoles: ${roles}`;
+}
+
+/** What publishing actually did, counting only dates this run published. */
+function publicationSummary(result: VolunteerSeriesPublishResult) {
+  const parts = [`Published ${countDates(result.published)}.`];
+  if (result.alreadyPublished) parts.push(`${countDates(result.alreadyPublished)} ${result.alreadyPublished === 1 ? 'was' : 'were'} already published.`);
+  if (result.leftAsIs.length) {
+    parts.push(
+      `Left as they are: ${result.leftAsIs.map((item) => `${formatDateWithWeekday(item.date)} (${statusLabel(item.status).toLowerCase()})`).join(', ')}.`,
+    );
+  }
+  return parts.join(' ');
+}
+
+function seriesSavedMessage(result: VolunteerSeriesResult, title: string) {
+  const saved =
+    result.created === result.total
+      ? `Saved ${countDates(result.total)} of “${title}”`
+      : `Saved ${result.created} more of the ${countDates(result.total)} of “${title}”`;
+  return result.publication ? `${saved}. ${publicationSummary(result.publication)}` : `${saved} as drafts.`;
+}
+
 export function initAdminVolunteersPage() {
   let started = false;
   subscribeToAuthSession((session) => {
+    trackSessionAccount(session);
     const ready = document.querySelector('[data-admin-ready]');
     if (!(ready instanceof HTMLElement) || ready.hidden) return;
     if (!session.user || !session.profile || !canManageVolunteers(session.profile.role as SiteRole)) {
@@ -892,14 +958,52 @@ export function initAdminVolunteersPage() {
       notify(humanizeError(error), 'error');
     };
 
-    /** Series id the next repeating save uses; kept after a failure so a retry never duplicates dates. */
-    let pendingSeriesId: string | null = null;
+    /**
+     * The schedule the last confirmed save started, kept after a failure so pressing Save or Publish
+     * again continues the same schedule (deterministic ids, no duplicates). It belongs to the account
+     * that started it and is dropped when the account changes or loses volunteer management.
+     */
+    let pendingSeries: { seriesId: string; uid: string } | null = null;
+    const rememberPending = (value: { seriesId: string; uid: string } | null) => {
+      pendingSeries = value;
+      try {
+        if (value) sessionStorage.setItem(PENDING_SERIES_KEY, JSON.stringify(value));
+        else sessionStorage.removeItem(PENDING_SERIES_KEY);
+      } catch {
+        // Without session storage, recovery after a reload uses the schedule panel only.
+      }
+    };
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(PENDING_SERIES_KEY) ?? 'null') as { seriesId?: unknown; uid?: unknown } | null;
+      if (stored && stored.uid === uid && typeof stored.seriesId === 'string' && isSeriesId(stored.seriesId)) {
+        pendingSeries = { seriesId: stored.seriesId, uid };
+      } else {
+        sessionStorage.removeItem(PENDING_SERIES_KEY);
+      }
+    } catch {
+      // Unreadable storage holds no recovery state.
+    }
     let panelSeriesId: string | null = null;
+
+    const accountCurrent = () => sessionAccount === uid;
+    const reportAccountChanged = () => {
+      const message =
+        'The signed-in account changed or can no longer manage volunteers, so nothing more was saved. Reload this page to continue with the current account.';
+      setStatus(message, true);
+      notify(message, 'error');
+    };
+    onAccountChange = () => {
+      if (accountCurrent()) return;
+      rememberPending(null);
+      panelSeriesId = null;
+      el<HTMLElement>('vo-series-section').hidden = true;
+      reportAccountChanged();
+    };
 
     const paintSeriesPanel = async (seriesId: string | null, message = '') => {
       const section = el<HTMLElement>('vo-series-section');
       panelSeriesId = seriesId;
-      if (!seriesId) {
+      if (!seriesId || !accountCurrent()) {
         section.hidden = true;
         return;
       }
@@ -909,7 +1013,7 @@ export function initAdminVolunteersPage() {
       const list = section.querySelector<HTMLElement>('[data-series-dates]')!;
       section.querySelector<HTMLElement>('[data-series-message]')!.textContent = message;
       section.hidden = false;
-      let series: Awaited<ReturnType<typeof getVolunteerSeriesState>>;
+      let series: VolunteerSeriesState;
       try {
         series = await getVolunteerSeriesState(seriesId);
       } catch (error) {
@@ -919,19 +1023,26 @@ export function initAdminVolunteersPage() {
         list.replaceChildren();
         return;
       }
-      if (panelSeriesId !== seriesId) return;
+      if (panelSeriesId !== seriesId || !accountCurrent()) return;
       const planned = series.planned ?? series.occurrences.map((item) => item.startDate);
       const saved = planned.length - series.missing.length;
-      summary.textContent = planned.length
-        ? `${seriesSummary(planned)}. ${saved} of ${planned.length} dates saved${series.drafts.length ? `, ${series.drafts.length} not yet published` : ''}.`
-        : 'No dates of this schedule are saved yet.';
       section.setAttribute('data-series-id', seriesId);
       section.setAttribute('data-series-missing', String(series.missing.length));
       section.setAttribute('data-series-drafts', String(series.drafts.length));
-      finish.hidden = series.missing.length === 0;
-      finish.textContent = `Finish saving (${series.missing.length} ${series.missing.length === 1 ? 'date' : 'dates'} missing)`;
-      publish.hidden = series.missing.length > 0 || series.drafts.length === 0;
-      publish.textContent = `Publish ${series.drafts.length} draft ${series.drafts.length === 1 ? 'date' : 'dates'}`;
+      section.toggleAttribute('data-series-problem', Boolean(series.problem));
+      if (series.problem) {
+        summary.textContent = series.problem;
+        finish.hidden = true;
+        publish.hidden = true;
+      } else {
+        summary.textContent = planned.length
+          ? `${seriesSummary(planned)}. ${saved} of ${planned.length} dates saved${series.drafts.length ? `, ${series.drafts.length} not yet published` : ''}.`
+          : 'No dates of this schedule are saved yet.';
+        finish.hidden = series.missing.length === 0;
+        finish.textContent = `Finish saving (${countDates(series.missing.length)} missing)`;
+        publish.hidden = series.missing.length > 0 || series.drafts.length === 0;
+        publish.textContent = `Publish ${series.drafts.length} draft ${series.drafts.length === 1 ? 'date' : 'dates'}`;
+      }
 
       const byDate = new Map(series.occurrences.map((item) => [item.startDate, item]));
       list.replaceChildren(
@@ -967,27 +1078,34 @@ export function initAdminVolunteersPage() {
     };
 
     const seriesProgress = (progress: VolunteerSeriesProgress) => {
+      if (!accountCurrent()) return;
       setStatus(
         progress.phase === 'save'
           ? `Saving dates: ${progress.done} of ${progress.total} saved…`
-          : `Publishing dates: ${progress.done} of ${progress.total} published…`,
+          : `Publishing dates: ${progress.done} of ${progress.total} checked, ${progress.published ?? 0} published…`,
       );
     };
 
-    /** After a series write: show its first date and the schedule panel. */
-    const showSeriesResult = async (seriesId: string, message: string) => {
-      const series = await getVolunteerSeriesState(seriesId).catch(() => null);
-      const first = series?.occurrences[0] ?? null;
-      if (first) await loadIntoEditor(first);
+    /** After a series write: show its first date when the form may be replaced, and the schedule panel. */
+    const showSeriesResult = async (seriesId: string, message: string, loadFirst: boolean) => {
+      if (!accountCurrent()) return;
+      if (loadFirst) {
+        const series = await getVolunteerSeriesState(seriesId).catch(() => null);
+        const first = series?.occurrences[0] ?? null;
+        if (first) await loadIntoEditor(first);
+      }
       await afterCommit(message);
       await paintSeriesPanel(seriesId).catch(() => undefined);
     };
 
     const reportSeriesFailure = async (seriesId: string, error: unknown) => {
-      const message =
-        error instanceof VolunteerSeriesIncompleteError
-          ? error.message
-          : `${humanizeError(error)} Nothing has been published unless the schedule below says so.`;
+      if (!accountCurrent()) return;
+      const explained =
+        error instanceof VolunteerSeriesIncompleteError ||
+        error instanceof VolunteerSeriesReviewError ||
+        error instanceof VolunteerSeriesMismatchError;
+      const message = explained ? error.message : `${humanizeError(error)} Nothing has been published unless the schedule below says so.`;
+      if (error instanceof VolunteerSeriesReviewError && pendingSeries?.seriesId === seriesId) rememberPending(null);
       setStatus(message, true);
       notify(message, 'error');
       try {
@@ -999,9 +1117,28 @@ export function initAdminVolunteersPage() {
       }
     };
 
+    /** After a reload, show the schedule an interrupted save left behind. */
+    const showInterruptedSeries = async () => {
+      const seriesId = pendingSeries?.seriesId;
+      if (!seriesId || !accountCurrent()) return;
+      const series = await getVolunteerSeriesState(seriesId).catch(() => null);
+      if (!series || !series.occurrences.length || (!series.problem && !series.missing.length && !series.drafts.length)) {
+        if (series) rememberPending(null);
+        return;
+      }
+      const message =
+        'A save of this repeating schedule was interrupted. Finish saving it here, or fill in the form and choose Save or Publish; a form that differs is saved as a separate schedule.';
+      await paintSeriesPanel(seriesId, message);
+      setStatus(message);
+    };
+
     /** Save a repeating schedule from the form. Returns false when it is not repeating. */
     const runSeries = async (publish: boolean): Promise<boolean> => {
       if (!isRepeating()) return false;
+      if (!accountCurrent()) {
+        reportAccountChanged();
+        return true;
+      }
       const payload = { ...readForm(0), endDate: null, status: publish ? ('open' as const) : ('draft' as const) };
       const checked = validateForm(payload);
       if (!checked.ok) {
@@ -1018,45 +1155,132 @@ export function initAdminVolunteersPage() {
         el<HTMLInputElement>('vo-lastDate').focus();
         return true;
       }
+      let approval: SeriesApproval;
+      try {
+        approval = prepareVolunteerSeriesApproval(checked.data, plan.dates);
+      } catch (error) {
+        reportFailure(error);
+        return true;
+      }
+      const title = checked.data.title.trim();
+
+      // A retry continues the interrupted schedule only when the form still describes it exactly.
+      let seriesId = pendingSeries?.uid === uid ? pendingSeries.seriesId : null;
+      let alreadySaved = 0;
+      let intro = '';
+      if (seriesId) {
+        let earlier: VolunteerSeriesState;
+        try {
+          earlier = await getVolunteerSeriesState(seriesId);
+        } catch (error) {
+          const message = `The interrupted schedule could not be checked (${humanizeError(error)}). Nothing was saved. Try again.`;
+          setStatus(message, true);
+          notify(message, 'error');
+          return true;
+        }
+        if (earlier.problem) {
+          rememberPending(null);
+          const message = `${earlier.problem} Choose Save or Publish again to save this form as a new schedule.`;
+          setStatus(message, true);
+          notify(message, 'error');
+          await paintSeriesPanel(seriesId, message);
+          return true;
+        }
+        if (earlier.approval) {
+          const changes = seriesApprovalChanges(earlier.approval, approval);
+          if (changes.length) {
+            intro = `An earlier save of “${String(earlier.approval.template.title)}” was interrupted after ${earlier.occurrences.length} of ${countDates(earlier.approval.dates.length)}, and this form no longer matches it (changed: ${changes.join(', ')}).\n\nChoosing OK saves this form as a separate, new schedule. The earlier schedule's saved dates stay unpublished drafts; finish or archive them from its schedule panel.\n\n`;
+            seriesId = null;
+          } else {
+            alreadySaved = earlier.occurrences.length;
+          }
+        }
+      }
+
       const skipped = plan.excluded.length ? `\nSkipping: ${plan.excluded.map(formatDate).join(', ')}.` : '';
-      const confirmed = window.confirm(
-        `${publish ? 'Publish' : 'Save'} ${plan.dates.length} separate shifts for “${checked.data.title.trim()}”?\n\n${seriesSummary(plan.dates)}\n${scheduleTimeText()}\n${scheduleRolesText()}${skipped}\n\nEach date gets its own sign-ups and places. ${
-          publish
-            ? 'Members can sign up once every date is saved and published.'
-            : 'They stay private drafts until you publish them.'
-        }`,
-      );
-      if (!confirmed) {
+      const details = `${seriesSummary(plan.dates)}\n${scheduleTimeText()}\n${scheduleRolesText()}${skipped}`;
+      const question = alreadySaved
+        ? `Finish saving the interrupted schedule “${title}”? ${alreadySaved} of ${plan.dates.length} dates are already saved; the other ${countDates(plan.dates.length - alreadySaved)} will be saved now${
+            publish ? ', and then every draft date published' : ' as drafts'
+          }.\n\n${details}`
+        : `${intro}${publish ? 'Publish' : 'Save'} ${plan.dates.length} separate shifts for “${title}”?\n\n${details}\n\nEach date gets its own sign-ups and places. ${
+            publish ? 'Members can sign up once every date is saved and published.' : 'They stay private drafts until you publish them.'
+          }`;
+      if (!window.confirm(question)) {
         setStatus('Nothing was saved.');
         return true;
       }
-      pendingSeriesId ??= newSeriesId();
-      const seriesId = pendingSeriesId;
+      if (!accountCurrent()) {
+        reportAccountChanged();
+        return true;
+      }
+      seriesId ??= newSeriesId();
+      rememberPending({ seriesId, uid });
       try {
-        const result = await saveVolunteerSeries({ seriesId, raw: checked.data, dates: plan.dates, publish }, uid, seriesProgress);
-        pendingSeriesId = null;
+        const result = await saveVolunteerSeries({ seriesId, approval, publish }, uid, seriesProgress);
+        if (!accountCurrent()) return true;
+        rememberPending(null);
         formUi.markClean();
-        await showSeriesResult(
-          seriesId,
-          `${publish ? 'Published' : 'Saved'} ${result.total} dates of “${checked.data.title.trim()}”${publish ? '' : ' as drafts'}.${
-            result.resumed ? ' Part of this schedule had already been saved, so its saved details were used.' : ''
-          }`,
-        );
+        await showSeriesResult(seriesId, seriesSavedMessage(result, title), true);
       } catch (error) {
         await reportSeriesFailure(seriesId, error);
       }
       return true;
     };
 
+    /** The panel's schedule, re-read just before acting, or null after reporting why it cannot be used. */
+    const readPanelSeries = async (seriesId: string): Promise<VolunteerSeriesState | null> => {
+      try {
+        const series = await getVolunteerSeriesState(seriesId);
+        if (series.problem || !series.approval) {
+          await paintSeriesPanel(seriesId, series.problem ?? '');
+          if (series.problem) setStatus(series.problem, true);
+          return null;
+        }
+        return series;
+      } catch (error) {
+        const message = `The schedule could not be checked (${humanizeError(error)}). Nothing was changed.`;
+        setStatus(message, true);
+        notify(message, 'error');
+        return null;
+      }
+    };
+
     el<HTMLButtonElement>('vo-series-finish').addEventListener('click', () => {
       const seriesId = panelSeriesId;
       if (!seriesId || opLock.isBusy) return;
+      if (!accountCurrent()) {
+        reportAccountChanged();
+        return;
+      }
       void opLock.run(async () => {
+        const series = await readPanelSeries(seriesId);
+        if (!series?.approval || !accountCurrent()) return;
+        if (!series.missing.length) {
+          await paintSeriesPanel(seriesId, 'Every date of this schedule is already saved.');
+          return;
+        }
+        const confirmed = window.confirm(
+          `Save the ${countDates(series.missing.length)} of “${String(series.approval.template.title)}” that are missing (${series.missing
+            .map(formatDateWithWeekday)
+            .join(', ')}) as drafts?\n\nThey are created from the details approved when this schedule was first saved:\n${approvalText(
+            series.approval,
+          )}\n\nChanges made to individual dates since then are not copied.`,
+        );
+        if (!confirmed) return;
+        const loadFirst = !formUi.isDirty() || pendingSeries?.seriesId === seriesId;
         try {
           const result = await saveVolunteerSeries({ seriesId, publish: false }, uid, seriesProgress);
-          if (pendingSeriesId === seriesId) pendingSeriesId = null;
-          formUi.markClean();
-          await showSeriesResult(seriesId, `Finished saving the schedule: ${result.created} more ${result.created === 1 ? 'date' : 'dates'} saved as drafts.`);
+          if (!accountCurrent()) return;
+          if (pendingSeries?.seriesId === seriesId) {
+            rememberPending(null);
+            formUi.markClean();
+          }
+          await showSeriesResult(
+            seriesId,
+            `Finished saving the schedule: ${result.created} more ${result.created === 1 ? 'date' : 'dates'} saved as drafts.`,
+            loadFirst,
+          );
         } catch (error) {
           await reportSeriesFailure(seriesId, error);
         }
@@ -1066,11 +1290,22 @@ export function initAdminVolunteersPage() {
     el<HTMLButtonElement>('vo-series-publish').addEventListener('click', () => {
       const seriesId = panelSeriesId;
       if (!seriesId || opLock.isBusy) return;
-      if (!window.confirm('Publish every draft date of this schedule? Members can then sign up for each date.')) return;
+      if (!accountCurrent()) {
+        reportAccountChanged();
+        return;
+      }
       void opLock.run(async () => {
+        const series = await readPanelSeries(seriesId);
+        if (!series?.approval || !accountCurrent()) return;
+        const confirmed = window.confirm(
+          `Publish the ${countDates(series.drafts.length)} of “${String(series.approval.template.title)}” that are still drafts?\n\nDates that are already published, or were cancelled, completed or archived, are left as they are. Members can then sign up for each published date.`,
+        );
+        if (!confirmed) return;
         try {
           const result = await publishVolunteerSeries(seriesId, uid, seriesProgress);
-          await showSeriesResult(seriesId, `Published ${result.published} ${result.published === 1 ? 'date' : 'dates'} of the schedule.`);
+          if (!accountCurrent()) return;
+          if (pendingSeries?.seriesId === seriesId) rememberPending(null);
+          await showSeriesResult(seriesId, publicationSummary(result), !formUi.isDirty());
         } catch (error) {
           await reportSeriesFailure(seriesId, error);
         }
@@ -1168,7 +1403,6 @@ export function initAdminVolunteersPage() {
     el<HTMLButtonElement>('vo-new').addEventListener('click', () => {
       void opLock.run(async () => {
         if (formUi.isDirty() && !window.confirm('Discard unsaved changes to this opportunity?')) return;
-        pendingSeriesId = null;
         await loadIntoEditor(null);
         try {
           await refreshList();
@@ -1407,6 +1641,7 @@ export function initAdminVolunteersPage() {
         await refreshRoster(null);
         await refreshAudits(null);
         setStatus('Ready. Drafts stay private until published.');
+        await showInterruptedSeries();
       } catch (error) {
         setStatus(`Could not load opportunities (${humanizeError(error)}).`, true);
       }

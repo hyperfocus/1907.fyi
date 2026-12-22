@@ -36,9 +36,12 @@ import {
   armVolunteerSeriesFaultForTests,
   getVolunteerSeriesState,
   listPublicSeriesOccurrences,
+  prepareVolunteerSeriesApproval,
   publishVolunteerSeries,
+  releaseVolunteerSeriesPauseForTests,
   saveVolunteerSeries,
   setVolunteerOpportunityStatus,
+  volunteerSeriesPausedForTests,
 } from './volunteer-opportunities';
 import {
   createAnnouncement,
@@ -479,6 +482,9 @@ declare global {
       getVolunteerSeriesState?: typeof getVolunteerSeriesState;
       listPublicSeriesOccurrences?: typeof listPublicSeriesOccurrences;
       armVolunteerSeriesFaultForTests?: typeof armVolunteerSeriesFaultForTests;
+      volunteerSeriesPausedForTests?: typeof volunteerSeriesPausedForTests;
+      releaseVolunteerSeriesPauseForTests?: typeof releaseVolunteerSeriesPauseForTests;
+      prepareVolunteerSeriesApproval?: typeof prepareVolunteerSeriesApproval;
       createAnnouncement: typeof createAnnouncement;
       updateAnnouncement: typeof updateAnnouncement;
       setAnnouncementStatus: typeof setAnnouncementStatus;
@@ -532,6 +538,9 @@ if (typeof window !== 'undefined' && FIREBASE_USE_EMULATORS) {
     getVolunteerSeriesState,
     listPublicSeriesOccurrences,
     armVolunteerSeriesFaultForTests,
+    volunteerSeriesPausedForTests,
+    releaseVolunteerSeriesPauseForTests,
+    prepareVolunteerSeriesApproval,
     createAnnouncement,
     updateAnnouncement,
     setAnnouncementStatus,

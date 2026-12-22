@@ -1,7 +1,6 @@
 import { formatDate, formatDateWithWeekday, weekdayName } from '../dates';
 import { expandRecurrence, nthWeekdayOfMonth } from '../events/recurrence';
 import type { OrdinalWeek, Weekday } from '../events/types';
-import { opportunityRoles, type VolunteerOpportunityDoc } from './types';
 
 /**
  * Recurring volunteer shifts (milestone 2B). A schedule is expanded once, in the organizer's
@@ -224,49 +223,119 @@ export function seriesScheduleChangeError(
   return null;
 }
 
+/** Editor fields every date of a schedule is created from. Date, status and counts are per date. */
+export const seriesTemplateKeys = [
+  'title',
+  'description',
+  'kind',
+  'origin',
+  'timeKnown',
+  'startTime',
+  'endTime',
+  'timezone',
+  'location',
+  'skills',
+  'volunteersRequested',
+  'roles',
+  'groupId',
+  'serviceScope',
+  'details',
+  'contactVisibility',
+  'contactLabel',
+  'demonstration',
+  'sourceUrl',
+  'sourceType',
+  'verificationStatus',
+  'verifiedDate',
+  'relatedCalendarEventId',
+] as const;
+
+export type SeriesTemplate = Record<(typeof seriesTemplateKeys)[number], unknown>;
+
 /**
- * Raw editor input for another date of a schedule, copied from a saved date. Used only to finish a
- * schedule whose save was interrupted; counts, status and the date itself are never copied.
+ * A schedule exactly as the organizer approved it: every date, and the details each date is
+ * created from (roles carry their ids so every date shares them). Stored on each date's create
+ * audit, which only managers can read and nobody can change, so finishing an interrupted save
+ * never depends on a date that was edited later.
  */
-export function seriesTemplateInput(
-  occurrence: VolunteerOpportunityDoc,
-  organizerContactLabel: string | null | undefined,
-): Record<string, unknown> {
-  return {
-    title: occurrence.title,
-    description: occurrence.description,
-    kind: occurrence.kind,
-    origin: occurrence.origin,
-    startDate: occurrence.startDate,
-    endDate: null,
-    timeKnown: occurrence.timeKnown,
-    startTime: occurrence.startTime ?? null,
-    endTime: occurrence.endTime ?? null,
-    location: occurrence.location ?? null,
-    timezone: occurrence.timezone,
-    skills: occurrence.skills ?? null,
-    volunteersRequested: occurrence.volunteersRequested,
-    status: 'draft',
-    cancellationNotice: null,
-    contactVisibility: occurrence.contactVisibility,
-    contactLabel:
-      occurrence.contactVisibility === 'organizers-only' ? (organizerContactLabel ?? null) : (occurrence.contactLabel ?? null),
-    demonstration: false,
-    sourceUrl: occurrence.sourceUrl ?? null,
-    sourceType: occurrence.sourceType ?? null,
-    verificationStatus: occurrence.verificationStatus,
-    verifiedDate: occurrence.verifiedDate ?? null,
-    relatedCalendarEventId: occurrence.relatedCalendarEventId ?? null,
-    groupId: occurrence.groupId ?? null,
-    serviceScope: occurrence.serviceScope ?? null,
-    details: occurrence.details ?? null,
-    roles: opportunityRoles({ ...occurrence, roleConfirmed: {}, confirmedCount: 0 }).map((role) => ({
-      id: role.id,
-      name: role.name,
-      description: role.description,
-      capacity: role.capacity,
-    })),
-  };
+export interface SeriesApproval {
+  dates: string[];
+  template: SeriesTemplate;
+}
+
+/** Which fields belong to which plain-language change, for “this form no longer matches”. */
+const changeGroups: ReadonlyArray<readonly [string, ReadonlyArray<(typeof seriesTemplateKeys)[number]>]> = [
+  ['title or description', ['title', 'description', 'kind', 'origin']],
+  ['times', ['timeKnown', 'startTime', 'endTime', 'timezone']],
+  ['location', ['location']],
+  ['roles or capacity', ['roles', 'volunteersRequested']],
+  ['sponsor', ['groupId']],
+  ['lodge or community service', ['serviceScope']],
+  ['skills or details', ['skills', 'details']],
+  ['contact', ['contactVisibility', 'contactLabel']],
+  ['source or verification', ['sourceUrl', 'sourceType', 'verificationStatus', 'verifiedDate', 'relatedCalendarEventId', 'demonstration']],
+];
+
+export const seriesChangeGroupKeys: readonly string[] = changeGroups.flatMap(([, keys]) => keys);
+
+/** JSON with object keys sorted, so equal values always compare equal. */
+export function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value)
+      .sort()
+      .filter((key) => (value as Record<string, unknown>)[key] !== undefined)
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+/** Role ids are assigned when a schedule is first approved; a re-approval compares roles without them. */
+function comparable(key: string, value: unknown): unknown {
+  if (key !== 'roles' || !Array.isArray(value)) return value ?? null;
+  return value.map((role: Record<string, unknown>) => ({
+    name: role.name,
+    description: role.description ?? null,
+    capacity: role.capacity,
+  }));
+}
+
+/** The approved details, from parsed editor input whose roles already carry ids. */
+export function seriesTemplateFrom(input: Record<string, unknown>): SeriesTemplate {
+  const template = {} as SeriesTemplate;
+  for (const key of seriesTemplateKeys) template[key] = input[key] ?? null;
+  return JSON.parse(JSON.stringify(template)) as SeriesTemplate;
+}
+
+/** Plain-language list of what differs between a saved approval and the schedule now in the form. */
+export function seriesApprovalChanges(saved: SeriesApproval, next: SeriesApproval): string[] {
+  const changes: string[] = [];
+  if (canonicalJson([...saved.dates].sort()) !== canonicalJson([...next.dates].sort())) changes.push('dates or skipped dates');
+  for (const [label, keys] of changeGroups) {
+    if (keys.some((key) => canonicalJson(comparable(key, saved.template[key])) !== canonicalJson(comparable(key, next.template[key])))) {
+      changes.push(label);
+    }
+  }
+  return changes;
+}
+
+/** Same dates and the same details, role ids included. */
+export function sameSeriesApproval(a: SeriesApproval, b: SeriesApproval): boolean {
+  return canonicalJson({ dates: [...a.dates].sort(), template: a.template }) === canonicalJson({ dates: [...b.dates].sort(), template: b.template });
+}
+
+/** A stored approval that is complete enough to create dates from; anything else needs review. */
+export function isValidStoredApproval(value: unknown): value is SeriesApproval {
+  if (!value || typeof value !== 'object') return false;
+  const { dates, template } = value as { dates?: unknown; template?: unknown };
+  if (!isValidStoredPlan(dates) || !template || typeof template !== 'object' || Array.isArray(template)) return false;
+  return seriesTemplateKeys.every((key) => key in template) && Array.isArray((template as SeriesTemplate).roles);
+}
+
+/** Raw editor input for one date of an approved schedule. */
+export function seriesDateInput(approval: SeriesApproval, date: string, status: 'draft' | 'open'): Record<string, unknown> {
+  return { ...approval.template, startDate: date, endDate: null, status, cancellationNotice: null };
 }
 
 export function isValidStoredPlan(value: unknown): value is string[] {
