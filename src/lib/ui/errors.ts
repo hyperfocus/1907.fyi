@@ -59,6 +59,9 @@ const fieldLabels: Record<string, string> = {
   skillPhone: 'Phone number',
   skillPreferredChannel: 'Preferred way to be contacted',
   skillConsent: 'Agreement',
+  skillShareWebsite: 'Organizer search',
+  skillShareConsent: 'Organizer search agreement',
+  invitationMessage: 'Short note',
 };
 
 const knownMessages: Record<string, string> = {

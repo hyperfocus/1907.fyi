@@ -209,6 +209,15 @@ export interface SkillsContactChoices {
   preferredChannel: ContactChannel | null;
 }
 
+/**
+ * Milestone 3B: whether authorized organizers may find this profile, and for which kind of
+ * opportunity. Both false means the profile stays private to the member.
+ */
+export interface SkillsSharingChoices {
+  lodge: boolean;
+  community: boolean;
+}
+
 /** What a member enters. Status and consent are handled by the save, not the form fields. */
 export interface VolunteerSkillsInput {
   skills: Record<string, SkillLevel>;
@@ -221,7 +230,10 @@ export interface VolunteerSkillsInput {
   availability: AvailabilityOption[];
   availabilityNote: string | null;
   contact: SkillsContactChoices;
+  sharing: SkillsSharingChoices;
 }
+
+export const sharingOn = (sharing: SkillsSharingChoices): boolean => sharing.lodge || sharing.community;
 
 export function emptySkillsInput(): VolunteerSkillsInput {
   return {
@@ -235,6 +247,7 @@ export function emptySkillsInput(): VolunteerSkillsInput {
     availability: [],
     availabilityNote: null,
     contact: { website: false, email: false, phone: false, phoneNumber: null, preferredChannel: null },
+    sharing: { lodge: false, community: false },
   };
 }
 
@@ -286,6 +299,7 @@ export function validateVolunteerSkills(
       phoneNumber: raw.contact.phone === true ? cleanText(raw.contact.phoneNumber) : null,
       preferredChannel: raw.contact.preferredChannel,
     },
+    sharing: { lodge: raw.sharing?.lodge === true, community: raw.sharing?.community === true },
   };
 
   if (Object.keys(value.skills).length === 0 && !value.otherSkills) {
@@ -317,6 +331,12 @@ export function validateVolunteerSkills(
   if (contact.preferredChannel && !contact[contact.preferredChannel]) {
     errors.push({ field: 'skillPreferredChannel', message: 'Choose a preferred way you have also allowed, or clear the preference.' });
   }
+  if (sharingOn(value.sharing) && !contact.website) {
+    errors.push({
+      field: 'skillShareWebsite',
+      message: 'Invitations arrive on this website. Check “On this website” under contact, or turn off organizer search.',
+    });
+  }
   return errors.length ? { ok: false, errors } : { ok: true, value };
 }
 
@@ -331,6 +351,8 @@ export const skillsFieldMap: Record<string, string> = {
   skillPhone: 'skills-phone',
   skillPreferredChannel: 'skills-preferred',
   skillConsent: 'skills-consent',
+  skillShareWebsite: 'skills-share-lodge',
+  skillShareConsent: 'skills-share-consent',
 };
 
 /** Shown before a member joins, and on the privacy policy. */
@@ -341,11 +363,11 @@ export const skillsPrivacyPoints: Array<{ heading: string; text: string }> = [
   },
   {
     heading: 'Why',
-    text: 'So the lodge can, in a future update, find members who offered the kind of help a project needs. Nothing is matched or sent automatically.',
+    text: 'So you have a record of the help you would be willing to give, and, only if you separately choose organizer search below, so authorized organizers can find you for a specific volunteer opportunity. Nothing is matched or sent automatically.',
   },
   {
     heading: 'Who can see it',
-    text: 'Only you, while signed in. Organizers, committee coordinators, administrators and other members cannot see it through this website, and it is never shown publicly. If a future update lets authorized organizers search active profiles, this notice will change and you will be asked to agree again first.',
+    text: 'Only you, while signed in. Organizers, committee coordinators, administrators and other members cannot see your profile through this website, and it is never shown publicly. Organizer search is a separate choice with its own notice and agreement; until you agree to it, nobody else can find your profile.',
   },
   {
     heading: 'How it is used',
@@ -356,6 +378,40 @@ export const skillsPrivacyPoints: Array<{ heading: string; text: string }> = [
     text: 'You can edit, pause or resume at any time. Withdrawing deletes your skills profile and contact choices. Your volunteer sign-ups and committee requests are not affected.',
   },
 ];
+
+/**
+ * Milestone 3B organizer search. A separate agreement from the private profile, with its own version:
+ * existing profiles stay private until their members agree to this notice. Changing what organizers
+ * see, who may search or what may be sent needs a new version, and earlier agreements then stop
+ * counting (the rules compare the version on every search).
+ */
+export const DISCOVERY_CONSENT_VERSION = 'discovery-2026-12-22';
+
+export const discoveryPrivacyPoints: Array<{ heading: string; text: string }> = [
+  {
+    heading: 'What organizers see',
+    text: 'Your website display name, the skills you chose with their experience levels, the kinds of work, commitments and general availability you chose, and whether you accept lodge or community service requests. Never your email, phone number, contact choices, account details, or anything you wrote in the free-text boxes.',
+  },
+  {
+    heading: 'Who can search',
+    text: 'Only a person a website administrator has given “find volunteers” access for one committee or group, while that access is current, and only for a published, open volunteer opportunity that group sponsors. Being a website administrator, volunteer organizer or committee chair does not by itself allow it. This is a website permission, not lodge or Moose International authority.',
+  },
+  {
+    heading: 'What may be sent',
+    text: 'A private invitation to one specific date and, if any, a suggested role of a volunteer opportunity, with an optional short note. Nothing else: no general messages, no email, text message or push notification, and no repeated reminders.',
+  },
+  {
+    heading: 'How your choices are respected',
+    text: 'Invitations appear only in My 1907 on this website, which is why organizer search needs “On this website” as a contact choice. Your email and phone choices are never shared. An invitation never signs you up or holds a place; you decide whether to sign up through the usual confirmation, decline, or simply ignore it, and no response is recorded against you.',
+  },
+  {
+    heading: 'Stopping',
+    text: 'Turn organizer search off, pause or withdraw at any time, and you disappear from search immediately. Invitations already sent stay in your My 1907 history until you decline or they lapse; they hold your name, the opportunity, the status and the dates only, never a copy of your profile.',
+  },
+];
+
+export const discoveryConsentLabel =
+  'I have read this, and I agree that authorized organizers may find my skills profile for the kinds of opportunity I checked and send me invitations on this website. I can turn this off at any time.';
 
 export const skillsConsentLabel =
   'I have read this, and I want to share my skills profile on these terms. I can pause or withdraw at any time.';

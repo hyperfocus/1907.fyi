@@ -13,9 +13,12 @@ import { assertOperationalMutationsAllowed } from './write-env';
 export {
   VolunteerSkillsConflictError,
   VolunteerSkillsConsentError,
+  VolunteerSkillsSharingConsentError,
   VolunteerSkillsUnconfirmedError,
   armVolunteerSkillsFaultForTests,
   needsFreshConsent,
+  profileDiscoverable,
+  sharingNeedsRenewal,
   newSkillsAttemptId,
   newSkillsProfileId,
   releaseVolunteerSkillsPauseForTests,

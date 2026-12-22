@@ -92,6 +92,7 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
           Organizers and administrators can see your display name on the private roster. Other volunteers cannot.
           Signing up is a commitment to help; it is not a record of attendance or hours.
         </p>
+        <p class="mt-3 text-sm" data-opp-role-note hidden></p>
         <fieldset class="mt-4 grid gap-2" data-opp-role-choice hidden>
           <legend class="font-bold">Choose a role</legend>
           <div class="grid gap-2" data-opp-role-options></div>
@@ -102,6 +103,12 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
           <button type="button" class="btn btn-secondary" data-opp-cancel-registration hidden>Cancel my registration</button>
         </div>
         <GoogleSignInNotice />
+        <p class="mt-4" data-opp-find hidden>
+          <a class="btn btn-secondary" href="/account/find-volunteers/" data-opp-find-link>Find Volunteers</a>
+          <span class="mt-1 block text-sm text-muted dark:text-mist">
+            Shown because you have find volunteers access for the group sponsoring this opportunity.
+          </span>
+        </p>
       </section>
 
       <section class="mt-8" aria-labelledby="opp-series-title" data-opp-series hidden>

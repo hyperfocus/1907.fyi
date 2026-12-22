@@ -54,6 +54,11 @@ import {
   seriesTemplateFrom,
   type SeriesApproval,
 } from '../volunteers/series';
+import {
+  VOLUNTEER_INVITATIONS_COLLECTION,
+  invitationIdFor,
+  type VolunteerInvitationRecord,
+} from '../volunteers/invitations';
 import { formatDateWithWeekday } from '../dates';
 import { resolveAfterCommit } from './volunteer-commit';
 import { assertOperationalMutationsAllowed } from './write-env';
@@ -1075,6 +1080,7 @@ export async function registerForOpportunity(
   const registrationRef = doc(db(), OPPORTUNITIES, opportunityId, 'registrations', uid);
   const auditId = newAuditId();
   const auditRef = doc(db(), AUDITS, auditId);
+  const invitationRef = doc(db(), VOLUNTEER_INVITATIONS_COLLECTION, invitationIdFor(opportunityId, uid));
   let preservedCreatedAt: unknown = serverTimestamp();
   let storedRoleId: string | null = null;
 
@@ -1097,6 +1103,10 @@ export async function registerForOpportunity(
       }
       preservedCreatedAt = existing.createdAt;
     }
+    // An invitation to this date records the sign-up in the same write. It never chose the role,
+    // reserved the place or decided anything: the checks below are the same with or without one.
+    const invitationSnap = await tx.get(invitationRef);
+    const invitation = invitationSnap.exists() ? (invitationSnap.data() as VolunteerInvitationRecord) : null;
 
     if (opportunity.confirmedCount >= opportunity.volunteersRequested) {
       throw new Error('Opportunity filled');
@@ -1147,6 +1157,10 @@ export async function registerForOpportunity(
       registrationUid: uid,
       registrationStatus: 'confirmed',
     });
+
+    if (invitation && (invitation.status === 'pending' || invitation.status === 'declined')) {
+      tx.update(invitationRef, { status: 'registered', version: invitation.version + 1, updatedAt: now, respondedAt: now });
+    }
   });
 
   const committed: VolunteerRegistrationDoc = {

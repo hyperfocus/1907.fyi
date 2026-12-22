@@ -18,7 +18,10 @@ import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
 import { volunteerDetailLabels, volunteerServiceScopeLabels } from '../lib/site';
 import { safeSourceHref } from '../lib/volunteers/validate';
+import { organizationPersistenceAvailable } from '../lib/access';
+import { suggestedRoleState } from '../lib/volunteers/invitations';
 import {
+  VOLUNTEER_ROLE_ID_PATTERN,
   hasNamedRoles,
   opportunityRoles,
   registrationRoleId,
@@ -338,14 +341,39 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
 
   const roleChoice = query(root, '[data-opp-role-choice]');
   const roleOptions = query(root, '[data-opp-role-options]');
+  const roleNote = query(root, '[data-opp-role-note]');
   let chosenRoleId: string | null = null;
+  /** A role suggested by an invitation link. It is only a starting choice: the member still picks and confirms. */
+  const rawSuggested = new URLSearchParams(location.search).get('role');
+  const suggestedRoleId = rawSuggested && VOLUNTEER_ROLE_ID_PATTERN.test(rawSuggested) ? rawSuggested : null;
+
+  const paintRoleNote = (visible: boolean) => {
+    if (!roleNote) return;
+    const state = suggestedRoleState(current, suggestedRoleId);
+    if (!visible || state.kind === 'none' || !hasNamedRoles(current)) {
+      roleNote.hidden = true;
+      roleNote.textContent = '';
+      return;
+    }
+    roleNote.textContent =
+      state.kind === 'open'
+        ? `Your invitation suggested ${state.role.name}. It is selected below; you can choose another role.`
+        : state.kind === 'full'
+          ? `Your invitation suggested ${state.role.name}, but that role is now full. You can choose another role with places left, or leave this opportunity.`
+          : 'The role your invitation suggested is no longer offered. You can choose one of the roles below, or leave this opportunity.';
+    roleNote.hidden = false;
+  };
 
   /** Radio choice of role, shown only beside the Volunteer button on a multi-role opportunity. */
   const showRoleChoice = () => {
     const roles = opportunityRoles(current);
+    paintRoleNote(true);
     if (roles.length < 2 || !roleOptions) {
       setHidden(roleChoice, true);
       return;
+    }
+    if (chosenRoleId === null && suggestedRoleId && roles.some((role) => role.id === suggestedRoleId && !role.full)) {
+      chosenRoleId = suggestedRoleId;
     }
     if (chosenRoleId && !roles.some((role) => role.id === chosenRoleId && !role.full)) chosenRoleId = null;
     roleOptions.replaceChildren();
@@ -400,6 +428,34 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     setHidden(volunteerButton, true);
     setHidden(cancelButton, true);
     setHidden(roleChoice, true);
+    paintRoleNote(false);
+  };
+
+  const findBlock = query(root, '[data-opp-find]');
+  const findLink = query<HTMLAnchorElement>(root, '[data-opp-find-link]');
+  let finderToken = 0;
+
+  /**
+   * A Find Volunteers link for holders of a find-volunteers grant for the sponsoring group. Only a
+   * convenience: the search page and the rules check the grant again.
+   */
+  const paintFinderLink = async (uid: string | null) => {
+    const token = ++finderToken;
+    setHidden(findBlock, true);
+    if (!uid || !current.groupId || current.status !== 'open' || !organizationPersistenceAvailable()) return;
+    try {
+      const [{ listOwnGrants, organizationClientDb }, { findVolunteersGroupIds }] = await Promise.all([
+        import('../lib/firebase/organization'),
+        import('../lib/organization/operations/admin-access'),
+      ]);
+      const page = await listOwnGrants(organizationClientDb(), uid);
+      if (token !== finderToken || scope.uid !== uid) return;
+      if (!findVolunteersGroupIds(page.items, Date.now()).includes(current.groupId)) return;
+      if (findLink) findLink.href = `/account/find-volunteers/?id=${encodeURIComponent(id)}`;
+      setHidden(findBlock, false);
+    } catch {
+      // No link; the page itself explains access.
+    }
   };
 
   const renderRegistration = () => {
@@ -702,6 +758,7 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
       chosenRoleId = null;
       const uid = scope.uid;
       if (uid) void loadRegistration(scope.epoch, uid);
+      void paintFinderLink(uid);
     }
     requestRender();
   });

@@ -3,12 +3,15 @@ import { signInWithGoogle, subscribeToAuthSession, type AuthSession } from '../l
 import {
   VolunteerSkillsConflictError,
   VolunteerSkillsConsentError,
+  VolunteerSkillsSharingConsentError,
   VolunteerSkillsUnconfirmedError,
   getVolunteerSkills,
   needsFreshConsent,
   newSkillsAttemptId,
   newSkillsProfileId,
+  profileDiscoverable,
   saveVolunteerSkills,
+  sharingNeedsRenewal,
   setVolunteerSkillsStatus,
   withdrawVolunteerSkills,
   type VolunteerSkillsRecord,
@@ -19,8 +22,10 @@ import { humanizeError, type FieldError } from '../lib/ui/errors';
 import { FormController } from '../lib/ui/form-controller';
 import { notify } from '../lib/ui/notify';
 import {
+  DISCOVERY_CONSENT_VERSION,
   emptySkillsInput,
   participationLabels,
+  sharingOn,
   skillLevels,
   skillsFieldMap,
   validateVolunteerSkills,
@@ -30,6 +35,7 @@ import {
   type ParticipationStatus,
   type SkillLevel,
   type SkillsServiceScope,
+  type SkillsSharingChoices,
   type VolunteerSkillsInput,
 } from '../lib/volunteers/skills';
 
@@ -76,6 +82,9 @@ export function initVolunteerSkills(): void {
   const emailAddress = q('[data-skills-email-address]');
   const phoneWrap = q('[data-skills-phone-wrap]');
   const errorDetail = q('[data-skills-error-detail]');
+  const shareNotice = q('[data-skills-share-notice]');
+  const shareState = q('[data-skills-share-state]');
+  const shareConsentBox = q<HTMLInputElement>('#skills-share-consent');
 
   const scope = createAccountScope({
     save: { button: saveButton, busy: 'Saving…' },
@@ -143,7 +152,42 @@ export function initVolunteerSkills(): void {
         phoneNumber: phone ? textValue('phoneNumber') : null,
         preferredChannel: (preferred || null) as ContactChannel | null,
       },
+      sharing: {
+        lodge: Boolean(form.querySelector<HTMLInputElement>('input[name="shareLodge"]')?.checked),
+        community: Boolean(form.querySelector<HTMLInputElement>('input[name="shareCommunity"]')?.checked),
+      },
     };
+  };
+
+  /** Turning search on, widening it, or carrying an agreement to an earlier notice needs the separate box. */
+  const sharingConsentNeeded = (choices: SkillsSharingChoices): boolean => {
+    if (!sharingOn(choices)) return false;
+    const stored = record?.profile;
+    if (!stored || stored.sharingVersion !== DISCOVERY_CONSENT_VERSION) return true;
+    return (choices.lodge && !stored.sharing.lodge) || (choices.community && !stored.sharing.community);
+  };
+
+  const paintSharing = () => {
+    const choices = readForm().sharing;
+    const needed = sharingConsentNeeded(choices);
+    if (shareNotice) shareNotice.hidden = !needed;
+    if (!needed && shareConsentBox) shareConsentBox.checked = false;
+    if (!shareState) return;
+    if (!record || !sharingOn(record.profile.sharing)) {
+      shareState.textContent = 'Organizer search is off. Nobody else can find your profile.';
+    } else if (sharingNeedsRenewal(record)) {
+      shareState.textContent = 'Organizer search is off until you agree to the updated notice below.';
+    } else if (profileDiscoverable(record)) {
+      const kinds = [record.profile.sharing.lodge && 'lodge', record.profile.sharing.community && 'community service']
+        .filter(Boolean)
+        .join(' and ');
+      shareState.textContent = `Organizer search is on for ${kinds} opportunities.`;
+    } else {
+      shareState.textContent =
+        record.profile.status === 'paused'
+          ? 'Organizer search is chosen, but nobody can find you while your profile is paused.'
+          : 'Organizer search is chosen, but nobody can find you until “On this website” is checked under contact.';
+    }
   };
 
   /** Level selects appear only beside checked skills; each category shows how many are chosen. */
@@ -181,6 +225,8 @@ export function initVolunteerSkills(): void {
     setText('phoneNumber', value.contact.phoneNumber);
     const preferred = form.querySelector<HTMLSelectElement>('[name="preferredChannel"]');
     if (preferred) preferred.value = value.contact.preferredChannel ?? '';
+    setBox('shareLodge', value.sharing.lodge);
+    setBox('shareCommunity', value.sharing.community);
     // Sections with saved answers open, so a returning member sees what is stored.
     for (const section of root.querySelectorAll<HTMLDetailsElement>('[data-skills-category]')) {
       section.open = Boolean(section.querySelector('input[name="skill"]:checked'));
@@ -204,13 +250,19 @@ export function initVolunteerSkills(): void {
     if (needsFreshConsent(record) && consentBox && !consentBox.checked) {
       errors.push({ field: 'skillConsent', message: 'Check the box to agree before sharing your skills.' });
     }
+    if (sharingConsentNeeded(readForm().sharing) && !shareConsentBox?.checked) {
+      errors.push({
+        field: 'skillShareConsent',
+        message: 'To let organizers find you, read the organizer search notice and check its box, or uncheck organizer search.',
+      });
+    }
     return errors;
   };
   const formUi = new FormController({
     form,
     summary,
     fieldMap: skillsFieldMap,
-    snapshot: () => `${formKey()}|${consentBox?.checked ? 1 : 0}`,
+    snapshot: () => `${formKey()}|${consentBox?.checked ? 1 : 0}|${shareConsentBox?.checked ? 1 : 0}`,
     revalidate: validationErrors,
   });
   formUi.guardUnload(true);
@@ -231,7 +283,9 @@ export function initVolunteerSkills(): void {
     const consent = needsFreshConsent(record);
     if (consentBlock) consentBlock.hidden = !consent;
     if (consentBox) consentBox.checked = false;
+    if (shareConsentBox) shareConsentBox.checked = false;
     if (saveButton) saveButton.textContent = record ? 'Save changes' : 'Share my skills';
+    paintSharing();
   };
 
   const applyRecord = (next: VolunteerSkillsRecord | null) => {
@@ -316,7 +370,8 @@ export function initVolunteerSkills(): void {
       const checked = validateVolunteerSkills(readForm(), { hasEmail: hasEmail() });
       if (!checked.ok) return;
       const consent = Boolean(consentBox?.checked);
-      const key = JSON.stringify({ input: checked.value, consent });
+      const sharingConsent = sharingConsentNeeded(checked.value.sharing) && Boolean(shareConsentBox?.checked);
+      const key = JSON.stringify({ input: checked.value, consent, sharingConsent });
       const revision = record?.profile.revision ?? 0;
       const reuse =
         pendingSave && pendingSave.key === key && pendingSave.revision === revision &&
@@ -334,15 +389,19 @@ export function initVolunteerSkills(): void {
           expectedRevision: revision,
           attemptId: attempt.id,
           consent,
+          sharingConsent,
         });
         if (!scope.current(token, uid)) return;
         pendingSave = null;
         applyRecord(saved);
+        const findable = profileDiscoverable(saved) ? ' Authorized organizers can now find you for the opportunities you chose.' : '';
         const message = isNew
-          ? 'Saved. Your skills profile is active and private to you.'
+          ? profileDiscoverable(saved)
+            ? `Saved. Your skills profile is active.${findable}`
+            : 'Saved. Your skills profile is active and private to you.'
           : saved.profile.status === 'paused'
             ? 'Saved. Your profile is still paused.'
-            : 'Saved. Your changes are stored.';
+            : `Saved. Your changes are stored.${findable}`;
         setStatus(message);
         notify(message, 'success');
       } catch (error) {
@@ -356,6 +415,13 @@ export function initVolunteerSkills(): void {
           pendingSave = null;
           if (consentBlock) consentBlock.hidden = false;
           formUi.showFieldErrors([{ field: 'skillConsent', message: error.message }]);
+          setStatus('Nothing was saved.', true);
+          return;
+        }
+        if (error instanceof VolunteerSkillsSharingConsentError) {
+          pendingSave = null;
+          if (shareNotice) shareNotice.hidden = false;
+          formUi.showFieldErrors([{ field: 'skillShareConsent', message: error.message }]);
           setStatus('Nothing was saved.', true);
           return;
         }
@@ -452,7 +518,10 @@ export function initVolunteerSkills(): void {
     });
   };
 
-  form.addEventListener('change', syncChrome);
+  form.addEventListener('change', () => {
+    syncChrome();
+    paintSharing();
+  });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     save();

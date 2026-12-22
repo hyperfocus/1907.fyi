@@ -46,9 +46,20 @@ import {
 import {
   armVolunteerSkillsFaultForTests,
   getVolunteerSkills,
+  newSkillsAttemptId,
+  newSkillsProfileId,
   releaseVolunteerSkillsPauseForTests,
+  saveVolunteerSkills,
+  setVolunteerSkillsStatus,
   volunteerSkillsPausedForTests,
+  withdrawVolunteerSkills,
 } from './volunteer-skills';
+import {
+  armVolunteerInvitationFaultForTests,
+  listMyInvitations,
+  releaseVolunteerInvitationPauseForTests,
+  volunteerInvitationPausedForTests,
+} from './volunteer-invitations';
 import {
   createAnnouncement,
   getAnnouncement,
@@ -495,6 +506,15 @@ declare global {
       armVolunteerSkillsFaultForTests?: typeof armVolunteerSkillsFaultForTests;
       volunteerSkillsPausedForTests?: typeof volunteerSkillsPausedForTests;
       releaseVolunteerSkillsPauseForTests?: typeof releaseVolunteerSkillsPauseForTests;
+      saveVolunteerSkills?: typeof saveVolunteerSkills;
+      setVolunteerSkillsStatus?: typeof setVolunteerSkillsStatus;
+      withdrawVolunteerSkills?: typeof withdrawVolunteerSkills;
+      newSkillsProfileId?: typeof newSkillsProfileId;
+      newSkillsAttemptId?: typeof newSkillsAttemptId;
+      listMyInvitations?: typeof listMyInvitations;
+      armVolunteerInvitationFaultForTests?: typeof armVolunteerInvitationFaultForTests;
+      volunteerInvitationPausedForTests?: typeof volunteerInvitationPausedForTests;
+      releaseVolunteerInvitationPauseForTests?: typeof releaseVolunteerInvitationPauseForTests;
       createAnnouncement: typeof createAnnouncement;
       updateAnnouncement: typeof updateAnnouncement;
       setAnnouncementStatus: typeof setAnnouncementStatus;
@@ -555,6 +575,15 @@ if (typeof window !== 'undefined' && FIREBASE_USE_EMULATORS) {
     armVolunteerSkillsFaultForTests,
     volunteerSkillsPausedForTests,
     releaseVolunteerSkillsPauseForTests,
+    saveVolunteerSkills,
+    setVolunteerSkillsStatus,
+    withdrawVolunteerSkills,
+    newSkillsProfileId,
+    newSkillsAttemptId,
+    listMyInvitations,
+    armVolunteerInvitationFaultForTests,
+    volunteerInvitationPausedForTests,
+    releaseVolunteerInvitationPauseForTests,
     createAnnouncement,
     updateAnnouncement,
     setAnnouncementStatus,

@@ -1,4 +1,4 @@
-import { canManageVolunteers, type SiteRole } from '../lib/access';
+import { canManageVolunteers, organizationPersistenceAvailable, type SiteRole } from '../lib/access';
 import { remainingLabel } from '../lib/coordination';
 import { isFirebaseConfigured } from '../lib/firebase/config';
 import { signInWithGoogle, subscribeToAuthSession } from '../lib/firebase/session';
@@ -111,6 +111,22 @@ function initVolunteerDashboard(root: HTMLElement) {
   let items: VolunteerOpportunityDoc[] = [];
   let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
   let hasMore = false;
+  /** Groups this account may find volunteers for (milestone 3B); invitations themselves live on that page. */
+  let finderGroups = new Set<string>();
+
+  const loadFinderGroups = async (uid: string): Promise<Set<string>> => {
+    if (!organizationPersistenceAvailable()) return new Set();
+    try {
+      const [{ listOwnGrants, organizationClientDb }, { findVolunteersGroupIds }] = await Promise.all([
+        import('../lib/firebase/organization'),
+        import('../lib/organization/operations/admin-access'),
+      ]);
+      const page = await listOwnGrants(organizationClientDb(), uid);
+      return new Set(findVolunteersGroupIds(page.items, Date.now()));
+    } catch {
+      return new Set();
+    }
+  };
 
   const setStatus = (text: string, isError = false) => {
     if (!(status instanceof HTMLElement)) return;
@@ -225,6 +241,12 @@ function initVolunteerDashboard(root: HTMLElement) {
       publicLink.href = opportunityDetailHref(item.id);
       wrap.appendChild(publicLink);
     }
+    if (item.status === 'open' && item.groupId && finderGroups.has(item.groupId)) {
+      const findLink = h('a', 'btn btn-secondary text-sm', 'Find Volunteers');
+      findLink.href = `/account/find-volunteers/?id=${encodeURIComponent(item.id)}`;
+      findLink.setAttribute('data-dash-find', item.id);
+      wrap.appendChild(findLink);
+    }
     const rosterButton = h('button', 'btn btn-secondary text-sm', 'Show roster');
     rosterButton.type = 'button';
     rosterButton.setAttribute('aria-expanded', 'false');
@@ -287,12 +309,16 @@ function initVolunteerDashboard(root: HTMLElement) {
     renderRows(items);
   };
 
-  const load = async () => {
+  const load = async (uid: string) => {
     setStatus('Loading live opportunities…');
     try {
       items = [];
       cursor = null;
       hasMore = false;
+      finderGroups = new Set();
+      const groups = await loadFinderGroups(uid);
+      if (!loadedFor?.startsWith(`${uid}:`)) return;
+      finderGroups = groups;
       await loadPage(false);
       setHidden(denied, true);
       setHidden(ready, false);
@@ -354,7 +380,7 @@ function initVolunteerDashboard(root: HTMLElement) {
     const key = `${session.user.uid}:${session.profile.role}`;
     if (key === loadedFor) return;
     loadedFor = key;
-    void load();
+    void load(session.user.uid);
   });
 }
 

@@ -8,6 +8,8 @@ import {
   availabilityOptions,
   commitmentLabels,
   commitmentOptions,
+  discoveryConsentLabel,
+  discoveryPrivacyPoints,
   regulatedWorkNotice,
   sensitiveNumbersNotice,
   serviceScopeLabels,
@@ -281,6 +283,41 @@ const control = 'field-control';
                 <option value="email">By email</option>
                 <option value="phone">By phone</option>
               </select>
+            </div>
+          </fieldset>
+
+          <fieldset class="grid gap-3" aria-describedby="skills-share-hint" data-skills-sharing>
+            <legend class="font-sans text-xl font-bold text-navy-900 dark:text-fog">Let authorized organizers find you <span class="text-base font-normal text-muted dark:text-mist">(optional)</span></legend>
+            <p class="field-hint" id="skills-share-hint">
+              Off unless you turn it on. When it is on, a person with “find volunteers” access for a committee or group can
+              find you from one of that group’s open opportunities and send you a private invitation in My 1907. Leave both
+              boxes unchecked to keep your profile completely private.
+            </p>
+            <p class="text-sm font-bold" data-skills-share-state role="status"></p>
+            <label class="flex min-h-11 cursor-pointer items-center gap-3">
+              <input type="checkbox" class="h-5 w-5" name="shareLodge" id="skills-share-lodge" />
+              <span>For lodge opportunities</span>
+            </label>
+            <label class="flex min-h-11 cursor-pointer items-center gap-3">
+              <input type="checkbox" class="h-5 w-5" name="shareCommunity" id="skills-share-community" />
+              <span>For community service opportunities</span>
+            </label>
+            <div class="grid gap-3 rounded-2xl border-2 border-navy-800 p-5 dark:border-sand" data-skills-share-notice hidden>
+              <h3 class="font-sans text-lg font-bold text-navy-900 dark:text-fog">Before organizers can find you</h3>
+              <dl class="grid gap-3">
+                {
+                  discoveryPrivacyPoints.map((point) => (
+                    <div>
+                      <dt class="font-bold">{point.heading}</dt>
+                      <dd class="text-sm">{point.text}</dd>
+                    </div>
+                  ))
+                }
+              </dl>
+              <label class="flex cursor-pointer items-start gap-3">
+                <input type="checkbox" class="mt-1 h-5 w-5" id="skills-share-consent" name="sharingConsent" />
+                <span class="font-bold">{discoveryConsentLabel}</span>
+              </label>
             </div>
           </fieldset>
 

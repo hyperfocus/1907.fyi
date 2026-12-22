@@ -382,8 +382,9 @@ service cloud.firestore {
       return data.keys().hasOnly([
           'uid', 'profileId', 'schemaVersion', 'status', 'skills', 'otherSkills', 'experience', 'qualifications',
           'activities', 'serviceScope', 'commitments', 'availability', 'availabilityNote',
-          'consentVersion', 'consentedAt', 'createdAt', 'updatedAt', 'revision', 'lastSaveId'
+          'consentVersion', 'consentedAt', 'sharing', 'createdAt', 'updatedAt', 'revision', 'lastSaveId'
         ])
+        && validSkillsSharing(data.get('sharing', null))
         && data.keys().hasAll([
           'uid', 'profileId', 'schemaVersion', 'status', 'skills', 'activities', 'commitments', 'availability',
           'consentVersion', 'consentedAt', 'createdAt', 'updatedAt', 'revision', 'lastSaveId'
@@ -453,6 +454,61 @@ service cloud.firestore {
         && getAfter(skillsDocPath(userId, 'contact')).data.revision == revision
         && getAfter(skillsDocPath(userId, 'profile')).data.profileId == profileId
         && getAfter(skillsDocPath(userId, 'contact')).data.profileId == profileId;
+    }
+
+    // Milestone 3B organizer search: a separate, separately versioned agreement stored on the profile.
+    function discoveryConsentVersion() {
+      return 'discovery-2026-12-22';
+    }
+
+    function discoveryPath(userId) {
+      return /databases/$(database)/documents/volunteerDiscovery/$(userId);
+    }
+
+    function validSkillsSharing(s) {
+      return s == null
+        || (s is map
+          && s.keys().hasOnly(['version', 'consentedAt', 'lodge', 'community'])
+          && s.keys().size() == 4
+          && s.version is string
+          && s.version.size() <= 40
+          && s.consentedAt is timestamp
+          && s.lodge is bool
+          && s.community is bool
+          && (s.lodge || s.community));
+    }
+
+    // Turning search on, widening it or renewing it is a fresh agreement to the current notice; otherwise
+    // the earlier agreement is carried unchanged and may only narrow.
+    function skillsSharingKept(data) {
+      let s = data.get('sharing', null);
+      let before = resource == null ? null : resource.data.get('sharing', null);
+      return s == null
+        || (s.version == discoveryConsentVersion() && s.consentedAt == request.time)
+        || (before != null
+          && before.version == s.version
+          && before.consentedAt == s.consentedAt
+          && (!s.lodge || before.lodge)
+          && (!s.community || before.community));
+    }
+
+    // Searchable only while active, agreed to the current search notice, and reachable on this website.
+    function skillsDiscoverableAfter(userId) {
+      let p = getAfter(skillsDocPath(userId, 'profile')).data;
+      return p.status == 'active'
+        && p.get('sharing', null) != null
+        && p.sharing.version == discoveryConsentVersion()
+        && getAfter(skillsDocPath(userId, 'contact')).data.website == true;
+    }
+
+    // Every profile write leaves the searchable copy in step: present for this profile and revision,
+    // or absent.
+    function discoveryFollows(userId, profileId, revision) {
+      return skillsDiscoverableAfter(userId)
+        ? (existsAfter(discoveryPath(userId))
+          && getAfter(discoveryPath(userId)).data.profileId == profileId
+          && getAfter(discoveryPath(userId)).data.revision == revision)
+        : !existsAfter(discoveryPath(userId));
     }
 
     // Active participation always rests on consent to the current notice; a pause may keep older consent.
@@ -552,7 +608,9 @@ service cloud.firestore {
               && request.resource.data.createdAt == request.time
               && request.resource.data.consentVersion == skillsConsentVersion()
               && request.resource.data.consentedAt == request.time
-              && pairedSkillsWrite(userId, request.resource.data.profileId, 1))
+              && skillsSharingKept(request.resource.data)
+              && pairedSkillsWrite(userId, request.resource.data.profileId, 1)
+              && discoveryFollows(userId, request.resource.data.profileId, 1))
             || (docId == 'contact'
               && validSkillsContact(userId, request.resource.data)
               && request.resource.data.revision == 1
@@ -567,14 +625,17 @@ service cloud.firestore {
             (docId == 'profile'
               && validSkillsProfile(userId, request.resource.data)
               && request.resource.data.createdAt == resource.data.createdAt
-              && skillsConsentKept(request.resource.data))
+              && skillsConsentKept(request.resource.data)
+              && skillsSharingKept(request.resource.data)
+              && discoveryFollows(userId, resource.data.profileId, request.resource.data.revision))
             || (docId == 'contact' && validSkillsContact(userId, request.resource.data))
           );
-        // Withdrawal deletes both documents in one operation.
+        // Withdrawal deletes both documents, and the searchable copy, in one operation.
         allow delete: if skillsOwner(userId)
           && docId in ['profile', 'contact']
           && !existsAfter(skillsDocPath(userId, 'profile'))
-          && !existsAfter(skillsDocPath(userId, 'contact'));
+          && !existsAfter(skillsDocPath(userId, 'contact'))
+          && !existsAfter(discoveryPath(userId));
       }
     }
 
@@ -3010,13 +3071,14 @@ service cloud.firestore {
 
     // Each write capability needs its matching read capability, so a grant states everything it allows.
     // 'review-interest' (milestone 1B) is a read on its own: it needs no other capability and implies none.
+    // 'find-volunteers' (milestone 3B) likewise stands alone.
     function validGrantCapabilities(caps) {
       return caps is list
         && caps.size() >= 1
-        && caps.size() <= 7
+        && caps.size() <= 8
         && caps.hasOnly([
           'read-group-config', 'manage-group-config', 'read-assignments', 'propose-assignments',
-          'read-evidence', 'record-evidence', 'review-interest'
+          'read-evidence', 'record-evidence', 'review-interest', 'find-volunteers'
         ])
         && (!('manage-group-config' in caps) || 'read-group-config' in caps)
         && (!('propose-assignments' in caps) || 'read-assignments' in caps)
@@ -3145,6 +3207,226 @@ service cloud.firestore {
           || orgPublicDisplayFollows(request.resource.data.targetId,
             getAfter(orgGroupPath(request.resource.data.targetId)).data));
       allow update, delete: if false;
+    }
+
+    // --- Milestone 3B: authorized skills search and private volunteer invitations ------------------
+    // A 'find-volunteers' grant for the sponsoring group is the only way in. No site role, administrator
+    // status or other capability implies it, and it never reaches profiles, contact choices or accounts.
+
+    function opportunityInvitable(opp) {
+      return opp.status == 'open'
+        && opp.get('groupId', null) is string
+        && opp.registrationClosesAt is timestamp
+        && opp.registrationClosesAt > request.time;
+    }
+
+    function opportunityForCommunity(opp) {
+      return opp.get('serviceScope', 'lodge') == 'community';
+    }
+
+    function finderOpportunityOk(groupId, opp) {
+      return opportunityInvitable(opp)
+        && opp.groupId == groupId
+        && hasOrgCapability(groupId, 'find-volunteers');
+    }
+
+    function finderScopePath() {
+      return /databases/$(database)/documents/volunteerFinderScopes/$(request.auth.uid);
+    }
+
+    // Each search runs under the searcher's current scope: one open opportunity of a group they may
+    // find volunteers for. All of it is checked again on every query.
+    function finderMaySearch() {
+      return signedIn()
+        && exists(finderScopePath())
+        && finderScopeUsable(get(finderScopePath()).data);
+    }
+
+    function finderScopeUsable(scope) {
+      return exists(volunteerOpportunityPath(scope.opportunityId))
+        && finderOpportunityOk(scope.groupId, get(volunteerOpportunityPath(scope.opportunityId)).data);
+    }
+
+    function finderScopeForCommunity() {
+      return opportunityForCommunity(
+        get(volunteerOpportunityPath(get(finderScopePath()).data.opportunityId)).data);
+    }
+
+    // Only members who agreed to the current notice, for this kind of opportunity.
+    function discoveryInScope(d) {
+      return d.consentVersion == discoveryConsentVersion()
+        && (finderScopeForCommunity() ? d.shareCommunity == true : d.shareLodge == true);
+    }
+
+    function discoveryKeys() {
+      return [
+        'uid', 'profileId', 'revision', 'consentVersion', 'displayName', 'skills', 'skillIds',
+        'activities', 'commitments', 'availability', 'shareLodge', 'shareCommunity', 'updatedAt'
+      ];
+    }
+
+    // Exactly the shared fields of the profile written in the same request, nothing more.
+    function validDiscovery(userId, d, p) {
+      return d.keys().hasOnly(discoveryKeys())
+        && d.keys().size() == 13
+        && d.uid == userId
+        && d.profileId == p.profileId
+        && d.revision == p.revision
+        && skillsDiscoverableAfter(userId)
+        && d.consentVersion == p.sharing.version
+        && d.shareLodge == p.sharing.lodge
+        && d.shareCommunity == p.sharing.community
+        && d.skills == p.skills
+        && d.skillIds is list
+        && d.skillIds.size() == p.skills.size()
+        && d.skillIds.hasOnly(p.skills.keys())
+        && d.activities == p.activities
+        && d.commitments == p.commitments
+        && d.availability == p.availability
+        && d.displayName is string
+        && d.displayName == userData().displayName
+        && d.updatedAt == request.time;
+    }
+
+    match /volunteerDiscovery/{userId} {
+      allow get: if isSelf(userId) || (finderMaySearch() && discoveryInScope(resource.data));
+      allow list: if finderMaySearch()
+        && discoveryInScope(resource.data)
+        && request.query.limit <= 25;
+      allow create, update: if skillsOwner(userId)
+        && existsAfter(skillsDocPath(userId, 'profile'))
+        && existsAfter(skillsDocPath(userId, 'contact'))
+        && validDiscovery(userId, request.resource.data, getAfter(skillsDocPath(userId, 'profile')).data);
+      allow delete: if skillsOwner(userId)
+        && (!existsAfter(skillsDocPath(userId, 'profile')) || !skillsDiscoverableAfter(userId));
+    }
+
+    match /volunteerFinderScopes/{userId} {
+      allow get: if isSelf(userId);
+      allow list: if false;
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['uid', 'opportunityId', 'groupId', 'updatedAt'])
+        && request.resource.data.keys().size() == 4
+        && request.resource.data.uid == userId
+        && request.resource.data.opportunityId is string
+        && request.resource.data.groupId is string
+        && request.resource.data.updatedAt == request.time
+        && exists(volunteerOpportunityPath(request.resource.data.opportunityId))
+        && finderOpportunityOk(request.resource.data.groupId,
+          get(volunteerOpportunityPath(request.resource.data.opportunityId)).data);
+      allow delete: if isSelf(userId);
+    }
+
+    function invitationKeys() {
+      return [
+        'opportunityId', 'recipientUid', 'recipientName', 'profileId', 'groupId', 'roleId', 'message',
+        'invitedByUid', 'status', 'version', 'attemptId', 'createdAt', 'updatedAt', 'respondedAt'
+      ];
+    }
+
+    function validInvitationShape(invitationId, d) {
+      return d.keys().hasOnly(invitationKeys())
+        && d.keys().size() == 14
+        && d.opportunityId is string
+        && d.recipientUid is string
+        && invitationId == d.opportunityId + '__' + d.recipientUid
+        && d.recipientName is string
+        && d.recipientName.size() <= 120
+        && skillsProfileId(d.profileId)
+        && d.groupId is string
+        && (d.roleId == null || (d.roleId is string && d.roleId.size() <= 40 && d.roleId.matches('^[a-z0-9]+(-[a-z0-9]+)*$')))
+        && (d.message == null
+          || (d.message is string
+            && d.message.size() >= 1
+            && d.message.size() <= 300
+            && !d.message.lower().matches('(?s).*(election|candidate|campaign|ballot|nominat|vote for).*')))
+        && d.invitedByUid is string
+        && d.status in ['pending', 'declined', 'registered', 'withdrawn']
+        && d.version is int
+        && d.attemptId is string
+        && d.attemptId.matches('^i[a-z0-9]{15}$')
+        && d.createdAt is timestamp
+        && d.updatedAt == request.time
+        && (d.respondedAt == null || d.respondedAt is timestamp);
+    }
+
+    // A new invitation, or a fresh one after the organizer withdrew the last: an authorized searcher,
+    // an open opportunity of their group, a role it offers, and a recipient searchable for it now.
+    function invitationIssued(d) {
+      return signedIn()
+        && d.status == 'pending'
+        && d.invitedByUid == request.auth.uid
+        && d.recipientUid != request.auth.uid
+        && d.createdAt == request.time
+        && d.respondedAt == null
+        && exists(volunteerOpportunityPath(d.opportunityId))
+        && invitationOpportunityOk(d, get(volunteerOpportunityPath(d.opportunityId)).data);
+    }
+
+    function invitationOpportunityOk(d, opp) {
+      return finderOpportunityOk(d.groupId, opp)
+        && (d.roleId == null || d.roleId in opp.get('roles', {}))
+        && exists(discoveryPath(d.recipientUid))
+        && invitationRecipientOk(d, opp, get(discoveryPath(d.recipientUid)).data);
+    }
+
+    function invitationRecipientOk(d, opp, disc) {
+      return disc.consentVersion == discoveryConsentVersion()
+        && (opportunityForCommunity(opp) ? disc.shareCommunity == true : disc.shareLodge == true)
+        && d.profileId == disc.profileId
+        && d.recipientName == disc.displayName;
+    }
+
+    function invitationResponse(fromStatuses, toStatus) {
+      return resource.data.status in fromStatuses
+        && request.resource.data.status == toStatus
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'version', 'updatedAt', 'respondedAt'])
+        && request.resource.data.respondedAt == request.time;
+    }
+
+    function invitationReader(groupId) {
+      return hasOrgCapability(groupId, 'find-volunteers');
+    }
+
+    match /volunteerInvitations/{invitationId} {
+      // A missing invitation may be checked by its recipient, or by a searcher for the opportunity's group.
+      allow get: if signedIn()
+        && (resource == null
+          ? (invitationId.split('__').size() == 2
+            && (invitationId.split('__')[1] == request.auth.uid
+              || (exists(volunteerOpportunityPath(invitationId.split('__')[0]))
+                && invitationReader(get(volunteerOpportunityPath(invitationId.split('__')[0])).data.get('groupId', '')))))
+          : (resource.data.recipientUid == request.auth.uid || invitationReader(resource.data.groupId)));
+      allow list: if signedIn()
+        && (resource.data.recipientUid == request.auth.uid || invitationReader(resource.data.groupId))
+        && request.query.limit <= 100;
+
+      allow create: if validInvitationShape(invitationId, request.resource.data)
+        && request.resource.data.version == 1
+        && invitationIssued(request.resource.data);
+
+      allow update: if signedIn()
+        && validInvitationShape(invitationId, request.resource.data)
+        && request.resource.data.version == resource.data.version + 1
+        && request.resource.data.opportunityId == resource.data.opportunityId
+        && request.resource.data.recipientUid == resource.data.recipientUid
+        && (
+          // The recipient declines, or signs up through the usual registration in the same write.
+          (resource.data.recipientUid == request.auth.uid
+            && (invitationResponse(['pending'], 'declined')
+              || (invitationResponse(['pending', 'declined'], 'registered')
+                && getAfter(registrationPath(resource.data.opportunityId, request.auth.uid)).data.status == 'confirmed')))
+          // A searcher for the group withdraws a pending invitation.
+          || (resource.data.status == 'pending'
+            && request.resource.data.status == 'withdrawn'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'version', 'updatedAt'])
+            && invitationReader(resource.data.groupId))
+          // A searcher invites again after a withdrawal, under the same checks as a first invitation.
+          || (resource.data.status == 'withdrawn' && invitationIssued(request.resource.data))
+        );
+
+      allow delete: if false;
     }
 
     match /{document=**} {
