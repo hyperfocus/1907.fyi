@@ -13,12 +13,13 @@ import {
   skillCategories,
   skillLevels,
   skillsFieldMap,
+  sensitiveNumbersNotice,
   skillsPrivacyPoints,
   validateVolunteerSkills,
   type VolunteerSkillsInput,
 } from '../src/lib/volunteers/skills';
 import { labelForField } from '../src/lib/ui/errors';
-import { needsFreshConsent } from '../src/lib/firebase/volunteer-skills-store';
+import { SKILLS_PROFILE_ID_PATTERN, needsFreshConsent, newSkillsProfileId } from '../src/lib/firebase/volunteer-skills-store';
 
 const rules = readFileSync(resolve(process.cwd(), 'firestore.rules'), 'latin1');
 
@@ -99,6 +100,25 @@ describe('validateVolunteerSkills', () => {
     const numbered = validateVolunteerSkills(input({ qualifications: 'Electrician license 4471234' }), { hasEmail: true });
     expect(numbered.ok).toBe(false);
     if (!numbered.ok) expect(numbered.errors[0]).toMatchObject({ field: 'skillQualifications' });
+    // A limited safeguard: ordinary numbers in descriptions are accepted.
+    const ordinary = validateVolunteerSkills(
+      input({ experience: 'Cooked for 250 guests; raised $100,000 from 2019-2023.', qualifications: '30-hour OSHA course (2024)' }),
+      { hasEmail: true },
+    );
+    expect(ordinary.ok).toBe(true);
+  });
+
+  it('asks members not to enter ID numbers without claiming every one is caught', () => {
+    expect(sensitiveNumbersNotice).toContain('Do not enter license, certificate, Social Security');
+    expect(sensitiveNumbersNotice).toContain('cannot recognize every one');
+    expect(skillsPrivacyPoints.map((point) => point.text).join(' ')).toContain('catches some, not all');
+  });
+
+  it('creates profile ids in the format the rules require', () => {
+    const ids = new Set(Array.from({ length: 20 }, () => newSkillsProfileId()));
+    expect(ids.size).toBe(20);
+    for (const id of ids) expect(id).toMatch(SKILLS_PROFILE_ID_PATTERN);
+    expect(rules).toContain(`value.matches('${SKILLS_PROFILE_ID_PATTERN.source}')`);
   });
 
   it('checks contact choices', () => {

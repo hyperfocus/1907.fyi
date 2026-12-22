@@ -7,6 +7,7 @@ import {
   getVolunteerSkills,
   needsFreshConsent,
   newSkillsAttemptId,
+  newSkillsProfileId,
   saveVolunteerSkills,
   setVolunteerSkillsStatus,
   withdrawVolunteerSkills,
@@ -34,10 +35,14 @@ import {
 
 type Step = 'checking' | 'signed-out' | 'error' | 'ready';
 
-/** A write whose outcome was not confirmed; retrying the same change reuses its id so nothing doubles. */
+/**
+ * A write whose outcome was not confirmed. Retrying the same change to the same profile and revision
+ * reuses its attempt id (and, for a new profile, its profile id) so nothing is applied twice.
+ */
 interface PendingAttempt {
   id: string;
   key: string;
+  profileId: string;
   revision: number;
 }
 
@@ -87,6 +92,7 @@ export function initVolunteerSkills(): void {
   let accountEmail: string | null = null;
   let pendingSave: PendingAttempt | null = null;
   let pendingStatus: PendingAttempt | null = null;
+  let conflictKind: VolunteerSkillsConflictError['kind'] | null = null;
 
   const setStatus = (text: string, isError = false) => {
     if (!status) return;
@@ -230,6 +236,7 @@ export function initVolunteerSkills(): void {
 
   const applyRecord = (next: VolunteerSkillsRecord | null) => {
     record = next;
+    conflictKind = null;
     if (conflict) conflict.hidden = true;
     formUi.clearErrors();
     paintForm(next ? { ...next.profile, contact: next.contact } : emptySkillsInput());
@@ -242,6 +249,7 @@ export function initVolunteerSkills(): void {
     accountEmail = null;
     pendingSave = null;
     pendingStatus = null;
+    conflictKind = null;
     if (emailAddress) emailAddress.textContent = '';
     if (conflict) conflict.hidden = true;
     if (errorDetail) errorDetail.textContent = '';
@@ -275,10 +283,22 @@ export function initVolunteerSkills(): void {
   };
 
   const showConflict = (error: VolunteerSkillsConflictError) => {
+    conflictKind = error.kind;
     if (conflictText) conflictText.textContent = error.message;
-    if (loadSaved) loadSaved.textContent = error.removed ? 'Start over' : 'Load the saved version';
+    if (loadSaved) loadSaved.textContent = error.kind === 'removed' ? 'Keep my entries as a new profile' : 'Load the saved version';
     if (conflict) conflict.hidden = false;
     setStatus('Nothing was saved.', true);
+  };
+
+  /** After a withdrawal elsewhere, the entries stay and can be saved as a new profile with fresh consent. */
+  const keepEntriesAsNew = () => {
+    record = null;
+    pendingSave = null;
+    pendingStatus = null;
+    conflictKind = null;
+    if (conflict) conflict.hidden = true;
+    paintParticipation();
+    setStatus('Your entries are kept. Agree below and choose Share my skills to save them as a new profile.');
   };
 
   const save = () => {
@@ -295,21 +315,25 @@ export function initVolunteerSkills(): void {
       }
       const checked = validateVolunteerSkills(readForm(), { hasEmail: hasEmail() });
       if (!checked.ok) return;
-      const key = JSON.stringify(checked.value);
+      const consent = Boolean(consentBox?.checked);
+      const key = JSON.stringify({ input: checked.value, consent });
       const revision = record?.profile.revision ?? 0;
-      const attempt =
-        pendingSave && pendingSave.key === key && pendingSave.revision === revision
-          ? pendingSave
-          : { id: newSkillsAttemptId(), key, revision };
+      const reuse =
+        pendingSave && pendingSave.key === key && pendingSave.revision === revision &&
+        (!record || pendingSave.profileId === record.profile.profileId);
+      const attempt: PendingAttempt = reuse
+        ? pendingSave!
+        : { id: newSkillsAttemptId(), key, revision, profileId: record?.profile.profileId ?? newSkillsProfileId() };
       pendingSave = attempt;
       const isNew = !record;
       setStatus('Saving…');
       try {
         const saved = await saveVolunteerSkills(uid, {
           input: checked.value,
+          profileId: attempt.profileId,
           expectedRevision: revision,
           attemptId: attempt.id,
-          consent: Boolean(consentBox?.checked),
+          consent,
         });
         if (!scope.current(token, uid)) return;
         pendingSave = null;
@@ -355,15 +379,15 @@ export function initVolunteerSkills(): void {
         setStatus('Save or undo your edits first, then change your participation.', true);
         return;
       }
-      const revision = record.profile.revision;
+      const { revision, profileId } = record.profile;
       const key = next;
-      const attempt =
-        pendingStatus && pendingStatus.key === key && pendingStatus.revision === revision
+      const attempt: PendingAttempt =
+        pendingStatus && pendingStatus.key === key && pendingStatus.revision === revision && pendingStatus.profileId === profileId
           ? pendingStatus
-          : { id: newSkillsAttemptId(), key, revision };
+          : { id: newSkillsAttemptId(), key, revision, profileId };
       pendingStatus = attempt;
       try {
-        const saved = await setVolunteerSkillsStatus(uid, { status: next, expectedRevision: revision, attemptId: attempt.id });
+        const saved = await setVolunteerSkillsStatus(uid, { status: next, profileId, expectedRevision: revision, attemptId: attempt.id });
         if (!scope.current(token, uid)) return;
         pendingStatus = null;
         applyRecord(saved);
@@ -397,18 +421,27 @@ export function initVolunteerSkills(): void {
     const token = scope.epoch;
     if (!uid) return;
     void scope.action('withdraw')?.run(async () => {
-      if (!scope.current(token, uid) || !writesAllowed()) return;
+      if (!scope.current(token, uid) || !record || !writesAllowed()) return;
       try {
-        await withdrawVolunteerSkills(uid);
+        const outcome = await withdrawVolunteerSkills(uid, record.profile.profileId);
         if (!scope.current(token, uid)) return;
         pendingSave = null;
         pendingStatus = null;
+        if (outcome === 'replaced') {
+          // The profile this page showed is gone; a newer one was saved elsewhere and was left alone.
+          await load(token, uid);
+          if (!scope.current(token, uid)) return;
+          setStatus(
+            'This profile had already been withdrawn. A newer skills profile was saved in another window or on another device; it was not changed and is shown below.',
+            true,
+          );
+          return;
+        }
         applyRecord(null);
         const message =
           'Withdrawn. Your skills profile and contact choices were deleted. Your volunteer sign-ups and committee requests were not changed.';
         setStatus(message);
         notify(message, 'success');
-        q<HTMLElement>('[data-skills-status]')?.focus?.();
       } catch (error) {
         if (!scope.current(token, uid)) return;
         setStatus(
@@ -444,7 +477,13 @@ export function initVolunteerSkills(): void {
   loadSaved?.addEventListener('click', () => {
     const uid = scope.uid;
     const token = scope.epoch;
-    if (uid) void scope.action('reload')?.run(() => load(token, uid));
+    if (!uid) return;
+    if (conflictKind === 'removed') {
+      keepEntriesAsNew();
+      return;
+    }
+    conflictKind = null;
+    void scope.action('reload')?.run(() => load(token, uid));
   });
   q('[data-skills-sign-in]')?.addEventListener('click', () => {
     void scope.action('signIn')?.run(() => signInWithGoogle().catch((error: unknown) => setStatus(humanizeError(error), true)));

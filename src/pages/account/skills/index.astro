@@ -9,6 +9,7 @@ import {
   commitmentLabels,
   commitmentOptions,
   regulatedWorkNotice,
+  sensitiveNumbersNotice,
   serviceScopeLabels,
   serviceScopes,
   skillCategories,
@@ -100,6 +101,9 @@ const control = 'field-control';
 
         <form class="mt-6 grid gap-8" data-skills-form novalidate>
           <div id="skills-form-summary" class="form-summary" hidden data-skills-summary></div>
+          <p class="rounded-xl border border-line p-3 text-sm dark:border-line-dark" data-skills-sensitive-notice>
+            {sensitiveNumbersNotice}
+          </p>
 
           <fieldset id="skills-choices" tabindex="-1" class="grid gap-3" aria-describedby="skills-choices-hint">
             <legend class="font-sans text-xl font-bold text-navy-900 dark:text-fog">Skills</legend>
@@ -156,8 +160,7 @@ const control = 'field-control';
               <div class="field">
                 <label class="field-label field-optional" for="skills-qualifications">Qualifications, licenses or training</label>
                 <p class="field-hint" id="skills-qualifications-hint">
-                  Describe them in words, such as “food handler card” or “retired electrician”. Do not enter license,
-                  certificate or ID numbers, and do not upload documents. Nothing here is verified.
+                  Describe them in words, such as “food handler card” or “retired electrician”. Nothing here is verified.
                 </p>
                 <textarea class={control} id="skills-qualifications" name="qualifications" rows="2" maxlength={SKILLS_LIMITS.qualifications} aria-describedby="skills-qualifications-hint"></textarea>
               </div>

@@ -395,8 +395,11 @@ test.describe('volunteer skills registry', () => {
     await openSection(page, 'experience');
     await page.locator('#skills-qualifications').fill('Electrician license 4471234');
     await page.locator('[data-skills-save]').click();
-    await expect(page.locator('#skills-qualifications-error')).toContainText('leave out license');
+    await expect(page.locator('#skills-qualifications-error')).toContainText('may include a license');
     expect(await getDocument(profilePath(uid))).toMatchObject({ revision: 3, qualifications: null });
+    // The page says plainly not to enter such numbers, and that the check is limited.
+    await expect(page.locator('[data-skills-sensitive-notice]')).toContainText('Do not enter license, certificate');
+    await expect(page.locator('[data-skills-sensitive-notice]')).toContainText('cannot recognize every one');
   });
 
   test('a failed read is never shown as no profile, and Try again recovers', async ({ page }) => {
@@ -501,6 +504,193 @@ test.describe('volunteer skills registry', () => {
     await expect(first.locator('#skills-other')).toHaveValue('Sign painting', { timeout: 15_000 });
     await expect(first.locator('[data-skills-conflict]')).toBeHidden();
     await context.close();
+  });
+
+  test('after withdrawal and re-creation elsewhere, stale saves, pauses and withdrawals leave the new profile alone', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const stamp = Date.now();
+    const context = await browser.newContext();
+    const first = await context.newPage();
+    const uid = await openSkillsAs(first, `skills-recreate-${stamp}@example.com`, 'Fictional Recreate');
+    await createProfile(first);
+    const oldId = (await getDocument(profilePath(uid)))?.profileId;
+    const staleSave = await context.newPage();
+    const staleStatus = await context.newPage();
+    for (const page of [staleSave, staleStatus]) {
+      await page.goto('/account/skills/');
+      await expect(page.locator('#skill-carpentry')).toBeChecked({ timeout: 15_000 });
+    }
+
+    // Withdraw and create again in the first window: the new profile is also at revision 1.
+    await first.locator('[data-skills-withdraw]').click();
+    await first.locator('[data-skills-withdraw-yes]').click();
+    await expect(status(first)).toContainText('Withdrawn.', { timeout: 15_000 });
+    await chooseSkill(first, 'kitchen', 'baking');
+    await first.locator('#skills-other').fill('Second profile');
+    await first.locator('#skills-consent').check();
+    await saveAndExpect(first, 'Saved. Your skills profile is active');
+    const recreated = await getDocument(profilePath(uid));
+    expect(recreated).toMatchObject({ revision: 1, otherSkills: 'Second profile', status: 'active' });
+    expect(recreated?.profileId).not.toBe(oldId);
+    const newId = recreated?.profileId;
+
+    // A window still showing the first profile at revision 1 cannot save over the second.
+    await staleSave.locator('#skills-other').fill('Stale edit');
+    await staleSave.locator('[data-skills-save]').click();
+    await expect(staleSave.locator('[data-skills-conflict]')).toContainText('A different skills profile was saved', { timeout: 15_000 });
+    await expect(staleSave.locator('#skills-other')).toHaveValue('Stale edit');
+    await expect(staleSave.locator('[data-skills-load-saved]')).toHaveText('Load the saved version');
+
+    // Nor pause it.
+    await staleStatus.locator('[data-skills-pause]').click();
+    await expect(staleStatus.locator('[data-skills-conflict]')).toContainText('A different skills profile was saved', { timeout: 15_000 });
+    expect(await getDocument(profilePath(uid))).toMatchObject({ profileId: newId, revision: 1, status: 'active', otherSkills: 'Second profile' });
+
+    // Nor withdraw it: the page reports the newer profile and shows it.
+    await staleStatus.locator('[data-skills-withdraw]').click();
+    await staleStatus.locator('[data-skills-withdraw-yes]').click();
+    await expect(status(staleStatus)).toContainText('A newer skills profile was saved in another window', { timeout: 15_000 });
+    await expect(staleStatus.locator('#skills-other')).toHaveValue('Second profile');
+    expect(await getDocument(profilePath(uid))).toMatchObject({ profileId: newId, revision: 1, otherSkills: 'Second profile' });
+    expect(await getDocument(contactPath(uid))).toMatchObject({ profileId: newId, revision: 1 });
+
+    // The stale save window loads the saved version and can then edit it normally.
+    await staleSave.locator('[data-skills-load-saved]').click();
+    await expect(staleSave.locator('#skills-other')).toHaveValue('Second profile', { timeout: 15_000 });
+    await staleSave.locator('#skills-other').fill('Second profile, edited');
+    await saveAndExpect(staleSave, 'Saved. Your changes are stored.');
+    expect(await getDocument(profilePath(uid))).toMatchObject({ profileId: newId, revision: 2, otherSkills: 'Second profile, edited' });
+    await context.close();
+  });
+
+  test('withdrawn elsewhere: entries are kept and can be saved as a new profile with fresh consent', async ({ browser }) => {
+    test.setTimeout(90_000);
+    const stamp = Date.now();
+    const context = await browser.newContext();
+    const editing = await context.newPage();
+    const uid = await openSkillsAs(editing, `skills-keep-${stamp}@example.com`, 'Fictional Keep');
+    await createProfile(editing);
+    const oldId = (await getDocument(profilePath(uid)))?.profileId;
+    const other = await context.newPage();
+    await other.goto('/account/skills/');
+    await expect(other.locator('#skill-carpentry')).toBeChecked({ timeout: 15_000 });
+    await other.locator('[data-skills-withdraw]').click();
+    await other.locator('[data-skills-withdraw-yes]').click();
+    await expect(status(other)).toContainText('Withdrawn.', { timeout: 15_000 });
+
+    await editing.locator('#skills-other').fill('Unsaved work');
+    await editing.locator('[data-skills-save]').click();
+    await expect(editing.locator('[data-skills-conflict]')).toContainText('withdrawn in another window', { timeout: 15_000 });
+    expect(await getDocument(profilePath(uid))).toBeNull();
+    await expect(editing.locator('[data-skills-load-saved]')).toHaveText('Keep my entries as a new profile');
+    await editing.locator('[data-skills-load-saved]').click();
+    await expect(status(editing)).toContainText('Your entries are kept.');
+    await expect(editing.locator('#skills-other')).toHaveValue('Unsaved work');
+    await expect(editing.locator('#skill-carpentry')).toBeChecked();
+    await expect(editing.locator('[data-skills-consent-block]')).toBeVisible();
+    await expect(editing.locator('[data-skills-participation]')).toBeHidden();
+    await editing.locator('#skills-consent').check();
+    await saveAndExpect(editing, 'Saved. Your skills profile is active');
+    const saved = await getDocument(profilePath(uid));
+    expect(saved).toMatchObject({ revision: 1, otherSkills: 'Unsaved work' });
+    expect(saved?.profileId).not.toBe(oldId);
+    await context.close();
+  });
+
+  test('an unconfirmed withdrawal retried after re-creation, and repeated withdrawals, never delete a newer profile', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const stamp = Date.now();
+    const context = await browser.newContext();
+    const first = await context.newPage();
+    const uid = await openSkillsAs(first, `skills-ambiguous-${stamp}@example.com`, 'Fictional Ambiguous');
+    await createProfile(first);
+
+    // Deleted, but the response and the check are lost.
+    await arm(first, { operation: 'withdraw', mode: 'after-write', reconcile: 'fail' });
+    await first.locator('[data-skills-withdraw]').click();
+    await first.locator('[data-skills-withdraw-yes]').click();
+    await expect(status(first)).toContainText('We could not confirm whether your change was saved.', { timeout: 15_000 });
+    expect(await getDocument(profilePath(uid))).toBeNull();
+
+    // Another window creates a new profile.
+    const second = await context.newPage();
+    await second.goto('/account/skills/');
+    await expect(second.locator('[data-skills-step="ready"]')).toBeVisible({ timeout: 15_000 });
+    await chooseSkill(second, 'kitchen', 'baking');
+    await second.locator('#skills-other').fill('Created after');
+    await second.locator('#skills-consent').check();
+    await saveAndExpect(second, 'Saved. Your skills profile is active');
+    const created = await getDocument(profilePath(uid));
+
+    // Retrying the first withdrawal leaves the new profile alone and shows it.
+    await first.locator('[data-skills-withdraw]').click();
+    await first.locator('[data-skills-withdraw-yes]').click();
+    await expect(status(first)).toContainText('This profile had already been withdrawn.', { timeout: 15_000 });
+    await expect(first.locator('#skills-other')).toHaveValue('Created after');
+    expect(await getDocument(profilePath(uid))).toEqual(created);
+
+    // Repeated withdrawal requests: a double submit while pending, then the same request from a stale window.
+    const stale = await context.newPage();
+    await stale.goto('/account/skills/');
+    await expect(stale.locator('#skill-baking')).toBeChecked({ timeout: 15_000 });
+    await arm(second, { operation: 'withdraw', mode: 'pause' });
+    await second.locator('[data-skills-withdraw]').click();
+    await second.locator('[data-skills-withdraw-yes]').click();
+    await waitPaused(second);
+    await expect(second.locator('[data-skills-withdraw-yes]')).toBeDisabled();
+    await second.locator('[data-skills-withdraw-yes]').click({ force: true });
+    await releasePause(second);
+    await expect(status(second)).toContainText('Withdrawn.', { timeout: 15_000 });
+    expect(await getDocument(profilePath(uid))).toBeNull();
+    await stale.locator('[data-skills-withdraw]').click();
+    await stale.locator('[data-skills-withdraw-yes]').click();
+    await expect(status(stale)).toContainText('Withdrawn.', { timeout: 15_000 });
+    expect(await getDocument(profilePath(uid))).toBeNull();
+    expect(await getDocument(contactPath(uid))).toBeNull();
+    await context.close();
+  });
+
+  test('switching accounts during a pending withdrawal never touches or shows the other account’s profile', async ({ page }) => {
+    test.setTimeout(120_000);
+    const stamp = Date.now();
+    const emailA = `skills-wswitch-a-${stamp}@example.com`;
+    const emailB = `skills-wswitch-b-${stamp}@example.com`;
+    const uidB = await openSkillsAs(page, emailB, 'Fictional Withdraw B');
+    await chooseSkill(page, 'technology', 'photography');
+    await page.locator('#skills-consent').check();
+    await saveAndExpect(page, 'Saved. Your skills profile is active');
+    const profileB = await getDocument(profilePath(uidB));
+
+    const uidA = await signInHere(page, emailA, 'Fictional Withdraw A');
+    await expect(page.locator('[data-skills-step="ready"]')).toBeVisible({ timeout: 15_000 });
+    await createProfile(page);
+    const profileA = await getDocument(profilePath(uidA));
+    await arm(page, { operation: 'withdraw', mode: 'pause' });
+    await page.locator('[data-skills-withdraw]').click();
+    await page.locator('[data-skills-withdraw-yes]').click();
+    await waitPaused(page);
+    await signInHere(page, emailB, 'Fictional Withdraw B');
+    await expect(page.locator('#skill-photography')).toBeChecked({ timeout: 15_000 });
+    await releasePause(page);
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
+
+    // The request resumed under B's sign-in, so the rules refused it: neither profile changed.
+    expect(await getDocument(profilePath(uidA))).toEqual(profileA);
+    expect(await getDocument(profilePath(uidB))).toEqual(profileB);
+    await expect(status(page)).not.toContainText('Withdrawn');
+    await expect(page.locator('#skill-photography')).toBeChecked();
+    await expect(page.locator('#skill-carpentry')).not.toBeChecked();
+    await expect(page.locator('[data-skills-state-label]')).toHaveText('Active');
+    await expect(page.locator('[data-skills-email-address]')).toContainText(emailB);
+
+    // Back as A, the profile is shown and withdrawal works; B's stays.
+    await signInHere(page, emailA, 'Fictional Withdraw A');
+    await expect(page.locator('#skill-carpentry')).toBeChecked({ timeout: 15_000 });
+    await page.locator('[data-skills-withdraw]').click();
+    await page.locator('[data-skills-withdraw-yes]').click();
+    await expect(status(page)).toContainText('Withdrawn.', { timeout: 15_000 });
+    expect(await getDocument(profilePath(uidA))).toBeNull();
+    expect(await getDocument(profilePath(uidB))).toEqual(profileB);
   });
 
   test('works on a phone in light and dark themes and with the keyboard alone', async ({ page }) => {

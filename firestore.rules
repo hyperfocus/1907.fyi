@@ -380,15 +380,16 @@ service cloud.firestore {
 
     function validSkillsProfile(userId, data) {
       return data.keys().hasOnly([
-          'uid', 'schemaVersion', 'status', 'skills', 'otherSkills', 'experience', 'qualifications',
+          'uid', 'profileId', 'schemaVersion', 'status', 'skills', 'otherSkills', 'experience', 'qualifications',
           'activities', 'serviceScope', 'commitments', 'availability', 'availabilityNote',
           'consentVersion', 'consentedAt', 'createdAt', 'updatedAt', 'revision', 'lastSaveId'
         ])
         && data.keys().hasAll([
-          'uid', 'schemaVersion', 'status', 'skills', 'activities', 'commitments', 'availability',
+          'uid', 'profileId', 'schemaVersion', 'status', 'skills', 'activities', 'commitments', 'availability',
           'consentVersion', 'consentedAt', 'createdAt', 'updatedAt', 'revision', 'lastSaveId'
         ])
         && data.uid == userId
+        && skillsProfileId(data.profileId)
         && data.schemaVersion == 1
         && data.status in ['active', 'paused']
         && data.skills is map
@@ -423,10 +424,11 @@ service cloud.firestore {
 
     function validSkillsContact(userId, data) {
       return data.keys().hasOnly([
-          'uid', 'schemaVersion', 'website', 'email', 'phone', 'phoneNumber', 'preferredChannel', 'revision', 'updatedAt'
+          'uid', 'profileId', 'schemaVersion', 'website', 'email', 'phone', 'phoneNumber', 'preferredChannel', 'revision', 'updatedAt'
         ])
-        && data.keys().hasAll(['uid', 'schemaVersion', 'website', 'email', 'phone', 'phoneNumber', 'preferredChannel', 'revision', 'updatedAt'])
+        && data.keys().hasAll(['uid', 'profileId', 'schemaVersion', 'website', 'email', 'phone', 'phoneNumber', 'preferredChannel', 'revision', 'updatedAt'])
         && data.uid == userId
+        && skillsProfileId(data.profileId)
         && data.schemaVersion == 1
         && data.website is bool
         && data.email is bool
@@ -440,10 +442,17 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
-    // The profile and contact choices are always written together with the same revision.
-    function pairedSkillsWrite(userId, revision) {
+    // A profile's identity, chosen when it is created and kept for its whole life.
+    function skillsProfileId(value) {
+      return value is string && value.matches('^p[a-z0-9]{15}$');
+    }
+
+    // The profile and contact choices are always written together, for the same profile and revision.
+    function pairedSkillsWrite(userId, profileId, revision) {
       return getAfter(skillsDocPath(userId, 'profile')).data.revision == revision
-        && getAfter(skillsDocPath(userId, 'contact')).data.revision == revision;
+        && getAfter(skillsDocPath(userId, 'contact')).data.revision == revision
+        && getAfter(skillsDocPath(userId, 'profile')).data.profileId == profileId
+        && getAfter(skillsDocPath(userId, 'contact')).data.profileId == profileId;
     }
 
     // Active participation always rests on consent to the current notice; a pause may keep older consent.
@@ -543,15 +552,17 @@ service cloud.firestore {
               && request.resource.data.createdAt == request.time
               && request.resource.data.consentVersion == skillsConsentVersion()
               && request.resource.data.consentedAt == request.time
-              && pairedSkillsWrite(userId, 1))
+              && pairedSkillsWrite(userId, request.resource.data.profileId, 1))
             || (docId == 'contact'
               && validSkillsContact(userId, request.resource.data)
               && request.resource.data.revision == 1
-              && pairedSkillsWrite(userId, 1))
+              && pairedSkillsWrite(userId, request.resource.data.profileId, 1))
           );
+        // An update continues the same profile: its identity never changes.
         allow update: if skillsOwner(userId)
+          && request.resource.data.profileId == resource.data.profileId
           && request.resource.data.revision == resource.data.revision + 1
-          && pairedSkillsWrite(userId, request.resource.data.revision)
+          && pairedSkillsWrite(userId, resource.data.profileId, request.resource.data.revision)
           && (
             (docId == 'profile'
               && validSkillsProfile(userId, request.resource.data)

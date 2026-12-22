@@ -191,7 +191,12 @@ export const SKILLS_LIMITS = {
   phone: 25,
 } as const;
 
-/** Six or more digits in a row look like a license, certificate or identification number. */
+/**
+ * A limited safeguard, matched by the Firestore rules: six or more digits in a row usually mean a
+ * license, certificate or identification number. It cannot recognize every such number (letters,
+ * spaces or dashes defeat it), so the form and the privacy notice ask members not to enter them.
+ * Shorter numbers and grouped ones such as “100,000” or “2019-2023” stay allowed.
+ */
 const ID_NUMBER_PATTERN = /[0-9]{6,}/;
 /** Digits with common phone punctuation; at least seven digits. Matches the rules' pattern. */
 export const PHONE_PATTERN = /^[0-9+(). -]{7,25}$/;
@@ -243,7 +248,12 @@ function digitCount(value: string): number {
   return value.replace(/[^0-9]/g, '').length;
 }
 
-const ID_NUMBER_MESSAGE = 'Please leave out license, certificate or ID numbers. A short description is enough.';
+const ID_NUMBER_MESSAGE =
+  'This looks like it may include a license, certificate or ID number. Please describe it in words without the number.';
+
+/** Shown on the form and in the privacy notice. */
+export const sensitiveNumbersNotice =
+  'Do not enter license, certificate, Social Security, driver’s license or other identification numbers, and do not upload documents. Describe a qualification in words instead. The form catches some long numbers, but it cannot recognize every one, so please check what you write.';
 
 /**
  * Normalizes and checks a member's entries. Returns the cleaned input, or field errors in plain
@@ -327,7 +337,7 @@ export const skillsFieldMap: Record<string, string> = {
 export const skillsPrivacyPoints: Array<{ heading: string; text: string }> = [
   {
     heading: 'What is collected',
-    text: 'The skills you choose, how much experience you have, anything you write about your experience, qualifications or availability, the kinds of help you would like to give, and how you are comfortable being contacted. Email contact uses the address you sign in with. A phone number is saved only if you choose phone contact.',
+    text: 'The skills you choose, how much experience you have, anything you write about your experience, qualifications or availability, the kinds of help you would like to give, and how you are comfortable being contacted. Email contact uses the address you sign in with. A phone number is saved only if you choose phone contact. Please do not enter license, certificate or identification numbers; the form catches some, not all.',
   },
   {
     heading: 'Why',

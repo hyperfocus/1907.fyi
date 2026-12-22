@@ -5,6 +5,7 @@ import {
   volunteerSkillsStore,
   type SaveSkillsRequest,
   type SkillsStatusRequest,
+  type SkillsWithdrawal,
   type VolunteerSkillsRecord,
 } from './volunteer-skills-store';
 import { assertOperationalMutationsAllowed } from './write-env';
@@ -16,8 +17,10 @@ export {
   armVolunteerSkillsFaultForTests,
   needsFreshConsent,
   newSkillsAttemptId,
+  newSkillsProfileId,
   releaseVolunteerSkillsPauseForTests,
   volunteerSkillsPausedForTests,
+  type SkillsWithdrawal,
   type VolunteerSkillsProfile,
   type VolunteerSkillsRecord,
 } from './volunteer-skills-store';
@@ -47,7 +50,7 @@ export async function setVolunteerSkillsStatus(uid: string, request: SkillsStatu
   return store().setStatus(uid, request);
 }
 
-export async function withdrawVolunteerSkills(uid: string): Promise<void> {
+export async function withdrawVolunteerSkills(uid: string, profileId: string): Promise<SkillsWithdrawal> {
   assertOperationalMutationsAllowed('Volunteer skills');
-  return store().withdraw(uid);
+  return store().withdraw(uid, profileId);
 }
