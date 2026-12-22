@@ -1,0 +1,100 @@
+---
+import AuthorityBadge from './AuthorityBadge.astro';
+
+const generalLaws = 'https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf';
+const handbook = 'https://www.mooseintl.org/wp-content/uploads/2021/06/2023-Officer-Committeemen-Handbook.pdf';
+const manual = 'https://www.mooseintl.org/wp-content/uploads/2023/04/Administrator-Manual-for-Moose-Lodges.pdf';
+const card = 'rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2';
+const dt = 'font-sans text-xl font-bold text-navy-900 dark:text-fog';
+const cite = 'mt-2 text-sm text-muted dark:text-mist';
+---
+
+<section class="max-w-3xl" aria-labelledby="which-document" data-document-guide>
+  <h2 id="which-document" class="scroll-mt-24 font-sans text-3xl text-navy-900 dark:text-fog">Which document covers what?</h2>
+  <p class="mt-3">
+    A lodge runs on several different documents. They come from different places, and one does not contain the others. Each citation
+    below is to a printed page of{' '}
+    <a class="underline underline-offset-4" href={generalLaws}>The General Laws of The Moose</a>, in force August 1, 2025, unless
+    another publication is named.
+  </p>
+  <dl class="mt-5 grid gap-4">
+    <div class={card} data-document="general-laws">
+      <dt class={dt}>The General Laws</dt>
+      <dd class="mt-2">
+        <AuthorityBadge level="moose-international" />
+        <p class="mt-2">
+          Moose International’s laws for every lodge.           A lodge’s bylaws must be consistent with them, and no Social Quarters rule may
+          conflict with them (§26.7, p. 43 • §48.2, pp. 89–90).
+        </p>
+      </dd>
+    </div>
+    <div class={card} data-document="bylaws">
+      <dt class={dt}>Lodge bylaws</dt>
+      <dd class="mt-2">
+        <p>
+          Each lodge adopts bylaws consistent with the laws of The Moose. Regular general membership meetings are held on the days and
+          at the times the bylaws set. If a meeting night falls on a major holiday or during an international or association convention
+          or conference, the lodge may meet on another night after giving the membership 30 days’ written notice. An amendment takes effect only when adopted at a special meeting after proper notice, and without a
+          dispensation the original bylaws approved by Moose International may be amended only to change meeting nights or dues.
+        </p>
+        <p class={cite}>§26.7, p. 43</p>
+      </dd>
+    </div>
+    <div class={card} data-document="certificate">
+      <dt class={dt}>The bylaws certificate</dt>
+      <dd class="mt-2">
+        <p>
+          On request, the office of the Chief Compliance Officer provides a new bylaws certificate for the lodge to display. The General
+          Laws mention it only as something to display. They do not describe it as holding the lodge’s Social Quarters rules, policies
+          or other local decisions.
+        </p>
+        <p class={cite}>§26.7, p. 43</p>
+      </dd>
+    </div>
+    <div class={card} data-document="social-quarters">
+      <dt class={dt}>Social Quarters rules and regulations</dt>
+      <dd class="mt-2">
+        <p>
+          The Board of Officers governs the social quarters and prepares its rules, including conduct, dress code and the admission of
+          minors. A rule takes effect only after the lodge adopts it at a regular general membership meeting, and adopted rules are posted
+          where social activities take place. No rule may conflict with the laws of The Moose or with local, state or national law.
+          Members may ask the Board in writing to adopt or rescind a rule. If the Board declines, the President calls a special meeting
+          on a written request from eight members or 2% of the active members, whichever is greater. These rules are separate from the
+          bylaws.
+        </p>
+        <p class={cite}>§48.1, p. 89 • §48.2, pp. 89–90 • §48.3, p. 90</p>
+      </dd>
+    </div>
+    <div class={card} data-document="kitchen">
+      <dt class={dt}>Kitchen and food service policies</dt>
+      <dd class="mt-2">
+        <p>
+          The General Laws sections cited on this page do not set kitchen rules. Moose International’s Officers’ &amp; Committeemen’s
+          Handbook, which is official guidance rather than law, says a Board of Officers involved in food service must keep a very close
+          watch over it and keep food income and food costs separate. This site has not confirmed what written kitchen or food service
+          policies apply at Lacey Moose Lodge #1907, or where they are kept, and that is not a sign that none exist.
+        </p>
+        <p class={cite}>
+          <a class="underline underline-offset-4" href={handbook}>Officers’ &amp; Committeemen’s Handbook</a>, p. 46
+        </p>
+      </dd>
+    </div>
+    <div class={card} data-document="manuals">
+      <dt class={dt}>Handbooks and manuals</dt>
+      <dd class="mt-2">
+        <AuthorityBadge level="moose-international" />
+        <p class="mt-2">
+          The <a class="underline underline-offset-4" href={handbook}>Officers’ &amp; Committeemen’s Handbook</a> and the{' '}
+          <a class="underline underline-offset-4" href={manual}>Official Administrator’s Manual for Moose Lodges</a> are existing Moose
+          International publications that explain how lodges carry out the General Laws. They are official guidance, not law. The handbook
+          says the General Laws prevail if the two conflict.
+        </p>
+        <p class={cite}>Officers’ &amp; Committeemen’s Handbook, cover page</p>
+      </dd>
+    </div>
+  </dl>
+  <p class="mt-4 text-sm text-muted dark:text-mist">
+    Local copies of Lacey Moose Lodge #1907’s bylaws, Social Quarters rules and other policies are published here only after an official
+    copy is verified.
+  </p>
+</section>

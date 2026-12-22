@@ -103,7 +103,7 @@ If you hear a term you don’t understand, make a note of it and explore the rel
 
 - [Your first general membership meeting](/meetings/general-membership-meetings/) covers the order of business, how to be recognized, and what a motion or point of order means.
 - [Motions and voting](/meetings/motions-and-voting/) explains how a proposal reaches a vote and how a vote is taken.
-- [Written New Business](/meetings/written-new-business/) explains how to submit a new item in writing.
+- [Written New Business](/meetings/written-new-business/) explains how a written proposal goes to the Board of Officers and back to the lodge.
 
 ## Get to know your lodge
 

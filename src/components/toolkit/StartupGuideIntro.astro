@@ -1,0 +1,58 @@
+---
+import { startupSteps } from '../../lib/toolkit/guide';
+import { getTemplate, templateHref, toolkitHrefs } from '../../lib/toolkit/templates';
+
+const h2 = 'scroll-mt-28 font-sans text-2xl text-navy-900 dark:text-fog';
+---
+
+<section class="max-w-3xl" aria-labelledby="start-here" data-startup-intro>
+  <h2 id="start-here" class={h2}>Start here</h2>
+  <p class="mt-3">
+    <strong>Who it’s for:</strong> a newly appointed committee chair, a chair restarting a committee under new leadership, or a
+    member helping one.
+  </p>
+  <p class="mt-2">
+    <strong>What you’ll accomplish:</strong> know what your committee is for and what it may decide, gather your members, agree on
+    a plan, get it approved, and report progress.
+  </p>
+  <p class="mt-2">
+    <strong>How to use it:</strong> take one step at a time. Each step opens with a suggested next step and the template that
+    helps, followed by the sources behind it. You don’t need to read the whole guide in one sitting.
+  </p>
+  <p class="mt-2">
+    <strong>Templates:</strong> every step links to its template. All eleven are in the{' '}
+    <a class="font-bold underline underline-offset-4" href={toolkitHrefs.templates}>committee template library</a>, free to print or
+    download.
+  </p>
+
+  <nav class="mt-6 rounded-2xl border border-line p-4 dark:border-line-dark" aria-labelledby="startup-steps-title" data-startup-steps>
+    <h3 id="startup-steps-title" class="font-sans text-xl font-bold text-navy-900 dark:text-fog">The ten steps</h3>
+    <ol class="mt-3 grid gap-2" role="list">
+      {
+        startupSteps.map((step) => (
+          <li class="grid grid-cols-[2rem_1fr] gap-x-1" data-startup-step={step.number}>
+            <span class="font-bold text-muted dark:text-mist" aria-hidden="true">{step.number}.</span>
+            <span>
+              <a class="font-bold text-navy-800 underline underline-offset-4 dark:text-sand" href={`#${step.slug}`}>
+                <span class="sr-only">Step {step.number}: </span>
+                {step.label}
+              </a>
+              <span class="block text-sm text-muted dark:text-mist">
+                {'Use '}
+                {step.templates.map((slug, index) => (
+                  <>
+                    {index > 0 && ', '}
+                    <a class="underline underline-offset-2" href={templateHref(slug)}>{getTemplate(slug)?.title}</a>
+                  </>
+                ))}
+              </span>
+            </span>
+          </li>
+        ))
+      }
+    </ol>
+    <p class="mt-3 text-sm">
+      <a class="font-bold underline underline-offset-4" href="#committee-examples">Examples for each standing committee</a>
+    </p>
+  </nav>
+</section>

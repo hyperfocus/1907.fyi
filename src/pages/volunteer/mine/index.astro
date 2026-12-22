@@ -1,7 +1,6 @@
 ---
 import Breadcrumbs from '../../../components/Breadcrumbs.astro';
 import GoogleSignInNotice from '../../../components/GoogleSignInNotice.astro';
-import VolunteerHoursAction from '../../../components/VolunteerHoursAction.astro';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 ---
 
@@ -22,8 +21,15 @@ import BaseLayout from '../../../layouts/BaseLayout.astro';
     <header>
       <h1 class="font-sans text-4xl leading-tight text-navy-900 sm:text-5xl dark:text-fog">My commitments</h1>
       <p class="mt-4 text-lg text-muted dark:text-mist">
-        Your own volunteer registrations. Other volunteers cannot see them; organizers see your display name on the roster.
+        The volunteer tasks you have signed up for on this website. A sign-up is a plan to help; it is not a record of attendance or
+        hours.
       </p>
+      <p class="mt-2 text-muted dark:text-mist">
+        Other volunteers cannot see your sign-ups. Organizers see your display name on the roster.
+      </p>
+      <nav class="mt-4" aria-label="Volunteer pages">
+        <a class="btn btn-secondary" href="/volunteer/" data-mine-back>Back to the volunteer board</a>
+      </nav>
     </header>
 
     <p class="mt-6 font-bold" role="status" data-mine-status>Checking your account…</p>
@@ -35,29 +41,35 @@ import BaseLayout from '../../../layouts/BaseLayout.astro';
     </div>
 
     <div data-mine-ready hidden class="mt-6 grid gap-10">
-      <section aria-labelledby="mine-upcoming-title">
+      <section class="rounded-2xl border border-line bg-cream p-5 dark:border-line-dark dark:bg-night-2" aria-labelledby="mine-none-title" hidden data-mine-none>
+        <h2 id="mine-none-title" class="font-sans text-2xl text-navy-900 dark:text-fog">No sign-ups yet</h2>
+        <p class="mt-2">
+          When you sign up for a volunteer task, it appears here with its date, your role and a way to cancel. To get involved, find a
+          one-time task on the volunteer board, or see which committees match your interests.
+        </p>
+        <p class="mt-4 flex flex-wrap gap-3">
+          <a class="btn btn-primary" href="/volunteer/">Find volunteer opportunities</a>
+          <a class="btn btn-secondary" href="/get-involved/committees/">Browse committees</a>
+        </p>
+      </section>
+      <section aria-labelledby="mine-upcoming-title" data-mine-section>
         <h2 id="mine-upcoming-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Upcoming</h2>
         <ul class="mt-3 grid gap-3" data-mine-list="upcoming"></ul>
         <p class="mt-3 text-muted dark:text-mist" data-mine-empty="upcoming" hidden>Nothing upcoming.</p>
       </section>
-      <section aria-labelledby="mine-completed-title">
-        <h2 id="mine-completed-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Completed</h2>
+      <section aria-labelledby="mine-completed-title" data-mine-section>
+        <h2 id="mine-completed-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Past</h2>
+        <p class="mt-1 text-sm text-muted dark:text-mist">Tasks whose date has passed. This does not record whether you attended.</p>
         <ul class="mt-3 grid gap-3" data-mine-list="completed"></ul>
-        <p class="mt-3 text-muted dark:text-mist" data-mine-empty="completed" hidden>Nothing completed yet.</p>
+        <p class="mt-3 text-muted dark:text-mist" data-mine-empty="completed" hidden>Nothing here yet.</p>
       </section>
-      <section aria-labelledby="mine-cancelled-title">
+      <section aria-labelledby="mine-cancelled-title" data-mine-section>
         <h2 id="mine-cancelled-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Cancelled</h2>
         <ul class="mt-3 grid gap-3" data-mine-list="cancelled"></ul>
         <p class="mt-3 text-muted dark:text-mist" data-mine-empty="cancelled" hidden>Nothing cancelled.</p>
       </section>
-      <button type="button" class="btn btn-secondary" data-mine-load-more hidden>Load more commitments</button>
+      <button type="button" class="btn btn-secondary justify-self-start" data-mine-load-more hidden>Load more commitments</button>
     </div>
-
-    <div class="mt-10">
-      <VolunteerHoursAction headingId="mine-log-hours-title" />
-    </div>
-
-    <p class="mt-10"><a href="/volunteer/">Browse volunteer opportunities</a></p>
   </div>
 </BaseLayout>
 

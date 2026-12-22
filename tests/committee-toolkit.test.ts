@@ -98,7 +98,9 @@ describe('committee template library', () => {
   });
 
   it('links guidance only to published internal pages and real headings', () => {
-    const anchors = new Map<string, string[]>([[toolkitHrefs.guide, headingIds(guide)]]);
+    const anchors = new Map<string, string[]>([[toolkitHrefs.guide, [...headingIds(guide), 'start-here', 'how-to-read-this-guide']]]);
+    expect(read('src/components/toolkit/StartupGuideIntro.astro')).toContain('id="start-here"');
+    expect(read('src/components/SourceKey.astro')).toContain("headingId = 'how-to-read-this-guide'");
     for (const template of committeeTemplates) {
       for (const link of template.guidance) {
         expect(link.href.startsWith('/')).toBe(true);
@@ -106,6 +108,30 @@ describe('committee template library', () => {
         if (hash) expect(anchors.get(page), `${template.slug}: ${link.href}`).toContain(hash);
       }
     }
+  });
+
+  it('links every template back to the Committee Startup Guide', () => {
+    for (const template of committeeTemplates) {
+      expect(
+        template.guidance.some((link) => link.href.startsWith(toolkitHrefs.guide)),
+        template.slug,
+      ).toBe(true);
+    }
+  });
+
+  it('says that completing the Written New Business template submits nothing', () => {
+    const template = committeeTemplates.find((item) => item.slug === 'written-new-business')!;
+    const text = templateToText(template);
+    expect(text).toContain('Completing or downloading this template does not submit anything to the lodge.');
+    expect(text).toContain('it does not lead straight to debate or a vote');
+    expect(text).not.toMatch(/ask the lodge/i);
+  });
+
+  it('presents the Annual Operating Plan as the initial operating plan template too', () => {
+    const plan = committeeTemplates.find((item) => item.slug === 'annual-operating-plan')!;
+    expect(plan.useWhen).toContain('initial operating plan');
+    expect(plan.guidance.map((link) => link.href)).toContain(`${toolkitHrefs.guide}#7-write-an-initial-operating-plan`);
+    expect(committeeTemplates.filter((item) => /initial.*plan/i.test(item.title))).toEqual([]);
   });
 
   it('builds stable page, download and saved-item addresses', () => {
@@ -180,7 +206,7 @@ describe('committee startup guidance', () => {
       expect(parsed.success, name).toBe(true);
       expect(data.section).toBe('learning');
       expect(data.draft).toBe(false);
-      expect(data.verifiedDate).toBe('2026-12-20');
+      expect(['2026-12-20', '2026-12-21'], name).toContain(data.verifiedDate);
       expect(learningTopics.some((topic) => topic.slug === name)).toBe(true);
       expect(source).not.toContain('Template:');
     }
@@ -215,13 +241,86 @@ describe('committee startup guidance', () => {
   it('labels each paragraph by where it comes from', () => {
     const labeled = matter(guide)
       .content.split(/(?:\r?\n){2,}/)
-      .filter((paragraph) => /^\*\*(General Laws|Handbook|Administrator’s Manual|Suggestion|Hypothetical examples)\.\*\*/.test(paragraph));
+      .filter((paragraph) =>
+        /^\*\*(General Laws|Official guidance \((Handbook|Administrator’s Manual)\)|Suggested practice|Hypothetical examples)\.\*\*/.test(paragraph),
+      );
     expect(labeled.length).toBeGreaterThanOrEqual(25);
+    for (const source of [guide, authority]) {
+      expect(source).not.toMatch(/^\*\*(Handbook|Administrator’s Manual|Suggestion)\.\*\*/m);
+    }
+  });
+
+  it('every paragraph label is one the source key explains and the source-tag plugin styles', async () => {
+    const { sourceTagLabels } = await import('../src/lib/source-tags');
+    const key = read('src/components/SourceKey.astro');
+    for (const source of [guide, authority]) {
+      const labels = new Set([...source.matchAll(/^\*\*([^*\n]+\.)\*\*/gm)].map((match) => match[1]));
+      for (const label of labels) {
+        if (label.startsWith('Chairing before')) continue;
+        expect(sourceTagLabels as readonly string[], label).toContain(label);
+      }
+      expect(matter(source).data.sourceKey).toBe(true);
+    }
+    for (const label of ['General Laws.', 'Official guidance (Handbook).', 'Official guidance (Administrator’s Manual).', 'Suggested practice.']) {
+      expect(key).toContain(label);
+    }
+    expect(key).toContain('The General Laws of The Moose');
+    expect(key).toContain('Officers’ &amp; Committeemen’s Handbook');
+    expect(key).toContain('Official Administrator’s Manual for Moose Lodges');
+  });
+
+  it('gives each of the ten steps a navigation entry, a heading and its templates', async () => {
+    const { startupSteps } = await import('../src/lib/toolkit/guide');
+    expect(startupSteps.map((step) => step.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    const ids = headingIds(guide);
+    const body = matter(guide).content;
+    for (const step of startupSteps) {
+      expect(ids, step.slug).toContain(step.slug);
+      const start = body.indexOf(`## ${step.number}. `);
+      const end = step.number < 10 ? body.indexOf(`## ${step.number + 1}. `) : body.indexOf('\n## ', start + 4);
+      const section = body.slice(start, end);
+      expect(section, step.slug).toContain('<p class="step-action"><strong>Suggested next step:</strong>');
+      for (const slug of step.templates) expect(section, `${step.slug} → ${slug}`).toContain(templateHref(slug));
+    }
+    const covered = new Set(startupSteps.flatMap((step) => step.templates));
+    expect(committeeTemplates.every((template) => covered.has(template.slug))).toBe(true);
+  });
+
+  it('links step 7 to the Annual Operating Plan as the initial plan template', () => {
+    const body = matter(guide).content;
+    const step7 = body.slice(body.indexOf('## 7. '), body.indexOf('## 8. '));
+    expect(step7).toContain(templateHref('annual-operating-plan'));
+    expect(step7).toContain('there is no separate initial-plan template');
+  });
+
+  it('labels the Kitchen Committee as a proposal, not one of the eleven', () => {
+    const body = matter(guide).content;
+    const kitchen = body.slice(body.indexOf('### A proposed Kitchen Committee'));
+    expect(kitchen).toContain('This guide uses a Kitchen Committee as a proposed example. It is not one of the eleven standing committees');
+    expect(kitchen).toContain('This site has not verified its current local status at Lacey Moose Lodge #1907: whether such a group exists, whether the lodge has authorized one, or who leads it.');
+    expect(kitchen).not.toMatch(/\bchair is\b|has been appointed|sign up for the kitchen committee/i);
+    expect(read('src/content/articles/committees.md')).toContain('This site has not verified that committee’s current local status, authorization or leadership.');
+  });
+
+  it('makes no unverified claim about the Kitchen Committee’s existence, approval or leadership', () => {
+    const claims = /not (?:been )?established|has not been (?:established|approved)|not approved|has no chair|no chair,|does not exist|kitchen shifts|until the lodge (?:acts|authorizes)|if the lodge authorizes/i;
+    const kitchenText = (source: string) =>
+      source.split(/\r?\n/).filter((line) => /kitchen/i.test(line)).join('\n');
+    for (const file of [
+      'src/content/articles/committee-startup-guide.md',
+      'src/content/articles/committees.md',
+      'src/components/ResourceDocumentGuide.astro',
+      'src/lib/toolkit/templates.ts',
+      'ROADMAP.md',
+    ]) {
+      expect(kitchenText(read(file)), file).not.toMatch(claims);
+    }
+    expect(read('ROADMAP.md')).toContain('Its current local status, authorization and leadership have not been verified');
   });
 
   it('never presents a proposed local committee as approved', () => {
     expect(guide).toContain('These are illustrations only. This site has not verified the formal status of any local committee at Lodge #1907; ask the lodge.');
-    expect(guide).toContain('Until the lodge acts, it is a proposal, not a committee.');
+    expect(guide).toContain('This site describes the Kitchen Committee only as a proposed example, not as a committee.');
     expect(guide).not.toMatch(/Lacey(?:’s)? (?:kitchen|technology|community volunteer) committee/i);
   });
 
@@ -237,7 +336,7 @@ describe('committee startup guidance', () => {
   });
 
   it('limits the interim chair role to committees the President is eligible for', () => {
-    const interim = guide.slice(guide.indexOf('February 2023, p. 64'), guide.indexOf('**Suggestion.** Start with the committee’s'));
+    const interim = guide.slice(guide.indexOf('February 2023, p. 64'), guide.indexOf('**Suggested practice.** Start with the committee’s'));
     expect(interim).toContain('applies only where the President is eligible to serve');
     expect(interim).toMatch(/may not serve on the Financial Review Committee[^\n]*§35\.7, p\. 60/);
     expect(interim).toMatch(/Moose Legion Committee must be active Moose Legionnaires/);

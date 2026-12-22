@@ -7,7 +7,7 @@ tags:
 - meetings
 - general membership meetings
 pubDate: '2026-12-16'
-updatedDate: '2026-12-17'
+updatedDate: '2026-12-21'
 verifiedDate: '2026-12-17'
 author: 1907.fyi Editors
 draft: false
@@ -31,6 +31,10 @@ sources:
   publisher: Moose International
   url: https://www.mooseintl.org/wp-content/uploads/2021/03/Lodge-General-Membership-Meeting.pdf
   note: Printed pp. 1–6 (PDF pp. 3–8). Standard Moose agenda sequence only; item 12 on printed p. 4 is subject to §42.8.
+- title: Officers’ & Committeemen’s Handbook (2023)
+  publisher: Moose International
+  url: https://www.mooseintl.org/wp-content/uploads/2021/06/2023-Officer-Committeemen-Handbook.pdf
+  note: Conducting the Lodge meeting, pp. 17–18 (new business is referred to the Board with no further debate until the Board reports).
 - title: Robert’s Rules of Order Newly Revised, 12th edition
   publisher: Robert’s Rules Association
   url: https://robertsrules.com/
@@ -65,7 +69,7 @@ Here’s a short version of the **standard Moose agenda** from Moose Internation
 1. **Opening and minutes.** After the opening, members review the previous meeting’s minutes. Listen for anything that needs correcting.
 2. **Finances and reports.** You may hear a financial summary, bills for payment, notices, committee reports and news of members who need support. Listen for the difference between a report for information and a request for a decision.
 3. **Membership and Board business.** The standard agenda includes membership applications and the minutes of the officers’ meeting.
-4. **Unfinished and new business.** Members return to pending matters and hear new items. If you have a new proposal, use the [written New Business](/meetings/written-new-business/) process below.
+4. **Unfinished and new business.** Members return to pending matters and hear new items, which are referred to the Board of Officers. If you have a new proposal, see [How do I bring an idea?](#how-do-i-bring-an-idea) below.
 5. **Closing.** There’s time for matters of general interest before the meeting closes. Listen for who will follow up and what help is needed.
 
 ## When can I speak?
@@ -78,11 +82,22 @@ The General Laws take priority. Robert’s Rules of Order Newly Revised governs 
 
 ## How do I bring an idea?
 
-**Editorial example.** Suppose you want the lodge to hold a book drive. Write down what you propose, who would receive the books, and what help you need. Ask the lodge how to deliver it to the Board of Officers.
+New ideas reach the membership in two stages.
 
-All New Business must be in writing and go to the Board first. The Board considers it and reports at the next regular lodge meeting. A report does not automatically approve the project or guarantee a vote that evening. Use the [written New Business](/meetings/written-new-business/) guide for a fuller checklist.
+**First, referral.** All New Business must be in writing and go to the Board of Officers first. The Board considers it and reports at the next regular lodge meeting. Presenting it starts that referral. It doesn’t lead straight to debate or a vote that evening, and the Board’s report doesn’t automatically approve the project.
 
-If the proposal is properly before the membership for a decision, a member might move to hold the book drive. Another member seconds it. The chair states the motion, members discuss it, and the chair puts it to a vote and announces the result. That book-drive path is an illustration of how a decision can unfold, not a Lacey schedule.
+**Then, consideration.** After the Board has reported, the members can take up the proposal at a meeting if it needs their decision. That is when a motion can be made, discussed and voted on.
+
+**Editorial example.** Suppose you want the lodge to hold a book drive. Write down what you propose, who would receive the books, and what help you need. That written proposal goes to the Board of Officers, and the Board reports on it at the next regular meeting. Once it is ready for the members to decide:
+
+1. A member moves that the lodge hold the book drive.
+2. Another member seconds the motion, where a second is required.
+3. The chair states the motion so everyone knows what is being decided.
+4. Members discuss it.
+5. The chair puts it to a vote.
+6. The chair announces the result.
+
+That book-drive path is an illustration of how a decision can unfold, not a Lacey schedule. The [Written New Business guide](/meetings/written-new-business/) explains each stage and has a template to help you write the proposal.
 
 ## Do I have to be there in person to vote?
 

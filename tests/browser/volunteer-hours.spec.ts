@@ -100,11 +100,24 @@ test.describe('volunteer hours guide and Log Volunteer Hours action', () => {
     });
   }
 
-  test('volunteer board, My commitments, opportunity detail, and My 1907 share the same action', async ({ page }) => {
+  test('the volunteer board shows the action once, near the top', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const path of ['/volunteer/', '/volunteer/mine/', '/volunteer/opportunity/?id=missing', '/account/']) {
+    await page.goto('/volunteer/');
+    const action = page.locator('[data-volunteer-hours-action="compact"]');
+    await expectSharedAction(action, { guideLink: true });
+    await expect(page.locator('[data-volunteer-hours-action]')).toHaveCount(1);
+    const order = await page.evaluate(() => {
+      const hours = document.querySelector('[data-volunteer-hours-action]');
+      const ways = document.querySelector('[data-participation-ways]');
+      return hours && ways ? hours.compareDocumentPosition(ways) & Node.DOCUMENT_POSITION_FOLLOWING : 0;
+    });
+    expect(order).toBeTruthy();
+  });
+
+  test('My commitments, opportunity detail, and My 1907 do not repeat the action', async ({ page }) => {
+    for (const path of ['/volunteer/mine/', '/volunteer/opportunity/?id=missing', '/account/']) {
       await page.goto(path);
-      await expectSharedAction(page.locator('[data-volunteer-hours-action="compact"]'), { guideLink: true });
+      await expect(page.locator('[data-volunteer-hours-action]'), path).toHaveCount(0);
     }
   });
 

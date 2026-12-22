@@ -46,15 +46,26 @@ describe('volunteer hours reporting destinations', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('renders the action only through the shared component on the agreed pages', () => {
+  it('renders the action through the shared component on the volunteer board only', () => {
     const users = walk('src/pages').filter((file) => read(file).includes('VolunteerHoursAction'));
-    expect(users.map((file) => file.split(path.sep).join('/')).sort()).toEqual([
+    expect(users.map((file) => file.split(path.sep).join('/')).sort()).toEqual(['src/pages/volunteer/index.astro']);
+    for (const file of [
       'src/pages/account/index.astro',
-      'src/pages/volunteer/index.astro',
       'src/pages/volunteer/mine/index.astro',
       'src/pages/volunteer/opportunity/index.astro',
-    ]);
-    expect(read('src/pages/volunteer/[slug].astro')).not.toContain('VolunteerHoursAction');
+      'src/pages/volunteer/[slug].astro',
+      'src/pages/volunteer/dashboard.astro',
+    ]) {
+      expect(read(file), file).not.toContain('VolunteerHoursAction');
+    }
+  });
+
+  it('places the action near the top of the volunteer board', () => {
+    const board = read('src/pages/volunteer/index.astro');
+    const action = board.indexOf('<VolunteerHoursAction');
+    expect(action).toBeGreaterThan(-1);
+    expect(action).toBeLessThan(board.indexOf('data-participation-ways'));
+    expect(board.match(/<VolunteerHoursAction/g)).toHaveLength(1);
   });
 
   it('links the guide from the Learning Center, the homepage, and the Heart of the Community profile', () => {

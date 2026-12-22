@@ -8,16 +8,17 @@ tags:
   - leadership
   - procedure
 pubDate: '2026-12-20'
-updatedDate: '2026-12-20'
+updatedDate: '2026-12-21'
 verifiedDate: '2026-12-20'
 author: 1907.fyi Editors
 draft: false
 authority: moose-international
+sourceKey: true
 authorityNotes:
   - level: moose-international
-    summary: Paragraphs marked “General Laws” come from the August 2025 General Laws (§§35.5, 42.2, 42.3, 42.8, 43.3, 43.4, 46.11, 46.12, 46.16 and 46.17). Paragraphs marked “Handbook” are official Moose International guidance from the 2023 Officers’ & Committeemen’s Handbook.
+    summary: Paragraphs labeled “General Laws” come from The General Laws of The Moose, August 2025 (§§35.5, 42.2, 42.3, 42.8, 43.3, 43.4, 46.11, 46.12, 46.16 and 46.17). Paragraphs labeled “Official guidance (Handbook)” are Moose International guidance from the 2023 Officers’ & Committeemen’s Handbook, not General Laws requirements.
   - level: recommended-practice
-    summary: Paragraphs marked “Suggestion” and the examples are independent recommendations from this site.
+    summary: Paragraphs labeled “Suggested practice” and the examples are independent recommendations from this site.
   - level: lodge-bylaws
     summary: Which items Lacey Moose Lodge #1907 sends to the Board of Officers or the membership, and any spending limits it sets, depend on its bylaws and decisions. This site does not publish them.
 sources:
@@ -40,25 +41,25 @@ related:
 
 Committees are working groups. They plan the lodge’s work, get the plan approved, and then carry it out. Bringing ideas forward as written New Business is one part of that, not the whole job.
 
-**Handbook.** Every committee is to develop a plan for its assigned task, gain approval of the plan from the officers and the lodge, and carry it out. A committee’s authority is limited to what the General Laws, the Board of Officers and the lodge membership have specifically granted (p. 25).
+**Official guidance (Handbook).** Every committee is to develop a plan for its assigned task, gain approval of the plan from the officers and the lodge, and carry it out. A committee’s authority is limited to what the General Laws, the Board of Officers and the lodge membership have specifically granted (p. 25).
 
-The rest of this page sorts committee decisions into six kinds. Each paragraph starts with where it comes from: **General Laws** paragraphs are rules, **Handbook** paragraphs are official guidance, and **Suggestion** paragraphs are ideas from this site.
+The rest of this page sorts committee decisions into six kinds. Each paragraph starts with a label for where it comes from, explained in [How to read this guide](#how-to-read-this-guide).
 
 ## 1. Routine planning
 
 Examples: scheduling committee meetings, brainstorming, drafting a plan or proposal, dividing up research, preparing a report.
 
-**Handbook.** The chair runs orderly, productive meetings, and the committee decides how often to meet (p. 26).
+**Official guidance (Handbook).** The chair runs orderly, productive meetings, and the committee decides how often to meet (p. 26).
 
-**Suggestion.** Planning commits no one and spends nothing, so it does not need approval from the Board or the membership. Committees usually agree on these things informally.
+**Suggested practice.** Planning commits no one and spends nothing, so it does not need approval from the Board or the membership. Committees usually agree on these things informally.
 
 ## 2. Work within responsibilities already authorized
 
 Examples: choosing which members staff each shift of an event the lodge approved, or arranging setup and cleanup the approved plan describes.
 
-**Handbook.** Once a plan is approved, the committee carries it out (p. 25). Its authority never goes beyond what was granted (p. 41).
+**Official guidance (Handbook).** Once a plan is approved, the committee carries it out (p. 25). Its authority never goes beyond what was granted (p. 41).
 
-**Suggestion.** Work inside an approved plan does not need a separate motion for every step. Keep a note of which approval the work falls under, with its date. If the work would change the plan’s cost, scope or dates, find out which approval procedure applies before going ahead. An approved plan or budget does not replace the specific approvals the General Laws require for contracts, purchases and other transactions (see [Money and other obligations](#5-money-and-other-obligations)).
+**Suggested practice.** Work inside an approved plan does not need a separate motion for every step. Keep a note of which approval the work falls under, with its date. If the work would change the plan’s cost, scope or dates, find out which approval procedure applies before going ahead. An approved plan or budget does not replace the specific approvals the General Laws require for contracts, purchases and other transactions (see [Money and other obligations](#5-money-and-other-obligations)).
 
 ## 3. Recommendations for the Board of Officers
 
@@ -66,21 +67,21 @@ Examples: a new activity that is not in the approved plan, a change to the plan,
 
 **General Laws.** All new business presented to the lodge must be in writing and first referred to the Board of Officers, which considers it and reports at the next regular meeting (§42.8, p. 74).
 
-**Handbook.** Committees should report regularly to the Board and the lodge, and a chair benefits from meeting occasionally with the full Board (p. 26).
+**Official guidance (Handbook).** Committees should report regularly to the Board and the lodge, and a chair benefits from meeting occasionally with the full Board (p. 26).
 
-See [How to submit written New Business](/meetings/written-new-business/) and the [Written New Business template](/learn/committee-templates/written-new-business/).
+See the [Written New Business guide](/meetings/written-new-business/) and the [Written New Business template](/learn/committee-templates/written-new-business/).
 
 ## 4. Matters for the membership
 
 Examples: approval of a committee’s plan, a contract or purchase, and activity-group functions.
 
-**Handbook.** A committee’s plan needs approval from the officers *and the lodge* (p. 25).
+**Official guidance (Handbook).** A committee’s plan needs approval from the officers *and the lodge* (p. 25).
 
 **General Laws.** No decision of the Board of Officers binds the lodge until the lodge concurs (§42.2, p. 72). Contracts, leases and the other transactions listed in §43.4 need membership approval, some of them at a special meeting (§43.4, pp. 75–76; see [Money and other obligations](#5-money-and-other-obligations)). An activity group may not hold a social function or fundraiser, or incur any obligation, unless the Board of Officers *and the membership at a regular meeting* authorize and approve it (§46.17, p. 85). The cited sections do not state that activity-group rule for standing committees.
 
 **General Laws.** A special meeting is a separate meeting, not part of a general membership meeting. The President may call one, and must call one when eight members or two percent of the active members, whichever is greater, request it in writing. Every active member gets at least seven days’ notice, and only the business stated in the notice may be considered (§42.3, pp. 72–73).
 
-**Suggestion.** Ask the President which of your committee’s items go to the membership, and whether a regular or special meeting is required. Apart from the rules above, the answer depends on the lodge’s bylaws and practice.
+**Suggested practice.** Ask the President which of your committee’s items go to the membership, and whether a regular or special meeting is required. Apart from the rules above, the answer depends on the lodge’s bylaws and practice.
 
 ## 5. Money and other obligations
 
@@ -108,9 +109,9 @@ Exceptions and limits:
 - A cash payment is allowed only when a reimbursement check is written immediately and included in the next deposit (§43.4, p. 75).
 - §43.4 does not say how a purchase of exactly $10,000 is treated; ask the Administrator.
 
-**Handbook.** The Administrator handles all of a committee’s financial transactions. Lodge money for a committee is allocated for the uses its approved plan provides, not transferred to the committee (p. 25). Special committees incur no obligation without advance approval (p. 41).
+**Official guidance (Handbook).** The Administrator handles all of a committee’s financial transactions. Lodge money for a committee is allocated for the uses its approved plan provides, not transferred to the committee (p. 25). Special committees incur no obligation without advance approval (p. 41).
 
-**Suggestion.** Get approval before committing the lodge to anything, whether or not money changes hands. Approval is not only about money. An approved plan or budget does not replace the approvals §43.4 requires for a specific contract, purchase or other listed transaction. Ask the Administrator which approvals an expense needs before you commit to it.
+**Suggested practice.** Get approval before committing the lodge to anything, whether or not money changes hands. Approval is not only about money. An approved plan or budget does not replace the approvals §43.4 requires for a specific contract, purchase or other listed transaction. Ask the Administrator which approvals an expense needs before you commit to it.
 
 ## 6. Activities that need Moose International
 
@@ -126,7 +127,7 @@ Activity groups also follow rules adopted by the Moose International Board of Di
 
 **General Laws.** Section 46.12, “Use of Lodge Home for Political Purposes,” restricts political activity. The lodge home may not be used for political purposes, including political fundraisers or rallies, or to promote a political cause or agenda. The lodge may not take part in or put funds toward political activity, and neither the lodge nor a member acting for it may endorse a candidate or party. The section allows only narrow exceptions, each requiring Chief Compliance Officer approval or an approved dispensation (§46.12, pp. 83–84). The section is about political activity. Ordinary lodge fundraisers are not political fundraisers, and they follow the approval rules above, such as §46.17 for activity groups.
 
-**Suggestion.** If you are not sure whether something needs Moose International’s approval, ask the Administrator before you start.
+**Suggested practice.** If you are not sure whether something needs Moose International’s approval, ask the Administrator before you start.
 
 ## Common misunderstandings
 
@@ -137,4 +138,4 @@ Activity groups also follow rules adopted by the Moose International Board of Di
 
 ## Keep a record of approvals
 
-**Suggestion.** For each approval, note what was approved, by which body, on what date, and any limits such as a budget. The committee charter and the annual operating plan both have a place for this. The lodge’s minutes remain the official record.
+**Suggested practice.** For each approval, note what was approved, by which body, on what date, and any limits such as a budget. The committee charter and the annual operating plan both have a place for this. The lodge’s minutes remain the official record.

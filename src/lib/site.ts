@@ -271,17 +271,17 @@ export const resourceGroups: ResourceGroup[] = [
   {
     id: 'bylaws',
     title: 'Lodge bylaws',
-    empty: 'Local bylaws will be linked here after an official copy is verified. Unofficial versions are not published.',
+    empty: 'Lacey Moose Lodge #1907’s bylaws will be linked here after an official copy is verified. Unofficial versions are not published.',
   },
   {
     id: 'forms',
     title: 'Official forms',
-    empty: 'Official forms will be linked here. Blank templates are not invented on this site.',
+    empty: 'Official forms will be linked here after they are verified. The committee templates on this site are recommendations, not official forms.',
   },
   {
     id: 'handbooks',
     title: 'Officer handbooks',
-    empty: 'Officer handbooks will be linked here when an official edition is available to members.',
+    empty: 'The Officers’ & Committeemen’s Handbook and the Official Administrator’s Manual are linked under “Which document covers what?” above and from the pages that cite them.',
   },
   {
     id: 'training',

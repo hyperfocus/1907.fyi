@@ -1,6 +1,7 @@
 ---
 import Icon from '../Icon.astro';
 import TemplateDownloads from './TemplateDownloads.astro';
+import { startupSteps, stepHref } from '../../lib/toolkit/guide';
 import { committeeTemplates, templateHref, toolkitHrefs } from '../../lib/toolkit/templates';
 ---
 
@@ -9,19 +10,35 @@ import { committeeTemplates, templateHref, toolkitHrefs } from '../../lib/toolki
   <p class="mt-2 text-muted dark:text-mist">Recommended templates from this site. None is a Moose International form.</p>
   <ol class="mt-4 grid gap-4" role="list">
     {
-      committeeTemplates.map((template) => (
-        <li class="rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2" data-template-card={template.slug}>
-          <h3 class="font-sans text-xl font-bold text-navy-900 dark:text-fog">
-            <a class="underline decoration-copper/40 underline-offset-4" href={templateHref(template.slug)}>
-              {template.title}
-            </a>
-          </h3>
-          <p class="mt-1">{template.purpose}</p>
-          <div class="mt-3">
-            <TemplateDownloads template={template} compact />
-          </div>
-        </li>
-      ))
+      committeeTemplates.map((template) => {
+        const steps = startupSteps.filter((step) => step.templates.includes(template.slug));
+        return (
+          <li class="rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2" data-template-card={template.slug}>
+            <h3 class="font-sans text-xl font-bold text-navy-900 dark:text-fog">
+              <a class="underline decoration-copper/40 underline-offset-4" href={templateHref(template.slug)}>
+                {template.title}
+              </a>
+            </h3>
+            <p class="mt-1">{template.purpose}</p>
+            {steps.length > 0 && (
+              <p class="mt-2 text-sm" data-template-steps>
+                <span class="font-bold">Startup Guide: </span>
+                {steps.map((step, index) => (
+                  <>
+                    {index > 0 && ' · '}
+                    <a class="underline underline-offset-2" href={stepHref(step.slug)}>
+                      Step {step.number}: {step.label}
+                    </a>
+                  </>
+                ))}
+              </p>
+            )}
+            <div class="mt-3">
+              <TemplateDownloads template={template} compact />
+            </div>
+          </li>
+        );
+      })
     }
   </ol>
   <p class="no-print mt-4">

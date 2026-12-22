@@ -1,5 +1,6 @@
 ---
 import EmptyState from '../../components/EmptyState.astro';
+import ResourceDocumentGuide from '../../components/ResourceDocumentGuide.astro';
 import SectionLayout from '../../layouts/SectionLayout.astro';
 import { getResources } from '../../lib/content';
 import { formatDate } from '../../lib/dates';
@@ -17,7 +18,8 @@ const resources = await getResources();
   ]}
   section="Resource Center"
 >
-  <div class="grid gap-8">
+  <ResourceDocumentGuide />
+  <div class="mt-10 grid gap-8">
     {
       resourceGroups.map((group) => {
         const items = resources.filter((resource) => resource.entry.data.category === group.id);
@@ -52,7 +54,7 @@ const resources = await getResources();
   <div class="mt-8">
     <EmptyState
       title="Local documents stay offline until they are verified"
-      text="Lodge bylaws, forms, and officer handbooks are not published from memory or from an unofficial copy. When an official file is available, it will be linked and dated."
+      text="Lodge bylaws, Social Quarters rules, kitchen policies and forms are not published from memory or from an unofficial copy. When an official copy is verified, it will be linked and dated."
     />
   </div>
 </SectionLayout>

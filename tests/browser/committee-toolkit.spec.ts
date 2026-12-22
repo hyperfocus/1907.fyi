@@ -147,10 +147,13 @@ test.describe('committee startup guide', () => {
     await expect(examples).toHaveCount(11);
     for (const id of committees) {
       const example = page.locator(`[data-committee-example="${id}"]`);
-      await expect(example.locator(`#example-${id}`)).toBeAttached();
+      await expect(example).toHaveAttribute('id', `example-${id}`);
+      await expect(example).toHaveJSProperty('open', false);
+      await example.locator('summary').click();
+      await expect(example).toHaveJSProperty('open', true);
       await expect(example.locator('[data-statement]').first()).toBeVisible();
       await expect(example.locator(`[data-committee-startup="${id}"] li`).first()).toBeVisible();
-      await expect(example.getByText('Suggestion from the editors')).toBeVisible();
+      await expect(example.getByText('Suggested practice', { exact: true })).toBeVisible();
       await expect(example.locator(`a[href="/get-involved/committees/${id}/"]`)).toBeVisible();
     }
     await expect(examples.locator('xpath=ancestor::*[contains(@class, "prose")]')).toHaveCount(0);
@@ -160,6 +163,58 @@ test.describe('committee startup guide', () => {
     await expectNoHorizontalOverflow(page);
   });
 
+  test('opens with who it is for, a source key and links to all ten steps and their templates', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto(GUIDE);
+    const intro = page.locator('[data-startup-intro]');
+    await expect(intro.getByRole('heading', { level: 2, name: 'Start here' })).toBeVisible();
+    const key = page.locator('[data-source-key]');
+    await expect(key.getByRole('heading', { name: 'How to read this guide' })).toBeVisible();
+    for (const label of ['General Laws.', 'Official guidance (Handbook).', 'Official guidance (Administrator’s Manual).', 'Suggested practice.']) {
+      await expect(key.getByText(label, { exact: true })).toBeVisible();
+    }
+    await expect(key).toContainText('existing');
+    const startTop = await intro.evaluate((el) => el.getBoundingClientRect().top);
+    const keyTop = await key.evaluate((el) => el.getBoundingClientRect().top);
+    expect(startTop).toBeLessThan(keyTop);
+
+    const steps = page.locator('[data-startup-step]');
+    await expect(steps).toHaveCount(10);
+    const step7 = steps.nth(6);
+    await expect(step7.getByRole('link', { name: /Write an initial operating plan/ })).toHaveAttribute('href', '#7-write-an-initial-operating-plan');
+    await expect(step7.locator(`a[href="${LIBRARY}annual-operating-plan/"]`)).toBeVisible();
+    await step7.getByRole('link', { name: /Write an initial operating plan/ }).click();
+    await expect(page.locator('[id="7-write-an-initial-operating-plan"]')).toBeInViewport();
+    const action = page.locator('h2[id="7-write-an-initial-operating-plan"] ~ p.step-action').first();
+    await expect(action).toContainText('Annual Operating Plan template');
+    await expect(action).toContainText('no separate initial-plan template');
+
+    const tags = page.locator('article .source-tag');
+    expect(await tags.count()).toBeGreaterThanOrEqual(25);
+    await expect(page.getByRole('heading', { level: 3, name: 'A proposed Kitchen Committee' })).toBeVisible();
+    await expect(page.locator('article')).toContainText('It is not one of the eleven standing committees');
+    await expect(page.locator('article')).toContainText('This site has not verified its current local status at Lacey Moose Lodge #1907');
+    await expect(page.locator('article')).not.toContainText('has not been established or approved');
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test('prints every committee example open', async ({ page }) => {
+    await page.goto(GUIDE);
+    await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+    const states = await page.locator('[data-committee-example]').evaluateAll((nodes) => nodes.map((node) => (node as HTMLDetailsElement).open));
+    expect(states.every(Boolean)).toBe(true);
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await expect(page.locator('[data-committee-example="membership"]')).toHaveJSProperty('open', false);
+  });
+
+  test('every template links back to its guide step', async ({ page }) => {
+    await page.goto(`${LIBRARY}annual-operating-plan/`);
+    await page.locator(`main a[href="${GUIDE}#7-write-an-initial-operating-plan"]`).first().click();
+    await expect(page.locator('[id="7-write-an-initial-operating-plan"]')).toBeInViewport();
+    await page.goto(LIBRARY);
+    await expect(page.locator('[data-template-card="annual-operating-plan"] [data-template-steps]')).toContainText('Step 7');
+  });
+
   test('every committee profile links to its own example', async ({ page }) => {
     for (const id of ['activities', 'financial-review', 'ritual']) {
       await page.goto(`/get-involved/committees/${id}/`);
@@ -167,6 +222,7 @@ test.describe('committee startup guide', () => {
       await expect(link).toHaveAttribute('href', `${GUIDE}#example-${id}`);
       await link.click();
       await expect(page).toHaveURL(new RegExp(`${GUIDE}#example-${id}$`));
+      await expect(page.locator(`#example-${id}`)).toHaveJSProperty('open', true);
       await expect(page.locator(`#example-${id}`)).toBeInViewport();
     }
   });
@@ -223,5 +279,14 @@ test.describe('committee templates without JavaScript', () => {
     await expect(page.locator('[data-template-checklist]')).toContainText('Membership approval at a special meeting');
     await expect(page.locator('[data-template-checklist]')).toContainText('Chief Compliance Officer dispensation');
     await expect(page.locator('[data-template-download="rtf"]')).toHaveAttribute('href', `${LIBRARY}files/project-proposal.rtf`);
+  });
+
+  test('the startup guide steps, source key and examples are usable', async ({ page }) => {
+    await page.goto(GUIDE);
+    await expect(page.locator('[data-startup-step]')).toHaveCount(10);
+    await expect(page.locator('[data-source-key]')).toBeVisible();
+    const example = page.locator('[data-committee-example="activities"]');
+    await example.locator('summary').click();
+    await expect(example.locator('[data-statement]').first()).toBeVisible();
   });
 });

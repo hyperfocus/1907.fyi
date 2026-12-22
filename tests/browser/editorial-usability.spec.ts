@@ -1,0 +1,142 @@
+import { expect, test, type Page } from '@playwright/test';
+
+async function expectNoHorizontalOverflow(page: Page) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+}
+
+const pages = [
+  '/meetings/written-new-business/',
+  '/meetings/general-membership-meetings/',
+  '/learn/officer-responsibilities/',
+  '/learn/committee-startup-guide/',
+  '/learn/committee-authority/',
+  '/learn/committee-leadership/',
+  '/get-involved/committees/',
+  '/resources/',
+  '/volunteer/',
+];
+
+test.describe('editorial and navigation improvements', () => {
+  for (const width of [360, 390, 768, 1440]) {
+    test(`pages fit a ${width}px viewport in light and dark themes`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      for (const theme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme: theme });
+        for (const path of pages) {
+          await page.goto(path);
+          await expect(page.locator('h1')).toBeVisible();
+          await expectNoHorizontalOverflow(page);
+        }
+      }
+    });
+  }
+
+  test('inline links keep the spaces around them', async ({ page }) => {
+    for (const path of [...pages, '/', '/account/', '/calendar/', '/get-involved/committees/activities/', '/volunteer/dashboard/']) {
+      await page.goto(path);
+      const glued = await page.evaluate(() => {
+        const found: string[] = [];
+        for (const link of document.querySelectorAll('main a')) {
+          const before = link.previousSibling;
+          const after = link.nextSibling;
+          const text = link.textContent ?? '';
+          if (before?.nodeType === Node.TEXT_NODE && /[A-Za-z,;:]$/.test(before.textContent ?? '') && /^[A-Za-z]/.test(text)) {
+            found.push(`…${(before.textContent ?? '').slice(-20)}|${text}`);
+          }
+          if (after?.nodeType === Node.TEXT_NODE && /^[A-Za-z(]/.test(after.textContent ?? '') && /[A-Za-z.)]$/.test(text)) {
+            found.push(`${text}|${(after.textContent ?? '').slice(0, 20)}…`);
+          }
+        }
+        return found;
+      });
+      expect(glued, path).toEqual([]);
+    }
+  });
+
+  test('written New Business explains referral before consideration and what awaits confirmation', async ({ page }) => {
+    await page.goto('/meetings/written-new-business/');
+    await expect(page.getByRole('heading', { level: 1, name: 'Written New Business: from idea to Board report' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'The process at a glance' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Referral comes before debate' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Where do I send it?' })).toHaveCount(0);
+    const article = page.locator('article');
+    await expect(article).toContainText('These local details are awaiting confirmation');
+    await expect(article).toContainText('does not send anything to the lodge');
+    const steps = page.locator('h2#the-process-at-a-glance + ol > li');
+    await expect(steps).toHaveCount(5);
+    await expect(steps.nth(1)).toContainText('referred to the Board of Officers first');
+  });
+
+  test('the authority labels section is compact, explained and keyboard reachable', async ({ page }) => {
+    await page.goto('/meetings/written-new-business/');
+    const labels = page.locator('[data-authority-labels]');
+    await expect(labels.getByRole('heading', { name: 'Where this page’s information comes from' })).toBeVisible();
+    await expect(labels.locator('[data-authority-note]')).toHaveCount(4);
+    const legend = labels.locator('[data-authority-legend]');
+    await expect(legend).toHaveJSProperty('open', false);
+    await legend.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await expect(legend).toHaveJSProperty('open', true);
+    await expect(legend.locator('dt').first()).toBeVisible();
+    const box = await legend.locator('summary').boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await page.emulateMedia({ media: 'print' });
+    await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+    await expect(legend).toHaveJSProperty('open', true);
+  });
+
+  test('the first meeting page separates referral from consideration', async ({ page }) => {
+    await page.goto('/meetings/general-membership-meetings/');
+    const article = page.locator('article');
+    await expect(article).toContainText('First, referral.');
+    await expect(article).toContainText('Then, consideration.');
+    await expect(article).not.toContainText('properly before the membership');
+  });
+
+  test('the Resource Center explains which document covers what', async ({ page }) => {
+    await page.goto('/resources/');
+    const guide = page.locator('[data-document-guide]');
+    await expect(guide.getByRole('heading', { name: 'Which document covers what?' })).toBeVisible();
+    for (const id of ['general-laws', 'bylaws', 'certificate', 'social-quarters', 'kitchen', 'manuals']) {
+      await expect(guide.locator(`[data-document="${id}"]`)).toBeVisible();
+    }
+  });
+
+  test('committees explain the ways to take part and point to the proposed Kitchen Committee', async ({ page }) => {
+    await page.goto('/get-involved/committees/');
+    await expect(page.getByRole('heading', { level: 2, name: 'Ways to take part' })).toBeVisible();
+    const kitchen = page.locator('main a[href="/learn/committee-startup-guide/#a-proposed-kitchen-committee"]');
+    await expect(kitchen).toBeVisible();
+    await kitchen.click();
+    await expect(page.locator('#a-proposed-kitchen-committee')).toBeInViewport();
+    await page.goto('/get-involved/committees/activities/');
+    await expect(page.locator('a[href="/get-involved/committees/#ways-to-take-part"]')).toBeVisible();
+  });
+
+  test('the volunteer board names its sub-pages and marks organizer tools', async ({ page }) => {
+    await page.goto('/volunteer/');
+    const nav = page.getByRole('navigation', { name: 'Volunteer pages' });
+    await expect(nav.getByRole('link', { name: 'My commitments' })).toHaveAttribute('href', '/volunteer/mine/');
+    await expect(nav.getByRole('link', { name: 'Committees' })).toHaveAttribute('href', '/get-involved/committees/');
+    await expect(page.locator('[data-organizer-note]')).toContainText('requires organizer access');
+    await expect(page.locator('[data-participation-ways]')).toContainText('not an appointment');
+    for (const link of await nav.getByRole('link').all()) {
+      const box = await link.boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+  });
+});
+
+test.describe('editorial pages without JavaScript', () => {
+  test.use({ javaScriptEnabled: false });
+
+  test('written New Business, the source key and the document guide render', async ({ page }) => {
+    await page.goto('/meetings/written-new-business/');
+    await expect(page.getByRole('heading', { level: 2, name: 'The process at a glance' })).toBeVisible();
+    await page.goto('/learn/committee-authority/');
+    await expect(page.locator('[data-source-key]')).toBeVisible();
+    await page.goto('/resources/');
+    await expect(page.locator('[data-document-guide]')).toBeVisible();
+  });
+});

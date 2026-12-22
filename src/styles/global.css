@@ -309,6 +309,56 @@
     border-left-color: var(--color-copper);
   }
 
+  /* Source labels that open a paragraph ("General Laws.", "Suggested practice."), set by the source-tags rehype plugin. */
+  .source-tag {
+    display: inline-block;
+    margin-right: 0.4rem;
+    padding: 0.05rem 0.55rem;
+    border: 1px solid var(--color-line);
+    border-radius: 999px;
+    background: var(--color-paper-2);
+    color: var(--color-navy-900);
+    font-family: var(--font-sans);
+    font-size: 0.85rem;
+    line-height: 1.6;
+    vertical-align: 0.1em;
+  }
+
+  .dark .source-tag {
+    border-color: var(--color-line-dark);
+    background: var(--color-night-3);
+    color: var(--color-fog);
+  }
+
+  .source-key {
+    border: 1px solid var(--color-line);
+    border-left: 4px solid var(--color-copper);
+    background: var(--color-cream);
+    border-radius: 0.9rem;
+    padding: 1rem 1.1rem;
+  }
+
+  .dark .source-key {
+    border-color: var(--color-line-dark);
+    border-left-color: var(--color-copper);
+    background: var(--color-night-2);
+  }
+
+  /* The suggested next step at the start of each Committee Startup Guide step. */
+  .prose .step-action {
+    border: 1px solid var(--color-line);
+    border-left: 4px solid var(--color-navy-800);
+    background: var(--color-cream);
+    border-radius: 0.9rem;
+    padding: 0.85rem 1rem;
+  }
+
+  .dark .prose .step-action {
+    border-color: var(--color-line-dark);
+    border-left-color: var(--color-sand);
+    background: var(--color-night-2);
+  }
+
   /* Committee templates: fill-in lines, check boxes and blank tables that print cleanly. */
   .template-lines {
     height: calc(var(--lines, 1) * 2.25rem);

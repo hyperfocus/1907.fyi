@@ -146,17 +146,31 @@ test.describe('My 1907 personal dashboard', () => {
     await expect(page.locator('[data-my1907-commitments-title], #my1907-commitments-title')).toBeVisible();
     await expect(page.locator('#my1907-saved-title')).toBeVisible();
     await expect(page.locator('[data-my1907-actions] a[href="/volunteer/mine/"]')).toBeVisible();
+    await expect(page.locator('[data-my1907-actions] a[href="/get-involved/committees/"]')).toBeVisible();
     await expect(page.locator('[data-my1907-actions] a[href="/admin/"]')).toHaveCount(0);
+    await expect(page.locator('[data-my1907-role-tools]')).toBeHidden();
+
+    // Quick access sits right under the greeting, before commitments and committees.
+    const order = await page.evaluate(() =>
+      ['#my1907-greeting', '[data-my1907-actions]', '#my1907-commitments-title', '#my1907-events-title'].map(
+        (selector) => document.querySelector(selector)?.getBoundingClientRect().top ?? -1,
+      ),
+    );
+    expect(order.every((top) => top >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    await expect(page.locator('[data-volunteer-hours-action]')).toHaveCount(0);
 
     const cred = await emulatorSignIn('my1907-member@example.com', 'Alex Member');
     await setRoleViaEmulator(cred.user.uid, 'event-publisher');
     await waitForRole(page, 'event-publisher');
-    await expect(page.locator('[data-my1907-actions] a[href="/admin/calendar/"]')).toBeVisible();
+    await expect(page.locator('[data-my1907-role-actions] a[href="/admin/calendar/"]')).toBeVisible();
+    await expect(page.locator('[data-my1907-role-tools]')).toBeVisible();
 
     await setRoleViaEmulator(cred.user.uid, 'volunteer-organizer');
     await waitForRole(page, 'volunteer-organizer');
-    await expect(page.locator('[data-my1907-actions] a[href="/admin/volunteers/"]')).toBeVisible();
-    await expect(page.locator('[data-my1907-actions] a[href="/volunteer/dashboard/"]')).toBeVisible();
+    await expect(page.locator('[data-my1907-role-actions] a[href="/admin/volunteers/"]')).toBeVisible();
+    await expect(page.locator('[data-my1907-role-actions] a[href="/volunteer/dashboard/"]')).toBeVisible();
+    await expect(page.locator('[data-my1907-member-actions] a[href="/volunteer/dashboard/"]')).toHaveCount(0);
 
     await setRoleViaEmulator(cred.user.uid, 'administrator');
     await waitForRole(page, 'administrator');
