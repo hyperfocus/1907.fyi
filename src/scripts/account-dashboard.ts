@@ -263,6 +263,8 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
     setHidden(el(root, '[data-my1907-role-tools]'), true);
     setHidden(el(root, '[data-my1907-skills]'), true);
     setText(el(root, '[data-my1907-skills-status]'), '');
+    setHidden(el(root, '[data-my1907-invitations]'), true);
+    setText(el(root, '[data-my1907-invitations-status]'), '');
     setText(el(root, '[data-my1907-commitments-status]'), '');
     setText(el(root, '[data-my1907-events-status]'), '');
     setText(el(root, '[data-my1907-updates-status]'), '');
@@ -662,6 +664,36 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
     setHidden(line, false);
   };
 
+  /**
+   * Pending volunteer invitations, counted only while their opportunity still takes sign-ups. Shown
+   * only to members who have received one; nothing is asked of anyone else.
+   */
+  const loadInvitations = async (authGen: number) => {
+    const owner = scope.uid;
+    const line = el(root, '[data-my1907-invitations]');
+    const status = el(root, '[data-my1907-invitations-status]');
+    if (!owner || !line || !isAuthorized(authGen)) return;
+    try {
+      const [{ listMyInvitations }, { getVolunteerOpportunity }, { invitationDisplayStatus }] = await Promise.all([
+        import('../lib/firebase/volunteer-invitations'),
+        import('../lib/firebase/volunteer-opportunities'),
+        import('../lib/volunteers/invitations'),
+      ]);
+      const invitations = await listMyInvitations(owner);
+      if (!isAuthorized(authGen) || invitations.length === 0) return;
+      const stored = invitations.filter((invitation) => invitation.status === 'pending');
+      const opportunities = await Promise.all(stored.map((invitation) => getVolunteerOpportunity(invitation.opportunityId).catch(() => null)));
+      if (!isAuthorized(authGen)) return;
+      const now = Date.now();
+      const pending = stored.filter((invitation, index) => invitationDisplayStatus(invitation, opportunities[index] ?? null, now) === 'pending').length;
+      setText(status, pending ? `${pending} pending` : 'none pending');
+    } catch {
+      if (!isAuthorized(authGen)) return;
+      setText(status, 'could not load');
+    }
+    setHidden(line, false);
+  };
+
   const boot = async (session: AuthSession) => {
     const authGen = scope.epoch;
     if (!scope.uid) return;
@@ -672,6 +704,7 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
       loadSaved(authGen, false),
       loadUpdates(authGen),
       loadSkillsStatus(authGen),
+      loadInvitations(authGen),
     ]);
     if (!isAuthorized(authGen)) return;
     await loadEvents(authGen);

@@ -4,6 +4,7 @@ import {
   deleteField,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   orderBy,
@@ -54,6 +55,12 @@ import {
   seriesTemplateFrom,
   type SeriesApproval,
 } from '../volunteers/series';
+import {
+  VOLUNTEER_INVITATIONS_COLLECTION,
+  invitationIdFor,
+  invitationSponsorCurrent,
+  type VolunteerInvitationRecord,
+} from '../volunteers/invitations';
 import { formatDateWithWeekday } from '../dates';
 import { resolveAfterCommit } from './volunteer-commit';
 import { assertOperationalMutationsAllowed } from './write-env';
@@ -320,6 +327,13 @@ export async function listManagedVolunteerOpportunities(): Promise<VolunteerOppo
 
 export async function getVolunteerOpportunity(id: string): Promise<VolunteerOpportunityDoc | null> {
   const snap = await getDoc(doc(db(), OPPORTUNITIES, id));
+  if (!snap.exists()) return null;
+  return asDoc(snap.id, snap.data() as VolunteerOpportunityRecord);
+}
+
+/** Never answered from the local cache: offline, it fails rather than returning an older copy. */
+export async function getVolunteerOpportunityFromServer(id: string): Promise<VolunteerOpportunityDoc | null> {
+  const snap = await getDocFromServer(doc(db(), OPPORTUNITIES, id));
   if (!snap.exists()) return null;
   return asDoc(snap.id, snap.data() as VolunteerOpportunityRecord);
 }
@@ -1075,6 +1089,7 @@ export async function registerForOpportunity(
   const registrationRef = doc(db(), OPPORTUNITIES, opportunityId, 'registrations', uid);
   const auditId = newAuditId();
   const auditRef = doc(db(), AUDITS, auditId);
+  const invitationRef = doc(db(), VOLUNTEER_INVITATIONS_COLLECTION, invitationIdFor(opportunityId, uid));
   let preservedCreatedAt: unknown = serverTimestamp();
   let storedRoleId: string | null = null;
 
@@ -1097,6 +1112,11 @@ export async function registerForOpportunity(
       }
       preservedCreatedAt = existing.createdAt;
     }
+    // An invitation to this date records the sign-up in the same write, unless the group that sent it
+    // no longer sponsors the date. It never chose the role, reserved the place or decided anything:
+    // the checks below are the same with or without one.
+    const invitationSnap = await tx.get(invitationRef);
+    const invitation = invitationSnap.exists() ? (invitationSnap.data() as VolunteerInvitationRecord) : null;
 
     if (opportunity.confirmedCount >= opportunity.volunteersRequested) {
       throw new Error('Opportunity filled');
@@ -1147,6 +1167,14 @@ export async function registerForOpportunity(
       registrationUid: uid,
       registrationStatus: 'confirmed',
     });
+
+    if (
+      invitation &&
+      (invitation.status === 'pending' || invitation.status === 'declined') &&
+      invitationSponsorCurrent(invitation, opportunity)
+    ) {
+      tx.update(invitationRef, { status: 'registered', version: invitation.version + 1, updatedAt: now, respondedAt: now });
+    }
   });
 
   const committed: VolunteerRegistrationDoc = {

@@ -28,7 +28,7 @@ import { createAsyncAction } from '../lib/ui/async-action';
 import { OperationLock } from '../lib/ui/operation-lock';
 import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
-import { createCoordinatorAccessSection } from './admin-organization-coordinators';
+import { createCoordinatorAccessSection, findVolunteersAccessCopy } from './admin-organization-coordinators';
 import {
   clearGroupPendingRef,
   clearPendingCreate,
@@ -1500,8 +1500,10 @@ export function initOrganizationGroupDetailPage(): void {
   });
 
   const coordinators = createCoordinatorAccessSection();
+  const finders = createCoordinatorAccessSection(findVolunteersAccessCopy);
   subscribeOrganizationPage((state, meta) => {
     coordinators.handle(state, meta);
+    finders.handle(state, meta);
     const banner = el<HTMLElement>('organization-control-banner');
 
     if (meta?.pending) {

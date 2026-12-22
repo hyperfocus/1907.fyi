@@ -385,6 +385,7 @@ export const grantCapabilities = [
   'read-evidence',
   'record-evidence',
   'review-interest',
+  'find-volunteers',
 ] as const;
 export type GrantCapability = (typeof grantCapabilities)[number];
 
@@ -394,6 +395,13 @@ export type GrantCapability = (typeof grantCapabilities)[number];
  * no access to group configuration, evidence, audits or account profiles.
  */
 export const COORDINATOR_REVIEW_CAPABILITY = 'review-interest' as const satisfies GrantCapability;
+
+/**
+ * Milestone 3B: search the skills members chose to share with organizers, for a published, open
+ * opportunity sponsored by the group, and send private invitations to it. It needs no other
+ * capability, implies none, and reads no skills profile, contact choice or account record.
+ */
+export const FIND_VOLUNTEERS_CAPABILITY = 'find-volunteers' as const satisfies GrantCapability;
 
 /** Each write capability needs its read capability, so a grant lists everything it allows. */
 export const capabilityPrerequisites: Partial<Record<GrantCapability, GrantCapability>> = {

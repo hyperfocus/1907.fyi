@@ -254,6 +254,38 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
         </p>
       </div>
     </section>
+
+    <section class="mt-10 rounded-xl border border-line p-5 dark:border-line-dark" hidden data-finder-access aria-labelledby="finder-access-title">
+      <h2 id="finder-access-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Find volunteers access</h2>
+      <p class="mt-2 text-muted dark:text-mist">
+        This lets an account search, from one of this group’s open volunteer opportunities, for members who chose to be
+        found by organizers, and send them private invitations to that opportunity. It shows only what those members
+        agreed to share, never contact details, and it does not sign anyone up. Coordinator access does not include it.
+        It is a website permission only: not a lodge appointment, a committee chair designation or verification of Moose
+        membership.
+      </p>
+      <p class="mt-3 font-bold" role="status" data-coordinator-status></p>
+      <ul class="mt-3 grid gap-3" role="list" data-coordinator-list></ul>
+      <p class="mt-3"><button type="button" class="btn btn-secondary min-h-11" hidden data-coordinator-more>Load more volunteer finders</button></p>
+
+      <label class="field mt-6 max-w-xs">
+        <span class="field-label">Access lasts (days), for new and renewed access</span>
+        <input type="number" class="field-control w-28" min="1" max="400" step="1" value="90" inputmode="numeric" data-coordinator-days />
+      </label>
+      <form class="mt-4 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end" novalidate data-coordinator-find>
+        <label class="field">
+          <span class="field-label">Registered account email</span>
+          <input type="email" class="field-control" autocomplete="off" maxlength="254" data-coordinator-email />
+        </label>
+        <button type="submit" class="btn btn-secondary min-h-11">Find account</button>
+      </form>
+      <div class="mt-3 rounded-lg border border-line p-3 dark:border-line-dark" hidden data-coordinator-candidate>
+        <p data-coordinator-candidate-text></p>
+        <p class="mt-3">
+          <button type="button" class="btn btn-primary min-h-11" data-coordinator-grant>Grant find volunteers access</button>
+        </p>
+      </div>
+    </section>
   </div>
 
   <script>

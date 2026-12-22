@@ -95,6 +95,7 @@ export const grantCapabilityLabels: Record<GrantCapability, string> = {
   'read-evidence': 'Read group evidence',
   'record-evidence': 'Record group evidence',
   'review-interest': 'Review expressions of interest members shared with coordinators',
+  'find-volunteers': 'Search willing volunteers and send private invitations for this group’s opportunities',
 };
 
 export const groupClassificationOptions = groupClassifications.map((value) => ({

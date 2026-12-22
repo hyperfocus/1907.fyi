@@ -1,6 +1,6 @@
 ---
 title: Privacy Policy
-description: How 1907.fyi uses Google account information, manages volunteer records, optional skills profiles and notifications, and privacy requests.
+description: How 1907.fyi uses Google account information, manages volunteer records, optional skills profiles, organizer search and invitations, notifications, and privacy requests.
 section: about
 category: policy
 tags:
@@ -45,9 +45,21 @@ Share Your Skills on My 1907 lets you keep a private profile of skills and exper
 
 If you create one, we store your user ID, the skills you choose and how much experience you have with each, anything you write about your experience, qualifications or availability, the kinds of work and commitment you prefer, general times you are usually available, your participation status, and timestamps. Your contact choices are stored separately: whether you are comfortable being contacted on this website, by email or by phone, and your preferred way. Email contact uses the address you sign in with; it is not copied into the profile. A phone number is stored only if you choose phone contact. Please do not enter license, certificate, Social Security, driver’s license or other identification numbers; describe a qualification in words instead. The form refuses some long numbers as a limited safeguard, but it cannot recognize every such number, so anything you type is stored as written. There is no document upload. Qualifications are your own description; neither this site nor the lodge verifies them, and a profile does not authorize anyone to do regulated work.
 
-Only you can see your skills profile while signed in. Organizers, committee coordinators, administrators and other members cannot see it through this site, and it is never shown publicly or included in search. The profile is collected so the lodge could, in a future update, find members who offered the kind of help a project needs. Nothing is matched or sent automatically, and creating a profile does not turn on email, push or other notices. If a future update lets authorized organizers search active profiles, this policy will change first and you will be asked to agree again.
+Only you can see your full skills profile while signed in. Organizers, committee coordinators, administrators and other members cannot see it through this site, and it is never shown publicly. Nothing is matched or sent automatically, and creating a profile does not turn on email, push or other notices.
 
 Before a profile is saved, the page explains what is collected and asks you to agree; the box is never checked for you. We record which version of the notice you agreed to and when. You can edit or pause the profile at any time. Withdrawing deletes your skills profile and contact choices; no copy is kept. Your volunteer sign-ups and committee requests are not affected by pausing or withdrawing.
+
+### Letting authorized organizers find you (optional)
+
+Organizer search is a separate choice on the skills page, off unless you turn it on. You choose whether organizers may find you for lodge opportunities, community service opportunities or both. It has its own notice and its own unchecked agreement; we record which version you agreed to and when. Profiles created before this option existed stay private until their members turn it on. Because invitations arrive only on this website, organizer search also needs “On this website” as a contact choice.
+
+While it is on and your profile is active, a separate, minimal copy is kept for search: your website display name, the skills you chose and their experience levels, the kinds of work, commitments and general availability you chose, and whether you accept lodge or community requests. It never includes your email, phone number, contact choices, account details, qualifications or anything you wrote in the free-text boxes. That copy is updated with every change to your profile and deleted at once when you pause, turn organizer search off, remove “On this website”, or withdraw.
+
+Only a person a website administrator has given “find volunteers” access for one committee or group can search, while that access is current, and only from an open volunteer opportunity that group sponsors. Being a website administrator, volunteer organizer, coordinator or committee chair does not by itself allow it. Results are what you reported about yourself; they are not ranked, scored or verified, and they cannot be exported.
+
+Such a person may send you a private invitation to one specific date of an opportunity, with an optional suggested role and a short note. An invitation stores your user ID and display name, the profile it was sent to, the opportunity, the suggested role and note, who sent it, its status and the dates it was sent and answered. It does not copy your profile. It appears only in My 1907; no email, text message or push notification is sent for it, and there are no reminders. An invitation never signs you up or holds a place. You can sign up through the usual confirmation, decline, or leave it; no answer is required and declining is not held against you. Signing up records the invitation as accepted; if you cancel later, it still shows how you answered, while your current sign-ups are in My commitments. Members already signed up for a date are not invited to it, and the organizer is told only that the invitation could not be sent.
+
+Each invitation stays with the committee or group that sent it. Only people with current “find volunteers” access for that group can see an invitation's status, and only while that group still sponsors the opportunity. If the opportunity is later given to another group, the group that invited you can no longer see the invitation, and the new group cannot see it either; you keep it in your history, shown as no longer available, and any sign-up you made is unchanged. Invitations stay in your history after you turn search off, pause or withdraw, so you can still answer one already sent; they are not deleted automatically.
 
 ## Notification preferences and device tokens
 
@@ -75,7 +87,7 @@ Your browser can keep you signed in between visits. Sign out on shared devices. 
 
 ## Retention and your choices
 
-The site does not automatically expire profiles, volunteer registrations, saved items, notification preferences, device records, inbox items, or change histories. Records can remain until separately removed. You can remove individual bookmarks and push devices yourself on My 1907, and you can withdraw a volunteer skills profile, which deletes it and its contact choices at once. You can turn off all notifications, turn off a category, or turn off push and keep the inbox. Signing out or clearing browser data only affects your device. You can also [remove the Google connection](https://myaccount.google.com/connections). Removing access does not erase information already stored by 1907.fyi.
+The site does not automatically expire profiles, volunteer registrations, saved items, notification preferences, device records, inbox items, or change histories. Records can remain until separately removed. You can remove individual bookmarks and push devices yourself on My 1907, and you can withdraw a volunteer skills profile, which deletes it, its contact choices and any searchable copy at once. You can turn off all notifications, turn off a category, or turn off push and keep the inbox. Signing out or clearing browser data only affects your device. You can also [remove the Google connection](https://myaccount.google.com/connections). Removing access does not erase information already stored by 1907.fyi.
 
 Reminder jobs and delivery logs are operational records used to send or skip a notice and to avoid sending it twice. They are tied to your user ID and are not shown to other members. They remain until separately removed.
 

@@ -6,7 +6,15 @@ import {
   organizationActionAllowed,
   type OrganizationAction,
 } from './permissions';
-import { COORDINATOR_REVIEW_CAPABILITY, type GrantCapability, type OrganizationGrantRecord } from './types';
+import {
+  COORDINATOR_REVIEW_CAPABILITY,
+  FIND_VOLUNTEERS_CAPABILITY,
+  type GrantCapability,
+  type OrganizationGrantRecord,
+} from './types';
+
+/** Capabilities an administrator grants on their own from a group page, each needing nothing else. */
+export type StandaloneCapability = typeof COORDINATOR_REVIEW_CAPABILITY | typeof FIND_VOLUNTEERS_CAPABILITY;
 
 /**
  * Narrow organization-path helpers for Phase B5a. Website roles stay unchanged: only administrators
@@ -217,11 +225,12 @@ export type CoordinatorGrantPlan =
 export function planCoordinatorGrant(
   existing: Pick<OrganizationGrantRecord, 'status' | 'expiresAt' | 'capabilities'> | null,
   nowMs: number,
+  capability: StandaloneCapability = COORDINATOR_REVIEW_CAPABILITY,
 ): CoordinatorGrantPlan {
-  if (!existing) return { kind: 'create', capabilities: [COORDINATOR_REVIEW_CAPABILITY] };
-  if (!grantIsActive(existing, nowMs)) return { kind: 'renew', capabilities: [COORDINATOR_REVIEW_CAPABILITY] };
-  if (existing.capabilities.includes(COORDINATOR_REVIEW_CAPABILITY)) return { kind: 'already' };
-  return { kind: 'add', capabilities: [...existing.capabilities, COORDINATOR_REVIEW_CAPABILITY] };
+  if (!existing) return { kind: 'create', capabilities: [capability] };
+  if (!grantIsActive(existing, nowMs)) return { kind: 'renew', capabilities: [capability] };
+  if (existing.capabilities.includes(capability)) return { kind: 'already' };
+  return { kind: 'add', capabilities: [...existing.capabilities, capability] };
 }
 
 /**
@@ -238,9 +247,10 @@ export type CoordinatorRemovalPlan =
 export function planCoordinatorRemoval(
   grant: Pick<OrganizationGrantRecord, 'status' | 'expiresAt' | 'capabilities'>,
   nowMs: number,
+  capability: StandaloneCapability = COORDINATOR_REVIEW_CAPABILITY,
 ): CoordinatorRemovalPlan {
-  if (grant.status !== 'active' || !grant.capabilities.includes(COORDINATOR_REVIEW_CAPABILITY)) return { kind: 'inactive' };
-  const rest = grant.capabilities.filter((capability) => capability !== COORDINATOR_REVIEW_CAPABILITY);
+  if (grant.status !== 'active' || !grant.capabilities.includes(capability)) return { kind: 'inactive' };
+  const rest = grant.capabilities.filter((entry) => entry !== capability);
   if (rest.length === 0) return { kind: 'revoke' };
   if (!grantIsActive(grant, nowMs)) return { kind: 'inactive' };
   return { kind: 'remove-capability', capabilities: rest };
@@ -250,6 +260,18 @@ export function planCoordinatorRemoval(
 export function coordinatorReviewLapsed(
   grant: Pick<OrganizationGrantRecord, 'status' | 'expiresAt' | 'capabilities'>,
   nowMs: number,
+  capability: StandaloneCapability = COORDINATOR_REVIEW_CAPABILITY,
 ): boolean {
-  return grant.capabilities.includes(COORDINATOR_REVIEW_CAPABILITY) && !grantIsActive(grant, nowMs);
+  return grant.capabilities.includes(capability) && !grantIsActive(grant, nowMs);
+}
+
+/** Groups whose members this account may search for and invite (milestone 3B). */
+export function findVolunteersGroupIds(grants: readonly OrganizationGrantRecord[], nowMs: number): string[] {
+  return [
+    ...new Set(
+      activeOwnGrants(grants, nowMs)
+        .filter((grant) => grant.capabilities.includes(FIND_VOLUNTEERS_CAPABILITY))
+        .map((grant) => grant.groupId),
+    ),
+  ].sort();
 }

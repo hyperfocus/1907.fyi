@@ -247,7 +247,7 @@ A capability applies only through an active, unexpired grant for that one group,
 | Set the Trustee structure | – | – | – | – | – | – | – | Yes |
 | Grant, renew, change or revoke access | – | – | – | – | – | – | – | Yes, to other non-administrator accounts only |
 
-Milestone 1B adds a seventh capability, `review-interest` (website coordinator). It allows exactly one thing: reading the group’s submitted expressions of interest that members chose to share with coordinators. It has no prerequisite, implies nothing in the table above, and no other capability or site role implies it. See [Milestone 1B](#milestone-1b-committee-coordinator-work-queue).
+Milestone 1B adds a seventh capability, `review-interest` (website coordinator). It allows exactly one thing: reading the group’s submitted expressions of interest that members chose to share with coordinators. It has no prerequisite, implies nothing in the table above, and no other capability or site role implies it. See [Milestone 1B](#milestone-1b-committee-coordinator-work-queue). Milestone 3B adds an eighth, `find-volunteers`, on the same terms; see [Milestone 3B](#milestone-3b-find-volunteers-access).
 
 Audit history stays administrator-only: delegated work does not need it, and it reveals activity across every capability. Ended and voided assignments stay administrator-only for the same reason: a coordinator needs the people in the group now and the proposals in progress, not who served before or which records were withdrawn. The rules check `status` on every document read, so a delegated query must filter on both `groupId` and a `status` of `proposed` or `current` (`listGroupAssignments` does); a query that could return history is refused. Grants cannot be self-issued, edited by their holder, or issued to an administrator. They default to 365 days, cannot exceed 400, and lapse at `expiresAt` without any job running. Reactivating a revoked grant is an explicit renewal that must set a new expiry. A coordinator can never verify, so a proposal always needs an administrator’s review.
 
@@ -548,6 +548,16 @@ A volunteer opportunity may name a sponsoring group in `groupId`: a standing com
 - A coordinator grant, including `review-interest`, does not authorize volunteer management. Creating and staffing opportunities stays with the `volunteer-organizer` and `administrator` website roles.
 - Calendar event and announcement associations are not part of this slice.
 
+## Milestone 3B: find volunteers access
+
+Milestone 3B adds an eighth capability, `find-volunteers`, on the existing `organizationGrants/{uid}__{groupId}` record. Like every capability it applies only to that group, only while the grant is `active` and unexpired, and only while `organizationSettings/control.enabled` is true. It has no prerequisite, implies no other capability, and no other capability (including `review-interest`) or website role implies it. Website administrators cannot hold grants, so they cannot search.
+
+- It allows searching members who chose to be found and inviting them, only from an open opportunity, still taking sign-ups, that names this group as its sponsor, and reading and withdrawing that group's invitations. It gives no access to `users/{uid}`, skills profiles, contact choices, registrations, rosters, group records, evidence, audits, other grants or settings, and it does not allow creating or editing opportunities.
+- Administrators manage it in **Find volunteers access** on the group page (`/admin/organization/group/?id=…`), the same component and audited, version-checked grant transactions as **Website coordinators**, parameterized by capability: grant (90 days by default, 1 to 400), list (`capabilities array-contains 'find-volunteers'`, 100 per page), renew lapsed access, and remove. Removal drops only `find-volunteers` from a grant that holds other capabilities, and revokes a grant that held only it.
+- Revocation, expiry or switching operations off stops search, invitation reads and withdrawal on the next request. Invitations already sent stay with their recipients.
+- Access to invitations follows the opportunity's current sponsor as well as the group that sent them. If an organizer moves a date to another group, the former group's searchers lose its invitations at once (even with an active grant), the new group's searchers never see them, and members keep theirs. Nothing is copied or moved.
+- Member consent, the searchable copy, invitations and rules are in [ARCHITECTURE.md](ARCHITECTURE.md#skills-search-and-invitations-milestone-3b).
+
 ## Integration points reserved for later phases
 
 Each is a seam the Phase A, B4, and B5a designs leave open.
@@ -561,6 +571,6 @@ Each is a seam the Phase A, B4, and B5a designs leave open.
 | Group links on calendar events and announcements (C7) | Group ids from `standingCommitteeIds` and `local-` ids are the stable keys. Volunteer opportunities already use them (`groupId`, milestone 2A) and appear in the profile’s “Related” section. |
 | Private expressions of interest (C8) | Shipped in milestone 1A: `organizationInterests`, read against `organizationPublicGroups`. Coordinator review attaches in 1B. |
 | Service outcomes and summaries (D9) | Would key on group ids and existing volunteer opportunities. Not modeled in B4. |
-| Skills search and invitations (3B) | The 3A Volunteer Skills Registry (`users/{uid}/volunteerSkills/`) is owner-only today: no organization grant, coordinator capability or website role reads it. 3B would add a specific, consented scope rather than extend `review-interest`. See [ARCHITECTURE.md](ARCHITECTURE.md#volunteer-skills-registry-milestone-3a). |
+| Skills search and invitations (3B) | Shipped in milestone 3B through the separate `find-volunteers` capability and a consented, minimal searchable copy; the 3A profile documents stay owner-only. See [Milestone 3B](#milestone-3b-find-volunteers-access). |
 
 Later phases also depend on decisions the plan lists as release gates: who can authenticate local claims, which Trustee structure and bylaws apply, who owns each review queue, and what retention and publication approvals exist.

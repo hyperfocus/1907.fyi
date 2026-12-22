@@ -26,6 +26,7 @@ import {
 import { formatDate, formatDateWithWeekday, formatTime, weekdayName } from '../lib/dates';
 import type { OrdinalWeek } from '../lib/events/types';
 import { todayEastern } from '../lib/volunteers/schedule';
+import { sponsorChangeInvitationsNote } from '../lib/volunteers/invitations';
 import {
   isSeriesId,
   monthlyWeekdayOrdinals,
@@ -234,6 +235,17 @@ function paintSponsorOptions(selected: string) {
   select.value = selected;
 }
 
+/** The sponsor the open opportunity was saved with, or null for a new one. */
+let savedSponsor: string | null = null;
+
+/** Explains what changing the sponsor of a saved date does to any invitations sent for it. */
+function paintSponsorChangeNote() {
+  const note = document.querySelector<HTMLElement>('[data-vo-sponsor-change]');
+  if (!note) return;
+  note.textContent = sponsorChangeInvitationsNote;
+  note.hidden = savedSponsor === null || el<HTMLSelectElement>('vo-groupId').value === savedSponsor;
+}
+
 const STALE_MESSAGE =
   'This opportunity changed since you opened it (for example a member signed up or cancelled). Your edits are preserved, but saving stays blocked until you reload the opportunity from the list.';
 
@@ -373,6 +385,8 @@ function fillForm(opportunity: VolunteerOpportunityDoc | null) {
   el<HTMLInputElement>('vo-skills').value = data.skills;
   fillRoles(opportunity);
   paintSponsorOptions(data.groupId);
+  savedSponsor = opportunity ? data.groupId : null;
+  paintSponsorChangeNote();
   el<HTMLSelectElement>('vo-serviceScope').value = data.serviceScope;
   for (const key of volunteerDetailKeys) {
     el<HTMLTextAreaElement>(`vo-${key}`).value = opportunity?.details?.[key] ?? '';
@@ -814,6 +828,7 @@ export function initAdminVolunteersPage() {
     for (const id of ['vo-timeKnown', 'vo-status', 'vo-verification', 'vo-origin', 'vo-contactVisibility']) {
       el<HTMLElement>(id).addEventListener('change', syncAll);
     }
+    el<HTMLSelectElement>('vo-groupId').addEventListener('change', paintSponsorChangeNote);
 
     const rolesBox = el<HTMLElement>('vo-roles');
     rolesBox.addEventListener('input', syncRoles);

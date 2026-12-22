@@ -56,6 +56,7 @@ import {
   coordinatorReviewLapsed,
   planCoordinatorGrant,
   planCoordinatorRemoval,
+  type StandaloneCapability,
 } from '../organization/operations/admin-access';
 import {
   COORDINATOR_REVIEW_CAPABILITY,
@@ -1227,6 +1228,9 @@ export async function revokeGroupAccess(
 
 export type CoordinatorGrantOutcome = 'created' | 'added' | 'renewed' | 'already';
 
+const standaloneAccessName = (capability: StandaloneCapability) =>
+  capability === COORDINATOR_REVIEW_CAPABILITY ? 'Coordinator access' : 'Find volunteers access';
+
 /**
  * Give an account coordinator review for one group. Reads the grant in the transaction, so a repeat
  * finds the result of the first. An active grant keeps its other capabilities and expiry; a lapsed one
@@ -1235,7 +1239,7 @@ export type CoordinatorGrantOutcome = 'created' | 'added' | 'renewed' | 'already
 export async function grantCoordinatorReview(
   db: Firestore,
   actor: OrganizationActor,
-  input: { uid: string; groupId: string; days?: number },
+  input: { uid: string; groupId: string; days?: number; capability?: StandaloneCapability },
 ): Promise<CoordinatorGrantOutcome> {
   if (input.uid === actor.uid) throw new OrganizationValidationError(['You cannot grant access to yourself.']);
   if (!isGroupId(input.groupId)) throw new OrganizationValidationError(['Choose a listed group.']);
@@ -1244,7 +1248,7 @@ export async function grantCoordinatorReview(
   const id = grantIdFor(input.uid, input.groupId);
   return runTransaction(db, async (tx) => {
     const current = await readInTx<OrganizationGrantRecord>(tx, db, C.grants, id);
-    const plan = planCoordinatorGrant(current, Date.now());
+    const plan = planCoordinatorGrant(current, Date.now(), input.capability);
     if (plan.kind === 'already') return 'already';
     if (plan.kind === 'create') {
       writeCreate(tx, db, actor, grantSpec(id, input.groupId), {
@@ -1273,16 +1277,17 @@ export async function renewCoordinatorReview(
   grantId: string,
   expectedVersion: number,
   days: number = DEFAULT_GRANT_DAYS,
+  capability: StandaloneCapability = COORDINATOR_REVIEW_CAPABILITY,
 ): Promise<void> {
   const expiresAt = grantExpiry(days);
   await runTransaction(db, async (tx) => {
     const current = await readInTx<OrganizationGrantRecord>(tx, db, C.grants, grantId);
     requireVersion(current, expectedVersion);
-    if (!coordinatorReviewLapsed(current!, Date.now())) {
-      throw new OrganizationValidationError(['Coordinator access for this account has not lapsed.']);
+    if (!coordinatorReviewLapsed(current!, Date.now(), capability)) {
+      throw new OrganizationValidationError([`${standaloneAccessName(capability)} for this account has not lapsed.`]);
     }
     writeUpdate(tx, db, actor, grantSpec(grantId, current!.groupId), current!, merged(current!, {
-      capabilities: [COORDINATOR_REVIEW_CAPABILITY],
+      capabilities: [capability],
       status: 'active',
       expiresAt,
       revokedAt: null,
@@ -1299,13 +1304,14 @@ export async function removeCoordinatorReview(
   actor: OrganizationActor,
   grantId: string,
   expectedVersion: number,
+  capability: StandaloneCapability = COORDINATOR_REVIEW_CAPABILITY,
 ): Promise<'revoked' | 'removed'> {
   return runTransaction(db, async (tx) => {
     const current = await readInTx<OrganizationGrantRecord>(tx, db, C.grants, grantId);
     requireVersion(current, expectedVersion);
-    const plan = planCoordinatorRemoval(current!, Date.now());
+    const plan = planCoordinatorRemoval(current!, Date.now(), capability);
     if (plan.kind === 'inactive') {
-      throw new OrganizationValidationError(['Coordinator access for this account is already inactive.']);
+      throw new OrganizationValidationError([`${standaloneAccessName(capability)} for this account is already inactive.`]);
     }
     const spec = grantSpec(grantId, current!.groupId);
     if (plan.kind === 'revoke') {
@@ -1327,11 +1333,12 @@ export function listCoordinatorGrants(
   groupId: string,
   cursor: QueryDocumentSnapshot<DocumentData> | null = null,
   pageSize = ORGANIZATION_QUERY_LIMIT,
+  capability: StandaloneCapability = COORDINATOR_REVIEW_CAPABILITY,
 ): Promise<OrganizationPage<OrganizationGrantRecord>> {
   return page<OrganizationGrantRecord>(
     db,
     C.grants,
-    [where('groupId', '==', groupId), where('capabilities', 'array-contains', COORDINATOR_REVIEW_CAPABILITY), orderBy('uid')],
+    [where('groupId', '==', groupId), where('capabilities', 'array-contains', capability), orderBy('uid')],
     pageSize,
     cursor,
     true,

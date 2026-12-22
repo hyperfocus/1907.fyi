@@ -3,10 +3,12 @@ import { getAuthSession, subscribeToAuthSession } from '../lib/firebase/session'
 import {
   coordinatorReviewLapsed,
   planCoordinatorRemoval,
+  type StandaloneCapability,
 } from '../lib/organization/operations/admin-access';
 import { grantIsActive } from '../lib/organization/operations/permissions';
 import {
   COORDINATOR_REVIEW_CAPABILITY,
+  FIND_VOLUNTEERS_CAPABILITY,
   MAX_GRANT_DAYS,
   isGroupId,
   type OrganizationGrantRecord,
@@ -74,10 +76,52 @@ export function parseGrantDays(raw: string): number | null {
   return value >= 1 && value <= MAX_GRANT_DAYS ? value : null;
 }
 
-export function createCoordinatorAccessSection(): {
+/** What one section grants, and how it describes it. */
+export interface StandaloneAccessCopy {
+  root: string;
+  capability: StandaloneCapability;
+  /** "Coordinator access", as a sentence subject. */
+  access: string;
+  /** "coordinator review", the capability itself. */
+  capabilityName: string;
+  /** "website coordinator", one listed account. */
+  holder: string;
+  /** What removal stops, completing "They will no longer …". */
+  removal: string;
+  /** Why administrators are not candidates. */
+  administrators: string;
+  /** Emulator test pause points: `${pauses}-list`, `-search`, `-start`, `-write`. */
+  pauses: 'coordinator' | 'finder';
+}
+
+export const coordinatorAccessCopy: StandaloneAccessCopy = {
+  root: '[data-coordinator-access]',
+  capability: COORDINATOR_REVIEW_CAPABILITY,
+  access: 'Coordinator access',
+  capabilityName: 'coordinator review',
+  holder: 'website coordinator',
+  removal: 'see shared expressions of interest for this group',
+  administrators: 'Website administrators already review every group’s expressions of interest.',
+  pauses: 'coordinator',
+};
+
+export const findVolunteersAccessCopy: StandaloneAccessCopy = {
+  root: '[data-finder-access]',
+  capability: FIND_VOLUNTEERS_CAPABILITY,
+  access: 'Find volunteers access',
+  capabilityName: 'find volunteers',
+  holder: 'volunteer finder',
+  removal: 'search this group’s opportunities for willing volunteers, send invitations or see invitations already sent',
+  administrators:
+    'Administrator accounts cannot hold group access. Ask the person to use an ordinary member account for volunteer search.',
+  pauses: 'finder',
+};
+
+export function createCoordinatorAccessSection(copy: StandaloneAccessCopy = coordinatorAccessCopy): {
   handle: (state: OrganizationRuntimeState | null, meta?: OrganizationAccessMeta) => void;
 } {
-  const root = document.querySelector<HTMLElement>('[data-coordinator-access]');
+  const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+  const root = document.querySelector<HTMLElement>(copy.root);
   const status = root?.querySelector<HTMLElement>('[data-coordinator-status]') ?? null;
   const list = root?.querySelector<HTMLElement>('[data-coordinator-list]') ?? null;
   const moreButton = root?.querySelector<HTMLButtonElement>('[data-coordinator-more]') ?? null;
@@ -148,7 +192,11 @@ export function createCoordinatorAccessSection(): {
     if (!moreButton) return;
     moreButton.hidden = !visible;
     moreButton.disabled = busy;
-    moreButton.textContent = busy ? 'Loading…' : 'Load more coordinators';
+    moreButton.textContent = busy
+      ? 'Loading…'
+      : copy === coordinatorAccessCopy
+        ? 'Load more coordinators'
+        : `Load more ${copy.holder}s`;
   };
 
   const clearAll = () => {
@@ -220,7 +268,7 @@ export function createCoordinatorAccessSection(): {
     let started = false;
     try {
       const mod = await import('../lib/firebase/organization');
-      await interestTestPause('coordinator-start');
+      await interestTestPause(`${copy.pauses}-start`);
       if (!stillAuthorized(op)) {
         if (op.epoch === epoch) {
           status.textContent = 'Organization access was being checked again, so nothing was changed. Try again once it finishes.';
@@ -229,7 +277,7 @@ export function createCoordinatorAccessSection(): {
       }
       started = true;
       const message = await work(mod, { uid: op.actorUid });
-      await interestTestPause('coordinator-write');
+      await interestTestPause(`${copy.pauses}-write`);
       if (op.epoch !== epoch) return;
       reloadOwed = true;
       if (!owns(op.epoch)) return;
@@ -269,7 +317,7 @@ export function createCoordinatorAccessSection(): {
     when.textContent =
       state === 'active' ? `Active until ${expires}` : state === 'expired' ? `Expired on ${expires}` : 'Removed';
     item.append(who, when);
-    const others = grant.capabilities.filter((capability) => capability !== COORDINATOR_REVIEW_CAPABILITY).length;
+    const others = grant.capabilities.filter((capability) => capability !== copy.capability).length;
     if (others > 0) {
       const note = document.createElement('p');
       note.className = 'text-sm text-muted dark:text-mist';
@@ -305,10 +353,10 @@ export function createCoordinatorAccessSection(): {
       actions.append(node);
     };
     const fixed = { targetUid: grant.uid, label: name, grantId: grant.id, grantVersion: grant.version };
-    if (coordinatorReviewLapsed(grant, nowMs)) {
+    if (coordinatorReviewLapsed(grant, nowMs, copy.capability)) {
       let renewOp: Operation | null = null;
       button(
-        'Renew coordinator access',
+        `Renew ${copy.access.toLowerCase()}`,
         'Renewing…',
         'coordinatorRenew',
         () => {
@@ -318,15 +366,15 @@ export function createCoordinatorAccessSection(): {
         },
         async (mod, actor) => {
           const op = renewOp!;
-          await mod.renewCoordinatorReview(mod.organizationDb(), actor, op.grantId!, op.grantVersion!, op.days!);
-          return `Coordinator access renewed for ${op.label} for ${op.days} days. Lapsed capabilities other than coordinator review were not restored.`;
+          await mod.renewCoordinatorReview(mod.organizationDb(), actor, op.grantId!, op.grantVersion!, op.days!, copy.capability);
+          return `${copy.access} renewed for ${op.label} for ${op.days} days. Lapsed capabilities other than ${copy.capabilityName} were not restored.`;
         },
       );
     }
-    if (planCoordinatorRemoval(grant, nowMs).kind !== 'inactive') {
+    if (planCoordinatorRemoval(grant, nowMs, copy.capability).kind !== 'inactive') {
       let removeOp: Operation | null = null;
       button(
-        'Remove coordinator access',
+        `Remove ${copy.access.toLowerCase()}`,
         'Removing…',
         'coordinatorRemove',
         () => {
@@ -335,12 +383,12 @@ export function createCoordinatorAccessSection(): {
         },
         async (mod, actor) => {
           const op = removeOp!;
-          const outcome = await mod.removeCoordinatorReview(mod.organizationDb(), actor, op.grantId!, op.grantVersion!);
+          const outcome = await mod.removeCoordinatorReview(mod.organizationDb(), actor, op.grantId!, op.grantVersion!, copy.capability);
           return outcome === 'revoked'
-            ? `Coordinator access removed for ${op.label}.`
-            : `Coordinator access removed for ${op.label}. Their other capabilities for this group are unchanged.`;
+            ? `${copy.access} removed for ${op.label}.`
+            : `${copy.access} removed for ${op.label}. Their other capabilities for this group are unchanged.`;
         },
-        `Remove coordinator access for ${name}? They will no longer see shared expressions of interest for this group.`,
+        `Remove ${copy.access.toLowerCase()} for ${name}? They will no longer ${copy.removal}.`,
       );
     }
     if (actions.childElementCount > 0) item.append(actions);
@@ -358,7 +406,7 @@ export function createCoordinatorAccessSection(): {
     const depth = kind === 'more' ? 1 : Math.max(1, shown);
     const from = kind === 'more' ? cursor : null;
     if (kind === 'more') setMore(true, true);
-    else if (!loaded) status.textContent = 'Loading website coordinators…';
+    else if (!loaded) status.textContent = `Loading ${copy.holder}s…`;
     const fresh = () => token === readToken && owns(mine);
     try {
       const [{ listCoordinatorGrants, organizationClientDb }, { getManagedUserFromServer }] = await Promise.all([
@@ -369,12 +417,12 @@ export function createCoordinatorAccessSection(): {
       let next: Cursor = from;
       do {
         if (!fresh()) return;
-        const page = await listCoordinatorGrants(organizationClientDb(), groupId, next, PAGE_SIZE);
+        const page = await listCoordinatorGrants(organizationClientDb(), groupId, next, PAGE_SIZE, copy.capability);
         grants.push(...(page.items as GrantRow[]));
         next = page.nextCursor;
       } while (next && grants.length < depth);
       const accounts = await Promise.all(grants.map((grant) => getManagedUserFromServer(grant.uid).catch(() => null)));
-      await interestTestPause('coordinator-list');
+      await interestTestPause(`${copy.pauses}-list`);
       if (!fresh()) return;
       readInFlight = false;
       loaded = true;
@@ -390,9 +438,9 @@ export function createCoordinatorAccessSection(): {
       setMore(Boolean(next));
       status.textContent =
         shown === 0
-          ? 'No website coordinators for this group.'
+          ? `No ${copy.holder}s for this group.`
           : writeBlocked ??
-            `${shown} website coordinator record${shown === 1 ? '' : 's'}${next ? ' shown. More are available.' : '.'}`;
+            `${shown} ${copy.holder} record${shown === 1 ? '' : 's'}${next ? ' shown. More are available.' : '.'}`;
     } catch (error) {
       if (!fresh()) return;
       readInFlight = false;
@@ -423,7 +471,7 @@ export function createCoordinatorAccessSection(): {
       try {
         const { findManagedUserByEmail } = await import('../lib/firebase/users');
         const found = await findManagedUserByEmail(email);
-        await interestTestPause('coordinator-search');
+        await interestTestPause(`${copy.pauses}-search`);
         if (!fresh()) return;
         searchInFlight = null;
         if (!found) {
@@ -431,7 +479,7 @@ export function createCoordinatorAccessSection(): {
           return;
         }
         if (found.role === 'administrator') {
-          status.textContent = 'Website administrators already review every group’s expressions of interest.';
+          status.textContent = copy.administrators;
           return;
         }
         if (found.uid === access?.uid) {
@@ -492,6 +540,7 @@ export function createCoordinatorAccessSection(): {
         uid: op.targetUid,
         groupId: op.groupId,
         days: op.days!,
+        capability: copy.capability,
       });
       if (op.epoch === epoch && candidate?.uid === op.targetUid) {
         clearCandidate();
@@ -499,13 +548,13 @@ export function createCoordinatorAccessSection(): {
       }
       switch (outcome) {
         case 'created':
-          return `Coordinator access granted to ${op.label} for ${op.days} days.`;
+          return `${copy.access} granted to ${op.label} for ${op.days} days.`;
         case 'added':
-          return `Coordinator review added for ${op.label}. Their other capabilities and expiry date are unchanged.`;
+          return `${capitalized(copy.capabilityName)} added for ${op.label}. Their other capabilities and expiry date are unchanged.`;
         case 'renewed':
-          return `Coordinator access renewed for ${op.label} for ${op.days} days. Lapsed capabilities other than coordinator review were not restored.`;
+          return `${copy.access} renewed for ${op.label} for ${op.days} days. Lapsed capabilities other than ${copy.capabilityName} were not restored.`;
         default:
-          return `${op.label} already has coordinator access for this group.`;
+          return `${op.label} already has ${copy.access.toLowerCase()} for this group.`;
       }
     });
   });
