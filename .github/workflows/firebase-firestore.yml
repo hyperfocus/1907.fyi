@@ -6,6 +6,8 @@ name: Firebase Firestore
 # Uses the dedicated Firestore deploy identity (not Hosting preview credentials).
 # Shared implementation: deploy-firestore.yml, which skips the deploy unless this commit is the main tip.
 # Dispatch on main always checks out the tip; a rerun of an older dispatch run is skipped.
+# Emulator rules tests run before the deploy queue, not inside it. The queue is first in first out (queue: max),
+# so this run cannot cancel a Hosting release's pending Firestore deploy.
 
 on:
   workflow_dispatch:

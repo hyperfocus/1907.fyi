@@ -6,8 +6,13 @@ name: Deploy Firestore
 #
 # Deploys on every current main release. There is no change detection: Actions caches are evictable and cannot
 # serve as the authoritative record of what is live, so skipping could leave a reverted or failed change in place.
-# Before authenticating, the job confirms (inside its concurrency lock) that this commit is still the main tip,
-# so an older run or rerun cannot deploy older rules over a newer release.
+#
+# Queue ordering. The deploy job uses concurrency queue: max: up to 100 jobs wait first-in-first-out, and a newly
+# queued job never cancels a pending one, so an older or rerun job cannot displace a newer release. GitHub does
+# not guarantee commit order inside the queue, so the job re-checks, after it holds the lock and before it
+# authenticates, that this commit is still the main tip. A stale job skips every mutation.
+#
+# The optional emulator rules tests (manual path) run in their own job before the deploy queue, not inside the lock.
 #
 # Deploys use `firebase deploy --only firestore`. Never add --force: it deletes indexes that are not in the
 # file, and index deletion stays a manual decision.
@@ -36,31 +41,23 @@ on:
         required: false
         type: boolean
         default: false
+    outputs:
+      deployed:
+        description: The string true only when the Firestore deploy step itself succeeded
+        value: ${{ jobs.deploy.outputs.deployed }}
 
 permissions: {}
 
 jobs:
-  deploy:
-    if: >
-      inputs.workload_identity_provider != '' &&
-      inputs.service_account != '' &&
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call')
+  rules-tests:
+    name: Emulator rules tests before deploy
+    if: inputs.run_emulator_tests
     runs-on: ubuntu-latest
-    # Serialized with other Firestore production deploys. Never cancelled midway.
-    concurrency:
-      group: firebase-firestore-live
-      cancel-in-progress: false
     permissions:
       contents: read
-      id-token: write
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-
-      - name: Confirm this commit is still the main tip (inside the deploy lock)
-        id: fresh
-        run: node scripts/release-freshness.mjs
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -69,26 +66,53 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        if: inputs.run_emulator_tests
         run: npm ci
 
       - name: Set up Java (Firestore emulator)
-        if: inputs.run_emulator_tests
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
 
       - name: Cache Firebase emulator binaries
-        if: inputs.run_emulator_tests
         uses: actions/cache@v4
         with:
           path: ~/.cache/firebase/emulators
           key: firebase-emulators-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
       - name: Emulator rules tests
-        if: inputs.run_emulator_tests
         run: npm run test:rules
+
+  deploy:
+    needs: rules-tests
+    # Requested tests must have passed; without the request, rules-tests is skipped and the deploy proceeds.
+    if: >
+      !cancelled() &&
+      (needs.rules-tests.result == 'success' || (needs.rules-tests.result == 'skipped' && !inputs.run_emulator_tests)) &&
+      inputs.workload_identity_provider != '' &&
+      inputs.service_account != '' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call')
+    runs-on: ubuntu-latest
+    # Serialized with other Firestore production deploys, first in first out. Never cancelled midway, and a newly
+    # queued job never cancels a pending one.
+    concurrency:
+      group: firebase-firestore-live
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      id-token: write
+    # A skipped job or a superseded (skipped) deploy step leaves this empty, so callers cannot mistake it for a deploy.
+    outputs:
+      deployed: ${{ steps.deploy.outputs.deployed }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Confirm this commit is still the main tip (inside the deploy lock)
+        id: fresh
+        run: node scripts/release-freshness.mjs
 
       - name: Authenticate to Google Cloud
         if: steps.fresh.outputs.fresh == 'true'
@@ -99,6 +123,12 @@ jobs:
           service_account: ${{ inputs.service_account }}
           create_credentials_file: true
           export_environment_variables: true
+
+      - name: Set up Node.js
+        if: steps.fresh.outputs.fresh == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
 
       - name: Restore pinned Firebase CLI
         if: steps.fresh.outputs.fresh == 'true'
@@ -119,6 +149,7 @@ jobs:
           FIREBASE_TOOLS_VERSION: ${{ inputs.firebase_tools_version }}
 
       - name: Deploy Firestore rules and indexes
+        id: deploy
         if: steps.fresh.outputs.fresh == 'true'
         run: |
           set -euo pipefail
@@ -127,3 +158,4 @@ jobs:
             --only firestore \
             --project "${{ inputs.firebase_project_id }}" \
             --non-interactive
+          echo "deployed=true" >> "${GITHUB_OUTPUT}"

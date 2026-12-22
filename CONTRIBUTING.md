@@ -99,7 +99,11 @@ npm run test:links
 npm ci --prefix services/notifications && npm test --prefix services/notifications
 ```
 
-`npm run test:rules` and `npm run test:browser` need Java for the Firestore emulator. Browser tests also need Playwright Chromium (`npx playwright install chromium`). GitHub Actions runs the same steps on pull requests.
+`npm run test:rules` and `npm run test:browser` need Java for the Firestore emulator. Browser tests also need Playwright Chromium (`npx playwright install chromium`).
+
+While you work, run the targeted tests for what you changed. Run the full list above before the final push.
+
+GitHub Actions runs the full suite once for each update of a pull request into `main`. That run is authoritative: its build is the one the preview shows and the one production deploys after the merge, without rebuilding. Pushing to `develop` while its pull request is open does not start a second verification. If `main` changes after your pull request was verified, update the pull request (merge `main` into `develop`) before merging. Otherwise production refuses the stale build. Every pull request gets the full suite, including one that changes only documentation. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#verified-artifact-promotion).
 
 ## Service worker
 

@@ -339,7 +339,7 @@ The setup script can set the identity variables. It does **not** set the gate va
 
 ## CI
 
-`.github/workflows/verify.yml` (pull requests and pushes via CI or Hosting, one run per event):
+`.github/workflows/verify.yml` (once per pull request update, and develop pushes without an open pull request; see [DEPLOYMENT.md](DEPLOYMENT.md#workflow-execution-matrix)):
 
 - `npm ci` and `npm test` in `services/notifications`
 - `docker build` of `services/notifications` with **no push**, **no Artifact Registry auth**, and **no deploy**
@@ -355,7 +355,7 @@ The setup script can set the identity variables. It does **not** set the gate va
   - `NOTIFICATIONS_PRODUCTION_DEPLOY` is `true`
   - `GCP_NOTIFICATIONS_WORKLOAD_IDENTITY_PROVIDER`, `NOTIFICATIONS_DEPLOY_SERVICE_ACCOUNT`, `NOTIFICATIONS_RUNTIME_SERVICE_ACCOUNT`, and `NOTIFICATIONS_SCHEDULER_SERVICE_ACCOUNT` are set
   - the event is `workflow_dispatch`, **or** the event is `push` and `NOTIFICATIONS_DEPLOY_ENABLED` is `true`
-  - the release is still current: no newer `main` commit changes `services/notifications` or this workflow (`scripts/release-freshness.mjs`, path mode). The test job checks this before the deploy queues. The deploy job checks again inside its lock, before authenticating, so an older run or rerun cannot replace a newer revision. A superseded run skips the deploy with a warning. If `main` cannot be resolved, the job fails and nothing deploys.
+  - the release is still current: no newer `main` commit changes `services/notifications` or this workflow (`scripts/release-freshness.mjs`, path mode). The test job checks this after the tests. The deploy queue is first in, first out (`queue: max`), so a stale run never cancels a newer pending deploy. The deploy job checks again inside its lock, before authenticating, so an older run or rerun cannot replace a newer revision. A superseded run skips the deploy with a warning. If `main` cannot be resolved, the job fails and nothing deploys.
 - Deploy uses `google-github-actions/auth@v3` to impersonate the deploy service account, pushes `processor:$GITHUB_SHA`, and deploys the limits in `cloudrun.yaml`.
 - Concurrency group `firebase-notifications-live` with `cancel-in-progress: false`.
 

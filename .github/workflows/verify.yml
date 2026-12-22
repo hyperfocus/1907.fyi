@@ -1,17 +1,24 @@
 name: Verify
 
-# Reusable verification definition. Callers: ci.yml (pushes to develop and pull requests into
-# branches other than main) and firebase-hosting.yml (pull requests into main, pushes to main,
-# and manual runs on main). Each event calls this workflow once, so no event runs verification twice.
+# Reusable verification definition. Callers: ci.yml (develop pushes without an open pull request, and pull
+# requests into branches other than main) and firebase-hosting.yml (pull requests into main, which is the
+# authoritative verification, and the explicitly confirmed rebuild recovery on main). Pushes to main are not
+# verified again: they promote the artifact this workflow produced for the merged pull request.
+#
+# Every run is full. No suite is skipped by change type: a skip would assume main's current application was
+# itself verified and deployed, which direct pushes, refused promotions, stale merges and failed deploys break.
 #
 # Jobs run in parallel:
 #   static   type check, lint, unit tests, notification processor tests, container build without push,
 #            configured and unconfigured production builds, deploy-artifact assertions, link and header checks.
-#            Uploads dist/ as the site-dist artifact that deploy jobs reuse.
+#            Packs the deploy build with its provenance manifest as the site-release-attempt-<run attempt> artifact
+#            (scripts/release-provenance.mjs), which preview and production deploy without rebuilding. The name
+#            carries the run attempt because a rerun can keep earlier attempts' artifacts on the same run; promotion
+#            takes only the attempt of the latest successful static job (output artifact_name).
 #   rules    Firebase Emulator Suite rules tests.
 #   browser  Playwright browser suite against Auth/Firestore emulators (the long pole).
-#   verify   aggregate. Fails unless every job above succeeded. It keeps the check name "verify / verify"
-#            that existing callers report, so renaming the inner jobs does not rename the required check.
+#   verify   aggregate. Fails unless every job above succeeded. It keeps the check name "verify / verify" that
+#            callers report and that promotion requires.
 #
 # Public Firebase web config is passed as workflow_call inputs from repository variables
 # (not secrets). Callers must forward vars.PUBLIC_FIREBASE_*.
@@ -54,6 +61,15 @@ on:
         type: string
         required: false
         default: ''
+      artifact_retention_days:
+        description: Days to keep the site-release artifact (pull requests into main keep it until promotion)
+        type: number
+        required: false
+        default: 1
+    outputs:
+      artifact_name:
+        description: Name of the release bundle uploaded by the latest static job (site-release-attempt-<n>)
+        value: ${{ jobs.static.outputs.artifact_name }}
 
 permissions: {}
 
@@ -63,6 +79,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      artifact_name: site-release-attempt-${{ github.run_attempt }}
     env:
       PUBLIC_FIREBASE_API_KEY: ${{ inputs.firebase_api_key }}
       PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ inputs.firebase_auth_domain }}
@@ -74,6 +92,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          # The provenance manifest records the tested commit's parents (base and pull request head).
+          fetch-depth: 2
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -147,12 +168,17 @@ jobs:
       - name: Validate production output and Hosting headers
         run: npm run test:links
 
-      - name: Upload dist for deploy jobs
+      - name: Record release provenance
+        # Packs the deploy build checked above with the tested commit, tree, pull request, run and build config.
+        run: node scripts/release-provenance.mjs record --dist dist --out release
+
+      - name: Upload verified release bundle
         uses: actions/upload-artifact@v4
         with:
-          name: site-dist
-          path: dist/
-          retention-days: 1
+          name: site-release-attempt-${{ github.run_attempt }}
+          path: release/
+          retention-days: ${{ inputs.artifact_retention_days }}
+          if-no-files-found: error
 
   rules:
     name: Emulator rules tests
