@@ -1,4 +1,4 @@
-import { announcementHref, blockedCopy, eventHref, publicTitle, volunteerHref } from './copy.js';
+import { announcementHref, blockedCopy, eventHref, hoursReportHref, publicTitle, volunteerHref } from './copy.js';
 import { cursorAt, cursorBound, cursorFrom, type Cursor, type Cursors } from './cursor.js';
 import type { NotificationDb, QuerySpec, StoredDoc } from './db.js';
 import type { EffectiveControl } from './firestore.js';
@@ -8,6 +8,11 @@ import { toDate } from './time.js';
 import { allows, cancelOpen, cancelReminderOffsets, loadPrefs, upsertPending, type WorkDraft } from './work.js';
 
 const START_MOVE_MS = 60_000;
+/**
+ * The hours note is only for attendance recorded in the last week. Turning the category on later, or
+ * a repair sweep months on, never sends a stale note; this is not a deadline reminder.
+ */
+export const HOURS_REPORT_WINDOW_MS = 7 * 24 * 60 * 60_000;
 /** Fresh-row tail, change-source page, and repair batch are this fraction of `maxReconcileBatch`. */
 const SMALL_BATCH_DIVISOR = 8;
 
@@ -15,6 +20,7 @@ const SMALL_BATCH_DIVISOR = 8;
  * Required Firestore indexes (see firestore.indexes.json):
  * - `registrations` collection group, single field `updatedAt` ASC and DESC (field override)
  * - `registrations` collection group, single field `uid` ASC (field override)
+ * - `attendance` collection group, single field `updatedAt` ASC and DESC (field override)
  * - `notificationPreferences` collection group, single field `updatedAt` ASC (field override)
  * - `savedItems` collection group composites: type + savedAt ASC (implicit __name__ ASC), type + savedAt DESC, type + sourceId
  * - `calendarEvents`, `volunteerOpportunities`: automatic single-field `updatedAt` (collection scope)
@@ -24,6 +30,7 @@ const SMALL_BATCH_DIVISOR = 8;
 export type ReconcileStats = {
   registrations: number;
   savedItems: number;
+  attendance: number;
   fresh: number;
   sourceChanges: number;
   preferenceChanges: number;
@@ -63,6 +70,7 @@ function ascending(base: QuerySpec, field: string, cursor: Cursor | null, limit:
 }
 
 const registrationScan: QuerySpec = { collection: 'registrations', group: true };
+const attendanceScan: QuerySpec = { collection: 'attendance', group: true };
 const savedCalendarScan: QuerySpec = {
   collection: 'savedItems',
   group: true,
@@ -96,6 +104,7 @@ export async function reconcile(
   const stats: ReconcileStats = {
     registrations: 0,
     savedItems: 0,
+    attendance: 0,
     fresh: 0,
     sourceChanges: 0,
     preferenceChanges: 0,
@@ -114,6 +123,13 @@ export async function reconcile(
   cursors.savedItemsCursor = saved.cursor;
   stats.savedItems = saved.count;
   stats.fresh += saved.fresh;
+
+  const attendance = await highWater(db, attendanceScan, 'updatedAt', cursors.attendanceCursor, small, small, (row) =>
+    reconcileAttendance(db, row, now),
+  );
+  cursors.attendanceCursor = attendance.cursor;
+  stats.attendance = attendance.count;
+  stats.fresh += attendance.fresh;
 
   const budget: Budget = { remaining: batch };
   const calendar = await changedSources(db, {
@@ -341,6 +357,22 @@ export async function reconcileRegistration(db: NotificationDb, row: StoredDoc, 
   const blocked = blockedCopy(title, notice);
   const reminderType = 'volunteer_reminder' as const;
 
+  await reconcileHoursReport(db, {
+    uid,
+    opportunityId,
+    eligible:
+      row.data.status === 'confirmed' &&
+      Boolean(opportunityData) &&
+      opportunityData?.demonstration !== true &&
+      !blocked &&
+      ['open', 'filled', 'completed'].includes(String(opportunityData?.status)) &&
+      allows(prefs, 'volunteerHoursReporting'),
+    startDate: str(opportunityData?.startDate),
+    startTime: str(opportunityData?.startTime),
+    timeKnown: opportunityData?.timeKnown === true,
+    title,
+  }, now);
+
   if (row.data.status !== 'confirmed' || !opportunityData || opportunityData.demonstration === true || blocked) {
     await cancelReminderOffsets(db, uid, reminderType, opportunityId, null, now);
     await cancelOpen(db, reminderWorkDocumentId({ uid, type: 'volunteer_cancellation', sourceId: opportunityId }), now);
@@ -392,6 +424,69 @@ export async function reconcileRegistration(db: NotificationDb, row: StoredDoc, 
   ) {
     await upsertPending(db, scheduleDraft(uid, 'volunteer', opportunityId, null, start, title, volunteerHref(opportunityId), now), now);
   }
+}
+
+/**
+ * The one optional note after an organizer records that a member attended. Attendance can only be
+ * recorded once a date has started, so dates still ahead cost no extra read. The row id has no offset
+ * or start, and a done row of this type stays done (see `upsertPending`), so a member gets it at most
+ * once per date, even if attendance is changed and changed back.
+ */
+async function reconcileHoursReport(
+  db: NotificationDb,
+  input: {
+    uid: string;
+    opportunityId: string;
+    eligible: boolean;
+    startDate: string | null;
+    startTime: string | null;
+    timeKnown: boolean;
+    title: string;
+  },
+  now: Date,
+): Promise<void> {
+  const id = reminderWorkDocumentId({ uid: input.uid, type: 'volunteer_hours_report', sourceId: input.opportunityId });
+  const start = input.startDate ? eventStartUtc(input.startDate, input.startTime, input.timeKnown) : null;
+  if (!start || start.getTime() > now.getTime()) {
+    await cancelOpen(db, id, now);
+    return;
+  }
+  const attendance = input.eligible
+    ? await db.get(`volunteerOpportunities/${input.opportunityId}/attendance/${input.uid}`)
+    : null;
+  const recordedAt = toDate(attendance?.data.updatedAt);
+  if (
+    attendance?.data.status !== 'attended' ||
+    !recordedAt ||
+    now.getTime() - recordedAt.getTime() > HOURS_REPORT_WINDOW_MS
+  ) {
+    await cancelOpen(db, id, now);
+    return;
+  }
+  await upsertPending(db, {
+    uid: input.uid,
+    type: 'volunteer_hours_report',
+    sourceType: 'volunteer',
+    sourceId: input.opportunityId,
+    occurrenceId: null,
+    offset: null,
+    dueAt: now,
+    eventStartAt: null,
+    titleHint: input.title,
+    href: hoursReportHref(input.opportunityId),
+  }, now);
+}
+
+/** A changed attendance record re-reconciles its registration, which owns the hours-report row. */
+async function reconcileAttendance(db: NotificationDb, row: StoredDoc, now: Date): Promise<void> {
+  const parts = row.path.split('/');
+  if (parts[0] !== 'volunteerOpportunities' || parts[2] !== 'attendance' || !parts[1] || !parts[3]) return;
+  const registration = await db.get(`volunteerOpportunities/${parts[1]}/registrations/${parts[3]}`);
+  if (registration) {
+    await reconcileRegistration(db, registration, now);
+    return;
+  }
+  await cancelOpen(db, reminderWorkDocumentId({ uid: parts[3], type: 'volunteer_hours_report', sourceId: parts[1] }), now);
 }
 
 /** Reconcile one calendar bookmark. Exported for the change and repair passes. */

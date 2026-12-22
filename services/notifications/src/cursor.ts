@@ -19,6 +19,8 @@ export const CURSOR_FIELDS = [
   'registrationsCursor',
   /** High-water mark over calendar `savedItems` (collection group) by `savedAt`. Never resets. */
   'savedItemsCursor',
+  /** High-water mark over volunteer `attendance` (collection group) by `updatedAt`. Never resets. */
+  'attendanceCursor',
   /** High-water mark over `calendarEvents` by `updatedAt`, with a bookmark sub-cursor in `child`. */
   'calendarEventsCursor',
   /** High-water mark over `volunteerOpportunities` by `updatedAt`, with a registration sub-cursor in `child`. */

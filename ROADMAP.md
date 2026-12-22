@@ -31,7 +31,7 @@ The public site is a foundation: navigation, publishing rules, search, and an in
 4. **Protected `/admin`** — role-aware navigation. Calendar, volunteer, announcement, and website-account role management are live. Administrator elevation remains bootstrap-only. Unauthenticated visitors are refused in the UI; data access is refused by security rules.
 5. **PWA install banner** — branded, dismissible; native Android prompt and iOS instructions; suppressed when already installed.
 6. **Calendar and event management** — Firestore `calendarEvents` and append-only `calendarEventAudits`; public calendar merges live published/cancelled events with labeled demonstration Markdown; `/admin/calendar/` create/edit/preview/publish/cancel/archive with America/New_York recurrence; separate production Firestore deploy job; emulator rule and browser coverage.
-7. **Volunteer management and member registration** — Firestore `volunteerOpportunities`, per-user `registrations/{uid}`, private metadata, and append-only `volunteerAudits`; public board and shareable detail URLs; authenticated sign-up/cancel with atomic capacity; organizer dashboard and private rosters; calendar merge of published opportunities; demonstration Markdown stays labeled and never writes commitments. Recurring schedules save each date as its own opportunity (milestone 2B, done in PR #34). Hours and waitlists remain deferred.
+7. **Volunteer management and member registration** — Firestore `volunteerOpportunities`, per-user `registrations/{uid}`, private metadata, and append-only `volunteerAudits`; public board and shareable detail URLs; authenticated sign-up/cancel with atomic capacity; organizer dashboard and private rosters; calendar merge of published opportunities; demonstration Markdown stays labeled and never writes commitments. Recurring schedules save each date as its own opportunity (milestone 2B, done in PR #34). Attendance and help reporting hours to Moose International followed in milestone 4B; waitlists remain deferred, and the site keeps no volunteer hours.
 8. **Operational announcements** — Firestore `announcements`, private metadata, and append-only `announcementAudits`; `/admin/announcements/` for administrators only, with preview, scheduling, pinning, publish/unpublish/archive, and an election-content warning; live notices merge into `/updates/` by category and pinned notices appear on the homepage. Visibility is decided at read time from `publishAt`/`expiresAt`. The notification scheduler does not rewrite announcement status (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
 9. **My 1907 personal dashboard** — `/account/` shows a signed-in dashboard with commitments, upcoming events, pinned updates, role-aware quick actions, and private `users/{uid}/savedItems` bookmarks for articles, events, opportunities, and announcements. Public browsing and Google sign-in remain available without requiring authentication to read the site.
 10. **Notifications** — Optional inbox reminders and browser push. Members set preferences, quiet hours, and push opt-in on My 1907. A Cloud Run reconciler creates `reminderWork` from registrations and saved calendar items; clients cannot create jobs. Cloud Scheduler in `us-central1` ticks the worker. FCM reuses `public/sw.js` at `CACHE_VERSION` v4. Election-pattern copy is suppressed. Blaze is active; Firestore is nam5. Provisioning and production deploy stay behind Scott’s approval and the gates in [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md). Preview must not deploy this stack or send real notifications.
@@ -59,8 +59,8 @@ Each milestone is a product outcome, not necessarily one pull request. Deliver t
 | 7 | Content usability cleanup | Done, PR #33 (`34a5e2e`) |
 | 8 | 2B Recurring per-occurrence signup | Done, PR #34 (`b5e4b18`) |
 | 9 | 3A Opt-in skills profile and contact preferences | Done, PR #35 (`796de32`) |
-| 10 | 3B Authorized skills search and private invitations | Implemented in PR #36, pending review |
-| 11 | 4B Attendance and actual volunteer hours | Not started |
+| 10 | 3B Authorized skills search and private invitations | Done, PR #36 (`6711079`) |
+| 11 | 4B Volunteer attendance and Moose International reporting assistance | Implemented in PR #37, pending review |
 | 12 | Incremental committee tools and reporting enhancements | As needs arise |
 
 Milestone 4A (educational toolkit and official reporting link) runs first because the member-first plan allows an approved standalone slice of it to move earlier. Milestone numbers below follow that plan.
@@ -182,7 +182,7 @@ Merged in PR #26 (`2601cd1`). It is educational and static: no new data, collect
     - Not included in 3A: any organizer search or view of profiles, matching, invitations, outbound email or SMS, new notifications, verification or background checks, attendance and hours. Search and invitations followed in 3B, with a separate notice and fresh consent.
     - Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#volunteer-skills-registry-milestone-3a).
 - **3B.** Matching only over active opt-in profiles within authorized work and scope, through bounded rules-enforced queries or a minimal controlled view. Never download unauthorized profiles and filter them in the browser. Account-visible invitations direct people to the existing signup flow. No automatic registration, no new SMS or email service, no unapproved push, no disclosure without specific consent, no public searchable directory, no blanket coordinator access, no bulk export.
-  - **Authorized skills search and private invitations (implemented in PR #36, pending review).**
+  - **Authorized skills search and private invitations (done, PR #36, `6711079`).**
     - **Consent.** Organizer search is a separate, optional choice on the skills page, for lodge opportunities, community service opportunities or both, with its own notice (what organizers see, who can search, what may be sent, how choices are respected, stopping) and its own unchecked agreement, versioned apart from the 3A notice. Existing 3A profiles stay private until their members opt in; nothing was migrated. Turning search on, widening it, or carrying an agreement to an older notice needs fresh agreement; narrowing or turning it off does not. Search also needs “On this website” as a contact choice, because invitations arrive only in My 1907.
     - **Authorization.** A new `find-volunteers` grant capability for one committee or group, given, renewed and removed by an administrator in a **Find volunteers access** section on the group page, with expiry and the existing audited grant transactions. It stands alone: no website role, administrator status, coordinator review or other capability implies it. Every search and invitation must start from an open opportunity, still taking sign-ups, that the same group sponsors. Firestore rules enforce all of it, together with the organization operations switch, on every query and write.
     - **Search.** From an opportunity (a **Find Volunteers** link appears for grant holders, and on the organizer dashboard) the coordinator filters by skill, minimum experience, availability and commitment, from the central taxonomy. Results come from a minimal searchable copy (`volunteerDiscovery/{uid}`): display name, skills and levels, kinds of work, commitments, availability and the lodge or community choice. It never includes contact choices, email, phone, free text, qualifications or account details. The copy exists only while the profile is active, agreed to the current notice and reachable on the website, and the rules keep it in step with every profile write, so a pause, withdrawal, search turned off or a notice change removes it at once. Queries are limited to 25 per page, ordered by account id, with no ranking, scoring or automatic matching, and with a notice that results are self-reported. Owner-only profile and contact documents are unchanged.
@@ -195,15 +195,24 @@ Merged in PR #26 (`2601cd1`). It is educational and static: no new data, collect
     - Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#skills-search-and-invitations-milestone-3b).
 - Acceptance: a fictional volunteer offers kitchen experience and Friday evenings; the scoped coordinator finds and invites them; they accept by registering or decline. Pause, withdraw, and revocation stop new matching and contact. Members who never join the registry can still sign up.
 
-#### 4B. Attendance and actual volunteer hours
+#### 4B. Volunteer attendance and Moose International reporting assistance
 
-**Member and coordinator outcome:** record work actually performed and know how to report it to Moose International.
+**Member and coordinator outcome:** organizers record who attended a volunteer date, and each member who attended gets help logging their own hours with Moose International.
 
-- Occurrence-based attendance and actual time, using existing opportunities where there is one. Scheduled time and signups stay separate from attendance and actual time.
-- **Unscheduled lodge work is supported.** A record does not require an event, opportunity, or registration. A member can record actual time for work done without a prior signup, such as mowing, a repair, or helping in the kitchen on short notice. An authorized coordinator for the group can record or confirm it for that member. See [Future volunteer hours features](#future-volunteer-hours-features).
-- Each record distinguishes member-reported from coordinator-confirmed time and corrections, internal from external work, and independent from authorized reportable activity.
-- No double counting, automatic reporting, donation valuations, payment handling, or individual public recognition without separate consent.
-- Acceptance: after a completed shift, a fictional coordinator records actual hours. A member records hours for unscheduled lodge work with no registration. The participant reviews their own service record and reaches the official reporting link. Nothing claims official filing or recognition.
+**Roles of each system.** 1907.fyi handles discovery, scheduling, coordination and participation: opportunities, sign-ups, rosters and attendance. Moose International is the authoritative system of record for volunteer hours. The site keeps no hours of its own, so members never enter the same hours twice. This revised scope replaces the earlier plan for local hour records; those features moved to [Future — Moose International Volunteer Reporting Integration](#future--moose-international-volunteer-reporting-integration).
+
+- **Implemented in PR #37, pending review.**
+  - **Attendance.** One record per registered member per date (`volunteerOpportunities/{id}/attendance/{uid}`): Not yet recorded (no record, the default), Attended or Did not attend. It sits beside the registration and never changes it, the staffing counts or the capacity. Nothing records attendance automatically: not elapsed time, not a sign-up and not a cancellation. Each date of a repeating schedule has its own attendance.
+  - **Integrity.** Every change moves a version up by one and writes an append-only audit (`attendanceAudits/{uid}__v{n}`) in the same request. A change against an outdated version is refused, so two organizers cannot overwrite each other, and a retried request cannot write twice. A lost response is read back and reported only if this change is confirmed; otherwise the page says the outcome is unknown and reloads. Attendance opens when the date starts, in Eastern time, and is refused before then. The first record needs a confirmed registration; a record may be corrected or cleared later, even if the member cancels.
+  - **Who records it.** Website volunteer organizers and administrators, and members an administrator gives the new `record-attendance` grant for the sponsoring committee or group, from an **Attendance access** section on the group page (expiry and audited grant transactions as in 1B and 3B). Interest review and find volunteers access do not include it. Nobody records their own attendance. Grant holders read the roster of their group's dates only once each date has started. Firestore rules enforce all of it, with the organization operations switch.
+  - **Organizer roster.** `/account/attendance/?id=…`, linked from the opportunity page and the organizer dashboard once a date starts: title, date and time, location and sponsor, then each registered member's name, role and state with three buttons that work on a phone. A summary of Registered, Attended, Did not attend and Not yet recorded is shown apart from staffing. No hours, financial values, scores or statistics. The page rechecks access on focus, when the connection returns, every 15 seconds and when a grant expires, and clears the roster when access ends (the 3B pattern).
+  - **My commitments.** Past dates show the member's own attendance. If it looks wrong, the member is told to contact the organizer. Only for Attended, a collapsed **Report volunteer hours** panel shows the lodge, date, activity, role and sponsoring group, a suggested activity type and a suggested description of up to 250 characters, with **Copy activity description**, **Open Moose International** (the Volunteer Time page), **Copy description and open Moose International** (with fallbacks when the clipboard or a pop-up is blocked) and **View reporting instructions**. It stores nothing, and never says hours were recorded or submitted.
+  - **Suggested activity type.** Lodge work suggests Lodge Volunteer Activity. Community service organized by a lodge committee or group suggests Moose-initiated Heart of the Community Activity. Anything else gets no suggestion. It is always labeled a suggestion, and the guide covers uncertain cases, including activities its sources do not address.
+  - **Unscheduled work.** The **Log Volunteer Hours** action stays near the top of the volunteer board, and the guide says no 1907.fyi account or sign-up is needed to log hours. There is no local form.
+  - **Optional reminder.** One inbox or push note, "Thanks for helping with [activity]. Remember to record your volunteer hours with Moose International.", after an organizer records Attended. It reuses the notification worker, preferences (a new **Volunteer hours note after you attend** switch), quiet hours and push opt-in. One per member per date, only for attendance recorded in the past week, rechecked before sending, and never for a cancelled registration, a cancelled date or Did not attend. No repeats and no deadline reminders. Production delivery stays off until Scott activates it.
+  - Not included: everything in [Future — Moose International Volunteer Reporting Integration](#future--moose-international-volunteer-reporting-integration), exports, public attendance, and attendance for dates without a registration.
+  - Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#volunteer-attendance-milestone-4b).
+- Acceptance: three Friday kitchen dates with one member registered for all three. The coordinator records the first as Attended and the second as Did not attend, and leaves the third unrecorded. The member sees each state; only the first offers reporting assistance, whose copy action works and whose destination is Moose International; no hours are stored; and only the first qualifies for the optional reminder.
 
 #### Incremental committee tools: private chair workspace
 
@@ -220,7 +229,7 @@ Future and incremental, after 1B (group-scoped coordinators). Roadmap only: noth
 | 1 | Charter and annual operating plan | Committee charter, annual operating plan | Group id; links to approvals recorded below |
 | 1 | Meeting scheduling and agendas | Initial and recurring agendas | Calendar events (group-linked, private or published through existing approvals) |
 | 2 | Action items and assignments | Action item register | Assignees chosen from the group’s interest records or registrations, by display name only |
-| 3 | Monthly report preparation | Monthly committee report | Read-only counts from opportunities, registrations and 4B hours; never submits hours |
+| 3 | Monthly report preparation | Monthly committee report | Read-only counts from opportunities, registrations and 4B attendance; never records or submits hours |
 | 4 | Private roster and responsibilities | Charter responsibilities table | Interest records and grants; no contact details beyond what each member shared with the group |
 | 4 | Meeting notes | Meeting notes | Group id and meeting (calendar) id |
 | 5 | Objectives and projects | Annual operating plan, project proposal | Opportunities for any volunteer work a project needs |
@@ -240,7 +249,7 @@ Future and incremental, after 1B (group-scoped coordinators). Roadmap only: noth
 - **Not official:** workspace notes, plans and reports are planning records, not the lodge’s minutes, reports, appointments or decisions. Approval tracking records an outcome the lodge reached through its own procedure; it never substitutes for that procedure, and nothing is forwarded automatically to the Board or the lodge.
 - Chair eligibility, appointment and recognition stay outside the site. The permanent election editorial policy applies to every workspace surface.
 
-**Dependencies.** 1A (interest records) and 1B (scoped coordinators) before any capability; milestone 2 before report counts from opportunities; 4B before hours in reports; D9 before partner links.
+**Dependencies.** 1A (interest records) and 1B (scoped coordinators) before any capability; milestone 2 before report counts from opportunities; 4B before attendance counts in reports; D9 before partner links.
 
 **Acceptance per capability.** Only the scoped chair or coordinator can read and write it; revocation removes access at once; a fictional Kitchen Committee emulator scenario passes end to end; the matching template still works for chairs who do not sign in; no production writes during development.
 
@@ -248,7 +257,7 @@ Future and incremental, after 1B (group-scoped coordinators). Roadmap only: noth
 
 #### MVP acceptance scenario
 
-A proposed Kitchen Committee is configured using the existing foundation. A member finds its page, expresses interest, and sees a Friday shift. An administrator authorizes a website coordinator for that group only. The coordinator posts roles and slots, reviews private interest, finds opt-in volunteers, invites them, and sees actual registrations. Members cancel and see their own commitments. After the shift, the coordinator records actual time if enabled. The group never gains official recognition, appointment authority, or a public roster merely by using the site. A Community Volunteer initiative uses the same opportunity flow for external service without being portrayed as an officially recognized committee and without the internal skill-contact scope. This is a fictional target experience, not a production fixture or a statement about the actual lodge.
+A proposed Kitchen Committee is configured using the existing foundation. A member finds its page, expresses interest, and sees a Friday shift. An administrator authorizes a website coordinator for that group only. The coordinator posts roles and slots, reviews private interest, finds opt-in volunteers, invites them, and sees actual registrations. Members cancel and see their own commitments. After the shift, the coordinator records who attended, and each member who attended gets help logging their own hours with Moose International. The group never gains official recognition, appointment authority, or a public roster merely by using the site. A Community Volunteer initiative uses the same opportunity flow for external service without being portrayed as an officially recognized committee and without the internal skill-contact scope. This is a fictional target experience, not a production fixture or a statement about the actual lodge.
 
 ### Deferred backlog
 
@@ -258,7 +267,7 @@ Retained, not implemented automatically, and not a prerequisite for basic commit
 - **B5c** comprehensive delegation administration and a searchable audit UI. Only the minimal group-scoped coordinator setup in 1B is prioritized.
 - **B6** advanced public projections, named rosters, and verified account-to-assignment linking. A minimal approved group display is allowed where 1A needs it; no public member directory.
 - Full credential verification and renewal, advanced matching and ranking, complex recruitment and appointment workflows, moderator queues beyond the simple interest flow, and advanced notification delivery and channel integrations.
-- **D9** partner relationship management, detailed impact and donation reporting, official Heart of the Community summaries, and automated reporting and award calculations. Public links to verified resources and basic service records (4A, 4B) do not depend on these.
+- **D9** partner relationship management, detailed impact and donation reporting, official Heart of the Community summaries, and automated reporting and award calculations. Public links to verified resources, attendance and reporting assistance (4A, 4B) do not depend on these.
 - **D11** optional external forwarding and official disclosures, off by default. No bulk export.
 - Forum or discussion platform, membership rolls, financial management, election operations, external paid services, and automatic production activation.
 
@@ -272,55 +281,62 @@ C7 (group links) and C8 (private expressions of interest) are absorbed into mile
 - Use targeted tests while building, then run every repository gate before the final push and verify the exact commit through CI and the preview. Do not weaken regression tests or quality gates. Any CI optimization is a separate approved workflow change; measure before redesigning.
 - Review actual code, behavior, authorization, and tests independently, and keep member-visible acceptance criteria and approved exclusions explicit.
 
-### Future volunteer hours features
+### Future — Moose International Volunteer Reporting Integration
 
-Roadmap only. None of this is built. These features are specified here and delivered in milestone 4B. Coordinator views also depend on 1B (group-scoped coordinators).
+**Status: Deferred pending supported external capabilities.** Roadmap only. Nothing here is built, and no adapter, schema or collection exists for it.
 
-**Two separate records, never merged**
+**Desired experience**
 
-- **Local service record (1907.fyi):** what happened, as recorded on this site. Its status is member-reported, coordinator-confirmed, or corrected.
-- **Official reporting status (Moose International):** whether the member says they logged the hours in My Membership Record. It is always self-reported, and Moose International is the only system of record for official hours. 1907.fyi never reads, writes, or verifies it there.
-- The interface always labels the two separately. No local status is ever worded as submitted to, received by, or accepted by Moose International.
+1. An organizer records that a member attended a volunteer date (available now, milestone 4B).
+2. The member is offered the activity's details for Moose International, with the date, activity, role and suggested activity type already filled in.
+3. The member enters only the hours they actually worked and reviews the entry.
+4. The member confirms the entry themselves, in a flow Moose International supports and authorizes.
+5. Moose International records the hours in My Membership Record, its system of record.
+6. The member sees, on 1907.fyi, only what Moose International confirms through a supported capability, never a status the site assumed.
 
-**Service records**
+**Potential approaches.** None of these is confirmed to exist or to be permitted. Each depends on Moose International offering it.
 
-- Fields: lodge name and number, date, activity, actual hours, internal or external work, optional group, optional link to an opportunity occurrence, a suggested activity type (Lodge Volunteer Activity or Moose-initiated Heart of the Community Activity), and a description the member can copy into My Membership Record.
-- **Unscheduled work:** the opportunity link is optional. A member can create a record for lodge work done without a prior event or registration. An authorized coordinator can create or confirm one for a member of their group. Records without an opportunity are labeled member-reported until confirmed.
-- Each record says whether hours are member-reported or coordinator-confirmed, and keeps corrections visible rather than silently overwriting.
-- A registration or a scheduled shift length is never treated as actual hours.
-- No double counting: at most one record per person per occurrence. A record for unscheduled work on the same date and group as an existing record shows a duplicate warning before saving.
-- Data model: extends the per-user registration path or adds an owner-private record under `users/{uid}`, decided in that increment. No new collection is created before approval.
-- Acceptance: actual hours are entered, not derived; the suggested type is labeled as a suggestion; only the owner and authorized coordinators can read a record; unscheduled records work with no opportunity.
+- A documented, supported API for volunteer time.
+- OAuth or another delegated authorization the member grants and can revoke.
+- Prefilled links that open the Volunteer Time form with the details completed.
+- Deep links into the Moose Membership app's Volunteer Time screen.
+- Bulk submission by an authorized lodge officer, if Moose International supports it.
+- A structured data exchange (an export Moose International imports).
+- Authorized browser-assisted completion that Moose International explicitly approves.
+- A collaboration with Moose International to design one of the above.
 
-**Personal reporting status**
+**Prerequisites**
 
-- Status per record: pending, marked as logged with Moose International, or not applicable, set by an **I’ve Logged My Hours** action.
-- Always labeled self-reported. It is never Moose International confirmation.
-- Acceptance: the member can change it at any time; no one else can set it for them.
+- A capability Moose International documents and supports, with written terms that permit this use.
+- A privacy and security review of what would leave 1907.fyi, with each member's explicit consent.
+- A design that keeps Moose International the system of record and never double counts.
+- Scott's explicit approval of the scope, and separately of any production activation.
 
-**Reminders**
+Until then, no speculative adapters, stubs, schemas or collections are added.
 
-- Reuse `services/notifications`, `reminderWork`, preferences, quiet hours, and push opt-in from [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md). No new channel.
-- Kinds: after an activity, for records still pending, and before a fiscal-quarter report deadline.
-- Member reminders target the member’s own entry and update window, not the lodge’s report deadlines. The January 2026 instructions picture that window as the current fiscal quarter or one week after (p. 2). The lodge’s quarterly Heart of the Community report is due on the 15th of the following month. Reverify the live portal’s window against a current official source before any deadline reminder ships, and never promise late entry or correction.
-- Acceptance: one reminder per record and kind, a cap per period, honored opt-out, and no reminder for records marked logged or not applicable.
+**Deferred features, moved here from the earlier 4B plan.** None is implemented and no schema is created for any of them:
 
-**Coordinator aggregate views**
+- local volunteer-hour records and balances, including for unscheduled work
+- coordinator confirmation of hours, and member-reported versus coordinator-confirmed status
+- hour corrections and reconciliation against Moose International
+- "I've logged my hours" tracking or any other reporting status
+- hour dashboards and coordinator aggregate views of hours
+- synchronization with Moose International
+- aggregation of hours for committee, lodge or Heart of the Community reports
+- fiscal-quarter or other deadline reminders about hours
+- automated submission of hours
 
-- For a coordinator’s own groups only: participating volunteers, locally recorded hours, outstanding reminders, and self-reported completion.
-- Local records are kept visibly separate from any official Moose International status.
-- Acceptance: enforced in security rules, aggregated where an individual is not needed, no export, no public view.
+### Permanent boundaries
 
-### Integration boundaries
+1907.fyi links to Moose International; it does not integrate with it unless a supported capability above is approved. In every mode, before and after any integration, it must never:
 
-1907.fyi links to Moose International; it does not integrate with it. It must never:
-
-- collect Moose International credentials
-- automate external authentication
-- scrape authenticated Moose International records
-- submit hours on a member’s behalf
-- claim locally recorded hours were officially submitted or accepted
-- imply official integration, sponsorship, or endorsement
+- ask for, receive or store Moose International passwords, session cookies, tokens or other credentials
+- automate Moose International sign-in
+- scrape Moose International pages, replay its requests, or reverse engineer its site or app
+- read authenticated Moose International records
+- submit hours on a member's behalf, or say or imply that hours were submitted, received or accepted
+- imply that Moose International endorses, sponsors or is integrated with the site
+- ask a member to enter the same hours twice: Moose International is where hours are entered
 
 ### Still ahead
 
@@ -333,7 +349,6 @@ Confirmed counts and rosters stay out of the repository. Demonstration listings 
 Surfaces that wait on later increments:
 
 - Member-submitted volunteer requests and moderator approval
-- Attendance tracking and volunteer service records, including unscheduled work (milestone 4B)
 - Waitlists, which stay deferred unless a slice needs them (recurring shifts with independent capacity are milestone 2B, pending review)
 
 Sharing a page and downloading ICS files already work because they do not store a commitment. The lodge ICS feed should stay limited to verified dates. Facebook integration stays out until a dedicated increment.
@@ -362,5 +377,5 @@ Verified educational articles, meeting explainers, resource descriptions, and si
 - Facebook event integration
 - Seeding production calendar events, volunteer opportunities, announcements, or organization records from the repository
 - Public rosters, organization position/assignment/vacancy screens, grant editors, interest forms beyond the 1A expression-of-interest flow, and inferred appointments or vacancies (until their milestone or deferred backlog item is approved)
-- Recording, submitting, or confirming hours with Moose International (see [Integration boundaries](#integration-boundaries))
+- Recording, submitting, or confirming hours with Moose International (see [Permanent boundaries](#permanent-boundaries))
 - Scheduled jobs that rewrite announcement status (visibility stays a read-time check; the notification scheduler does not publish or expire announcements)

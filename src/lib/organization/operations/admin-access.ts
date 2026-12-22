@@ -9,12 +9,16 @@ import {
 import {
   COORDINATOR_REVIEW_CAPABILITY,
   FIND_VOLUNTEERS_CAPABILITY,
+  RECORD_ATTENDANCE_CAPABILITY,
   type GrantCapability,
   type OrganizationGrantRecord,
 } from './types';
 
 /** Capabilities an administrator grants on their own from a group page, each needing nothing else. */
-export type StandaloneCapability = typeof COORDINATOR_REVIEW_CAPABILITY | typeof FIND_VOLUNTEERS_CAPABILITY;
+export type StandaloneCapability =
+  | typeof COORDINATOR_REVIEW_CAPABILITY
+  | typeof FIND_VOLUNTEERS_CAPABILITY
+  | typeof RECORD_ATTENDANCE_CAPABILITY;
 
 /**
  * Narrow organization-path helpers for Phase B5a. Website roles stay unchanged: only administrators

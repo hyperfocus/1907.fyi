@@ -2,6 +2,10 @@
 import Breadcrumbs from '../../../components/Breadcrumbs.astro';
 import GoogleSignInNotice from '../../../components/GoogleSignInNotice.astro';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
+import { getCommittees } from '../../../lib/organization/model';
+
+const committees = await getCommittees();
+const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.name }));
 ---
 
 <BaseLayout
@@ -17,12 +21,13 @@ import BaseLayout from '../../../layouts/BaseLayout.astro';
       { label: 'My commitments' },
     ]}
   />
+  <script type="application/json" id="organization-standing-labels" set:html={JSON.stringify(standingLabels)} />
   <div class="max-w-3xl" data-volunteer-mine>
     <header>
       <h1 class="font-sans text-4xl leading-tight text-navy-900 sm:text-5xl dark:text-fog">My commitments</h1>
       <p class="mt-4 text-lg text-muted dark:text-mist">
-        The volunteer tasks you have signed up for on this website. A sign-up is a plan to help; it is not a record of attendance or
-        hours.
+        The volunteer tasks you have signed up for on this website. A sign-up is a plan to help. After a date, organizers
+        record whether you attended; you log your hours with Moose International.
       </p>
       <p class="mt-2 text-muted dark:text-mist">
         Other volunteers cannot see your sign-ups. Organizers see your display name on the roster.
@@ -59,7 +64,10 @@ import BaseLayout from '../../../layouts/BaseLayout.astro';
       </section>
       <section aria-labelledby="mine-completed-title" data-mine-section>
         <h2 id="mine-completed-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Past</h2>
-        <p class="mt-1 text-sm text-muted dark:text-mist">Tasks whose date has passed. This does not record whether you attended.</p>
+        <p class="mt-1 text-sm text-muted dark:text-mist">
+          Tasks whose date has passed, with attendance once an organizer records it. When you attended, <strong>Report volunteer hours</strong>
+          helps you log them with Moose International.
+        </p>
         <ul class="mt-3 grid gap-3" data-mine-list="completed"></ul>
         <p class="mt-3 text-muted dark:text-mist" data-mine-empty="completed" hidden>Nothing here yet.</p>
       </section>

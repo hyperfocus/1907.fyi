@@ -18,7 +18,8 @@ import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
 import { volunteerDetailLabels, volunteerServiceScopeLabels } from '../lib/site';
 import { safeSourceHref } from '../lib/volunteers/validate';
-import { organizationPersistenceAvailable } from '../lib/access';
+import { canManageVolunteers, organizationPersistenceAvailable, type SiteRole } from '../lib/access';
+import { attendanceHref, attendanceOpen, recordAttendanceGroupIds } from '../lib/volunteers/attendance';
 import { suggestedRoleState } from '../lib/volunteers/invitations';
 import {
   VOLUNTEER_ROLE_ID_PATTERN,
@@ -439,6 +440,38 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
    * A Find Volunteers link for holders of a find-volunteers grant for the sponsoring group. Only a
    * convenience: the search page and the rules check the grant again.
    */
+  const attendanceBlock = query(root, '[data-opp-attendance]');
+  const attendanceLink = query<HTMLAnchorElement>(root, '[data-opp-attendance-link]');
+  let attendanceToken = 0;
+
+  /**
+   * A Record attendance link, once the date has started, for volunteer organizers and holders of a
+   * record-attendance grant for the sponsoring group. Only a convenience: the page and the rules check
+   * access again.
+   */
+  const paintAttendanceLink = async (uid: string | null) => {
+    const token = ++attendanceToken;
+    setHidden(attendanceBlock, true);
+    if (!uid || !attendanceOpen(current)) return;
+    const show = () => {
+      if (attendanceLink) attendanceLink.href = attendanceHref(id);
+      setHidden(attendanceBlock, false);
+    };
+    if (canManageVolunteers((latestSession?.profile?.role ?? null) as SiteRole | null)) {
+      show();
+      return;
+    }
+    if (!current.groupId || !organizationPersistenceAvailable()) return;
+    try {
+      const { listOwnGrants, organizationClientDb } = await import('../lib/firebase/organization');
+      const page = await listOwnGrants(organizationClientDb(), uid);
+      if (token !== attendanceToken || scope.uid !== uid) return;
+      if (recordAttendanceGroupIds(page.items, Date.now()).includes(current.groupId)) show();
+    } catch {
+      // No link; the page itself explains access.
+    }
+  };
+
   const paintFinderLink = async (uid: string | null) => {
     const token = ++finderToken;
     setHidden(findBlock, true);
@@ -759,6 +792,7 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
       const uid = scope.uid;
       if (uid) void loadRegistration(scope.epoch, uid);
       void paintFinderLink(uid);
+      void paintAttendanceLink(uid);
     }
     requestRender();
   });

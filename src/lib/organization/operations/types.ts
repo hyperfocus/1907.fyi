@@ -386,6 +386,7 @@ export const grantCapabilities = [
   'record-evidence',
   'review-interest',
   'find-volunteers',
+  'record-attendance',
 ] as const;
 export type GrantCapability = (typeof grantCapabilities)[number];
 
@@ -402,6 +403,13 @@ export const COORDINATOR_REVIEW_CAPABILITY = 'review-interest' as const satisfie
  * capability, implies none, and reads no skills profile, contact choice or account record.
  */
 export const FIND_VOLUNTEERS_CAPABILITY = 'find-volunteers' as const satisfies GrantCapability;
+
+/**
+ * Milestone 4B: see the private roster of a started date the group sponsors and record whether each
+ * registered member attended. It needs no other capability, implies none, and never reaches hours,
+ * skills profiles, contact choices or account records.
+ */
+export const RECORD_ATTENDANCE_CAPABILITY = 'record-attendance' as const satisfies GrantCapability;
 
 /** Each write capability needs its read capability, so a grant lists everything it allows. */
 export const capabilityPrerequisites: Partial<Record<GrantCapability, GrantCapability>> = {

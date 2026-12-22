@@ -109,6 +109,12 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
             Shown because you have find volunteers access for the group sponsoring this opportunity.
           </span>
         </p>
+        <p class="mt-4" data-opp-attendance hidden>
+          <a class="btn btn-secondary" href="/account/attendance/" data-opp-attendance-link>Record attendance</a>
+          <span class="mt-1 block text-sm text-muted dark:text-mist">
+            Shown because this date has started and you record attendance for it.
+          </span>
+        </p>
       </section>
 
       <section class="mt-8" aria-labelledby="opp-series-title" data-opp-series hidden>

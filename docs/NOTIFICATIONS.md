@@ -64,7 +64,9 @@ Browser security rules are in `firestore.rules`. The Cloud Run service uses the 
 {uid}_{type}_{sourceId}[_{occurrenceId}][_{offset}]
 ```
 
-Types: `volunteer_reminder`, `event_reminder`, `important_announcement`, `volunteer_cancellation`, `event_cancellation`, `schedule_change`.
+Types: `volunteer_reminder`, `event_reminder`, `important_announcement`, `volunteer_cancellation`, `event_cancellation`, `schedule_change`, `volunteer_hours_report`.
+
+Categories: `volunteerCommitments`, `savedCalendarEvents`, `importantAnnouncements`, `volunteerCancellations`, `savedEventCancellations`, `materialScheduleChanges`, `volunteerHoursReporting` (milestone 4B; on by default, optional in stored preferences so documents saved before it remain valid).
 
 Timed offsets, at most four per category: `15m`, `30m`, `1h`, `2h`, `1d`, `2d`, `1w`. Defaults are `1d` and `1h` for volunteer commitments, and `1d` and `2h` for saved calendar events.
 
@@ -77,6 +79,7 @@ Clients cannot create jobs. `match /reminderWork/{workId}` is `allow read, write
 The Cloud Run reconciler creates jobs:
 
 - **Volunteer commitments.** Each tick reads up to `maxReconcileBatch` registration documents past the `updatedAt` high-water mark. A confirmed registration on an `open` or `filled` opportunity with a known future start becomes one pending row per enabled offset. Cancelled registrations, demonstrations, drafts, and past starts cancel open reminder rows. A cancelled opportunity can enqueue one `volunteer_cancellation` row for a member who is still confirmed, when that category is enabled.
+- **Volunteer hours note (milestone 4B).** Each registration visit also decides one `volunteer_hours_report` row (`{uid}_volunteer_hours_report_{opportunityId}`, no offset). It is pending only when the date has started, the registration is `confirmed`, the opportunity is `open`, `filled` or `completed` and not a demonstration or election-pattern copy, the member's `volunteerHoursReporting` category is on, and `volunteerOpportunities/{id}/attendance/{uid}` says `attended` with an `updatedAt` in the last 7 days. Otherwise any open row is cancelled. A further high-water scan over `attendance` (collection group, `updatedAt`) re-reconciles the registration whenever an organizer records or corrects attendance. A done row stays done, so a member gets the note at most once per date, even if attendance is changed and changed back. Delivery rereads the attendance, registration and opportunity, honors quiet hours and push opt-in like every notice, and says only "Thanks for helping with [activity]. Remember to record your volunteer hours with Moose International.", linking to `/volunteer/mine/?report={id}`. It never says hours were recorded or submitted, and there are no repeats or deadline reminders.
 - **Saved calendar events.** The same tick reads up to `maxReconcileBatch` `savedItems` with `type == calendar` past the `savedAt` high-water mark. Published future events become `event_reminder` rows. Cancellations and material start moves (one minute or more) follow the member's category switches. A series bookmark moving on to its next date is not a schedule change.
 - **Source and preference changes.** An edit to a calendar event or volunteer opportunity, or to a member's preferences, re-reconciles only the bookmarks and registrations that depend on it, on the next tick.
 - **Pinned announcements.** Reconcile writes `announcementDispatch/{id}` once, when the announcement is pinned, `published`, and inside its visibility window. Fan-out then reads users in document-id order. Members inside quiet hours get one `important_announcement` `reminderWork` row due at the end of quiet hours. Everyone else is delivered on that pass. The dispatch row is marked `done` when the page is short, and it is not walked again.
@@ -99,6 +102,7 @@ Cursors live on `notificationOps/control` (dry runs keep their own copy in `noti
 | --- | --- | --- |
 | `registrationsCursor` | `registrations` (collection group) by `updatedAt`, path | Never. A short or empty page leaves it in place. |
 | `savedItemsCursor` | `savedItems` (collection group, `type == calendar`) by `savedAt`, path | Never. |
+| `attendanceCursor` | `attendance` (collection group) by `updatedAt`, path; up to S rows per tick | Never. |
 | `calendarEventsCursor` | `calendarEvents` by `updatedAt`, id; `child` pages that event's bookmarks | Never. Starts at the first tick's time. |
 | `volunteerOpportunitiesCursor` | `volunteerOpportunities` by `updatedAt`, id; `child` pages that opportunity's registrations | Never. Starts at the first tick's time. |
 | `preferencesCursor` | `notificationPreferences` (collection group) by `updatedAt`, path; `child` pages that member's bookmarks, then registrations | Never. Starts at the first tick's time. |
@@ -369,6 +373,7 @@ Single-field collection-group indexes (`fieldOverrides`). Collection-group singl
 
 - `registrations.updatedAt`: ASC and DESC, collection and collection group. Serves the high-water scan, the repair sweep (`orderBy(updatedAt).orderBy(__name__)`), and the newest-rows read during catch-up.
 - `registrations.uid`: ASC, collection and collection group. Serves a member's registrations after a preference change.
+- `attendance.updatedAt`: ASC and DESC, collection and collection group. Serves the attendance high-water scan and its newest-rows read.
 - `notificationPreferences.updatedAt`: ASC and DESC collection, ASC collection group. Serves the preference watermark.
 
 Composite indexes:
@@ -395,7 +400,7 @@ Unavoidable limitations (document, do not “fix” with wider scope):
 - A push result is recorded only while the worker still holds the claim it sent under: same lease owner and same attempt number. If the lease expired and another worker reclaimed the row, the late result is dropped and the second worker's outcome stands.
 - Reconcile writes to `reminderWork` (create, refresh, cancel) and `announcementDispatch` creation are transactions. A row another worker holds a live lease on is never overwritten; once the lease expires, the next tick returns it to `pending` and reconcile can update it.
 - Reminder and schedule-change delivery keys include the occurrence's start minute (`{workId}_{yyyyMMddTHHmm}Z`). A reminder already sent for one start does not block the reminder for a later, different start. Cancellation and announcement keys stay one per source.
-- Immediately before sending, delivery rereads the source. A volunteer notice of any kind, including a cancellation, goes only to a member whose registration is still `confirmed`. A reminder whose current start puts its offset in the future is put back to `pending` at the correct time instead of being sent early.
+- Immediately before sending, delivery rereads the source. A volunteer notice of any kind, including a cancellation, goes only to a member whose registration is still `confirmed`. A volunteer hours note also needs the attendance to still say `attended`. A reminder whose current start puts its offset in the future is put back to `pending` at the correct time instead of being sent early.
 
 ## Preview isolation
 
