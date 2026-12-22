@@ -135,6 +135,9 @@ function initVolunteerMine(root: HTMLElement) {
       }
       setHidden(empty, buckets[bucket].length > 0);
     }
+    const none = entries.length === 0;
+    setHidden(root.querySelector('[data-mine-none]'), !none);
+    for (const section of root.querySelectorAll('[data-mine-section]')) setHidden(section, none);
     setLoadMoreVisible(hasMore);
   };
 
@@ -162,7 +165,7 @@ function initVolunteerMine(root: HTMLElement) {
       hasMore = Boolean(page.nextCursor);
       render();
       setHidden(ready, false);
-      setStatus(entries.length === 0 ? 'You have no volunteer registrations yet.' : '');
+      setStatus('');
     } catch (error) {
       if (!scope.current(generation, expectedUid)) return;
       if (!append) {

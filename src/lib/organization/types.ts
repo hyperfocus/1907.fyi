@@ -64,9 +64,9 @@ export const statementBases = ['general-laws', 'handbook', 'editorial'] as const
 export type StatementBasis = (typeof statementBases)[number];
 
 export const statementBasisLabels: Record<StatementBasis, string> = {
-  'general-laws': 'General Laws requirement',
-  handbook: 'Handbook guidance',
-  editorial: 'Suggestion from the editors',
+  'general-laws': 'General Laws',
+  handbook: 'Official guidance (Handbook)',
+  editorial: 'Suggested practice',
 };
 
 export const statementBasisAuthority: Record<StatementBasis, AuthorityLevel> = {

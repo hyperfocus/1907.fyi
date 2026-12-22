@@ -2,7 +2,6 @@
 import GoogleSignInNotice from '../../../components/GoogleSignInNotice.astro';
 import SaveControl from '../../../components/SaveControl.astro';
 import SharePage from '../../../components/SharePage.astro';
-import VolunteerHoursAction from '../../../components/VolunteerHoursAction.astro';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { getCommittees } from '../../../lib/organization/model';
 
@@ -105,17 +104,13 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
         <GoogleSignInNotice />
       </section>
 
-      <div class="mt-8">
-        <VolunteerHoursAction headingId="opp-log-hours-title" />
-      </div>
-
       <div class="mt-8 flex flex-wrap gap-3">
         <span data-opp-save hidden>
           <SaveControl type="volunteer" sourceId="pending" />
         </span>
+        <a class="btn btn-secondary" href="/volunteer/">Back to the volunteer board</a>
         <a class="btn btn-secondary" href="/volunteer/mine/">My commitments</a>
-        <a class="btn btn-secondary" href="/calendar/?view=agenda&show=volunteer">Back to calendar</a>
-        <a class="btn btn-secondary" href="/volunteer/">All opportunities</a>
+        <a class="btn btn-secondary" href="/calendar/?view=agenda&show=volunteer">Calendar view</a>
       </div>
       <SharePage note="A volunteer opportunity from the 1907.fyi independent site. Sign in to volunteer." />
     </article>

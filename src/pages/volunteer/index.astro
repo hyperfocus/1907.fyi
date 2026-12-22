@@ -24,15 +24,18 @@ const standingLabels = (await getCommittees()).map((item) => ({ id: item.id, nam
 >
   <div class="prose max-w-3xl">
     <p>
-      Live opportunities below are posted by volunteer organizers and administrators. Signing in with Google lets you
-      sign up and cancel. Organizers see your display name; the public does not. Committee membership is not required.
-    </p>
-    <p>
-      <a href="/calendar/?view=agenda&show=volunteer">Show volunteer opportunities on the calendar</a>
-      · <a href="/volunteer/mine/">My commitments</a>
-      · <a href="/volunteer/dashboard/">Organizer dashboard</a>
+      Live opportunities below are posted by volunteer organizers and administrators. Sign in with Google to sign up
+      or cancel. Organizers see your display name; the public does not. You don’t need to be on a committee to help.
     </p>
   </div>
+
+  <nav class="mt-4 max-w-3xl" aria-label="Volunteer pages" data-volunteer-subnav>
+    <ul class="flex flex-wrap gap-2" role="list">
+      <li><a class="btn btn-secondary" href="/volunteer/mine/">My commitments</a></li>
+      <li><a class="btn btn-secondary" href="/calendar/?view=agenda&show=volunteer">Calendar view</a></li>
+      <li><a class="btn btn-secondary" href="/get-involved/committees/">Committees</a></li>
+    </ul>
+  </nav>
 
   <div class="mt-6 max-w-3xl">
     <VolunteerHoursAction headingId="log-hours-title" />
@@ -89,11 +92,36 @@ const standingLabels = (await getCommittees()).map((item) => ({ id: item.id, nam
     </ul>
   </section>
 
-  <section class="mt-12 max-w-3xl" aria-labelledby="requests-title">
-    <h2 id="requests-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Requests from members</h2>
+  <section class="mt-12 max-w-3xl" aria-labelledby="ways-title" data-participation-ways>
+    <h2 id="ways-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Volunteering, committees and appointments</h2>
+    <ul class="mt-3 grid gap-2">
+      <li>
+        <strong>Signing up for an opportunity</strong> is a one-time commitment to help with that activity. It isn’t
+        committee membership, and it isn’t a record of attendance or hours.
+      </li>
+      <li>
+        <strong>Expressing interest in a committee</strong> says you would like to help with that committee’s work. It is
+        not an appointment or a volunteer commitment.
+      </li>
+      <li>
+        <strong>Serving on a committee</strong>, or holding an appointed committee position, happens through the lodge,
+        not through this website.
+      </li>
+    </ul>
+    <p class="mt-3">
+      <a class="font-bold" href="/get-involved/committees/#ways-to-take-part">More about the ways to take part</a>
+    </p>
+  </section>
+
+  <section class="mt-10 max-w-3xl" aria-labelledby="requests-title">
+    <h2 id="requests-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Asking for volunteers</h2>
     <p class="mt-2">
-      Member-submitted requests for help are not available yet. To ask for volunteers, contact the lodge or a volunteer
+      Members can’t post requests for help on this website yet. To ask for volunteers, contact the lodge or a volunteer
       organizer.
+    </p>
+    <p class="mt-2 text-sm text-muted dark:text-mist" data-organizer-note>
+      Volunteer organizers and administrators manage listings and private rosters from the{' '}
+      <a class="font-bold" href="/volunteer/dashboard/">organizer dashboard</a>. It requires organizer access.
     </p>
   </section>
 </SectionLayout>

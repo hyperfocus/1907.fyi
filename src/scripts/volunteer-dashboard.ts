@@ -272,7 +272,9 @@ function initVolunteerDashboard(root: HTMLElement) {
     }
     if (!canManageVolunteers(session.profile.role as SiteRole)) {
       loadedFor = null;
-      deny('This account is not a volunteer organizer or administrator, so the dashboard is not available.');
+      deny(
+        'This account is not a volunteer organizer or administrator, so the dashboard is not available. Your own sign-ups are in My commitments.',
+      );
       return;
     }
     const key = `${session.user.uid}:${session.profile.role}`;

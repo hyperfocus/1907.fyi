@@ -75,7 +75,7 @@ export const committeeTemplates: CommitteeTemplate[] = [
     useWhen: 'When a committee starts, when a new chair is appointed, or when the Board of Officers changes what the committee is asked to do.',
     records: false,
     guidance: [
-      { label: 'Committee Startup Guide', href: toolkitHrefs.guide },
+      { label: 'Committee Startup Guide: purpose, direction and authority', href: `${toolkitHrefs.guide}#1-understand-the-purpose-and-responsibilities` },
       { label: 'What can a committee decide?', href: toolkitHrefs.authority },
     ],
     sections: [
@@ -184,7 +184,10 @@ export const committeeTemplates: CommitteeTemplate[] = [
     purpose: 'Work through the steps to get a new or newly led committee running.',
     useWhen: 'In the first weeks after a chair is appointed.',
     records: false,
-    guidance: [{ label: 'Committee Startup Guide', href: toolkitHrefs.guide }],
+    guidance: [
+      { label: 'Committee Startup Guide: the ten steps', href: `${toolkitHrefs.guide}#start-here` },
+      { label: 'Committee Startup Guide: recruiting members', href: `${toolkitHrefs.guide}#4-recruit-members-and-identify-skills` },
+    ],
     sections: [
       header,
       {
@@ -332,7 +335,10 @@ export const committeeTemplates: CommitteeTemplate[] = [
     purpose: 'Capture discussions, recommendations and action items from a committee meeting.',
     useWhen: 'During or right after each committee meeting.',
     records: true,
-    guidance: [{ label: 'Meeting minutes', href: '/meetings/meeting-minutes/' }],
+    guidance: [
+      { label: 'Committee Startup Guide: the first meeting', href: `${toolkitHrefs.guide}#6-hold-the-first-meeting` },
+      { label: 'Meeting minutes', href: '/meetings/meeting-minutes/' },
+    ],
     sections: [
       {
         heading: 'Meeting details',
@@ -369,10 +375,11 @@ export const committeeTemplates: CommitteeTemplate[] = [
     slug: 'annual-operating-plan',
     title: 'Annual operating plan',
     purpose: 'Plan the year’s objectives, activities, resources and anticipated expenses for approval.',
-    useWhen: 'At the start of the year, and whenever the plan changes enough to need approval again.',
+    useWhen: 'For a committee’s initial operating plan, even one covering part of a year, then at the start of each year and whenever the plan changes enough to need approval again.',
     records: false,
     guidance: [
       { label: 'Committee Startup Guide: initial operating plan', href: `${toolkitHrefs.guide}#7-write-an-initial-operating-plan` },
+      { label: 'Committee Startup Guide: objectives', href: `${toolkitHrefs.guide}#5-set-objectives-and-priorities` },
       { label: 'What can a committee decide?', href: toolkitHrefs.authority },
     ],
     sections: [
@@ -435,8 +442,9 @@ export const committeeTemplates: CommitteeTemplate[] = [
     useWhen: 'Before starting an activity that is not already part of an approved plan.',
     records: false,
     guidance: [
+      { label: 'Committee Startup Guide: approvals', href: `${toolkitHrefs.guide}#8-get-the-approvals-you-need` },
       { label: 'What can a committee decide?', href: toolkitHrefs.authority },
-      { label: 'How to submit written New Business', href: '/meetings/written-new-business/' },
+      { label: 'Written New Business guide', href: '/meetings/written-new-business/' },
     ],
     sections: [
       header,
@@ -540,6 +548,7 @@ export const committeeTemplates: CommitteeTemplate[] = [
     useWhen: 'Each month, or whenever the President asks for a report.',
     records: true,
     guidance: [
+      { label: 'Committee Startup Guide: meeting and reporting schedule', href: `${toolkitHrefs.guide}#9-set-the-meeting-and-reporting-schedule` },
       { label: 'What does a committee chair do?', href: '/learn/committee-leadership/' },
       { label: 'How to log your volunteer hours', href: '/learn/volunteer-hours/' },
     ],
@@ -594,17 +603,24 @@ export const committeeTemplates: CommitteeTemplate[] = [
     slug: 'written-new-business',
     title: 'Written New Business',
     purpose: 'Put a proposal that needs formal lodge consideration in writing for referral to the Board of Officers.',
-    useWhen: 'When a proposal is new business for the lodge. General Laws §42.8 requires it in writing, referred first to the Board.',
+    useWhen: 'When a proposal is new business for the lodge. General Laws §42.8 requires it in writing, referred first to the Board of Officers, which reports at the next regular meeting.',
     records: false,
-    guidance: [{ label: 'How to submit written New Business', href: '/meetings/written-new-business/' }],
+    guidance: [
+      { label: 'Written New Business guide', href: '/meetings/written-new-business/' },
+      { label: 'Committee Startup Guide: approvals', href: `${toolkitHrefs.guide}#8-get-the-approvals-you-need` },
+    ],
     sections: [
       {
         heading: 'Submission',
         blocks: [
           {
+            kind: 'note',
+            text: 'Completing or downloading this template does not submit anything to the lodge. It is a way to put your proposal in writing.',
+          },
+          {
             kind: 'fields',
             fields: [
-              { label: 'To', hint: 'The Board of Officers, for consideration and a report at the next regular meeting.' },
+              { label: 'To', hint: 'The Board of Officers, which considers new business and reports at the next regular meeting (General Laws §42.8).' },
               { label: 'Submitted by' },
               { label: 'For the committee (if any)' },
               { label: 'Date submitted' },
@@ -631,8 +647,19 @@ export const committeeTemplates: CommitteeTemplate[] = [
       {
         heading: 'Follow-up',
         blocks: [
-          { kind: 'fields', fields: [{ label: 'Delivered to', hint: 'Ask the lodge how to deliver items for Board referral.' }, { label: 'Receipt confirmed on' }, { label: 'Board report given on' }] },
-          { kind: 'note', text: 'Keep a dated copy. The Board must report on the item; that does not guarantee approval or a vote on a particular date.' },
+          {
+            kind: 'fields',
+            fields: [
+              { label: 'Delivered to', hint: 'Record the person or place you gave it to, and how.' },
+              { label: 'Receipt confirmed on' },
+              { label: 'Board report given on', hint: 'The next regular lodge meeting after the Board considers it.' },
+              { label: 'Outcome' },
+            ],
+          },
+          {
+            kind: 'note',
+            text: 'Keep a dated copy. Presenting it starts the referral to the Board; it does not lead straight to debate or a vote. The Board must report on the item, but that does not guarantee approval or a vote on a particular date.',
+          },
         ],
       },
     ],
@@ -643,7 +670,10 @@ export const committeeTemplates: CommitteeTemplate[] = [
     purpose: 'Pass on responsibilities, outstanding projects and where relevant records are kept.',
     useWhen: 'When a chair steps down or a new administration begins.',
     records: true,
-    guidance: [{ label: 'What does a committee chair do?', href: '/learn/committee-leadership/' }],
+    guidance: [
+      { label: 'Committee Startup Guide: measuring progress', href: `${toolkitHrefs.guide}#10-measure-progress` },
+      { label: 'What does a committee chair do?', href: '/learn/committee-leadership/' },
+    ],
     sections: [
       {
         heading: 'Handoff details',

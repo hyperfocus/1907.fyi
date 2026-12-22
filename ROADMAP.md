@@ -55,9 +55,9 @@ Each milestone is a product outcome, not necessarily one pull request. Deliver t
 | 3 | 1A Committee page association and private interest | Committee sign-ups merged, PR #27 (`1ff99ee`); C7 volunteer associations delivered with 2A; event and announcement associations not started |
 | 4 | 1B Group-scoped coordinator work queue | Done, PR #28 (`64c86bd`) |
 | 5 | 2A Group-linked opportunities with task and role capacity | Done, PR #31 (`9340ddc`) |
-| 6 | CI/CD optimization | Implemented in a draft PR, pending review |
-| 7 | Content usability cleanup | Planned, before 2B; not started |
-| 8 | 2B Recurring per-occurrence signup | After the two planned items above |
+| 6 | CI/CD optimization | Done, PR #32 (`147a299`) |
+| 7 | Content usability cleanup | Implemented in a draft PR, pending review |
+| 8 | 2B Recurring per-occurrence signup | Next, after the content usability cleanup is accepted |
 | 9 | 3A Opt-in skills profile and contact preferences | Not started |
 | 10 | 3B Authorized skills search and private invitations | Not started |
 | 11 | 4B Attendance and actual volunteer hours | Not started |
@@ -68,12 +68,36 @@ Milestone 4A (educational toolkit and official reporting link) runs first becaus
 Two planned enhancements come after 2A and before recurring volunteer shifts (2B). Neither was implemented in 2A; each needs Scott's approval of its own scope.
 
 - **CI/CD optimization.** A separate workflow change that shortens the feedback loop of the CI and preview pipelines without weakening any gate. Measure the current run times first, then redesign. The Firestore-before-Hosting production order, preview isolation from production Firestore, and the requirement to verify the exact commit stay unchanged.
-  - **Implemented (draft PR, pending review).** Measured first: each change was fully verified up to three times (develop push, pull request, merge), at about 23 billed minutes per run. Now the pull request into `main` is the one authoritative verification. A `develop` push with an open pull request is not verified twice. The merge promotes the pull request's verified artifact after provenance checks instead of rebuilding: same source tree, successful and trusted run, intact archive, current build configuration. Promotion fails closed, with a documented recovery that needs Scott's approval. Every pull request still gets every suite. The verified artifact is checked against GitHub's digest before it is opened, and its archive entries are validated before anything is written. Production deploys queue first in, first out (`queue: max`) with in-lock freshness checks, so an older run cannot displace a newer one, and reruns promote only the bundle of the attempt that was verified. Runner minutes per pull request roughly halve, and merge-to-live drops from about 17 minutes to about 3. All gates, the WIF identities and the workflow triggers are unchanged. Requiring `verify / verify` and up-to-date branches on `main` remains Scott's decision. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#verified-artifact-promotion).
+  - **Done, PR #32 (`147a299`).** Measured first: each change was fully verified up to three times (develop push, pull request, merge), at about 23 billed minutes per run. Now the pull request into `main` is the one authoritative verification. A `develop` push with an open pull request is not verified twice. The merge promotes the pull request's verified artifact after provenance checks instead of rebuilding: same source tree, successful and trusted run, intact archive, current build configuration. Promotion fails closed, with a documented recovery that needs Scott's approval. Every pull request still gets every suite. The verified artifact is checked against GitHub's digest before it is opened, and its archive entries are validated before anything is written. Production deploys queue first in, first out (`queue: max`) with in-lock freshness checks, so an older run cannot displace a newer one, and reruns promote only the bundle of the attempt that was verified. Runner minutes per pull request roughly halve, and merge-to-live drops from about 17 minutes to about 3. All gates, the WIF identities and the workflow triggers are unchanged. Requiring `verify / verify` and up-to-date branches on `main` remains Scott's decision. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#verified-artifact-promotion).
 - **Content usability cleanup.** A pass over existing member-facing pages and copy for plain language, consistent labels, and easier navigation, before 2B adds more volunteer screens. Use only verified sources, keep drafts unpublished, and keep the permanent election editorial policy. This is not new educational content.
+  - **Implemented (draft PR, pending review).** From Scott’s December 21 walkthrough:
+    - The Log Volunteer Hours action now appears once, near the top of the volunteer board.
+    - My 1907 opens with Quick access, and organizer tools are listed separately.
+    - My commitments has a useful empty state and a clear way back to the board.
+    - Written New Business is rewritten around the verified referral process, with local delivery details marked as awaiting confirmation. The first-meeting book-drive example uses plain language.
+    - The Committee Startup Guide has a Start here introduction, ten-step navigation, a “How to read this guide” source key with consistent labels, a template link in every step, and collapsible committee examples.
+    - Committee pages explain the four ways to take part, and the proposed Kitchen Committee is easier to find.
+    - The Resource Center explains which document covers what.
+    - The labels section at the end of each article is compact.
+    - The officer and committee-chair pages have more verified detail.
+
+    No new data, collections, roles or services.
+  - **Waiting on local confirmation.** Scott is gathering the following; nothing on the site invents them:
+    - Written New Business procedures: who receives items, where, how, deadlines, receipt and outcome notice, and Board referral and reporting practice.
+    - The approved lodge bylaws, with any amendments and policies.
+    - The Social Quarters Rules and Regulations.
+    - Whether a Kitchen Committee is authorized, and its responsibilities.
+    - Verified committee leadership.
+  - **Proposed Kitchen Committee.** Described in the Committee Startup Guide as a proposed local initiative, not one of the eleven standing committees. It is not established or approved, and it has no chair, records or recruitment.
+  - **Future considerations, not scheduled.**
+    - Electronic submission of written New Business.
+    - A suggestion box, or email integration and tracking for submitted items.
+    - A dedicated kitchen page, if the lodge authorizes a committee.
+    - Officer and Social Quarters pages, once local documents are verified.
 
 #### 4A(i). Volunteer hours guide and official reporting link
 
-A source-checked Learning Center guide at `/learn/volunteer-hours/` and one shared **Log Volunteer Hours** action that opens Moose International’s Volunteer Time page (`https://secure.mooseintl.org/MyRecord/VolunteerTime.aspx`) in a new tab, with a My Membership Record fallback. The destinations live only in `src/lib/volunteer-hours.ts` and render only through `VolunteerHoursAction.astro`. Shown on the volunteer board, live opportunity detail, My commitments, My 1907, the Learning Center, the Heart of the Community committee page, and the homepage quick links. Demonstration listings do not show it. No new data, collections, services, or notification channels. Recheck the portal address and the guide’s sources before each re-verification.
+A source-checked Learning Center guide at `/learn/volunteer-hours/` and one shared **Log Volunteer Hours** action that opens Moose International’s Volunteer Time page (`https://secure.mooseintl.org/MyRecord/VolunteerTime.aspx`) in a new tab, with a My Membership Record fallback. The destinations live only in `src/lib/volunteer-hours.ts` and render only through `VolunteerHoursAction.astro`. The action appears once, near the top of the volunteer board, and in full on the guide itself. My 1907, My commitments and opportunity detail pages do not repeat it. The Learning Center, the Heart of the Community committee page and the homepage quick links link to the guide. Demonstration listings do not show it. No new data, collections, services, or notification channels. Recheck the portal address and the guide’s sources before each re-verification.
 
 #### 4A(ii). Committee Startup and Operating Toolkit
 

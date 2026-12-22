@@ -7,7 +7,7 @@ import { toolkitHrefs } from '../../lib/toolkit/templates';
 
 <SectionLayout
   title="Organizer dashboard"
-  description="Live capacity and private rosters for volunteer opportunities. Available to volunteer organizers and administrators."
+  description="For volunteer organizers and administrators: live capacity and private rosters for volunteer opportunities. Members sign up on the volunteer board and see their own sign-ups in My commitments."
   crumbs={[
     { label: 'Home', href: '/' },
     { label: 'Volunteer', href: '/volunteer/' },
@@ -22,7 +22,8 @@ import { toolkitHrefs } from '../../lib/toolkit/templates';
       <p data-dash-denied-reason>The organizer dashboard is for volunteer organizers and administrators.</p>
       <div class="form-actions mt-3">
         <button type="button" class="btn btn-primary" data-dash-sign-in hidden>Sign in with Google</button>
-        <a class="btn btn-secondary" href="/volunteer/">Back to opportunities</a>
+        <a class="btn btn-secondary" href="/volunteer/">Back to the volunteer board</a>
+        <a class="btn btn-secondary" href="/volunteer/mine/">My commitments</a>
       </div>
       <GoogleSignInNotice />
     </div>
@@ -31,9 +32,15 @@ import { toolkitHrefs } from '../../lib/toolkit/templates';
       <div class="prose max-w-3xl">
         <p>
           Figures come from live opportunities. Rosters show display names only and are private to organizers and
-          administrators. <a href="/admin/volunteers/">Manage opportunities</a>
+          administrators.
         </p>
       </div>
+      <nav class="mt-4" aria-label="Organizer pages">
+        <ul class="flex flex-wrap gap-2" role="list">
+          <li><a class="btn btn-secondary" href="/admin/volunteers/">Manage opportunities</a></li>
+          <li><a class="btn btn-secondary" href="/volunteer/">Volunteer board</a></li>
+        </ul>
+      </nav>
 
       <dl class="mt-6 grid gap-3 sm:grid-cols-3 lg:grid-cols-6" data-dash-stats>
         <div class="rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2">

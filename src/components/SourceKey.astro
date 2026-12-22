@@ -1,0 +1,43 @@
+---
+/** Explains the paragraph source labels used in the committee guides. Labels match src/lib/source-tags.ts. */
+interface Props {
+  headingId?: string;
+}
+
+const { headingId = 'how-to-read-this-guide' } = Astro.props;
+---
+
+<aside class="source-key max-w-3xl" aria-labelledby={headingId} data-source-key>
+  <h2 id={headingId} class="scroll-mt-28 font-sans text-2xl text-navy-900 dark:text-fog">How to read this guide</h2>
+  <p class="mt-2">
+    Each paragraph starts with a label that says where it comes from. The handbook and the manual named below are existing
+    Moose International reference publications. Your committee does not need to write one.
+  </p>
+  <dl class="mt-4 grid gap-3">
+    <div>
+      <dt><strong class="source-tag">General Laws.</strong></dt>
+      <dd class="mt-1">
+        Governing requirements in <cite>The General Laws of The Moose</cite>, set by Moose International (in force as of
+        August 1, 2025). Cited by section and printed page.
+      </dd>
+    </div>
+    <div>
+      <dt><strong class="source-tag">Official guidance (Handbook).</strong></dt>
+      <dd class="mt-1">
+        Instructions and recommendations in Moose International’s <cite>Officers’ &amp; Committeemen’s Handbook</cite>. The
+        handbook says the General Laws prevail if the two conflict.
+      </dd>
+    </div>
+    <div>
+      <dt><strong class="source-tag">Official guidance (Administrator’s Manual).</strong></dt>
+      <dd class="mt-1">
+        Instructions and recommendations in Moose International’s <cite>Official Administrator’s Manual for Moose Lodges</cite>{' '}
+        (February 2023).
+      </dd>
+    </div>
+    <div>
+      <dt><strong class="source-tag">Suggested practice.</strong></dt>
+      <dd class="mt-1">Independent recommendations from 1907.fyi. They are useful, not required.</dd>
+    </div>
+  </dl>
+</aside>

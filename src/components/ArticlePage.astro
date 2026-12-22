@@ -4,11 +4,14 @@ import DocumentLayout from '../layouts/DocumentLayout.astro';
 import AuthorityBadge from './AuthorityBadge.astro';
 import MembershipMeetingSchedule from './MembershipMeetingSchedule.astro';
 import RelatedList from './RelatedList.astro';
+import SourceKey from './SourceKey.astro';
 import Sources from './Sources.astro';
+import { authorityInfo } from '../lib/authority';
 import VolunteerHoursAction from './VolunteerHoursAction.astro';
 import { getArticles, type ArticleItem } from '../lib/content';
 import { freshnessNotice } from '../lib/freshness';
 import { sectionMeta } from '../lib/site';
+import { tagSourceLabels } from '../lib/source-tags';
 
 interface Props {
   article: ArticleItem;
@@ -22,6 +25,8 @@ const { article, leadHeadings = [], appendixHeadings = [] } = Astro.props;
 const data = article.entry.data;
 const section = sectionMeta[data.section];
 const { Content, headings } = await render(article.entry);
+const renderedHtml = (article.entry as { rendered?: { html?: string } }).rendered?.html;
+const taggedHtml = renderedHtml ? tagSourceLabels(renderedHtml) : undefined;
 const all = await getArticles();
 const related = data.related.flatMap((slug) => {
   const match = all.find((item) => item.slug === slug);
@@ -29,7 +34,9 @@ const related = data.related.flatMap((slug) => {
   return [{ href: match.href, title: match.entry.data.title, description: match.entry.data.description }];
 });
 const showLocalMeetingSchedule = article.slug === 'general-membership-meetings';
+const legendLevels = [...new Set(data.authorityNotes.map((note) => note.level))];
 const hasLead = Astro.slots.has('lead');
+const sourceKeyHeadings = data.sourceKey ? [{ depth: 2, slug: 'how-to-read-this-guide', text: 'How to read this guide' }] : [];
 const actionHeadingId = 'log-your-hours';
 const actionHeadings =
   data.officialAction === 'volunteer-hours'
@@ -53,12 +60,23 @@ const actionHeadings =
   updatedDate={data.updatedDate}
   verifiedDate={data.verifiedDate}
   notice={freshnessNotice(data.authority, data.verifiedDate)}
-  headings={[...leadHeadings, ...actionHeadings, ...headings, ...appendixHeadings]}
+  headings={[...leadHeadings, ...sourceKeyHeadings, ...actionHeadings, ...headings, ...appendixHeadings]}
   hasSources={data.sources.length > 0}
   saveType="article"
   saveSourceId={article.slug}
 >
-  {hasLead && <slot name="lead" slot="lead" />}
+  {
+    (hasLead || data.sourceKey) && (
+      <div slot="lead">
+        {hasLead && <slot name="lead" />}
+        {data.sourceKey && (
+          <div class={hasLead ? 'mt-8' : ''}>
+            <SourceKey />
+          </div>
+        )}
+      </div>
+    )
+  }
   {
     !hasLead && data.officialAction === 'volunteer-hours' && (
       <div slot="lead" class="max-w-3xl">
@@ -73,21 +91,37 @@ const actionHeadings =
       </div>
     )
   }
-  <Content />
+  {taggedHtml !== undefined ? <Fragment set:html={taggedHtml} /> : <Content />}
   <Fragment slot="after">
     {Astro.slots.has('appendix') && <slot name="appendix" />}
     {
       data.authorityNotes.length > 0 && (
-        <section class="mt-10" aria-labelledby="labels-title">
-          <h2 id="labels-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Other labels on this page</h2>
-          <ul class="mt-4 grid gap-3">
+        <section class="mt-10 border-t border-line pt-6 dark:border-line-dark" aria-labelledby="labels-title" data-authority-labels>
+          <h2 id="labels-title" class="font-sans text-xl text-navy-900 dark:text-fog">Where this page’s information comes from</h2>
+          <ul class="mt-3 grid gap-3 text-base" role="list">
             {data.authorityNotes.map((note) => (
-              <li class="rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2">
-                <AuthorityBadge level={note.level} />
-                <p class="mt-2">{note.summary}</p>
+              <li class="grid gap-1 sm:grid-cols-[11rem_1fr] sm:gap-3" data-authority-note={note.level}>
+                <span class="sm:pt-0.5">
+                  <AuthorityBadge level={note.level} />
+                </span>
+                <span>{note.summary}</span>
               </li>
             ))}
           </ul>
+          <details class="mt-4 text-sm" data-print-open data-authority-legend>
+            <summary class="inline-flex min-h-11 cursor-pointer items-center font-bold">What these labels mean</summary>
+            <dl class="mt-2 grid gap-2">
+              {legendLevels.map((level) => (
+                <div>
+                  <dt class="font-bold">{authorityInfo[level].label}</dt>
+                  <dd>{authorityInfo[level].description}</dd>
+                </div>
+              ))}
+            </dl>
+            <p class="mt-3">
+              <a class="font-bold underline underline-offset-4" href="/learn/how-we-label-information/">How we label information</a>
+            </p>
+          </details>
         </section>
       )
     }

@@ -8,14 +8,14 @@ tags:
   - leadership
   - participation
 pubDate: '2026-12-17'
-updatedDate: '2026-12-20'
-verifiedDate: '2026-12-17'
+updatedDate: '2026-12-21'
+verifiedDate: '2026-12-21'
 author: 1907.fyi Editors
 draft: false
 authority: moose-international
 authorityNotes:
   - level: moose-international
-    summary: General Laws §35.5 governs standing committee chair appointments, Moose Legion Committee qualifications, and presidential report requests (with an exception for the Fellowship Committee); §42.8 governs written New Business referred first to the Board of Officers.
+    summary: General Laws §35.5 governs standing committee chair appointments, Moose Legion Committee qualifications, and presidential report requests (with an exception for the Fellowship Committee); §42.8 governs written New Business referred first to the Board of Officers. The list of a chair’s general responsibilities is official guidance from the Officers’ & Committeemen’s Handbook (pp. 25–26), not General Laws text.
   - level: recommended-practice
     summary: The illustrative food drive example, the linked templates, and handoff notes are independent practical recommendations rather than Moose International requirements.
 featured: false
@@ -23,7 +23,11 @@ sources:
   - title: The General Laws, effective August 1, 2025
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
-    note: §35.5, p. 59 • §42.8, p. 74 (printed pages).
+    note: §35.5, p. 59 • §42.8, p. 74 • §43.3, p. 75 (printed pages).
+  - title: Officers’ & Committeemen’s Handbook (2023)
+    publisher: Moose International
+    url: https://www.mooseintl.org/wp-content/uploads/2021/06/2023-Officer-Committeemen-Handbook.pdf
+    note: “Committees and Activities” and “General Responsibilities of the Chairmen,” pp. 25–26.
 related:
   - committee-startup-guide
   - committee-authority
@@ -43,6 +47,16 @@ A committee chair helps members work together toward a specific goal. That can m
 Under Section 35.5 of the General Laws, the lodge President appoints active lodge members to chair the required standing committees at the first regular meeting following installation.
 
 Some committees have additional qualifications. For example, the chair and members of the Moose Legion Committee must be active Moose Legion members.
+
+## What is a chair responsible for?
+
+Moose International’s *Officers’ & Committeemen’s Handbook* (2023) describes a chair’s general responsibilities on pages 25–26. It is official guidance, not General Laws text.
+
+- **Get direction.** The President and Board of Officers should communicate the goals they have set for the committee. If they haven’t, the chair should ask for that direction.
+- **Plan, get approval, carry it out.** Every committee develops a plan for its task, gets the plan approved by the officers and the lodge, and then implements it. A committee has only the authority the General Laws, the Board of Officers and the membership give it.
+- **Leave money to the Administrator.** The Administrator handles all of a committee’s financial transactions. Income goes into the lodge account, and spending is by lodge check (see also General Laws §43.3, p. 75).
+- **Hold regular, open meetings.** Standing committees usually meet at least monthly. The chair keeps meetings orderly and productive and gives members a real chance to contribute.
+- **Report.** Each committee reports regularly to the Board of Officers and the lodge, and the handbook suggests a chair be ready to report at each lodge meeting.
 
 ## Where should I start?
 
@@ -71,7 +85,7 @@ The [monthly committee report](/learn/committee-templates/monthly-committee-repo
 
 When a proposal constitutes New Business, Section 42.8 of the General Laws requires it to be submitted in writing and first referred to the Board of Officers for consideration and a report at the next regular lodge meeting.
 
-[How to submit written New Business](/meetings/written-new-business/)
+See the [Written New Business guide](/meetings/written-new-business/) for the whole process, from preparing the proposal to the Board’s report.
 
 ## How do I make it easier for the next chair?
 

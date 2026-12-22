@@ -87,7 +87,7 @@ The General Laws require New Business to be submitted in writing and referred fi
 
 Ask the lodge how to deliver your written proposal.
 
-[How to submit written New Business](/meetings/written-new-business/)
+[Written New Business guide](/meetings/written-new-business/)
 
 ## Volunteer in a way that works for you
 

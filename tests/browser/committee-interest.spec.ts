@@ -546,7 +546,9 @@ test.describe('committee sign-ups (1A)', () => {
     await expect(page.locator('[data-local-group-card="local-garden"]')).toBeVisible();
     await expect(page.locator('[data-local-group-card="local-kitchen"]')).toHaveCount(0);
     await expect(page.locator('[data-committee-card="membership"] [data-accepting-interest]')).toHaveCount(0);
-    await expect(page.locator('main')).not.toContainText('Kitchen Committee');
+    // The directory article's static note about a proposed Kitchen Committee is editorial, not a group display.
+    await expect(page.locator('[data-local-groups]')).not.toContainText('Kitchen Committee');
+    await expect(page.locator('main a[href*="local-kitchen"]')).toHaveCount(0);
 
     await page.goto('/get-involved/committees/membership/');
     await expect(page.locator('[data-committee-profile-interest] [data-interest-status]')).toContainText('not taking expressions of interest');

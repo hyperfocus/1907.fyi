@@ -272,6 +272,8 @@ export const articleSchema = z
       .default([]),
     featured: z.boolean().default(false),
     officialAction: z.enum(['volunteer-hours']).optional(),
+    /** Show the "How to read this guide" key for pages whose paragraphs carry source labels. */
+    sourceKey: z.boolean().default(false),
   })
   .superRefine((data, ctx) => {
     datesInOrder(data, ctx);

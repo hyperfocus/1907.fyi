@@ -82,7 +82,7 @@ const card = 'rounded-2xl border border-line bg-cream p-4 dark:border-line-dark 
   pubDate={data.pubDate}
   updatedDate={data.updatedDate}
   verifiedDate={data.verifiedDate}
-  freshness="Each statement is labeled as a General Laws requirement, handbook guidance, or a suggestion from the editors, and cites the page it comes from."
+  freshness="Each statement is labeled General Laws, Official guidance (Handbook) or Suggested practice, and cites the page it comes from."
   headings={sections.map((section) => ({ depth: 2, slug: section.slug, text: section.text }))}
   hasSources={sources.length > 0}
   kicker="Standing committee"
@@ -123,7 +123,7 @@ const card = 'rounded-2xl border border-line bg-cream p-4 dark:border-line-dark 
         {
           data.specialRules && (
             <p class="callout mt-4">
-              The General Laws set special rules for who serves on this committee. See
+              The General Laws set special rules for who serves on this committee. See{' '}
               <a class="underline underline-offset-4" href="#structure">Structure and qualifications</a>.
             </p>
           )
@@ -134,7 +134,10 @@ const card = 'rounded-2xl border border-line bg-cream p-4 dark:border-line-dark 
         <h2 id="how-you-can-help" class={h2}>How you can help</h2>
         <p class="mt-2 flex flex-wrap items-center gap-2">
           <BasisLabel basis="editorial" />
-          <span class="text-sm text-muted dark:text-mist">Offering to help does not appoint you to the committee.</span>
+          <span class="text-sm text-muted dark:text-mist">
+            Offering to help or expressing interest does not appoint you to the committee.{' '}
+            <a class="underline underline-offset-4" href={`${committeesHref}#ways-to-take-part`}>Ways to take part</a>
+          </span>
         </p>
         <ul class="mt-4 grid gap-3" role="list">
           {data.participation.map((idea) => <li class={card}>{idea}</li>)}
@@ -281,7 +284,7 @@ const card = 'rounded-2xl border border-line bg-cream p-4 dark:border-line-dark 
           {data.keywords.map((keyword) => <li class="rounded-full bg-paper-2 px-3 py-1 dark:bg-night-3">{keyword}</li>)}
         </ul>
         <p class="mt-4 text-sm text-muted dark:text-mist">
-          Committee calendar dates and announcements are not linked on this site yet. Check the
+          Committee calendar dates and announcements are not linked on this site yet. Check the{' '}
           <a class="underline underline-offset-4" href="/calendar/">calendar</a> for anything the lodge has published.
         </p>
       </section>

@@ -228,7 +228,7 @@ const detailsFreshness =
 
       // Browsers keep closed <details> content out of print unless opened first.
       window.addEventListener('beforeprint', function () {
-        document.querySelectorAll('[data-article-details]').forEach(function (el) {
+        document.querySelectorAll('[data-article-details], [data-print-open]').forEach(function (el) {
           if (!(el instanceof HTMLDetailsElement)) return;
           if (!el.open) {
             el.setAttribute('data-print-opened', '');
@@ -237,12 +237,35 @@ const detailsFreshness =
         });
       });
       window.addEventListener('afterprint', function () {
-        document.querySelectorAll('[data-article-details][data-print-opened]').forEach(function (el) {
+        document.querySelectorAll('[data-print-opened]').forEach(function (el) {
           if (!(el instanceof HTMLDetailsElement)) return;
           el.open = false;
           el.removeAttribute('data-print-opened');
         });
       });
+
+      // A link to a section inside a closed <details> (such as #example-membership) opens it first.
+      function revealTarget() {
+        let id;
+        try {
+          id = decodeURIComponent(window.location.hash.slice(1));
+        } catch {
+          return;
+        }
+        if (!id) return;
+        const target = document.getElementById(id);
+        if (!target) return;
+        let opened = false;
+        for (let node = target; node; node = node.parentElement) {
+          if (node instanceof HTMLDetailsElement && !node.open) {
+            node.open = true;
+            opened = true;
+          }
+        }
+        if (opened) target.scrollIntoView();
+      }
+      revealTarget();
+      window.addEventListener('hashchange', revealTarget);
     })();
   </script>
 </BaseLayout>

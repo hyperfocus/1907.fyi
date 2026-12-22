@@ -207,35 +207,38 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
   };
 
   const paintActions = (role: SiteRole | null) => {
-    const list = el<HTMLUListElement>(root, '[data-my1907-actions]');
-    if (!list) return;
-    list.replaceChildren();
-    list.append(
+    const list = el<HTMLUListElement>(root, '[data-my1907-member-actions]');
+    const tools = el<HTMLUListElement>(root, '[data-my1907-role-actions]');
+    if (!list || !tools) return;
+    list.replaceChildren(
+      actionLink('/volunteer/', 'Volunteer opportunities'),
       actionLink('/volunteer/mine/', 'My commitments'),
+      actionLink('/get-involved/committees/', 'Committees'),
+      actionLink('/calendar/', 'Calendar'),
+      actionLink('/account/#my1907-saved-title', 'Saved items'),
       actionLink('/account/notifications/', 'Notifications'),
       actionLink('/account/notifications/settings/', 'Notification preferences'),
-      actionLink('/account/#my1907-saved-title', 'Saved items'),
-      actionLink('/calendar/', 'Calendar'),
-      actionLink('/volunteer/', 'Volunteer opportunities'),
     );
-    if (canManageCalendarEvents(role)) {
-      list.append(actionLink('/admin/calendar/', 'Manage calendar'));
-    }
+    tools.replaceChildren();
     if (canManageVolunteers(role)) {
-      list.append(
-        actionLink('/admin/volunteers/', 'Manage opportunities'),
+      tools.append(
         actionLink('/volunteer/dashboard/', 'Organizer dashboard'),
+        actionLink('/admin/volunteers/', 'Manage opportunities'),
       );
     }
-    if (canAccessAdminPortal(role)) {
-      list.append(actionLink('/admin/', 'Administration portal'));
+    if (canManageCalendarEvents(role)) {
+      tools.append(actionLink('/admin/calendar/', 'Manage calendar'));
     }
     if (canManageAnnouncements(role)) {
-      list.append(actionLink('/admin/announcements/', 'Manage announcements'));
+      tools.append(actionLink('/admin/announcements/', 'Manage announcements'));
     }
     if (canManageUserRoles(role)) {
-      list.append(actionLink('/admin/users/', 'Manage website accounts'));
+      tools.append(actionLink('/admin/users/', 'Manage website accounts'));
     }
+    if (canAccessAdminPortal(role)) {
+      tools.append(actionLink('/admin/', 'Administration portal'));
+    }
+    setHidden(el(root, '[data-my1907-role-tools]'), tools.childElementCount === 0);
   };
 
   const clearDashboard = () => {
@@ -248,10 +251,12 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
       '[data-my1907-events-list]',
       '[data-my1907-updates-list]',
       '[data-my1907-saved-list]',
-      '[data-my1907-actions]',
+      '[data-my1907-member-actions]',
+      '[data-my1907-role-actions]',
     ]) {
       el(root, selector)?.replaceChildren();
     }
+    setHidden(el(root, '[data-my1907-role-tools]'), true);
     setText(el(root, '[data-my1907-commitments-status]'), '');
     setText(el(root, '[data-my1907-events-status]'), '');
     setText(el(root, '[data-my1907-updates-status]'), '');
@@ -397,14 +402,14 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
 
       setHidden(empty, shown.length > 0);
       setText(status, '');
-      const parts = [
-        'Upcoming confirmed commitments, sorted by schedule date.',
-        'Registration records load by recent activity, so this list is built from the latest registration pages—not a guarantee of every future commitment.',
-      ];
-      if (hasMore || pages >= COMMITMENT_PAGE_LIMIT) {
-        parts.push('More registrations may exist. Open Full history for the complete list.');
-      }
-      setText(note, parts.join(' '));
+      setText(
+        note,
+        hasMore || pages >= COMMITMENT_PAGE_LIMIT
+          ? 'Your next confirmed sign-ups, from your most recent registrations. Some older ones may not be shown here; open Full history to see them all.'
+          : shown.length > 0
+            ? 'Your next confirmed sign-ups, soonest first.'
+            : '',
+      );
     } catch (error) {
       if (!isAuthorized(authGen)) return;
       setText(status, `Could not load commitments (${humanizeError(error)}).`);

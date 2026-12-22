@@ -215,6 +215,22 @@ test.describe('volunteer opportunities and registration', () => {
     });
     await page.goto('/admin/volunteers/');
     await expect(page.locator('[data-admin-denied]')).toBeVisible();
+    await page.goto('/volunteer/dashboard/');
+    await expect(page.locator('[data-dash-denied]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[data-dash-denied] a[href="/volunteer/mine/"]')).toBeVisible();
+    await expect(page.locator('[data-dash-rows] tr')).toHaveCount(0);
+  });
+
+  test('a member with no sign-ups sees next steps instead of empty lists', async ({ page }) => {
+    await signInAs(page, `mine-empty-${Date.now()}@example.com`, 'Empty Member');
+    await page.goto('/volunteer/mine/');
+    const none = page.locator('[data-mine-none]');
+    await expect(none).toBeVisible({ timeout: 15_000 });
+    await expect(none.getByRole('link', { name: 'Find volunteer opportunities' })).toHaveAttribute('href', '/volunteer/');
+    await expect(none.getByRole('link', { name: 'Browse committees' })).toHaveAttribute('href', '/get-involved/committees/');
+    await expect(page.locator('[data-mine-section]').first()).toBeHidden();
+    await expect(page.locator('[data-mine-back]')).toHaveAttribute('href', '/volunteer/');
+    await expect(page.locator('[data-volunteer-hours-action]')).toHaveCount(0);
   });
 
   test('member confirm dialog decline writes nothing; accept registers, cancels, and re-registers', async ({

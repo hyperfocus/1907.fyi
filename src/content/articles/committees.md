@@ -7,7 +7,7 @@ tags:
   - participation
   - committees
 pubDate: '2026-12-16'
-updatedDate: '2026-12-20'
+updatedDate: '2026-12-21'
 verifiedDate: '2026-12-18'
 author: 1907.fyi Editors
 draft: false
@@ -42,11 +42,22 @@ At the first regular meeting after installation, the President appoints active l
 
 Unless disqualified, the President is a member of every committee except Financial Review. The President may require reports from all committees except the Fellowship Committee, and from activity units and officers (§35.5, p. 59). The Fellowship Committee is not one of the eleven standing committees, so the President may require reports from any of them.
 
-## How to offer help
+## Ways to take part
 
-Try something like, “I can give two hours on Saturday. Does anyone need help setting up?” For a longer commitment, ask the lodge about serving on a committee or chairing one where you are eligible. Offering to help does not appoint you.
+These are four different things, and only the lodge can make the last two happen.
 
-[What does a committee chair do?](/learn/committee-leadership/) · [Find a one-time task](/volunteer/) · [How to submit written New Business](/meetings/written-new-business/)
+- **Volunteering once.** Sign up for a single task on the [volunteer board](/volunteer/), such as setting up for an event. It is a commitment to that task only.
+- **Expressing interest in a committee.** When a committee’s profile shows an I’m Interested button, you can use it to say you would like to help. It is not an appointment, a volunteer commitment or proof of eligibility to serve.
+- **Serving on a committee.** Joining a committee’s ongoing work is arranged through the lodge, not through this website.
+- **Holding an appointed position.** The President appoints the chairs of the standing committees (General Laws §35.5, p. 59). Nothing on this website appoints anyone or shows who has been appointed.
+
+If you are not sure where to start, try something like, “I can give two hours on Saturday. Does anyone need help setting up?”
+
+[What does a committee chair do?](/learn/committee-leadership/) · [Find a one-time task](/volunteer/) · [Written New Business](/meetings/written-new-business/)
+
+## Proposed committees
+
+Some members have suggested committees beyond the eleven standing ones. A proposal is not a committee until the lodge acts on it. The [Committee Startup Guide](/learn/committee-startup-guide/#proposed-local-committees-and-initiatives) explains how a proposed committee is considered, using a [proposed Kitchen Committee](/learn/committee-startup-guide/#a-proposed-kitchen-committee) as an example. It has not been established or approved.
 
 ## Starting or leading a committee
 
@@ -56,8 +67,8 @@ Chairs can follow the [Committee Startup Guide](/learn/committee-startup-guide/)
 
 Each statement in a profile carries one of three labels:
 
-- **General Laws requirement** — a rule from the August 2025 General Laws that applies to every lodge.
-- **Handbook guidance** — how the 2023 Officers’ & Committeemen’s Handbook describes the work.
-- **Suggestion from the editors** — an idea from this site, not a lodge rule.
+- **General Laws** — a rule from *The General Laws of The Moose*, in force August 1, 2025, that applies to every lodge.
+- **Official guidance (Handbook)** — how Moose International’s existing *Officers’ & Committeemen’s Handbook* (2023) describes the work.
+- **Suggested practice** — an idea from this site, not a lodge rule.
 
 The General Laws control where the handbook differs, and profiles point out those differences. For example, the handbook describes the Application Review Committee rejecting an applicant by its own vote (pp. 28–29). Under §28.3, p. 47, the President or presiding officer declares the rejection after an unfavorable report.
