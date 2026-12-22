@@ -6,7 +6,7 @@ import { getVolunteers } from '../../lib/content';
 import { formatWhen } from '../../lib/dates';
 import { capacitySummary } from '../../lib/coordination';
 import { repeatSummary } from '../../lib/calendar';
-import { volunteerKindLabels, volunteerStatusLabels } from '../../lib/site';
+import { shareSkillsInvitation, shareSkillsLabel, volunteerKindLabels, volunteerStatusLabels } from '../../lib/site';
 import { getCommittees } from '../../lib/organization/model';
 
 const opportunities = await getVolunteers();
@@ -34,7 +34,11 @@ const standingLabels = (await getCommittees()).map((item) => ({ id: item.id, nam
       <li><a class="btn btn-secondary" href="/volunteer/mine/">My commitments</a></li>
       <li><a class="btn btn-secondary" href="/calendar/?view=agenda&show=volunteer">Calendar view</a></li>
       <li><a class="btn btn-secondary" href="/get-involved/committees/">Committees</a></li>
+      <li><a class="btn btn-secondary" href="/account/skills/">{shareSkillsLabel}</a></li>
     </ul>
+    <p class="mt-2 text-sm text-muted dark:text-mist" data-share-skills-entry>
+      {shareSkillsInvitation} A skills profile is optional and private.
+    </p>
   </nav>
 
   <div class="mt-6 max-w-3xl">

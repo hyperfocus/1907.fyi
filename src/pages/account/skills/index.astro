@@ -1,0 +1,321 @@
+---
+import SectionLayout from '../../../layouts/SectionLayout.astro';
+import GoogleSignInNotice from '../../../components/GoogleSignInNotice.astro';
+import { isFirebaseConfigured } from '../../../lib/firebase/config';
+import {
+  SKILLS_LIMITS,
+  availabilityLabels,
+  availabilityOptions,
+  commitmentLabels,
+  commitmentOptions,
+  regulatedWorkNotice,
+  sensitiveNumbersNotice,
+  serviceScopeLabels,
+  serviceScopes,
+  skillCategories,
+  skillLevelLabels,
+  skillLevels,
+  skillsConsentLabel,
+  skillsPrivacyPoints,
+} from '../../../lib/volunteers/skills';
+import { shareSkillsInvitation } from '../../../lib/site';
+
+const configured = isFirebaseConfigured();
+const control = 'field-control';
+---
+
+<SectionLayout
+  title="Share your skills"
+  description="An optional, private profile of skills and experience you would be willing to share with the lodge."
+  crumbs={[{ label: 'Home', href: '/' }, { label: 'My 1907', href: '/account/' }, { label: 'Share your skills' }]}
+  section="My 1907"
+  noindex
+>
+  <div class="max-w-3xl" data-volunteer-skills>
+    <p class="text-lg">{shareSkillsInvitation}</p>
+    <p class="mt-3 text-muted dark:text-mist">
+      Taking part is optional. You never need a skills profile to browse or sign up for
+      <a class="font-bold underline underline-offset-4" href="/volunteer/">volunteer opportunities</a> or to join a
+      <a class="font-bold underline underline-offset-4" href="/get-involved/committees/">committee</a>.
+    </p>
+
+    {
+      !configured && (
+        <div class="mt-6 rounded-xl border border-line bg-cream p-5 dark:border-line-dark dark:bg-night-2">
+          <p class="font-bold">Sign-in is not configured in this build</p>
+          <GoogleSignInNotice />
+        </div>
+      )
+    }
+
+    <div hidden={!configured}>
+      <p class="mt-6 font-bold" role="status" aria-live="polite" data-skills-status></p>
+      <p class="mt-2 text-sm text-muted dark:text-mist" data-skills-preview-note hidden>
+        Saving is turned off on preview sites. It works on the live site and with the local emulators.
+      </p>
+
+      <div data-skills-step="checking" class="mt-4">
+        <p class="text-muted dark:text-mist">Checking your skills profile…</p>
+      </div>
+
+      <div data-skills-step="signed-out" class="mt-4 rounded-2xl border border-line p-5 dark:border-line-dark" hidden>
+        <p>Sign in to create or manage your skills profile. It is private to your account.</p>
+        <button type="button" class="btn btn-primary mt-4" data-skills-sign-in>Sign in with Google</button>
+      </div>
+
+      <div data-skills-step="error" class="mt-4 rounded-2xl border border-line p-5 dark:border-line-dark" hidden>
+        <p class="font-bold">Your skills profile could not be loaded.</p>
+        <p class="mt-1 text-sm text-muted dark:text-mist" data-skills-error-detail></p>
+        <p class="mt-1 text-sm text-muted dark:text-mist">Nothing was changed. Check your connection, then try again.</p>
+        <button type="button" class="btn btn-secondary mt-4" data-skills-retry>Try again</button>
+      </div>
+
+      <div data-skills-step="ready" hidden>
+        <section class="mt-6 rounded-2xl border border-line p-5 dark:border-line-dark" data-skills-participation hidden aria-labelledby="skills-participation-title">
+          <h2 id="skills-participation-title" class="font-sans text-xl font-bold text-navy-900 dark:text-fog">
+            Your participation: <span data-skills-state-label></span>
+          </h2>
+          <p class="mt-1 text-sm text-muted dark:text-mist" data-skills-state-help></p>
+          <div class="form-actions mt-4">
+            <button type="button" class="btn btn-secondary" data-skills-pause>Pause</button>
+            <button type="button" class="btn btn-secondary" data-skills-resume hidden>Resume</button>
+            <button type="button" class="btn btn-secondary" data-skills-withdraw>Withdraw</button>
+          </div>
+          <div class="mt-4 rounded-xl border-2 border-red-800 p-4 dark:border-red-300" data-skills-withdraw-confirm hidden tabindex="-1">
+            <p class="font-bold">Withdraw and delete your skills profile?</p>
+            <p class="mt-1 text-sm">
+              Your skills, experience, availability and contact choices will be deleted. Your volunteer sign-ups and
+              committee requests will not change. You can create a new profile later.
+            </p>
+            <div class="form-actions mt-3">
+              <button type="button" class="btn btn-primary" data-skills-withdraw-yes>Withdraw and delete</button>
+              <button type="button" class="btn btn-secondary" data-skills-withdraw-no>Keep my profile</button>
+            </div>
+          </div>
+        </section>
+
+        <div class="mt-6 rounded-xl border-2 border-line p-4 dark:border-line-dark" data-skills-conflict hidden role="alert">
+          <p class="font-bold" data-skills-conflict-text></p>
+          <button type="button" class="btn btn-secondary mt-3" data-skills-load-saved>Load the saved version</button>
+        </div>
+
+        <form class="mt-6 grid gap-8" data-skills-form novalidate>
+          <div id="skills-form-summary" class="form-summary" hidden data-skills-summary></div>
+          <p class="rounded-xl border border-line p-3 text-sm dark:border-line-dark" data-skills-sensitive-notice>
+            {sensitiveNumbersNotice}
+          </p>
+
+          <fieldset id="skills-choices" tabindex="-1" class="grid gap-3" aria-describedby="skills-choices-hint">
+            <legend class="font-sans text-xl font-bold text-navy-900 dark:text-fog">Skills</legend>
+            <p id="skills-choices-hint" class="field-hint">
+              Open a category and check anything you could help with. Choose at least one, or describe a skill under
+              Other skills. Everything you enter is your own description; it is not verified.
+            </p>
+            {
+              skillCategories.map((category) => (
+                <details class="rounded-2xl border border-line dark:border-line-dark" data-skills-category={category.id}>
+                  <summary class="flex min-h-12 cursor-pointer items-center justify-between gap-3 px-4 py-3 font-bold">
+                    <span>{category.label}</span>
+                    <span class="text-sm font-normal text-muted dark:text-mist" data-skills-category-count />
+                  </summary>
+                  <ul class="grid gap-2 px-4 pb-4">
+                    {category.skills.map((skill) => (
+                      <li class="grid gap-2 rounded-xl border border-line p-3 sm:grid-cols-[1fr_auto] sm:items-center dark:border-line-dark">
+                        <label class="flex min-h-11 cursor-pointer items-center gap-3">
+                          <input type="checkbox" class="h-5 w-5" name="skill" value={skill.id} id={`skill-${skill.id}`} />
+                          <span>{skill.label}</span>
+                        </label>
+                        <label class="grid gap-1 text-sm" data-skills-level-wrap hidden>
+                          <span class="sr-only">Experience with {skill.label}</span>
+                          <select class={control} name={`level-${skill.id}`} data-skills-level={skill.id}>
+                            {skillLevels.map((level) => (
+                              <option value={level}>{level === 'unstated' ? 'Experience (optional)' : skillLevelLabels[level]}</option>
+                            ))}
+                          </select>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ))
+            }
+            <div class="field">
+              <label class="field-label field-optional" for="skills-other">Other skills</label>
+              <p class="field-hint" id="skills-other-hint">Anything not listed, in a few words.</p>
+              <input class={control} id="skills-other" name="otherSkills" maxlength={SKILLS_LIMITS.otherSkills} aria-describedby="skills-other-hint" />
+            </div>
+            <p class="rounded-xl bg-cream p-3 text-sm dark:bg-night-2" data-skills-regulated>{regulatedWorkNotice}</p>
+          </fieldset>
+
+          <details class="rounded-2xl border border-line dark:border-line-dark" data-skills-section="experience">
+            <summary class="min-h-12 cursor-pointer px-4 py-3 font-sans text-lg font-bold text-navy-900 dark:text-fog">
+              Experience and qualifications <span class="font-normal text-muted dark:text-mist">(optional)</span>
+            </summary>
+            <div class="grid gap-4 px-4 pb-4">
+              <div class="field">
+                <label class="field-label field-optional" for="skills-experience">Experience</label>
+                <p class="field-hint" id="skills-experience-hint">For example, “Cooked for church suppers of about 80 people for ten years.”</p>
+                <textarea class={control} id="skills-experience" name="experience" rows="3" maxlength={SKILLS_LIMITS.experience} aria-describedby="skills-experience-hint"></textarea>
+              </div>
+              <div class="field">
+                <label class="field-label field-optional" for="skills-qualifications">Qualifications, licenses or training</label>
+                <p class="field-hint" id="skills-qualifications-hint">
+                  Describe them in words, such as “food handler card” or “retired electrician”. Nothing here is verified.
+                </p>
+                <textarea class={control} id="skills-qualifications" name="qualifications" rows="2" maxlength={SKILLS_LIMITS.qualifications} aria-describedby="skills-qualifications-hint"></textarea>
+              </div>
+            </div>
+          </details>
+
+          <details class="rounded-2xl border border-line dark:border-line-dark" data-skills-section="preferences">
+            <summary class="min-h-12 cursor-pointer px-4 py-3 font-sans text-lg font-bold text-navy-900 dark:text-fog">
+              What you would like to help with <span class="font-normal text-muted dark:text-mist">(optional)</span>
+            </summary>
+            <div class="grid gap-5 px-4 pb-4">
+              <p class="field-hint">These are preferences only. Choosing them does not sign you up or commit you to anything.</p>
+              <fieldset class="grid gap-2">
+                <legend class="field-label field-optional">Kinds of work you prefer</legend>
+                <div class="grid gap-2 sm:grid-cols-2">
+                  {
+                    skillCategories.map((category) => (
+                      <label class="flex min-h-11 cursor-pointer items-center gap-3">
+                        <input type="checkbox" class="h-5 w-5" name="activity" value={category.id} />
+                        <span>{category.label}</span>
+                      </label>
+                    ))
+                  }
+                </div>
+              </fieldset>
+              <fieldset class="grid gap-2">
+                <legend class="field-label field-optional">Where you would like to help</legend>
+                {
+                  serviceScopes.map((scope) => (
+                    <label class="flex min-h-11 cursor-pointer items-center gap-3">
+                      <input type="radio" class="h-5 w-5" name="serviceScope" value={scope} />
+                      <span>{serviceScopeLabels[scope]}</span>
+                    </label>
+                  ))
+                }
+                <label class="flex min-h-11 cursor-pointer items-center gap-3">
+                  <input type="radio" class="h-5 w-5" name="serviceScope" value="" checked />
+                  <span>No preference</span>
+                </label>
+              </fieldset>
+              <fieldset class="grid gap-2">
+                <legend class="field-label field-optional">Kinds of commitment</legend>
+                <div class="grid gap-2 sm:grid-cols-2">
+                  {
+                    commitmentOptions.map((option) => (
+                      <label class="flex min-h-11 cursor-pointer items-center gap-3">
+                        <input type="checkbox" class="h-5 w-5" name="commitment" value={option} />
+                        <span>{commitmentLabels[option]}</span>
+                      </label>
+                    ))
+                  }
+                </div>
+              </fieldset>
+            </div>
+          </details>
+
+          <details class="rounded-2xl border border-line dark:border-line-dark" data-skills-section="availability">
+            <summary class="min-h-12 cursor-pointer px-4 py-3 font-sans text-lg font-bold text-navy-900 dark:text-fog">
+              Availability <span class="font-normal text-muted dark:text-mist">(optional)</span>
+            </summary>
+            <div class="grid gap-4 px-4 pb-4">
+              <p class="field-hint">General times only. This is not a schedule and does not sign you up for anything.</p>
+              <fieldset class="grid gap-2 sm:grid-cols-2">
+                <legend class="sr-only">Usual availability</legend>
+                {
+                  availabilityOptions.map((option) => (
+                    <label class="flex min-h-11 cursor-pointer items-center gap-3">
+                      <input type="checkbox" class="h-5 w-5" name="availability" value={option} />
+                      <span>{availabilityLabels[option]}</span>
+                    </label>
+                  ))
+                }
+              </fieldset>
+              <div class="field">
+                <label class="field-label field-optional" for="skills-availability-note">Availability note</label>
+                <input class={control} id="skills-availability-note" name="availabilityNote" maxlength={SKILLS_LIMITS.availabilityNote} placeholder="For example, “Not in January”" />
+              </div>
+            </div>
+          </details>
+
+          <fieldset class="grid gap-3" aria-describedby="skills-contact-hint">
+            <legend class="font-sans text-xl font-bold text-navy-900 dark:text-fog">How you are comfortable being contacted</legend>
+            <p class="field-hint" id="skills-contact-hint">
+              These choices only record how you would be comfortable hearing about volunteer help. Nothing is sent from
+              this page, and nothing here turns on email, push or other notices. Your Google account is used only to sign
+              in, and website reminders stay under your
+              <a class="font-bold underline underline-offset-4" href="/account/notifications/settings/">notification preferences</a>.
+            </p>
+            <label class="flex min-h-11 cursor-pointer items-center gap-3">
+              <input type="checkbox" class="h-5 w-5" name="contactWebsite" id="skills-contact-website" />
+              <span>{'On this website'}</span>
+            </label>
+            <div>
+              <label class="flex min-h-11 cursor-pointer items-center gap-3">
+                <input type="checkbox" class="h-5 w-5" name="contactEmail" id="skills-contact-email" aria-describedby="skills-email-hint" />
+                <span>By email</span>
+              </label>
+              <p class="field-hint ml-8" id="skills-email-hint">
+                Uses the address you sign in with<span data-skills-email-address></span>. It is not copied into your profile.
+              </p>
+            </div>
+            <div>
+              <label class="flex min-h-11 cursor-pointer items-center gap-3">
+                <input type="checkbox" class="h-5 w-5" name="contactPhone" id="skills-contact-phone" />
+                <span>By phone <span class="text-muted dark:text-mist">(optional; never required)</span></span>
+              </label>
+              <div class="field ml-8 mt-2" data-skills-phone-wrap hidden>
+                <label class="field-label" for="skills-phone">Phone number</label>
+                <p class="field-hint" id="skills-phone-hint">Kept private with your contact choices and deleted if you withdraw.</p>
+                <input class={control} id="skills-phone" name="phoneNumber" type="tel" autocomplete="tel" maxlength={SKILLS_LIMITS.phone} aria-describedby="skills-phone-hint" />
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label field-optional" for="skills-preferred">Preferred way</label>
+              <select class={control} id="skills-preferred" name="preferredChannel">
+                <option value="">No preference</option>
+                <option value="website">On this website</option>
+                <option value="email">By email</option>
+                <option value="phone">By phone</option>
+              </select>
+            </div>
+          </fieldset>
+
+          <section class="grid gap-3 rounded-2xl border-2 border-navy-800 p-5 dark:border-sand" data-skills-consent-block aria-labelledby="skills-consent-title">
+            <h2 id="skills-consent-title" class="font-sans text-xl font-bold text-navy-900 dark:text-fog">Before you share</h2>
+            <dl class="grid gap-3">
+              {
+                skillsPrivacyPoints.map((point) => (
+                  <div>
+                    <dt class="font-bold">{point.heading}</dt>
+                    <dd class="text-sm">{point.text}</dd>
+                  </div>
+                ))
+              }
+            </dl>
+            <p class="text-sm">
+              Read the full <a class="font-bold underline underline-offset-4" href="/about/privacy/">privacy policy</a>.
+            </p>
+            <label class="flex cursor-pointer items-start gap-3">
+              <input type="checkbox" class="mt-1 h-5 w-5" id="skills-consent" name="consent" />
+              <span class="font-bold">{skillsConsentLabel}</span>
+            </label>
+          </section>
+
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" data-skills-save>Share my skills</button>
+            <a class="btn btn-secondary" href="/account/">Back to My 1907</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</SectionLayout>
+
+<script>
+  import { initVolunteerSkills } from '../../../scripts/volunteer-skills';
+  initVolunteerSkills();
+</script>

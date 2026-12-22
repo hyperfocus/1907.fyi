@@ -19,6 +19,11 @@ export const independenceDisclaimer =
 export const electionEditorialPolicy =
   "1907.fyi is an independent educational resource. To respect Moose International's election communication rules and maintain neutrality, we do not publish candidate information, campaign materials, nominations, election schedules, open positions or election results. Members should consult their lodge directly for official election information.";
 
+/** The Volunteer Skills Registry invitation, shared by every entry point. */
+export const shareSkillsLabel = 'Share Your Skills';
+export const shareSkillsInvitation =
+  "Have a skill or experience you'd be willing to share? Let us know how you might be able to help.";
+
 export const values = [
   { title: 'Inform', text: 'Point members to official sources and current lodge information.' },
   { title: 'Educate', text: 'Explain how membership, meetings, and lodge governance work, without inventing rules.' },

@@ -32,7 +32,10 @@ import {
   opportunityDetailHref,
 } from '../lib/firebase/volunteer-opportunities';
 import { getNotificationPreferences } from '../lib/firebase/notification-preferences';
+import { getVolunteerSkillsStatus } from '../lib/firebase/volunteer-skills';
 import { operationalMutationsAllowed } from '../lib/firebase/write-env';
+import { shareSkillsLabel } from '../lib/site';
+import { participationLabels } from '../lib/volunteers/skills';
 import { buildIcs } from '../lib/ics';
 import { volunteerIcsAlarms } from '../lib/notifications/ics-alarms';
 import {
@@ -214,6 +217,7 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
       actionLink('/volunteer/', 'Volunteer opportunities'),
       actionLink('/volunteer/mine/', 'My commitments'),
       actionLink('/get-involved/committees/', 'Committees'),
+      actionLink('/account/skills/', shareSkillsLabel),
       actionLink('/calendar/', 'Calendar'),
       actionLink('/account/#my1907-saved-title', 'Saved items'),
       actionLink('/account/notifications/', 'Notifications'),
@@ -257,6 +261,8 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
       el(root, selector)?.replaceChildren();
     }
     setHidden(el(root, '[data-my1907-role-tools]'), true);
+    setHidden(el(root, '[data-my1907-skills]'), true);
+    setText(el(root, '[data-my1907-skills-status]'), '');
     setText(el(root, '[data-my1907-commitments-status]'), '');
     setText(el(root, '[data-my1907-events-status]'), '');
     setText(el(root, '[data-my1907-updates-status]'), '');
@@ -636,12 +642,37 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
     }
   };
 
+  /** One line with the member's registry status; a failed read says so rather than “Not participating”. */
+  const loadSkillsStatus = async (authGen: number) => {
+    const owner = scope.uid;
+    const line = el(root, '[data-my1907-skills]');
+    const status = el(root, '[data-my1907-skills-status]');
+    const action = el(root, '[data-my1907-skills-action]');
+    if (!owner || !line || !isAuthorized(authGen)) return;
+    try {
+      const state = await getVolunteerSkillsStatus(owner);
+      if (!isAuthorized(authGen)) return;
+      setText(status, participationLabels[state]);
+      setText(action, state === 'none' ? 'Create a profile' : 'Manage');
+    } catch {
+      if (!isAuthorized(authGen)) return;
+      setText(status, 'Could not load');
+      setText(action, 'Open');
+    }
+    setHidden(line, false);
+  };
+
   const boot = async (session: AuthSession) => {
     const authGen = scope.epoch;
     if (!scope.uid) return;
     paintGreeting(session);
     paintActions(session.role);
-    await Promise.all([loadCommitments(authGen), loadSaved(authGen, false), loadUpdates(authGen)]);
+    await Promise.all([
+      loadCommitments(authGen),
+      loadSaved(authGen, false),
+      loadUpdates(authGen),
+      loadSkillsStatus(authGen),
+    ]);
     if (!isAuthorized(authGen)) return;
     await loadEvents(authGen);
   };

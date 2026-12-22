@@ -1,14 +1,14 @@
 ---
 title: Privacy Policy
-description: How 1907.fyi uses Google account information, manages volunteer records, optional notifications, and privacy requests.
+description: How 1907.fyi uses Google account information, manages volunteer records, optional skills profiles and notifications, and privacy requests.
 section: about
 category: policy
 tags:
   - privacy
   - data
 pubDate: "2026-12-16"
-updatedDate: "2026-12-17"
-verifiedDate: "2026-12-17"
+updatedDate: "2026-12-22"
+verifiedDate: "2026-12-22"
 author: 1907.fyi Editors
 draft: false
 authority: site-editorial
@@ -39,6 +39,16 @@ When you are signed in, you can save educational articles, calendar events, volu
 
 You can remove a bookmark from My 1907 at any time. If a source is deleted, unpublished, expired or archived, My 1907 shows that it is unavailable without revealing restricted content. Signing out clears the dashboard from the browser session; it does not by itself erase bookmarks stored in Firestore.
 
+## Volunteer skills profile (optional)
+
+Share Your Skills on My 1907 lets you keep a private profile of skills and experience you would be willing to share. It is optional. You never need one to browse or sign up for volunteer opportunities or to join a committee.
+
+If you create one, we store your user ID, the skills you choose and how much experience you have with each, anything you write about your experience, qualifications or availability, the kinds of work and commitment you prefer, general times you are usually available, your participation status, and timestamps. Your contact choices are stored separately: whether you are comfortable being contacted on this website, by email or by phone, and your preferred way. Email contact uses the address you sign in with; it is not copied into the profile. A phone number is stored only if you choose phone contact. Please do not enter license, certificate, Social Security, driver’s license or other identification numbers; describe a qualification in words instead. The form refuses some long numbers as a limited safeguard, but it cannot recognize every such number, so anything you type is stored as written. There is no document upload. Qualifications are your own description; neither this site nor the lodge verifies them, and a profile does not authorize anyone to do regulated work.
+
+Only you can see your skills profile while signed in. Organizers, committee coordinators, administrators and other members cannot see it through this site, and it is never shown publicly or included in search. The profile is collected so the lodge could, in a future update, find members who offered the kind of help a project needs. Nothing is matched or sent automatically, and creating a profile does not turn on email, push or other notices. If a future update lets authorized organizers search active profiles, this policy will change first and you will be asked to agree again.
+
+Before a profile is saved, the page explains what is collected and asks you to agree; the box is never checked for you. We record which version of the notice you agreed to and when. You can edit or pause the profile at any time. Withdrawing deletes your skills profile and contact choices; no copy is kept. Your volunteer sign-ups and committee requests are not affected by pausing or withdrawing.
+
 ## Notification preferences and device tokens
 
 When you are signed in, you can choose reminder categories, quiet hours in Eastern Time, and whether this browser may receive push notices. Those choices are stored with your user ID. Push is off until you turn it on. Inbox reminders can still be saved when push is off, unless you turn notifications off entirely or turn off that category.
@@ -65,7 +75,7 @@ Your browser can keep you signed in between visits. Sign out on shared devices. 
 
 ## Retention and your choices
 
-The site does not automatically expire profiles, volunteer registrations, saved items, notification preferences, device records, inbox items, or change histories. Records can remain until separately removed. You can remove individual bookmarks and push devices yourself on My 1907. You can turn off all notifications, turn off a category, or turn off push and keep the inbox. Signing out or clearing browser data only affects your device. You can also [remove the Google connection](https://myaccount.google.com/connections). Removing access does not erase information already stored by 1907.fyi.
+The site does not automatically expire profiles, volunteer registrations, saved items, notification preferences, device records, inbox items, or change histories. Records can remain until separately removed. You can remove individual bookmarks and push devices yourself on My 1907, and you can withdraw a volunteer skills profile, which deletes it and its contact choices at once. You can turn off all notifications, turn off a category, or turn off push and keep the inbox. Signing out or clearing browser data only affects your device. You can also [remove the Google connection](https://myaccount.google.com/connections). Removing access does not erase information already stored by 1907.fyi.
 
 Reminder jobs and delivery logs are operational records used to send or skip a notice and to avoid sending it twice. They are tied to your user ID and are not shown to other members. They remain until separately removed.
 
