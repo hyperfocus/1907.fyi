@@ -54,6 +54,17 @@ async function patchDocument(docPath: string, fields: Record<string, unknown>) {
   if (!response.ok) throw new Error(`Failed to patch ${docPath}: ${response.status} ${await response.text()}`);
 }
 
+/** Changes only the named fields, as an organizer's edit would; patchDocument replaces the document. */
+async function mergeDocument(docPath: string, fields: Record<string, unknown>) {
+  const mask = Object.keys(fields).map((key) => `updateMask.fieldPaths=${encodeURIComponent(key)}`).join('&');
+  const response = await fetch(`${documentUrl(docPath)}?${mask}`, {
+    method: 'PATCH',
+    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, encode(value)])) }),
+  });
+  if (!response.ok) throw new Error(`Failed to merge ${docPath}: ${response.status} ${await response.text()}`);
+}
+
 async function getDocument(docPath: string): Promise<Record<string, unknown> | null> {
   const response = await fetch(documentUrl(docPath), { headers: { Authorization: 'Bearer owner' } });
   if (response.status === 404) return null;
@@ -243,6 +254,71 @@ async function searchCooks(page: Page) {
 
 const row = (page: Page, uid: string) => page.locator(`[data-finder-row="${uid}"]`);
 const staffing = (page: Page, label: string) => page.locator(`[data-finder-staffing-row="${label}"] td`);
+
+type FinderPoint = 'finder-check' | 'finder-search';
+
+/** Emulator-only gate (`interest-test-delay`): holds a point until released, or fails it while set. */
+async function holdPoint(page: Page, point: FinderPoint) {
+  await page.waitForFunction(() => typeof window.__1907InterestDelay?.release === 'function');
+  await page.evaluate((name) => {
+    window.__1907InterestDelay!.hold[name] = true;
+  }, point);
+}
+
+async function waitHeld(page: Page, point: FinderPoint) {
+  await page.waitForFunction((name) => (window.__1907InterestDelay?.waiting[name] ?? 0) >= 1, point, { timeout: 15_000 });
+}
+
+async function releasePoint(page: Page, point: FinderPoint) {
+  await page.evaluate((name) => window.__1907InterestDelay!.release(name), point);
+}
+
+async function failPoint(page: Page, point: FinderPoint, fail: boolean) {
+  await page.waitForFunction(() => typeof window.__1907InterestDelay?.release === 'function');
+  await page.evaluate(
+    ({ name, on }) => {
+      const gate = window.__1907InterestDelay!;
+      gate.fail = { ...(gate.fail ?? {}), [name]: on };
+    },
+    { name: point, on: fail },
+  );
+}
+
+/** What the page does when it regains focus: confirm access with the server now. */
+async function recheckAccess(page: Page) {
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+}
+
+/** Selects members, writes a note and opens the preview, so every private part of the page is filled. */
+async function prepareInvitation(page: Page, uids: string[]) {
+  for (const uid of uids) await row(page, uid).locator('input[data-finder-select]').check();
+  await page.locator('[data-finder-message]').fill('Fictional private draft note.');
+  await page.locator('[data-finder-preview]').click();
+  await expect(page.locator('[data-finder-preview-text]')).toContainText('Fictional private draft note.', { timeout: 15_000 });
+}
+
+/**
+ * Nothing private remains anywhere in the finder, hidden or not: no names, results, selections,
+ * preview, note, sent list, staffing or opportunity details.
+ */
+async function expectFinderCleared(page: Page, names: string[]) {
+  const html = await page.locator('[data-find-volunteers]').innerHTML();
+  for (const name of names) expect(html).not.toContain(name);
+  expect(html).not.toContain('Fictional private draft note.');
+  await expect(page.locator('[data-finder-row]')).toHaveCount(0);
+  await expect(page.locator('[data-finder-results-status]')).toHaveText('');
+  await expect(page.locator('[data-finder-selected]')).toHaveText('');
+  await expect(page.locator('[data-finder-preview-text]')).toHaveText('');
+  await expect(page.locator('[data-finder-preview-box]')).toBeHidden();
+  await expect(page.locator('[data-finder-message]')).toHaveValue('');
+  await expect(page.locator('[data-finder-send-results] li')).toHaveCount(0);
+  await expect(page.locator('[data-finder-sent] li')).toHaveCount(0);
+  await expect(page.locator('[data-finder-sent-status]')).toHaveText('');
+  await expect(page.locator('[data-finder-staffing-rows] tr')).toHaveCount(0);
+  await expect(page.locator('[data-finder-role] option')).toHaveCount(0);
+  await expect(page.locator('[data-finder-opportunity-title]')).toHaveText('');
+  await expect(page.locator('[data-finder-step="ready"]')).toBeHidden();
+}
 
 test.describe('authorized skills search and private invitations (3B)', () => {
   test.beforeAll(async () => {
@@ -513,5 +589,190 @@ test.describe('authorized skills search and private invitations (3B)', () => {
     await expect(memberPage.locator(`[data-invitations-history] [data-invitation="${friday}"]`)).toContainText('Accepted', { timeout: 20_000 });
 
     for (const page of [coordinator, memberPage, organizer]) await page.context().close();
+  });
+
+  test('revocation, operations switched off and grant expiry while results are on screen clear everything', async ({ browser }) => {
+    test.setTimeout(240_000);
+    const run = Date.now();
+    const friday = `inv-revoke-${run}`;
+    await seedShift(friday, `Revocation Kitchen ${run}`, '2027-06-11');
+    const setup = await newPage(browser);
+    const name = `Fictional Rowan Cook ${run}`;
+    const cook = await member(setup, `inv-rv-${run}@example.com`, name, { level: 'some', sharing: { lodge: true, community: false }, agree: true });
+    await setup.context().close();
+
+    const page = await newPage(browser);
+    await page.goto('/account/');
+    await waitForSession(page);
+    const coordUid = await signInHere(page, `inv-rvc-${run}@example.com`, 'Fictional Revocation Coordinator');
+    await seedGrant(coordUid);
+
+    try {
+      // Revoked while a prepared invitation is on screen: the next access check clears it all.
+      await openFinder(page, friday);
+      await searchCooks(page);
+      await prepareInvitation(page, [cook]);
+      await expect(page.locator('[data-finder-preview-text]')).toContainText(name);
+      await seedGrant(coordUid, { status: 'revoked', revokedAt: stamp(), version: 2 });
+      await recheckAccess(page);
+      await expect(page.locator('[data-finder-step="denied"]')).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('[data-finder-denied-reason]')).toContainText('has ended or was removed');
+      await expectFinderCleared(page, [name]);
+
+      // Operations switched off: the rules refuse the access check itself.
+      await seedGrant(coordUid, { version: 3 });
+      await openFinder(page, friday);
+      await searchCooks(page);
+      await expect(row(page, cook)).toBeVisible();
+      await patchDocument('organizationSettings/control', { enabled: false });
+      await recheckAccess(page);
+      await expect(page.locator('[data-finder-step="denied"]')).toBeVisible({ timeout: 15_000 });
+      await expectFinderCleared(page, [name]);
+      await patchDocument('organizationSettings/control', { enabled: true });
+
+      // A grant that expires while the page stays open, with no focus or click: its expiry ends access.
+      await seedGrant(coordUid, { version: 4, expiresAt: stamp(new Date(Date.now() + 12_000)) });
+      await openFinder(page, friday);
+      await searchCooks(page);
+      await row(page, cook).locator('input[data-finder-select]').check();
+      await expect(page.locator('[data-finder-selected]')).toContainText(name);
+      await expect(page.locator('[data-finder-step="denied"]')).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('[data-finder-denied-reason]')).toContainText('has ended or was removed');
+      await expectFinderCleared(page, [name]);
+
+      // Nothing was ever sent.
+      expect(await getDocument(`volunteerInvitations/${friday}__${cook}`)).toBeNull();
+    } finally {
+      await patchDocument('organizationSettings/control', { enabled: true });
+      await page.context().close();
+    }
+  });
+
+  test('a sponsor change during a search, a scope change and closure while preparing invitations clear the page', async ({ browser }) => {
+    test.setTimeout(240_000);
+    const run = Date.now();
+    const friday = `inv-sponsor-${run}`;
+    await seedShift(friday, `Sponsor Kitchen ${run}`, '2027-06-18');
+    const setup = await newPage(browser);
+    const name = `Fictional Sage Cook ${run}`;
+    const cook = await member(setup, `inv-sp-${run}@example.com`, name, { level: 'some', sharing: { lodge: true, community: false }, agree: true });
+    await setup.context().close();
+
+    const page = await newPage(browser);
+    await page.goto('/account/');
+    await waitForSession(page);
+    const coordUid = await signInHere(page, `inv-spc-${run}@example.com`, 'Fictional Sponsor Coordinator');
+    await seedGrant(coordUid);
+    await openFinder(page, friday);
+    await searchCooks(page);
+    await expect(row(page, cook)).toBeVisible();
+
+    // A search answer is held; meanwhile the date moves to another group and the page notices.
+    await holdPoint(page, 'finder-search');
+    await page.locator('[data-finder-search]').click();
+    await waitHeld(page, 'finder-search');
+    await mergeDocument(`volunteerOpportunities/${friday}`, { groupId: 'activities' });
+    await recheckAccess(page);
+    await expect(page.locator('[data-finder-step="denied"]')).toBeVisible({ timeout: 15_000 });
+    await releasePoint(page, 'finder-search');
+    // The late answer is dropped: nothing returns.
+    await page.waitForTimeout(1_000);
+    await expectFinderCleared(page, [name]);
+
+    // Back with the Kitchen Committee, then switched to community service: earlier lodge results go.
+    await mergeDocument(`volunteerOpportunities/${friday}`, { groupId: KITCHEN });
+    await openFinder(page, friday);
+    await searchCooks(page);
+    await prepareInvitation(page, [cook]);
+    await mergeDocument(`volunteerOpportunities/${friday}`, { serviceScope: 'community' });
+    await recheckAccess(page);
+    await expect(page.locator('[data-finder-status]')).toContainText('service scope changed', { timeout: 15_000 });
+    await expect(page.locator('[data-finder-step="ready"]')).toBeVisible();
+    await expect(page.locator('[data-finder-scope-note]')).toContainText('community service');
+    await expect(page.locator('[data-finder-row]')).toHaveCount(0);
+    await expect(page.locator('[data-finder-preview-text]')).toHaveText('');
+    await expect(page.locator('[data-finder-selected]')).toHaveText('');
+    expect(await page.locator('[data-find-volunteers]').innerHTML()).not.toContain(name);
+    // A lodge-only member does not appear for community service.
+    await searchCooks(page);
+    await expect(row(page, cook)).toHaveCount(0);
+
+    // Closed while an invitation is being prepared: sending checks first and sends nothing.
+    await mergeDocument(`volunteerOpportunities/${friday}`, { serviceScope: 'lodge' });
+    await openFinder(page, friday);
+    await searchCooks(page);
+    await prepareInvitation(page, [cook]);
+    await mergeDocument(`volunteerOpportunities/${friday}`, { status: 'closed' });
+    await page.locator('[data-finder-send]').click();
+    await expect(page.locator('[data-finder-step="denied"]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[data-finder-denied-reason]')).toContainText('no longer open for sign-ups');
+    await expectFinderCleared(page, [name]);
+    expect(await getDocument(`volunteerInvitations/${friday}__${cook}`)).toBeNull();
+    await page.context().close();
+  });
+
+  test('an account switch with a preview open, sign-out with selections, and a failed access check', async ({ browser }) => {
+    test.setTimeout(240_000);
+    const run = Date.now();
+    const friday = `inv-switch-${run}`;
+    await seedShift(friday, `Switch Kitchen ${run}`, '2027-06-25');
+    const setup = await newPage(browser);
+    const name = `Fictional Quinn Cook ${run}`;
+    const cook = await member(setup, `inv-sw-${run}@example.com`, name, { level: 'some', sharing: { lodge: true, community: false }, agree: true });
+    await setup.context().close();
+
+    const page = await newPage(browser);
+    await page.goto('/account/');
+    await waitForSession(page);
+    const coordEmail = `inv-swc-${run}@example.com`;
+    const coordUid = await signInHere(page, coordEmail, 'Fictional Switch Coordinator');
+    await seedGrant(coordUid);
+
+    // Another account signs in with the preview open: none of it is left, even hidden.
+    await openFinder(page, friday);
+    await searchCooks(page);
+    await prepareInvitation(page, [cook]);
+    await signInHere(page, `inv-swo-${run}@example.com`, 'Fictional Other Account');
+    await expect(page.locator('[data-finder-step="denied"]')).toBeVisible({ timeout: 15_000 });
+    await expectFinderCleared(page, [name]);
+
+    // Sign-out with members selected.
+    await signInHere(page, coordEmail, 'Fictional Switch Coordinator');
+    await openFinder(page, friday);
+    await searchCooks(page);
+    await row(page, cook).locator('input[data-finder-select]').check();
+    await expect(page.locator('[data-finder-selected]')).toContainText(name);
+    await signOut(page);
+    await expect(page.locator('[data-finder-step="signed-out"]')).toBeVisible();
+    await expectFinderCleared(page, [name]);
+
+    // Access cannot be confirmed (a failed check, not a refusal): private actions stop, nothing is sent.
+    await signInHere(page, coordEmail, 'Fictional Switch Coordinator');
+    await openFinder(page, friday);
+    await searchCooks(page);
+    await prepareInvitation(page, [cook]);
+    await failPoint(page, 'finder-check', true);
+    await recheckAccess(page);
+    await expect(page.locator('[data-finder-status]')).toContainText('could not be confirmed', { timeout: 15_000 });
+    await expect(page.locator('[data-finder-preview-box]')).toBeHidden();
+    await expect(page.locator('[data-finder-preview-text]')).toHaveText('');
+    await page.locator('[data-finder-preview]').click();
+    await expect(page.locator('[data-finder-preview]')).toBeEnabled({ timeout: 15_000 });
+    await expect(page.locator('[data-finder-preview-box]')).toBeHidden();
+    await page.locator('[data-finder-search]').click();
+    await expect(page.locator('[data-finder-results-status]')).toHaveText('Nothing was searched.', { timeout: 15_000 });
+    await expect(page.locator('[data-finder-row]')).toHaveCount(0);
+    expect(await getDocument(`volunteerInvitations/${friday}__${cook}`)).toBeNull();
+
+    // Once access is confirmed again, the page works as before.
+    await failPoint(page, 'finder-check', false);
+    await recheckAccess(page);
+    await expect(page.locator('[data-finder-status]')).toHaveText('', { timeout: 15_000 });
+    await searchCooks(page);
+    await prepareInvitation(page, [cook]);
+    await page.locator('[data-finder-send]').click();
+    await expect(page.locator('[data-finder-send-result="invited"]')).toHaveCount(1, { timeout: 15_000 });
+    expect(await getDocument(`volunteerInvitations/${friday}__${cook}`)).toMatchObject({ status: 'pending', invitedByUid: coordUid });
+    await page.context().close();
   });
 });

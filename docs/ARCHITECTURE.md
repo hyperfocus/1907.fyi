@@ -325,8 +325,11 @@ Invitations are never deleted. Recipients read their own (`recipientUid ==`, new
 | Invitation re-sent | Only after a withdrawal, under every creation check |
 | Withdrawal and decline at once | Both need `pending` and the next `version`; one wins, the other reports the stored status |
 | Registration, cancellation, sign-up again | Answer recorded once, atomically; staffing from registrations |
-| Grant revoked, expired, operations off | Search, reads, list and withdrawal refused on the next request; the page clears |
-| Account switch, late responses | `createAccountScope` drops answers from an earlier account or request |
+| Grant revoked, expired, operations off | Search, reads, list and withdrawal refused on the next request; the finder notices within 15 seconds, on focus, at expiry or before any action, and clears everything |
+| Opportunity closed or cancelled while working | The next check or action clears the finder; nothing is sent |
+| Sponsor or service scope changed while working | Results, selections and preview cleared; the page loads again for the new sponsor or scope, or is refused |
+| Access cannot be confirmed (offline, failed check) | Actions blocked and preview removed; results cleared after 60 seconds without confirmation |
+| Account switch, late responses | `createAccountScope` and the finder's generation drop answers from an earlier account, request or authorization |
 
 **Store and pages.** `src/lib/firebase/volunteer-invitations-store.ts` takes a Firestore instance (rules tests run the same code); `volunteer-invitations.ts` binds it to the site and refuses writes on preview domains. `invite` is a transaction with an attempt id and server reconciliation (outcomes `invited`, `already-invited`, `declined-earlier`, `registered`, `not-eligible`, `unconfirmed`); `withdraw` and `decline` are idempotent. Up to ten recipients per send (`INVITATION_LIMITS.recipients`) after a preview (`invitationPreviewText`). Pages:
 
@@ -334,7 +337,16 @@ Invitations are never deleted. Recipients read their own (`recipientUid ==`, new
 - `/account/invitations/` (Volunteer invitations): pending and history; **Review and sign up** opens the opportunity with `?role=` preselected only if that role still has places (`suggestedRoleState`), otherwise the page explains it is full or no longer offered and never picks another; **Decline**.
 - My 1907 shows one line under Quick access with the pending count, only for members who have any invitation.
 
-Both pages use `createAccountScope`: sign-out, an account switch or a permission error clears them, and late answers are ignored. A revoked, expired or switched-off grant loses search, reads and withdrawal at once. The member keeps pending invitations and can still sign up or decline. Emulator-only fault hooks (`armVolunteerInvitationFaultForTests`) drive the browser tests.
+Both pages use `createAccountScope`: sign-out, an account switch or a permission error clears them, and late answers are ignored. The member keeps pending invitations and can still sign up or decline.
+
+**Find Volunteers access revalidation.** The finder holds what it was authorized for (`FinderContext`: opportunity, sponsor, service scope) and confirms it with the server (`checkFinderAccess` in `src/lib/volunteers/finder-access.ts`):
+- The check reads the opportunity from the server (never the cache; a refused read means it is no longer public, so not open) and the account's own grants. It then lists the invitations for the opportunity and sponsor, which the rules refuse, even when empty, unless operations are on and the `find-volunteers` grant is active, unexpired and for the current sponsor. Members cannot read `organizationSettings/control`, so this read stands in for it.
+- It runs before every search, **Look further**, preview, send and withdrawal; every 15 seconds while the page is visible (`FINDER_RECHECK_MS`); on focus, return to the tab and reconnection; and at the grant's expiry. A grant known to have expired ends access even without a server answer, in a hidden tab too.
+- A confirmed loss (refusal, revoked or expired grant, operations off, closed or unsponsored opportunity) clears everything. A new sponsor or service scope also clears everything, then loads again, so results found under the earlier sponsor or scope never carry over.
+- A check that fails without a refusal (offline, timeout) is not treated as loss, but private actions stay blocked and any preview is removed until access is confirmed. If it cannot be confirmed within `FINDER_UNVERIFIED_GRACE_MS` (60 seconds) of the last confirmation, results are cleared too, and the page loads again once a check succeeds.
+- Clearing (`clearPrivate`) empties the DOM, hidden parts included: results, selected names, the preview, the note draft and its error, send outcomes, the sent list, staffing, suggested roles, opportunity details and filters. It also empties memory: rows, selections, cursor, filters, the authorized context, the last confirmation and the expiry timer. Every asynchronous answer carries a generation that clearing advances, so a late search, check or send cannot restore anything. Toasts never contain member names.
+
+Emulator-only hooks drive the browser tests: `armVolunteerInvitationFaultForTests`, and the `finder-check` and `finder-search` points of the shared delay gate (`interest-test-delay.ts`), which hold or fail a check or a search answer.
 
 **Administration.** The group page has a **Find volunteers access** section, the same component as **Website coordinators** with the `find-volunteers` capability (`planCoordinatorGrant`, `planCoordinatorRemoval` and `listCoordinatorGrants` take the capability). It stands alone: `review-interest`, other capabilities and website roles never imply it, and since administrators cannot hold grants they cannot search. See [ORGANIZATION.md](ORGANIZATION.md#milestone-3b-find-volunteers-access).
 

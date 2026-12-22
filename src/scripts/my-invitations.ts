@@ -51,6 +51,7 @@ export function initMyInvitations(): void {
   };
 
   const clearPrivate = () => {
+    loadToken += 1;
     pendingList.replaceChildren();
     historyList.replaceChildren();
     if (errorDetail) errorDetail.textContent = '';
@@ -115,18 +116,25 @@ export function initMyInvitations(): void {
     setHidden(q('[data-invitations-history-empty]'), history.length > 0);
   };
 
+  /** Only the latest load paints: a slower earlier one (before a decline, say) never overwrites it. */
+  let loadToken = 0;
+
   const load = async (mine: number, uid: string) => {
+    const token = ++loadToken;
     show('checking');
     try {
       const invitations = await listMyInvitations(uid);
       const opportunities = await Promise.all(
         invitations.map((invitation) => getVolunteerOpportunity(invitation.opportunityId).catch(() => null)),
       );
-      if (!scope.current(mine, uid)) return;
+      if (!scope.current(mine, uid) || token !== loadToken) return;
       paint(mine, uid, invitations.map((invitation, index) => ({ invitation, opportunity: opportunities[index] ?? null })));
       show('ready');
     } catch (error) {
-      if (!scope.current(mine, uid)) return;
+      if (!scope.current(mine, uid) || token !== loadToken) return;
+      // The hidden lists would otherwise keep the last good answer.
+      pendingList.replaceChildren();
+      historyList.replaceChildren();
       if (errorDetail) errorDetail.textContent = humanizeError(error);
       show('error');
     }

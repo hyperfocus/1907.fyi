@@ -19,6 +19,7 @@ export type InterestDelayPoint =
   | 'coordinator-search'
   | 'coordinator-start'
   | 'coordinator-write'
+  | 'finder-check'
   | 'finder-list'
   | 'finder-search'
   | 'finder-start'

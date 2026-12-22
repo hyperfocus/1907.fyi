@@ -4,6 +4,7 @@ import {
   deleteField,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   orderBy,
@@ -326,6 +327,13 @@ export async function listManagedVolunteerOpportunities(): Promise<VolunteerOppo
 
 export async function getVolunteerOpportunity(id: string): Promise<VolunteerOpportunityDoc | null> {
   const snap = await getDoc(doc(db(), OPPORTUNITIES, id));
+  if (!snap.exists()) return null;
+  return asDoc(snap.id, snap.data() as VolunteerOpportunityRecord);
+}
+
+/** Never answered from the local cache: offline, it fails rather than returning an older copy. */
+export async function getVolunteerOpportunityFromServer(id: string): Promise<VolunteerOpportunityDoc | null> {
+  const snap = await getDocFromServer(doc(db(), OPPORTUNITIES, id));
   if (!snap.exists()) return null;
   return asDoc(snap.id, snap.data() as VolunteerOpportunityRecord);
 }

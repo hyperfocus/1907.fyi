@@ -484,6 +484,32 @@ describe('milestone 3B: authorized skills search and private invitations', () =>
       await assertFails(q());
     });
 
+    it('the page’s access check (the invitation list for one opportunity) is refused, even when empty, once access ends', async () => {
+      // No invitations exist: the refusal comes from the query itself, so it confirms access on its own.
+      const probe = (uid: string, groupId = KITCHEN) => invites(uid).listForOpportunity(finderOpp(FRIDAY, groupId));
+      expect(await probe(FINDER)).toEqual([]);
+      await expect(probe(REVIEWER)).rejects.toMatchObject({ code: 'permission-denied' });
+
+      await grant(FINDER, KITCHEN, ['find-volunteers'], { status: 'revoked', revokedAt: Timestamp.now(), version: 2 });
+      await expect(probe(FINDER)).rejects.toMatchObject({ code: 'permission-denied' });
+      await grant(FINDER, KITCHEN, ['find-volunteers'], { expiresAt: Timestamp.fromMillis(Date.now() - 1000) });
+      await expect(probe(FINDER)).rejects.toMatchObject({ code: 'permission-denied' });
+      await grant(FINDER, KITCHEN, ['find-volunteers'], { capabilities: ['review-interest'] });
+      await expect(probe(FINDER)).rejects.toMatchObject({ code: 'permission-denied' });
+      await grant(FINDER, KITCHEN, ['find-volunteers']);
+      await seed('organizationSettings/control', { enabled: false });
+      await expect(probe(FINDER)).rejects.toMatchObject({ code: 'permission-denied' });
+      await seed('organizationSettings/control', { enabled: true });
+      expect(await probe(FINDER)).toEqual([]);
+
+      // A new sponsor: refused for the former group's searchers, empty for the new group's.
+      await assertSucceeds(organizerSave(FRIDAY, { groupId: ACTIVITIES }));
+      await expect(probe(FINDER)).rejects.toMatchObject({ code: 'permission-denied' });
+      expect(await probe(ACTIVITIES_FINDER, ACTIVITIES)).toEqual([]);
+      // Nor can the former group still search from it, with or without a fresh scope.
+      await expect(invites(FINDER).search(FINDER, finderOpp(FRIDAY), cooking)).rejects.toMatchObject({ code: 'permission-denied' });
+    });
+
     it('a new consent version hides every earlier agreement immediately', async () => {
       await env.withSecurityRulesDisabled(async (context) => {
         await setDoc(doc(context.firestore() as unknown as Firestore, `${VOLUNTEER_DISCOVERY_COLLECTION}/${COOK_A}`), { consentVersion: 'discovery-older' }, { merge: true });
