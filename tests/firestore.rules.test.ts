@@ -444,6 +444,21 @@ describe('firestore security rules', () => {
 
     const member = testEnv.authenticatedContext('user-member', { email: 'member@example.com' }).firestore();
     await assertSucceeds(setDoc(doc(member, 'users/user-member/notificationPreferences/settings'), prefs));
+    // The hours note category is optional, so preferences saved before it existed stay valid.
+    const withHoursNote = { ...prefs, categories: { ...prefs.categories, volunteerHoursReporting: { enabled: false } } };
+    await assertSucceeds(setDoc(doc(member, 'users/user-member/notificationPreferences/settings'), withHoursNote));
+    await assertFails(
+      setDoc(doc(member, 'users/user-member/notificationPreferences/settings'), {
+        ...prefs,
+        categories: { ...prefs.categories, volunteerHoursReporting: { enabled: true, offsets: ['1d'] } },
+      }),
+    );
+    await assertFails(
+      setDoc(doc(member, 'users/user-member/notificationPreferences/settings'), {
+        ...prefs,
+        categories: { ...prefs.categories, volunteerHoursDeadlines: { enabled: true } },
+      }),
+    );
     await assertSucceeds(
       setDoc(doc(member, `users/user-member/notificationDevices/${deviceId}`), {
         tokenFingerprint: fingerprint,

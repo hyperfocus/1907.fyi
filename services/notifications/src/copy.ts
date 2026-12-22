@@ -7,6 +7,11 @@ export function volunteerHref(id: string): string | null {
   return sanitizeNotificationHref(`/volunteer/opportunity/?id=${encodeURIComponent(id)}`);
 }
 
+/** My commitments, opening the reporting panel for this date. */
+export function hoursReportHref(id: string): string | null {
+  return sanitizeNotificationHref(`/volunteer/mine/?report=${encodeURIComponent(id)}`);
+}
+
 export function eventHref(id: string, occurrenceId: string | null): string | null {
   const params = new URLSearchParams({ id });
   if (occurrenceId) params.set('date', occurrenceId);
@@ -53,6 +58,17 @@ export function cancellationCopy(kind: 'volunteer' | 'event', title: string, not
   const lead = kind === 'volunteer' ? 'Volunteer opportunity cancelled' : 'Saved event cancelled';
   const body = notice ? `${title} was cancelled. ${notice}` : `${title} was cancelled.`;
   return { title: lead, body: clampText(body, 320) };
+}
+
+/** The one optional note after attendance is recorded. It never says hours were recorded or sent. */
+export function hoursReportCopy(title: string): { title: string; body: string } {
+  return {
+    title: 'Volunteer hours',
+    body: clampText(
+      `Thanks for helping with ${title}. If this activity can be reported, you can record the hours you worked with Moose International. Whether it counts, and which activity type applies, may need confirmation.`,
+      320,
+    ),
+  };
 }
 
 export function scheduleChangeCopy(title: string, start: Date, timeKnown: boolean): { title: string; body: string } {

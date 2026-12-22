@@ -1,0 +1,112 @@
+---
+import SectionLayout from '../../../layouts/SectionLayout.astro';
+import GoogleSignInNotice from '../../../components/GoogleSignInNotice.astro';
+import { isFirebaseConfigured } from '../../../lib/firebase/config';
+import { getCommittees } from '../../../lib/organization/model';
+
+const configured = isFirebaseConfigured();
+const committees = await getCommittees();
+const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.name }));
+---
+
+<SectionLayout
+  title="Record attendance"
+  description="Record whether each registered volunteer attended one date of a volunteer opportunity."
+  crumbs={[{ label: 'Home', href: '/' }, { label: 'My 1907', href: '/account/' }, { label: 'Record attendance' }]}
+  section="My 1907"
+  noindex
+>
+  <script type="application/json" id="organization-standing-labels" set:html={JSON.stringify(standingLabels)} />
+  <div class="max-w-3xl" data-volunteer-attendance>
+    {
+      !configured && (
+        <div class="rounded-xl border border-line bg-cream p-5 dark:border-line-dark dark:bg-night-2">
+          <p class="font-bold">Sign-in is not configured in this build</p>
+          <GoogleSignInNotice />
+        </div>
+      )
+    }
+
+    <div hidden={!configured}>
+      <p class="font-bold" role="status" aria-live="polite" data-att-status></p>
+      <p class="mt-2 text-sm text-muted dark:text-mist" data-att-preview-note hidden>
+        Recording attendance is turned off on preview sites. It works on the live site and with the local emulators.
+      </p>
+
+      <div data-att-step="checking" class="mt-4">
+        <p class="text-muted dark:text-mist">Checking your access…</p>
+      </div>
+
+      <div data-att-step="signed-out" class="mt-4 rounded-2xl border border-line p-5 dark:border-line-dark" hidden>
+        <p>Sign in with the account that records attendance for this opportunity.</p>
+        <button type="button" class="btn btn-primary mt-4" data-att-sign-in>Sign in with Google</button>
+      </div>
+
+      <div data-att-step="denied" class="mt-4 rounded-2xl border border-line p-5 dark:border-line-dark" hidden>
+        <p class="font-bold">You cannot record attendance for this date.</p>
+        <p class="mt-1 text-sm" data-att-denied-reason></p>
+        <p class="mt-3 text-sm text-muted dark:text-mist">
+          Attendance is recorded by volunteer organizers, and by members a website administrator gave attendance access
+          for the committee or group that sponsors the date. It opens once the date has started. Interest review, find
+          volunteers access or a committee title does not include it.
+        </p>
+        <p class="mt-4"><a class="btn btn-secondary" href="/volunteer/">Volunteer board</a></p>
+      </div>
+
+      <div data-att-step="ready" hidden>
+        <section class="mt-4 rounded-2xl border border-line p-5 dark:border-line-dark" aria-labelledby="att-opportunity-title">
+          <p class="text-sm font-bold uppercase tracking-wide text-muted dark:text-mist">Opportunity</p>
+          <h2 id="att-opportunity-title" class="font-sans text-2xl text-navy-900 dark:text-fog">
+            <a class="underline-offset-4 hover:underline" data-att-opportunity-link href="/volunteer/"><span data-att-opportunity-title></span></a>
+          </h2>
+          <p class="mt-1" data-att-opportunity-when></p>
+          <p class="mt-1 text-muted dark:text-mist" data-att-opportunity-where></p>
+          <p class="mt-1 text-sm text-muted dark:text-mist" data-att-opportunity-sponsor></p>
+          <p class="mt-1 text-sm text-muted dark:text-mist" data-att-series-note hidden>
+            One date of a repeating schedule. Each date has its own attendance.
+          </p>
+        </section>
+
+        <section class="mt-6" aria-labelledby="att-summary-title">
+          <h2 id="att-summary-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Attendance</h2>
+          <dl class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4" data-att-summary>
+            <div class="rounded-2xl border border-line bg-cream p-3 dark:border-line-dark dark:bg-night-2">
+              <dt class="text-sm font-bold">Registered</dt>
+              <dd class="mt-1 font-sans text-2xl text-navy-900 dark:text-fog" data-att-count="registered">0</dd>
+            </div>
+            <div class="rounded-2xl border border-line bg-cream p-3 dark:border-line-dark dark:bg-night-2">
+              <dt class="text-sm font-bold">Attended</dt>
+              <dd class="mt-1 font-sans text-2xl text-navy-900 dark:text-fog" data-att-count="attended">0</dd>
+            </div>
+            <div class="rounded-2xl border border-line bg-cream p-3 dark:border-line-dark dark:bg-night-2">
+              <dt class="text-sm font-bold">Did not attend</dt>
+              <dd class="mt-1 font-sans text-2xl text-navy-900 dark:text-fog" data-att-count="absent">0</dd>
+            </div>
+            <div class="rounded-2xl border border-line bg-cream p-3 dark:border-line-dark dark:bg-night-2">
+              <dt class="text-sm font-bold">Not yet recorded</dt>
+              <dd class="mt-1 font-sans text-2xl text-navy-900 dark:text-fog" data-att-count="unrecorded">0</dd>
+            </div>
+          </dl>
+          <p class="mt-2 text-sm text-muted dark:text-mist" data-att-staffing></p>
+          <p class="mt-3 rounded-xl border border-line bg-cream p-3 text-sm dark:border-line-dark dark:bg-night-2">
+            Record only what happened. Nothing is recorded automatically, and a cancellation is not an absence. Members see
+            their own record; nobody else does. Volunteer hours are not entered here: members log the time they actually
+            worked with Moose International.
+          </p>
+        </section>
+
+        <section class="mt-6" aria-labelledby="att-roster-title">
+          <h2 id="att-roster-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Registered volunteers</h2>
+          <p class="mt-1 text-sm text-muted dark:text-mist">Choose a state to record or correct it. Each choice is saved right away.</p>
+          <ul class="mt-3 grid gap-3" role="list" data-att-roster></ul>
+          <p class="mt-3 text-muted dark:text-mist" data-att-empty hidden>Nobody is registered for this date.</p>
+        </section>
+      </div>
+    </div>
+  </div>
+</SectionLayout>
+
+<script>
+  import { initVolunteerAttendance } from '../../../scripts/volunteer-attendance';
+  initVolunteerAttendance();
+</script>

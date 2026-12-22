@@ -60,6 +60,7 @@ import {
   releaseVolunteerInvitationPauseForTests,
   volunteerInvitationPausedForTests,
 } from './volunteer-invitations';
+import { armVolunteerAttendanceFaultForTests } from './volunteer-attendance';
 import {
   createAnnouncement,
   getAnnouncement,
@@ -515,6 +516,7 @@ declare global {
       armVolunteerInvitationFaultForTests?: typeof armVolunteerInvitationFaultForTests;
       volunteerInvitationPausedForTests?: typeof volunteerInvitationPausedForTests;
       releaseVolunteerInvitationPauseForTests?: typeof releaseVolunteerInvitationPauseForTests;
+      armVolunteerAttendanceFaultForTests?: typeof armVolunteerAttendanceFaultForTests;
       createAnnouncement: typeof createAnnouncement;
       updateAnnouncement: typeof updateAnnouncement;
       setAnnouncementStatus: typeof setAnnouncementStatus;
@@ -584,6 +586,7 @@ if (typeof window !== 'undefined' && FIREBASE_USE_EMULATORS) {
     armVolunteerInvitationFaultForTests,
     volunteerInvitationPausedForTests,
     releaseVolunteerInvitationPauseForTests,
+    armVolunteerAttendanceFaultForTests,
     createAnnouncement,
     updateAnnouncement,
     setAnnouncementStatus,

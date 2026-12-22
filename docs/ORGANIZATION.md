@@ -247,7 +247,7 @@ A capability applies only through an active, unexpired grant for that one group,
 | Set the Trustee structure | – | – | – | – | – | – | – | Yes |
 | Grant, renew, change or revoke access | – | – | – | – | – | – | – | Yes, to other non-administrator accounts only |
 
-Milestone 1B adds a seventh capability, `review-interest` (website coordinator). It allows exactly one thing: reading the group’s submitted expressions of interest that members chose to share with coordinators. It has no prerequisite, implies nothing in the table above, and no other capability or site role implies it. See [Milestone 1B](#milestone-1b-committee-coordinator-work-queue). Milestone 3B adds an eighth, `find-volunteers`, on the same terms; see [Milestone 3B](#milestone-3b-find-volunteers-access).
+Milestone 1B adds a seventh capability, `review-interest` (website coordinator). It allows exactly one thing: reading the group’s submitted expressions of interest that members chose to share with coordinators. It has no prerequisite, implies nothing in the table above, and no other capability or site role implies it. See [Milestone 1B](#milestone-1b-committee-coordinator-work-queue). Milestone 3B adds an eighth, `find-volunteers`, on the same terms; see [Milestone 3B](#milestone-3b-find-volunteers-access). Milestone 4B adds a ninth, `record-attendance`; see [Milestone 4B](#milestone-4b-attendance-access).
 
 Audit history stays administrator-only: delegated work does not need it, and it reveals activity across every capability. Ended and voided assignments stay administrator-only for the same reason: a coordinator needs the people in the group now and the proposals in progress, not who served before or which records were withdrawn. The rules check `status` on every document read, so a delegated query must filter on both `groupId` and a `status` of `proposed` or `current` (`listGroupAssignments` does); a query that could return history is refused. Grants cannot be self-issued, edited by their holder, or issued to an administrator. They default to 365 days, cannot exceed 400, and lapse at `expiresAt` without any job running. Reactivating a revoked grant is an explicit renewal that must set a new expiry. A coordinator can never verify, so a proposal always needs an administrator’s review.
 
@@ -558,6 +558,15 @@ Milestone 3B adds an eighth capability, `find-volunteers`, on the existing `orga
 - Access to invitations follows the opportunity's current sponsor as well as the group that sent them. If an organizer moves a date to another group, the former group's searchers lose its invitations at once (even with an active grant), the new group's searchers never see them, and members keep theirs. Nothing is copied or moved.
 - Member consent, the searchable copy, invitations and rules are in [ARCHITECTURE.md](ARCHITECTURE.md#skills-search-and-invitations-milestone-3b).
 
+## Milestone 4B: attendance access
+
+Milestone 4B adds a ninth capability, `record-attendance`, on the same terms: one group, an `active`, unexpired grant, and `organizationSettings/control.enabled` true. It has no prerequisite and implies nothing else. Neither `review-interest`, `find-volunteers` nor any other capability implies it. Website volunteer organizers and administrators record attendance through their website role and need no grant.
+
+- It allows reading the confirmed registrations and the attendance of volunteer dates this group sponsors, only once each date has started, and recording or correcting attendance for them. A cancelled registration is readable only when it already has attendance to correct. The attendance page keeps only each member's name, role and sign-up status; registrations hold no email address or telephone number. It never covers the holder's own registration. It gives no access to hours (none are stored), attendance change histories, other cancelled sign-ups, skills profiles, contact choices, invitations, group records, evidence, audits, other grants or settings, and it does not allow creating or editing opportunities.
+- Administrators manage it in **Attendance access** on the group page, the same component and audited grant transactions as **Find volunteers access**, with 90 days by default.
+- Revocation, expiry, switching operations off or moving the date to another sponsor stops roster reads and recording on the next request, and the attendance page clears the roster. Records already made stay, with their audits.
+- Attendance data, rules and pages are in [ARCHITECTURE.md](ARCHITECTURE.md#volunteer-attendance-milestone-4b).
+
 ## Integration points reserved for later phases
 
 Each is a seam the Phase A, B4, and B5a designs leave open.
@@ -572,5 +581,6 @@ Each is a seam the Phase A, B4, and B5a designs leave open.
 | Private expressions of interest (C8) | Shipped in milestone 1A: `organizationInterests`, read against `organizationPublicGroups`. Coordinator review attaches in 1B. |
 | Service outcomes and summaries (D9) | Would key on group ids and existing volunteer opportunities. Not modeled in B4. |
 | Skills search and invitations (3B) | Shipped in milestone 3B through the separate `find-volunteers` capability and a consented, minimal searchable copy; the 3A profile documents stay owner-only. See [Milestone 3B](#milestone-3b-find-volunteers-access). |
+| Attendance (4B) | Shipped in milestone 4B through the separate `record-attendance` capability, for the sponsoring group's started dates only. See [Milestone 4B](#milestone-4b-attendance-access). |
 
 Later phases also depend on decisions the plan lists as release gates: who can authenticate local claims, which Trustee structure and bylaws apply, who owns each review queue, and what retention and publication approvals exist.

@@ -50,6 +50,21 @@ describe('notification preferences', () => {
     expect(categoryAllowsDelivery(parsed, 'importantAnnouncements')).toBe(false);
     expect(categoryAllowsDelivery({ ...parsed, masterEnabled: false }, 'volunteerCommitments')).toBe(false);
   });
+
+  it('keeps the optional volunteer hours note off unless the member turns it on, including in older documents', () => {
+    expect(defaultNotificationPreferences().categories.volunteerHoursReporting).toEqual({ enabled: false });
+    const older = parseNotificationPreferences({
+      masterEnabled: true,
+      pushOptIn: true,
+      categories: { volunteerCommitments: { enabled: true, offsets: ['1d'] }, importantAnnouncements: { enabled: true } },
+    });
+    expect(categoryAllowsDelivery(older, 'volunteerHoursReporting')).toBe(false);
+    expect(categoryAllowsDelivery(older, 'volunteerCommitments')).toBe(true);
+    const chosen = parseNotificationPreferences({ masterEnabled: true, categories: { volunteerHoursReporting: { enabled: true } } });
+    expect(categoryAllowsDelivery(chosen, 'volunteerHoursReporting')).toBe(true);
+    expect(chosen.pushOptIn).toBe(false);
+    expect(preferencesWritePayload(chosen).categories).toMatchObject({ volunteerHoursReporting: { enabled: true } });
+  });
 });
 
 describe('quiet hours', () => {

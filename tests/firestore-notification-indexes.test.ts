@@ -89,6 +89,13 @@ describe('notification processor Firestore indexes', () => {
     expect(hasSingleField(fieldOverrides, 'registrations', 'updatedAt', 'COLLECTION', 'DESCENDING')).toBe(true);
   });
 
+  it('serves the attendance high-water and fresh-row scans from collection-group single-field indexes', () => {
+    expect(hasSingleField(fieldOverrides, 'attendance', 'updatedAt', 'COLLECTION_GROUP', 'ASCENDING')).toBe(true);
+    expect(hasSingleField(fieldOverrides, 'attendance', 'updatedAt', 'COLLECTION_GROUP', 'DESCENDING')).toBe(true);
+    expect(hasSingleField(fieldOverrides, 'attendance', 'updatedAt', 'COLLECTION', 'ASCENDING')).toBe(true);
+    expect(hasSingleField(fieldOverrides, 'attendance', 'updatedAt', 'COLLECTION', 'DESCENDING')).toBe(true);
+  });
+
   it('serves the preference-change watermark and per-member registration lookup', () => {
     expect(hasSingleField(fieldOverrides, 'notificationPreferences', 'updatedAt', 'COLLECTION_GROUP', 'ASCENDING')).toBe(true);
     expect(hasSingleField(fieldOverrides, 'registrations', 'uid', 'COLLECTION_GROUP', 'ASCENDING')).toBe(true);

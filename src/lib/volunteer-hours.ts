@@ -19,6 +19,8 @@ export const volunteerHoursReporting = {
   externalRel: 'noopener noreferrer',
   guideHref: '/learn/volunteer-hours/',
   guideLabel: 'How to log volunteer hours',
+  unscheduledNote:
+    'Helped without signing up here? Log it the same way. You do not need a 1907.fyi account or sign-up to log volunteer hours.',
   signInNote:
     'You sign in on Moose International’s site with your own My Membership Record login. 1907.fyi never sees your user name or password, and it does not record or submit hours for you.',
 } as const;

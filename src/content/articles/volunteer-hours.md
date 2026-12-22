@@ -9,7 +9,7 @@ tags:
   - fraternal recognition
   - heart of the community
 pubDate: "2026-12-20"
-updatedDate: "2026-12-21"
+updatedDate: "2026-12-22"
 verifiedDate: "2026-12-21"
 author: 1907.fyi Editors
 draft: false
@@ -19,7 +19,7 @@ authorityNotes:
   - level: recommended-practice
     summary: Suggestions to log soon after you volunteer, keep your own notes, and ask before logging an activity the sources do not address are editorial advice, not Moose International rules.
   - level: site-editorial
-    summary: 1907.fyi does not record, submit, or confirm volunteer hours. The Log Volunteer Hours button opens Moose International’s own site. The Providence House example is hypothetical and does not describe a lodge partnership.
+    summary: 1907.fyi does not record, submit, or confirm volunteer hours. The Log Volunteer Hours button opens Moose International’s own site. Attendance organizers record on 1907.fyi is a site feature, not a Moose International record, and it does not decide whether an activity can be reported or which activity type applies. The Providence House example is hypothetical and does not describe a lodge partnership.
 featured: false
 sources:
   - title: 2026 Fraternal Recognition Program — Volunteer Hours
@@ -213,6 +213,10 @@ If something looks wrong or is missing and the window to update it has passed, c
 **Does 1907.fyi log hours for me?** No. The button opens Moose International's site, and you sign in there. 1907.fyi never sees your user name or password.
 
 **Does signing up for a volunteer opportunity on 1907.fyi count?** No. A sign-up is not a record of hours. Log the hours you actually worked with Moose International.
+
+**Do I need a 1907.fyi account or sign-up to log hours?** No. If you helped without signing up here, for example by pitching in at the last minute, log those hours with Moose International the same way. Use the **Log Volunteer Hours** button on this page or the volunteer board. 1907.fyi has no form for hours.
+
+**What does "Attended" mean on My commitments?** After a volunteer date, its organizer may record whether you attended. Attendance is not a record of hours and is not sent to Moose International. When you attended, **Report volunteer hours** shows the details of the activity and a description you can copy, then opens Moose International. Attendance does not mean the activity counts: 1907.fyi does not choose an activity type or decide whether an activity can be reported. Use this guide's sections on [choosing an activity type](#choose-an-activity-type) and [activities the sources don't address](#activities-the-sources-dont-address), and ask the Membership Department when you are unsure. If attendance looks wrong, contact the organizer.
 
 **Who checks my hours?** Moose International trusts each member to log their hours accurately, without help from the lodge Administrator or Moose International (program information, p. 9).
 

@@ -19,6 +19,16 @@ import {
   type VolunteerRegistrationDoc,
 } from '../lib/volunteers/types';
 import { seriesSummary } from '../lib/volunteers/series';
+import {
+  attendanceHref,
+  attendanceOpen,
+  attendanceStatusLabels,
+  attendanceStatusOf,
+  attendanceSummary,
+  attendanceSummaryText,
+  type VolunteerAttendanceDoc,
+} from '../lib/volunteers/attendance';
+import { listAttendanceFromServer } from '../lib/firebase/volunteer-attendance';
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import {
   groupBySeries,
@@ -32,10 +42,14 @@ import {
 
 export type { DashboardStats };
 
-function rosterEntry(opportunity: VolunteerOpportunityDoc, registration: VolunteerRegistrationDoc): string {
-  if (!hasNamedRoles(opportunity)) return registration.displayName;
-  const role = roleNameFor(opportunity, registrationRoleId(registration));
-  return role ? `${registration.displayName} — ${role}` : registration.displayName;
+function rosterEntry(
+  opportunity: VolunteerOpportunityDoc,
+  registration: VolunteerRegistrationDoc,
+  attendance: ReadonlyMap<string, VolunteerAttendanceDoc> | null,
+): string {
+  const role = hasNamedRoles(opportunity) ? roleNameFor(opportunity, registrationRoleId(registration)) : null;
+  const name = role ? `${registration.displayName} — ${role}` : registration.displayName;
+  return attendance ? `${name} · ${attendanceStatusLabels[attendanceStatusOf(attendance.get(registration.uid))]}` : name;
 }
 
 async function fillRoster(cell: HTMLElement, opportunity: VolunteerOpportunityDoc) {
@@ -46,6 +60,9 @@ async function fillRoster(cell: HTMLElement, opportunity: VolunteerOpportunityDo
     let hasMore = true;
     const confirmed: VolunteerRegistrationDoc[] = [];
     let cancelled = 0;
+    /** Once a date has started, attendance is shown beside each name; it is recorded on its own page. */
+    const started = attendanceOpen(opportunity);
+    const attendance = started ? await listAttendanceFromServer(opportunityId) : null;
 
     const render = () => {
       cell.replaceChildren();
@@ -54,8 +71,27 @@ async function fillRoster(cell: HTMLElement, opportunity: VolunteerOpportunityDo
         cell.appendChild(h('p', 'text-sm', 'No confirmed volunteers yet.'));
       } else {
         const list = h('ul', 'grid gap-1 text-sm');
-        for (const registration of ordered) list.appendChild(h('li', undefined, rosterEntry(opportunity, registration)));
+        for (const registration of ordered) {
+          const item = h('li', undefined, rosterEntry(opportunity, registration, attendance));
+          item.setAttribute('data-dash-roster-entry', registration.uid);
+          list.appendChild(item);
+        }
         cell.appendChild(list);
+      }
+      if (attendance) {
+        const summary = attendanceSummary(
+          confirmed.map((registration) => registration.uid),
+          attendance,
+        );
+        const line = h('p', 'mt-2 text-sm font-bold', `Attendance${hasMore ? ' (loaded names)' : ''}: ${attendanceSummaryText(summary)}`);
+        line.setAttribute('data-dash-attendance-summary', opportunityId);
+        cell.appendChild(line);
+        const link = h('a', 'btn btn-secondary mt-2 text-sm', 'Record attendance');
+        link.href = attendanceHref(opportunityId);
+        link.setAttribute('data-dash-attendance-link', opportunityId);
+        cell.appendChild(link);
+      } else if (opportunity.status === 'open' || opportunity.status === 'filled') {
+        cell.appendChild(h('p', 'mt-2 text-sm text-muted dark:text-mist', 'Attendance can be recorded once this date starts.'));
       }
       if (cancelled > 0) {
         cell.appendChild(

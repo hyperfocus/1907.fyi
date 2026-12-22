@@ -19,6 +19,8 @@ export type TickSummary = {
   registrationsReconciled: number;
   /** Rows read past the calendar bookmarks high-water mark. */
   savedItemsReconciled: number;
+  /** Rows read past the volunteer attendance high-water mark. */
+  attendanceReconciled: number;
   /** Newest rows read while a high-water scan still has a backlog. */
   freshReconciled: number;
   /** Bookmarks and registrations re-reconciled because their event or opportunity changed. */
@@ -72,6 +74,7 @@ function blank(killSwitch: boolean, dryRun: boolean): TickSummary {
     leasesRecovered: 0,
     registrationsReconciled: 0,
     savedItemsReconciled: 0,
+    attendanceReconciled: 0,
     freshReconciled: 0,
     sourceChangesReconciled: 0,
     preferenceChangesReconciled: 0,
@@ -150,6 +153,7 @@ async function runPipeline({ db, fcm, config, control, now, summary }: PipelineI
   const { cursors, stats } = await reconcile(db, control, now);
   summary.registrationsReconciled = stats.registrations;
   summary.savedItemsReconciled = stats.savedItems;
+  summary.attendanceReconciled = stats.attendance;
   summary.freshReconciled = stats.fresh;
   summary.sourceChangesReconciled = stats.sourceChanges;
   summary.preferenceChangesReconciled = stats.preferenceChanges;

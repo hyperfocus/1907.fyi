@@ -10,6 +10,7 @@ import {
   COORDINATOR_REVIEW_CAPABILITY,
   FIND_VOLUNTEERS_CAPABILITY,
   MAX_GRANT_DAYS,
+  RECORD_ATTENDANCE_CAPABILITY,
   isGroupId,
   type OrganizationGrantRecord,
 } from '../lib/organization/operations/types';
@@ -91,7 +92,7 @@ export interface StandaloneAccessCopy {
   /** Why administrators are not candidates. */
   administrators: string;
   /** Emulator test pause points: `${pauses}-list`, `-search`, `-start`, `-write`. */
-  pauses: 'coordinator' | 'finder';
+  pauses: 'coordinator' | 'finder' | 'attendance';
 }
 
 export const coordinatorAccessCopy: StandaloneAccessCopy = {
@@ -115,6 +116,18 @@ export const findVolunteersAccessCopy: StandaloneAccessCopy = {
   administrators:
     'Administrator accounts cannot hold group access. Ask the person to use an ordinary member account for volunteer search.',
   pauses: 'finder',
+};
+
+export const attendanceAccessCopy: StandaloneAccessCopy = {
+  root: '[data-attendance-access]',
+  capability: RECORD_ATTENDANCE_CAPABILITY,
+  access: 'Attendance access',
+  capabilityName: 'attendance recording',
+  holder: 'attendance recorder',
+  removal: 'see the roster of this group’s started volunteer dates or record attendance',
+  administrators:
+    'Administrator accounts cannot hold group access. Website administrators and volunteer organizers already record attendance.',
+  pauses: 'attendance',
 };
 
 export function createCoordinatorAccessSection(copy: StandaloneAccessCopy = coordinatorAccessCopy): {

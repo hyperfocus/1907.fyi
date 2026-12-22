@@ -1,6 +1,6 @@
 ---
 title: Privacy Policy
-description: How 1907.fyi uses Google account information, manages volunteer records, optional skills profiles, organizer search and invitations, notifications, and privacy requests.
+description: How 1907.fyi uses Google account information, manages volunteer records and attendance, optional skills profiles, organizer search and invitations, notifications, and privacy requests.
 section: about
 category: policy
 tags:
@@ -32,6 +32,14 @@ The site uses Google sign-in for identity. It does not request access to your Gm
 When you register, we save your user ID, a copy of your display name, the opportunity, your registration status, timestamps and a reference to the change history. You can see your own commitments. Volunteer organizers and administrators can see rosters to coordinate the work. Public listings can show the number of filled places. Names and individual registrations stay private.
 
 Cancelling releases your place and records the cancellation. It does not erase the registration history.
+
+## Volunteer attendance
+
+After a volunteer date has started, an organizer may record whether each registered member attended: Attended, Did not attend, or Not yet recorded (the default). Nothing is recorded automatically. We store your user ID, the opportunity, the attendance state, a version number, the account ID of the person who made the latest change and timestamps, plus an append-only history of each change. No hours, notes, scores or ratings are stored.
+
+You can see your own attendance on My commitments. Volunteer organizers, administrators, and people a website administrator has given “attendance” access for the committee or group sponsoring that date can see that date's roster and attendance, only after the date has started. People with attendance access see only confirmed sign-ups (and a cancelled one that already has attendance to correct), and use only each member's display name, role and attendance; they cannot see the history of changes. Volunteer sign-ups do not store your email address or telephone number. Nobody can record their own attendance. Attendance is never shown publicly, ranked, exported or sent to Moose International. If it looks wrong, contact the organizer.
+
+When you attended, My commitments can prepare a description of the activity for you to copy and open Moose International's Volunteer Time page. Copying uses your browser's clipboard, and opening the page is a normal link: 1907.fyi does not send anything to Moose International, never sees your Moose International sign-in, and does not record or submit your hours. Moose International keeps your volunteer hours.
 
 ## Saved items on My 1907
 
@@ -69,7 +77,7 @@ If you allow push, Firebase Cloud Messaging issues a token for this site in this
 
 ## Delivery processing
 
-A scheduled worker reads your volunteer registrations and saved calendar items to prepare reminder jobs. You cannot create those jobs from the browser. When a reminder is due, we may add an inbox item on My 1907 and, if you opted into push, send a short title, message, and link to this site. Quiet hours delay a notice until the quiet period ends. They do not delete it.
+A scheduled worker reads your volunteer registrations, your attendance records and saved calendar items to prepare reminder jobs. After an organizer records that you attended, it may send one optional note that you can record your hours with Moose International if the activity can be reported. That category is off unless you turn it on. You cannot create those jobs from the browser. When a reminder is due, we may add an inbox item on My 1907 and, if you opted into push, send a short title, message, and link to this site. Quiet hours delay a notice until the quiet period ends. They do not delete it.
 
 Notices that match this site’s election-content check are not delivered. Reminders are a convenience. They are not an official lodge channel, and a missed or delayed notice can happen.
 
@@ -77,7 +85,7 @@ Notices that match this site’s election-content check are not delivered. Remin
 
 We use Google Firebase for hosting, authentication, database storage, and optional message delivery. Delivery processing uses Cloud Run, Cloud Scheduler, and Firebase Cloud Messaging. These services process information to operate and protect the site. Hosting logs may include your IP address, browser, and requested page. See [Google’s Privacy Policy](https://policies.google.com/privacy).
 
-We record changes to calendar events, volunteer opportunities, registrations and announcements so authorized managers can review what changed and when. These records may include account IDs, actions, timestamps and change summaries. Access depends on the manager’s website role.
+We record changes to calendar events, volunteer opportunities, registrations, attendance and announcements so authorized managers can review what changed and when. These records may include account IDs, actions, timestamps and change summaries. Access depends on the manager’s website role.
 
 When an administrator changes another person’s website role through this site, we also store an append-only role-change record with the target account ID, the administrator’s account ID, the previous and new website roles, a short administrative reason and a server timestamp. Those records do not duplicate email addresses or display names. Only website administrators can read them.
 
@@ -87,7 +95,7 @@ Your browser can keep you signed in between visits. Sign out on shared devices. 
 
 ## Retention and your choices
 
-The site does not automatically expire profiles, volunteer registrations, saved items, notification preferences, device records, inbox items, or change histories. Records can remain until separately removed. You can remove individual bookmarks and push devices yourself on My 1907, and you can withdraw a volunteer skills profile, which deletes it, its contact choices and any searchable copy at once. You can turn off all notifications, turn off a category, or turn off push and keep the inbox. Signing out or clearing browser data only affects your device. You can also [remove the Google connection](https://myaccount.google.com/connections). Removing access does not erase information already stored by 1907.fyi.
+The site does not automatically expire profiles, volunteer registrations, attendance records, saved items, notification preferences, device records, inbox items, or change histories. Records can remain until separately removed. You can remove individual bookmarks and push devices yourself on My 1907, and you can withdraw a volunteer skills profile, which deletes it, its contact choices and any searchable copy at once. You can turn off all notifications, turn off a category, or turn off push and keep the inbox. Signing out or clearing browser data only affects your device. You can also [remove the Google connection](https://myaccount.google.com/connections). Removing access does not erase information already stored by 1907.fyi.
 
 Reminder jobs and delivery logs are operational records used to send or skip a notice and to avoid sending it twice. They are tied to your user ID and are not shown to other members. They remain until separately removed.
 

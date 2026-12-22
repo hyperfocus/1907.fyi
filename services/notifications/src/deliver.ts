@@ -2,6 +2,8 @@ import {
   blockedCopy,
   cancellationCopy,
   eventHref,
+  hoursReportCopy,
+  hoursReportHref,
   publicTitle,
   reminderCopy,
   scheduleChangeCopy,
@@ -481,7 +483,12 @@ async function liveNotice(
     return { action: 'send', notice, start: null };
   }
 
-  if (input.sourceType === 'volunteer' || input.type === 'volunteer_reminder' || input.type === 'volunteer_cancellation') {
+  if (
+    input.sourceType === 'volunteer' ||
+    input.type === 'volunteer_reminder' ||
+    input.type === 'volunteer_cancellation' ||
+    input.type === 'volunteer_hours_report'
+  ) {
     return liveVolunteer(db, input, base);
   }
   return liveEvent(db, input, base);
@@ -505,6 +512,17 @@ async function liveVolunteer(
     const copy = cancellationCopy('volunteer', title, noticeText);
     const notice = { ...base, sourceType: 'volunteer' as const, title: copy.title, body: copy.body, href };
     if (blockedCopy(title, noticeText, copy.body)) return { action: 'suppress', notice, start: null };
+    return { action: 'send', notice, start: null };
+  }
+  if (input.type === 'volunteer_hours_report') {
+    // Rechecked at send time: still attended, still confirmed, and the date was not cancelled.
+    const status = opportunity.data.status;
+    if (status !== 'open' && status !== 'filled' && status !== 'completed') return { action: 'cancel' };
+    const attendance = await db.get(`volunteerOpportunities/${input.sourceId}/attendance/${input.uid}`);
+    if (attendance?.data.status !== 'attended') return { action: 'cancel' };
+    const copy = hoursReportCopy(title);
+    const notice = { ...base, sourceType: 'volunteer' as const, title: copy.title, body: copy.body, href: hoursReportHref(input.sourceId) };
+    if (blockedCopy(title, copy.body)) return { action: 'suppress', notice, start: null };
     return { action: 'send', notice, start: null };
   }
   if (opportunity.data.status !== 'open' && opportunity.data.status !== 'filled') return { action: 'cancel' };

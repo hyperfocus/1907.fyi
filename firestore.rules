@@ -650,7 +650,8 @@ service cloud.firestore {
         'importantAnnouncements',
         'volunteerCancellations',
         'savedEventCancellations',
-        'materialScheduleChanges'
+        'materialScheduleChanges',
+        'volunteerHoursReporting'
       ];
     }
 
@@ -682,7 +683,9 @@ service cloud.firestore {
         && validFlagCategoryPref(data.importantAnnouncements)
         && validFlagCategoryPref(data.volunteerCancellations)
         && validFlagCategoryPref(data.savedEventCancellations)
-        && validFlagCategoryPref(data.materialScheduleChanges);
+        && validFlagCategoryPref(data.materialScheduleChanges)
+        // Added with attendance; preferences saved before it existed stay valid.
+        && (!data.keys().hasAny(['volunteerHoursReporting']) || validFlagCategoryPref(data.volunteerHoursReporting));
     }
 
     function validQuietHours(data) {
@@ -863,6 +866,99 @@ service cloud.firestore {
 
     function registrationPath(opportunityId, uid) {
       return /databases/$(database)/documents/volunteerOpportunities/$(opportunityId)/registrations/$(uid);
+    }
+
+    // --- Milestone 4B: attendance per registered member per date -----------------------------------
+    // Website volunteer organizers and administrators, or a 'record-attendance' grant for the date's
+    // sponsoring group, record attendance once the date has started, never for their own registration.
+    // Attendance has its own documents: registration writes, their counts and their expression budget
+    // are untouched. It holds no hours; Moose International is the system of record for those.
+
+    function attendancePath(opportunityId, uid) {
+      return /databases/$(database)/documents/volunteerOpportunities/$(opportunityId)/attendance/$(uid);
+    }
+
+    function attendanceAuditPath(opportunityId, auditId) {
+      return /databases/$(database)/documents/volunteerOpportunities/$(opportunityId)/attendanceAudits/$(auditId);
+    }
+
+    // America/New_York offset from UTC, in hours, for a wall-clock hour on a calendar date, matching
+    // wallTimeInZoneToUtc (src/lib/volunteers/schedule.ts): daylight time from 2 a.m. on the second
+    // Sunday in March, where the skipped 2 a.m. hour reads as standard time, until 2 a.m. on the first
+    // Sunday in November, where the repeated 1 a.m. hour reads as daylight time. dayOfWeek() is 7 on
+    // Sunday. tests/volunteer-attendance.test.ts evaluates this function's own text.
+    function easternOffsetHours(y, m, d, hour) {
+      let marchSecondSunday = 8 + (7 - timestamp.date(y, 3, 8).dayOfWeek()) % 7;
+      let novemberFirstSunday = 1 + (7 - timestamp.date(y, 11, 1).dayOfWeek()) % 7;
+      return (m == 3 && d == marchSecondSunday) ? (hour < 3 ? 5 : 4)
+        : (m == 11 && d == novemberFirstSunday) ? (hour < 2 ? 4 : 5)
+        : ((m > 3 && m < 11) || (m == 3 && d > marchSecondSunday) || (m == 11 && d < novemberFirstSunday)) ? 4 : 5;
+    }
+
+    // Start of a date: its start time when known, otherwise the beginning of the day, Eastern time.
+    function opportunityStartsAt(opp) {
+      let date = opp.startDate.split('-');
+      let y = int(date[0]);
+      let m = int(date[1]);
+      let d = int(date[2]);
+      let clock = (opp.get('timeKnown', false) == true && opp.get('startTime', null) is string)
+        ? opp.startTime.split(':')
+        : ['0', '0'];
+      let hour = int(clock[0]);
+      return timestamp.date(y, m, d)
+        + duration.value((hour + easternOffsetHours(y, m, d, hour)) * 60 + int(clock[1]), 'm');
+    }
+
+    function attendanceDateOpen(opp) {
+      return opp.status in ['open', 'filled', 'completed'] && request.time >= opportunityStartsAt(opp);
+    }
+
+    function attendanceGrantHolder(opp) {
+      return opp.get('groupId', null) is string && hasOrgCapability(opp.groupId, 'record-attendance');
+    }
+
+    // The sponsor's attendance coordinators see a date's roster and attendance only once it has started.
+    function attendanceRosterReader(opportunityId) {
+      let opp = get(volunteerOpportunityPath(opportunityId)).data;
+      return signedIn() && attendanceDateOpen(opp) && attendanceGrantHolder(opp);
+    }
+
+    function attendanceRecorder(opportunityId) {
+      let opp = get(volunteerOpportunityPath(opportunityId)).data;
+      return signedIn() && attendanceDateOpen(opp) && (isVolunteerManager() || attendanceGrantHolder(opp));
+    }
+
+    // Every change carries the next version and creates its audit `{uid}__v{version}` in the same
+    // request, so a stale or repeated write is refused rather than applied twice.
+    function validAttendanceWrite(opportunityId, uid, data) {
+      return data.keys().hasOnly([
+          'opportunityId', 'uid', 'status', 'version', 'recordedByUid', 'recordedAt', 'lastAuditId',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().size() == 9
+        && data.opportunityId == opportunityId
+        && data.uid == uid
+        && data.status in ['attended', 'absent', 'unrecorded']
+        && data.version is int
+        && data.recordedByUid == request.auth.uid
+        && data.recordedAt == request.time
+        && data.updatedAt == request.time
+        && data.lastAuditId == uid + '__v' + string(data.version)
+        && uid != request.auth.uid
+        && attendanceRecorder(opportunityId)
+        && exists(registrationPath(opportunityId, uid))
+        && !exists(attendanceAuditPath(opportunityId, data.lastAuditId))
+        && existsAfter(attendanceAuditPath(opportunityId, data.lastAuditId));
+    }
+
+    function attendanceAuditPaired(opportunityId, auditId, data) {
+      let path = attendancePath(opportunityId, data.uid);
+      return existsAfter(path)
+        && getAfter(path).data.lastAuditId == auditId
+        && getAfter(path).data.version == data.version
+        && getAfter(path).data.status == data.status
+        && getAfter(path).data.recordedAt == request.time
+        && data.previousStatus == (exists(path) ? get(path).data.status : 'unrecorded');
     }
 
     function newlyCreatedVolunteerAudit(auditId) {
@@ -1352,10 +1448,16 @@ service cloud.firestore {
       allow delete: if false;
 
       // Writes are restricted to this nested path (not the collection-group wildcard).
+      // Attendance coordinators read confirmed sign-ups only (queries must filter status == 'confirmed'),
+      // plus a cancelled one that already has attendance so it can be corrected. Registrations hold
+      // no email or telephone (see create); the page keeps only uid, name, role and status.
       match /registrations/{regUid} {
-        allow get: if isSelf(regUid) || isVolunteerManager();
+        allow get: if isSelf(regUid) || isVolunteerManager()
+          || (attendanceRosterReader(opportunityId)
+            && (resource.data.status == 'confirmed' || exists(attendancePath(opportunityId, regUid))));
         allow list: if isVolunteerManager()
-          || (signedIn() && resource.data.uid == request.auth.uid);
+          || (signedIn() && resource.data.uid == request.auth.uid)
+          || (attendanceRosterReader(opportunityId) && resource.data.status == 'confirmed');
 
         allow create: if isSelf(regUid)
           && request.resource.data.keys().hasOnly([
@@ -1415,6 +1517,43 @@ service cloud.firestore {
           );
 
         allow delete: if false;
+      }
+
+      // Milestone 4B. A member reads only their own attendance; nobody records their own.
+      match /attendance/{attendanceUid} {
+        allow get: if isSelf(attendanceUid) || isVolunteerManager() || attendanceRosterReader(opportunityId);
+        allow list: if isVolunteerManager() || attendanceRosterReader(opportunityId);
+        // The first record needs a confirmed registration. Later corrections need the registration to
+        // exist, so a member who cancels after the date does not freeze a mistaken record.
+        allow create: if validAttendanceWrite(opportunityId, attendanceUid, request.resource.data)
+          && request.resource.data.version == 1
+          && request.resource.data.status != 'unrecorded'
+          && request.resource.data.createdAt == request.time
+          && get(registrationPath(opportunityId, attendanceUid)).data.status == 'confirmed';
+        allow update: if validAttendanceWrite(opportunityId, attendanceUid, request.resource.data)
+          && request.resource.data.version == resource.data.version + 1
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.status != resource.data.status;
+        allow delete: if false;
+      }
+
+      // The change history is for website volunteer organizers and administrators only.
+      match /attendanceAudits/{auditId} {
+        allow get, list: if isVolunteerManager();
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly([
+            'opportunityId', 'uid', 'version', 'status', 'previousStatus', 'byUid', 'at'
+          ])
+          && request.resource.data.keys().size() == 7
+          && request.resource.data.opportunityId == opportunityId
+          && request.resource.data.uid is string
+          && request.resource.data.uid != request.auth.uid
+          && request.resource.data.version is int
+          && request.resource.data.byUid == request.auth.uid
+          && request.resource.data.at == request.time
+          && auditId == request.resource.data.uid + '__v' + string(request.resource.data.version)
+          && attendanceAuditPaired(opportunityId, auditId, request.resource.data);
+        allow update, delete: if false;
       }
     }
 
@@ -3071,14 +3210,14 @@ service cloud.firestore {
 
     // Each write capability needs its matching read capability, so a grant states everything it allows.
     // 'review-interest' (milestone 1B) is a read on its own: it needs no other capability and implies none.
-    // 'find-volunteers' (milestone 3B) likewise stands alone.
+    // 'find-volunteers' (milestone 3B) and 'record-attendance' (milestone 4B) likewise stand alone.
     function validGrantCapabilities(caps) {
       return caps is list
         && caps.size() >= 1
-        && caps.size() <= 8
+        && caps.size() <= 9
         && caps.hasOnly([
           'read-group-config', 'manage-group-config', 'read-assignments', 'propose-assignments',
-          'read-evidence', 'record-evidence', 'review-interest', 'find-volunteers'
+          'read-evidence', 'record-evidence', 'review-interest', 'find-volunteers', 'record-attendance'
         ])
         && (!('manage-group-config' in caps) || 'read-group-config' in caps)
         && (!('propose-assignments' in caps) || 'read-assignments' in caps)

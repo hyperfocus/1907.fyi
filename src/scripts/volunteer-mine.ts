@@ -12,13 +12,48 @@ import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
 import { createAccountScope } from '../lib/ui/account-scope';
 import type { VolunteerOpportunityDoc, VolunteerRegistrationDoc } from '../lib/volunteers/types';
+import { attendanceStatusLabels, attendanceStatusOf, type VolunteerAttendanceDoc } from '../lib/volunteers/attendance';
+import { getMyAttendance } from '../lib/firebase/volunteer-attendance';
 import { installInterestTestDelay, interestTestPause } from './interest-test-delay';
+import { buildHoursReport } from './volunteer-hours-report';
+import { resolveSponsor } from './volunteer-sponsor';
 import { commitmentRoleName, h, isOpportunityOver, kindLabel, opportunityWhen, setHidden, statusLabel } from './volunteer-ui';
 
 type Bucket = 'upcoming' | 'completed' | 'cancelled';
+/** A past commitment's attendance: the member's own record (null when not yet recorded), or a read failure. */
+type AttendanceView = { record: VolunteerAttendanceDoc | null } | 'error';
 interface Entry {
   registration: VolunteerRegistrationDoc;
   opportunity: VolunteerOpportunityDoc | null;
+  attendance?: AttendanceView;
+  sponsor?: string | null;
+}
+
+/** `?report=<opportunity id>`, from the optional reminder: open that item's reporting panel. */
+function requestedReport(): string | null {
+  const value = new URLSearchParams(location.search).get('report');
+  return value && /^[A-Za-z0-9_-]{1,128}$/.test(value) ? value : null;
+}
+
+function attendanceLine(entry: Entry): HTMLElement | null {
+  const view = entry.attendance;
+  if (!view) return null;
+  const line = h('p', 'mt-2');
+  if (view === 'error') {
+    line.setAttribute('data-mine-attendance', 'error');
+    line.textContent = 'Attendance could not be loaded. Reload the page to try again.';
+    return line;
+  }
+  const status = attendanceStatusOf(view.record);
+  line.setAttribute('data-mine-attendance', status);
+  line.append(h('strong', undefined, 'Attendance: '), document.createTextNode(attendanceStatusLabels[status]));
+  if (status !== 'unrecorded') {
+    line.append(document.createTextNode(' '));
+    line.appendChild(
+      h('span', 'text-sm text-muted dark:text-mist', 'If this looks wrong, contact the organizer of this opportunity.'),
+    );
+  }
+  return line;
 }
 
 function bucketFor(entry: Entry, today?: string): Bucket {
@@ -73,6 +108,20 @@ function buildRow(entry: Entry, bucket: Bucket, onCancel: (entry: Entry) => void
       ),
     );
   }
+  if (bucket === 'completed') {
+    const line = attendanceLine(entry);
+    if (line) li.appendChild(line);
+    if (entry.attendance && entry.attendance !== 'error' && attendanceStatusOf(entry.attendance.record) === 'attended') {
+      li.appendChild(
+        buildHoursReport({
+          opportunity,
+          role: commitmentRoleName(opportunity, registration),
+          sponsor: entry.sponsor ?? null,
+          open: requestedReport() === opportunity.id,
+        }),
+      );
+    }
+  }
   if (bucket === 'upcoming' && canCancel) {
     const button = h('button', 'btn btn-secondary mt-3', 'Cancel my registration');
     button.type = 'button';
@@ -81,6 +130,27 @@ function buildRow(entry: Entry, bucket: Bucket, onCancel: (entry: Entry) => void
     li.appendChild(button);
   }
   return li;
+}
+
+/**
+ * Past confirmed commitments get the member's own attendance record (rules allow reading only one's
+ * own) and, when attended, the sponsor's public name for the reporting panel.
+ */
+async function withAttendance(entries: Entry[], uid: string): Promise<void> {
+  await Promise.all(
+    entries.map(async (entry) => {
+      if (!entry.opportunity || bucketFor(entry) !== 'completed') return;
+      try {
+        entry.attendance = { record: await getMyAttendance(entry.opportunity.id, uid) };
+      } catch {
+        entry.attendance = 'error';
+        return;
+      }
+      if (attendanceStatusOf(entry.attendance.record) === 'attended') {
+        entry.sponsor = (await resolveSponsor(entry.opportunity.groupId))?.name ?? null;
+      }
+    }),
+  );
 }
 
 function initVolunteerMine(root: HTMLElement) {
@@ -158,7 +228,10 @@ function initVolunteerMine(root: HTMLElement) {
       const page = await listMyRegistrationsPage(expectedUid, undefined, append ? cursor : null);
       await interestTestPause('volunteer-mine');
       if (!scope.current(generation, expectedUid)) return;
-      const nextEntries = await enrichMyRegistrationRows(page.items);
+      const nextEntries: Entry[] = await enrichMyRegistrationRows(page.items);
+      if (!scope.current(generation, expectedUid)) return;
+      await withAttendance(nextEntries, expectedUid);
+      await interestTestPause('mine-attendance');
       if (!scope.current(generation, expectedUid)) return;
       if (append) {
         const seen = new Set(entries.map((entry) => entry.registration.opportunityId));
@@ -171,6 +244,10 @@ function initVolunteerMine(root: HTMLElement) {
       cursor = page.nextCursor;
       hasMore = Boolean(page.nextCursor);
       render();
+      const report = requestedReport();
+      if (report && !append) {
+        root.querySelector(`[data-mine-report="${report}"]`)?.scrollIntoView({ block: 'center' });
+      }
       setHidden(ready, false);
       setStatus('');
     } catch (error) {
