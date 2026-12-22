@@ -8,8 +8,8 @@ tags:
   - standards
   - independence
 pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
-verifiedDate: "2026-12-16"
+updatedDate: "2026-12-22"
+verifiedDate: "2026-12-22"
 author: 1907.fyi Editors
 draft: false
 authority: site-editorial
@@ -36,6 +36,10 @@ The site is edited independently of lodge leadership. It does not speak for the 
 ## Authority labels
 
 Educational articles say which kind of authority they are using. The labels are explained in [How this site labels information](/learn/how-we-label-information/). A recommendation is never presented as a requirement.
+
+## Useful information first
+
+1907.fyi publishes useful information, not its internal research backlog. Pages clearly distinguish facts, requirements, guidance and proposals without unnecessary disclaimers. Each page leads with what members need to know and, where a local detail comes from the lodge, says whom to ask. A local proposal is described as a proposal, never as an approved committee or program.
 
 ## What must be true before publication
 

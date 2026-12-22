@@ -90,7 +90,7 @@ export async function initInterestFlow(root: HTMLElement): Promise<void> {
     return;
   }
   if (!organizationPersistenceAvailable()) {
-    unavailable('Expressions of interest are not enabled on this site yet. Ask the lodge how to help.');
+    unavailable('Expressions of interest are not enabled on this site yet. To offer help, speak with a lodge officer.');
     return;
   }
 

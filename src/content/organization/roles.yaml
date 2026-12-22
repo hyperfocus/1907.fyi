@@ -301,7 +301,7 @@
 - id: local-groups
   name: Special committees and local initiatives
   group: special
-  summary: Special committees are appointed for a specific task and end when they present a final report. This site lists a local committee or initiative only after its authorization is documented. None are listed.
+  summary: Special committees are appointed for a specific task and end when they present a final report. None are listed. Local proposals, such as the proposed Kitchen Committee, are explained in the Committee Startup Guide.
   duties:
     - text: A special committee is appointed as the need arises to carry out a specified task, and ceases to exist on presenting its final report to the body that authorized it.
       basis: handbook

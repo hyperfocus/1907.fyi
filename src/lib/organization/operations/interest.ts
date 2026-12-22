@@ -136,10 +136,10 @@ export function publicRecognitionNote(classification: GroupClassification, recog
 
 export const interestAvailabilityMessages: Record<InterestAvailability, string> = {
   open: 'This group is accepting expressions of interest.',
-  'not-listed': 'This site is not taking expressions of interest for this group. Ask the lodge how to help.',
+  'not-listed': 'This site is not taking expressions of interest for this group. To offer help, speak with a lodge officer.',
   'review-due': 'This group’s listing is due for review, so this site is not taking expressions of interest right now.',
   'group-paused': 'This group is paused. This site is not taking expressions of interest right now.',
-  'not-configured': 'This site is not taking expressions of interest for this group. Ask the lodge how to help.',
+  'not-configured': 'This site is not taking expressions of interest for this group. To offer help, speak with a lodge officer.',
   closed: 'Expressions of interest are closed for this group.',
   paused: 'Expressions of interest are paused for this group.',
   'not-yet-open': 'Expressions of interest have not opened yet for this group.',

@@ -82,7 +82,7 @@ test.describe('committee profiles', () => {
     await page.goto('/get-involved/committees/application-review/');
     const difference = page.getByRole('region', { name: 'Where the sources differ' });
     await expect(difference).toContainText('Follow the General Laws');
-    await expect(page.getByRole('region', { name: 'At Lacey Moose Lodge #1907' })).toContainText('does not publish committee rosters');
+    await expect(page.getByRole('region', { name: 'At Lacey Moose Lodge #1907' })).toContainText('Committee rosters, chairs and assignments are not published here');
   });
 
   test('a directory card leads to its profile and the profile links onward', async ({ page }) => {

@@ -40,15 +40,16 @@ describe('written New Business', () => {
     expect(content).toContain('It does not guarantee approval, and it does not guarantee a vote on a particular date.');
   });
 
-  it('marks local delivery details as awaiting confirmation without inventing them', () => {
+  it('gives one actionable next step for local delivery without inventing a method', () => {
     expect(content).not.toContain('Where do I send it?');
-    expect(content).toContain('These local details are awaiting confirmation:');
+    expect(content).toContain('They do not set a form, address or deadline for handing in a written item.');
+    expect(content).toContain('ask the President or the Administrator.');
+    expect(content).not.toMatch(/awaiting confirmation|has not (?:yet )?confirmed|This page will be updated/i);
     expect(content).not.toMatch(/submission box|email it to|@1907|deadline is/i);
     expect(content.match(/ask the lodge/gi) ?? []).toHaveLength(0);
   });
 
   it('does not presume proposals must be delivered before a meeting', () => {
-    expect(content).toContain('- how and when written proposals may be delivered, including whether any submission deadline applies');
     expect(source).not.toMatch(/by when|before a meeting|before the meeting/i);
   });
 
@@ -86,7 +87,8 @@ describe('Understanding Lodge Officers', () => {
     for (const heading of ['President', 'Vice President', 'Administrator', 'Treasurer', 'Chaplain', 'Trustees', 'Junior Past President']) {
       expect(source).toMatch(new RegExp(`^## ${heading}\\r?$`, 'm'));
     }
-    expect(source).toContain('it does not list Lacey Moose Lodge #1907’s current officers');
+    expect(source).toContain('This page describes the offices, not the people who hold them.');
+    expect(source).not.toMatch(/This site has not confirmed/);
   });
 
   it('keeps the qualifications and exceptions the General Laws attach to each duty', () => {
@@ -115,7 +117,8 @@ describe('Resource Center document guide', () => {
     const text = guide.replace(/\s+/g, ' ');
     expect(text).toContain('<dt class={dt}>The bylaws certificate</dt>');
     expect(text).not.toMatch(/charter certificate/i);
-    expect(text).toContain('that is not a sign that none exist');
+    expect(text).toContain('For the kitchen and food service policies that apply at Lacey Moose Lodge #1907, ask a member of the Board of Officers.');
+    expect(text).not.toMatch(/This site has not confirmed|no kitchen polic(?:y|ies) (?:exist|apply)/i);
     expect(text).toContain('after giving the membership 30 days’ written notice');
     expect(text).toContain('No rule may conflict with the laws of The Moose or with local, state or national law.');
     expect(text).toContain('eight members or 2% of the active members, whichever is greater');

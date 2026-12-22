@@ -9,7 +9,7 @@ tags:
   - mooseheart
   - moosehaven
 pubDate: "2026-12-16"
-updatedDate: "2026-12-18"
+updatedDate: "2026-12-22"
 verifiedDate: "2026-12-18"
 author: 1907.fyi Editors
 draft: false
@@ -22,7 +22,7 @@ authorityNotes:
   - level: site-editorial
     summary: This page does not replace official enrollment or certify completion of any Moose International orientation requirement.
   - level: lodge-bylaws
-    summary: Social Quarters guest policies, conduct expectations, and other local rules belong to the lodge. Confirm current practice with the lodge.
+    summary: Social Quarters guest policies, conduct expectations, and other local rules are set by the lodge.
 featured: false
 sources:
   - title: Moose New Member Orientation Program, May 2022
@@ -116,7 +116,7 @@ Every lodge has its own activities, traditions and local procedures. Here are a 
 - Who can help with membership questions?
 - Which committees could use additional help?
 
-Social Quarters follow the lodge’s guest policies and conduct expectations. Confirm current local information directly with the lodge.
+The lodge sets its own Social Quarters guest policies and conduct expectations, so ask about them on your first visits.
 
 **Source:** Moose New Member Orientation Program, May 2022, PDF page 7, question 3. The questions above adapt the basics listed in that answer.
 
@@ -153,7 +153,7 @@ You don’t need to take on a major responsibility to become involved. Consider 
 - Learn about a community service project.
 - Ask about a committee that interests you.
 
-These are suggestions. Choose what works for you. This is independent guidance from 1907.fyi, not a list of mandatory membership requirements, and this page does not claim that Lacey Lodge currently schedules a separate orientation class.
+These are suggestions, not membership requirements. Choose what works for you.
 
 ## Make 1907.fyi work for you
 
@@ -165,7 +165,7 @@ Your website account is separate from your Moose membership and does not verify 
 
 ## Official orientation resources
 
-Use these official Moose International materials. This site links to them; it does not embed third-party video players.
+Use these official Moose International materials.
 
 - [Moose International New Member Orientation Program (PDF)](https://www.mooseintl.org/wp-content/uploads/2023/04/Moose-Orientation-Guide-2022.pdf)
 - [Official Orientation Booklet on the Moose International orientation page](https://www.mooseintl.org/new-member-orientation-program/)

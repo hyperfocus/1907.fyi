@@ -142,7 +142,8 @@ test.describe('orientation article and Learning Center entry point', () => {
 
     const body = page.locator('article');
     await expect(body).toContainText('does not replace official enrollment');
-    await expect(body).toContainText('does not claim that Lacey Lodge currently schedules a separate orientation class');
+    await expect(body).toContainText('Ask the lodge whether it holds an orientation program for new members.');
+    await expect(body).not.toContainText(/Lacey Lodge (?:currently )?(?:holds|schedules) (?:an|a separate) orientation/i);
     await expect(body.getByRole('link', { name: 'My 1907' })).toHaveAttribute('href', '/account/');
     await expect(body.getByRole('link', { name: 'Your first general membership meeting' }).first()).toHaveAttribute(
       'href',

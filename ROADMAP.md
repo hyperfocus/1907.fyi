@@ -86,13 +86,14 @@ Two planned enhancements come after 2A and before recurring volunteer shifts (2B
     - Written New Business procedures: who receives items, where, how, deadlines, receipt and outcome notice, and Board referral and reporting practice.
     - The approved lodge bylaws, with any amendments and policies.
     - The Social Quarters Rules and Regulations.
-    - The current local status of a Kitchen Committee: whether one exists, whether it is authorized, its responsibilities and its leadership.
+    - The kitchen use and operating policies, and whether and how the lodge establishes the proposed Kitchen Committee.
     - Verified committee leadership.
-  - **Proposed Kitchen Committee.** Described in the Committee Startup Guide as a proposed example, not one of the eleven standing committees. Its current local status, authorization and leadership have not been verified, and the site makes no claim about them. The site has no records or recruitment for it.
+  - **Proposed Kitchen Committee.** Scott identified the need for it. The Committee Startup Guide presents it as a proposed local initiative, not one of the eleven standing committees: its aims, objectives, potential responsibilities and the path to establishment. The site claims no authorization, chair or members for it, and has no records or recruitment for it.
+  - **Site-wide editorial review (PR #38).** Published pages lead with what members need and drop internal backlog wording. Outstanding local information is tracked privately in [docs/editorial/Local-information-follow-up.md](docs/editorial/Local-information-follow-up.md), not on the public site.
   - **Future considerations, not scheduled.**
     - Electronic submission of written New Business.
     - A suggestion box, or email integration and tracking for submitted items.
-    - A dedicated kitchen page, once the committee’s local status is confirmed.
+    - A dedicated kitchen page, once the lodge establishes the committee.
     - Officer and Social Quarters pages, once local documents are verified.
 
 #### 4A(i). Volunteer hours guide and official reporting link
@@ -103,7 +104,7 @@ A source-checked Learning Center guide at `/learn/volunteer-hours/` and one shar
 
 Merged in PR #26 (`2601cd1`). It is educational and static: no new data, collections, services, roles, notification channels, or service-worker changes. File and route details are in [docs/ORGANIZATION.md](docs/ORGANIZATION.md#committee-startup-and-operating-toolkit).
 
-- **Committee Startup Guide** (`/learn/committee-startup-guide/`): ten steps — purpose and responsibilities, direction from lodge leadership, scope and authority, recruiting and skills, objectives, the first meeting, an initial operating plan, approvals, the meeting and reporting schedule, and measuring progress. Examples for all eleven standing committees are generated from the Phase A profiles (two cited responsibilities each) plus a short editorial `startup` list in each profile file. Proposed local committees (kitchen, technology, community volunteer) appear only as labeled hypothetical examples, with the special-committee path (handbook p. 41) and the activity-group path (General Laws §46.16–46.17).
+- **Committee Startup Guide** (`/learn/committee-startup-guide/`): ten steps — purpose and responsibilities, direction from lodge leadership, scope and authority, recruiting and skills, objectives, the first meeting, an initial operating plan, approvals, the meeting and reporting schedule, and measuring progress. Examples for all eleven standing committees are generated from the Phase A profiles (two cited responsibilities each) plus a short editorial `startup` list in each profile file. The proposed Kitchen Committee is described as a labeled proposed initiative, and technology and community volunteer committees as examples of other local ideas, with the special-committee path (handbook p. 41) and the activity-group path (General Laws §46.16–46.17).
 - **Committee authority and approval guide** (`/learn/committee-authority/`): routine planning, work within authorized responsibilities, recommendations for the Board of Officers, matters for the membership, money and other obligations, and activities that need Moose International. Every paragraph is labeled General Laws, handbook guidance or suggestion, with sections and pages. Where the sources are silent the guide says to ask the lodge.
 - **Template library** (`/learn/committee-templates/`): one source per template in `src/lib/toolkit/templates.ts`, rendered as a printable, mobile-friendly page, a Word-compatible `.rtf` download and a plain `.txt` download, plus a print-all page. No account, no new dependency, no document service, no stored documents. Offline use comes from downloaded or printed copies and the existing network-first page cache.
 

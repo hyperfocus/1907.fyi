@@ -5,7 +5,7 @@ section: learning
 category: governance
 tags: [officers, committees, responsibilities]
 pubDate: '2026-12-18'
-updatedDate: '2026-12-20'
+updatedDate: '2026-12-22'
 verifiedDate: '2026-12-18'
 draft: false
 authority: moose-international
@@ -37,7 +37,7 @@ The Board itself reports each of its meetings to the membership, and no Board de
 
 ## Special committees and local initiatives
 
-The handbook describes special committees appointed for a specific task that end when they present a final report (p. 39). This site adds a local committee or initiative to the chart only after its authorization is documented. Before describing a project as lodge work, ask who authorized it and who coordinates the volunteers.
+The handbook describes special committees appointed for a specific task that end when they present a final report (p. 39). The chart shows the offices and committees every lodge has. Local proposals, such as the [proposed Kitchen Committee](/learn/committee-startup-guide/#a-proposed-kitchen-committee), are explained in the Committee Startup Guide. Before describing a project as lodge work, ask who authorized it and who coordinates the volunteers.
 
 [Explore committee service](/get-involved/committees/) or [look for a one-time task](/volunteer/).
 

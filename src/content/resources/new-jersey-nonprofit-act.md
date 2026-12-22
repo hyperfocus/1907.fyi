@@ -6,7 +6,7 @@ tags:
   - new-jersey
   - nonprofit
 pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
+updatedDate: "2026-12-22"
 verifiedDate: "2026-12-16"
 author: 1907.fyi Editors
 draft: false
@@ -24,8 +24,6 @@ sources:
 
 New Jersey publishes its statutes through the Legislature. The state Division of Consumer Affairs, on its charities pages, identifies the New Jersey Nonprofit Corporation Act as Title 15A and sends readers to the Legislature’s site for the text.
 
-## What this page does not say
+## Using it
 
-It does not say that Lacey Moose Lodge #1907 is a Title 15A corporation, a charity registered with the Division, or any other particular kind of legal entity. Those are facts to confirm from the lodge’s own filings and from the statute, not from a summary here.
-
-Use the links to read the law yourself. If a later page on this site discusses a New Jersey requirement, it will be labeled as New Jersey law, it will link the official text, and it will say when that text was last checked.
+Use the links to read the law yourself. An organization’s own state filings, not a summary, show what kind of entity it is. The [New Jersey business records search](/resources/new-jersey-business-records/) is the public place to look them up, and charity registration is handled by the Division of Consumer Affairs page linked above.

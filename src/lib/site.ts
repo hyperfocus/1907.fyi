@@ -164,7 +164,7 @@ export const learningTopics: Topic[] = [
   {
     slug: 'frequently-asked-questions',
     title: 'Frequently asked questions',
-    summary: 'Answers about this website. Lodge-rule questions stay unpublished until they are verified.',
+    summary: 'Answers about this website: accounts, the calendar, elections, drafts and corrections.',
   },
   {
     slug: 'printing-articles',
@@ -174,7 +174,7 @@ export const learningTopics: Topic[] = [
   {
     slug: 'printable-reference-guides',
     title: 'Printable reference guides',
-    summary: 'Short guides members can keep, after the underlying rules are verified.',
+    summary: 'Short guides members can print and keep.',
   },
 ];
 
@@ -240,7 +240,7 @@ export const involvementTopics: Topic[] = [
   {
     slug: 'volunteer-opportunities',
     title: 'Volunteer opportunities',
-    summary: 'Current requests for help. Nothing is listed until the details are confirmed.',
+    summary: 'Current requests for help, with dates, tasks and how to sign up.',
   },
   {
     slug: 'community-service',
@@ -276,12 +276,12 @@ export const resourceGroups: ResourceGroup[] = [
   {
     id: 'bylaws',
     title: 'Lodge bylaws',
-    empty: 'Lacey Moose Lodge #1907’s bylaws will be linked here after an official copy is verified. Unofficial versions are not published.',
+    empty: 'For the current bylaws of Lacey Moose Lodge #1907, ask the Administrator. This site links only to an official copy.',
   },
   {
     id: 'forms',
     title: 'Official forms',
-    empty: 'Official forms will be linked here after they are verified. The committee templates on this site are recommendations, not official forms.',
+    empty: 'For official Moose International and lodge forms, ask the Administrator. The committee templates on this site are recommendations, not official forms.',
   },
   {
     id: 'handbooks',
@@ -291,7 +291,7 @@ export const resourceGroups: ResourceGroup[] = [
   {
     id: 'training',
     title: 'Training resources',
-    empty: 'Training links will be added after the material and its publisher are confirmed.',
+    empty: 'Officer training requirements are explained in the Learning Center guide Understanding Officer Training.',
   },
   {
     id: 'new-jersey',

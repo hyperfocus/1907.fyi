@@ -28,6 +28,16 @@ These are requirements, not preferences.
 
 If two official documents conflict, say so and link both. Do not pick a winner the documents do not pick.
 
+### Useful information, not a research backlog
+
+1907.fyi publishes useful information, not its internal research backlog. Clearly distinguish facts, requirements, guidance and proposals without unnecessary disclaimers.
+
+- Lead with what the member needs: the established answer, then an actionable next step, such as which officer to ask.
+- When a local fact is not yet available, say so once and briefly, and give the next step. Do not publish lists of unanswered questions or phrases such as “this site has not verified” or “awaiting confirmation.”
+- Describe a proposal, such as the proposed Kitchen Committee, constructively: what it aims to do and how it could be established. Label it **Proposed initiative** in the committee guides. Never present it as approved, and never name a chair or members it does not have.
+- Keep meaningful safety, privacy, legal, authorization, reporting and demonstration limits. Keep citations, neutrality and independence.
+- Track missing local information in [docs/editorial/Local-information-follow-up.md](docs/editorial/Local-information-follow-up.md), not on the public site.
+
 ## Pre-launch and post-launch workflow
 
 The project uses two editorial modes. **Scott will explicitly declare when the website transitions to the post-launch workflow.** Until that declaration, follow the pre-launch rules.

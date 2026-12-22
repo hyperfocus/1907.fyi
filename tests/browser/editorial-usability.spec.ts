@@ -54,14 +54,15 @@ test.describe('editorial and navigation improvements', () => {
     }
   });
 
-  test('written New Business explains referral before consideration and what awaits confirmation', async ({ page }) => {
+  test('written New Business explains referral before consideration and whom to ask about delivery', async ({ page }) => {
     await page.goto('/meetings/written-new-business/');
     await expect(page.getByRole('heading', { level: 1, name: 'Written New Business: from idea to Board report' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: 'The process at a glance' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: 'Referral comes before debate' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Where do I send it?' })).toHaveCount(0);
     const article = page.locator('article');
-    await expect(article).toContainText('These local details are awaiting confirmation');
+    await expect(article).toContainText('ask the President or the Administrator');
+    await expect(article).not.toContainText('awaiting confirmation');
     await expect(article).toContainText('does not send anything to the lodge');
     const steps = page.locator('h2#the-process-at-a-glance + ol > li');
     await expect(steps).toHaveCount(5);

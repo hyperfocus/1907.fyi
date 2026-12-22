@@ -19,7 +19,7 @@ authorityNotes:
   - level: recommended-practice
     summary: Suggestions to log soon after you volunteer, keep your own notes, and ask before logging an activity the sources do not address are editorial advice, not Moose International rules.
   - level: site-editorial
-    summary: 1907.fyi does not record, submit, or confirm volunteer hours. The Log Volunteer Hours button opens Moose International’s own site. Attendance organizers record on 1907.fyi is a site feature, not a Moose International record, and it does not decide whether an activity can be reported or which activity type applies. The Providence House example is hypothetical and does not describe a lodge partnership.
+    summary: 1907.fyi does not record, submit, or confirm volunteer hours. The Log Volunteer Hours button opens Moose International’s own site. Attendance organizers record on 1907.fyi is a site feature, not a Moose International record, and it does not decide whether an activity can be reported or which activity type applies. The food pantry example is an editorial example, not a lodge event.
 featured: false
 sources:
   - title: 2026 Fraternal Recognition Program — Volunteer Hours
@@ -149,9 +149,9 @@ The instructions don't define this type further. Two official sources describe t
 
 The 2014 guidance is more than ten years old, and program areas may have changed. Current materials are listed under Heart of the Community on Moose International's [Forms & Documents](https://www.mooseintl.org/forms/) page.
 
-### A hypothetical example
+### An example
 
-Suppose the lodge organizes a group of members to help at a local service organization such as Providence House. This is an illustration only. It does not describe an actual partnership or event.
+Suppose the lodge organizes a group of members to help at a local food pantry or shelter.
 
 Because the lodge organized the effort as community service, it matches the kind of lodge effort the Heart of the Community guidance describes. If you helped there on your own, not as part of a lodge effort, the 2014 guidance says individual assistance is not credited on the lodge's report. When you are unsure, ask before you log.
 

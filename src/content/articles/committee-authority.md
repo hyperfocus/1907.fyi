@@ -8,7 +8,7 @@ tags:
   - leadership
   - procedure
 pubDate: '2026-12-20'
-updatedDate: '2026-12-21'
+updatedDate: '2026-12-22'
 verifiedDate: '2026-12-20'
 author: 1907.fyi Editors
 draft: false
@@ -20,7 +20,7 @@ authorityNotes:
   - level: recommended-practice
     summary: Paragraphs labeled “Suggested practice” and the examples are independent recommendations from this site.
   - level: lodge-bylaws
-    summary: Which items Lacey Moose Lodge #1907 sends to the Board of Officers or the membership, and any spending limits it sets, depend on its bylaws and decisions. This site does not publish them.
+    summary: Which items Lacey Moose Lodge #1907 sends to the Board of Officers or the membership, and any spending limits it sets, depend on its bylaws and decisions. The President or the Administrator can explain them.
 sources:
   - title: The General Laws, effective August 1, 2025
     publisher: Moose International

@@ -8,7 +8,7 @@ tags:
   - governance
   - understanding lodge officers
 pubDate: "2026-12-16"
-updatedDate: "2026-12-21"
+updatedDate: "2026-12-22"
 verifiedDate: "2026-12-21"
 author: 1907.fyi Editors
 draft: false
@@ -17,7 +17,7 @@ authorityNotes:
   - level: moose-international
     summary: The cited General Laws describe the officer responsibilities summarized here.
   - level: lodge-bylaws
-    summary: Some duties depend on whether the lodge uses one Trustee or three. This site has not confirmed which structure Lacey Moose Lodge #1907 uses, or who holds each office.
+    summary: Some duties depend on whether the lodge has one Trustee or three. Both structures are described here.
   - level: recommended-practice
     summary: The suggestions about where to direct questions are independent editorial guidance.
 featured: false
@@ -33,7 +33,7 @@ related:
   - general-membership-meetings
 ---
 
-Every lodge officer has duties set by the General Laws. Knowing them helps you see how decisions are made and who handles what. This page describes offices, not the people who hold them; it does not list Lacey Moose Lodge #1907’s current officers.
+Every lodge officer has duties set by the General Laws. Knowing them helps you see how decisions are made and who handles what. This page describes the offices, not the people who hold them.
 
 Related pages: [What can I do as a lodge member?](/learn/membership-rights-and-responsibilities/), [What happens at a Board meeting?](/meetings/board-of-officers-meetings/), [Which committee fits my interests?](/get-involved/committees/), and [Your first general membership meeting](/meetings/general-membership-meetings/).
 
@@ -73,7 +73,7 @@ The Chaplain visits members who are sick, disabled or in distress whenever possi
 
 Trustees look after the lodge’s property and bills. They take an inventory of furniture, fixtures and other property at least once a year, examine bills and report their payment recommendations to the lodge, and serve on the Loss Prevention Committee, which inspects the facility each month (§§40.1–40.3, pp. 69–70).
 
-Some lodges have three Trustees and others one. With one Trustee, the Vice President and Chaplain join the Trustee in the inventory and the bill review (§§40.1–40.2, p. 69). This site has not confirmed which structure Lacey Moose Lodge #1907 uses.
+Some lodges have three Trustees and others one. With one Trustee, the Vice President and Chaplain join the Trustee in the inventory and the bill review (§§40.1–40.2, p. 69).
 
 ## Junior Past President
 

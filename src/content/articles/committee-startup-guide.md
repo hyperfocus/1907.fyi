@@ -8,7 +8,7 @@ tags:
   - leadership
   - participation
 pubDate: '2026-12-20'
-updatedDate: '2026-12-21'
+updatedDate: '2026-12-22'
 verifiedDate: '2026-12-21'
 author: 1907.fyi Editors
 draft: false
@@ -18,9 +18,9 @@ authorityNotes:
   - level: moose-international
     summary: Paragraphs labeled “General Laws” come from The General Laws of The Moose, August 2025 (§§35.1, 35.5, 35.7, 40.3, 42.3, 42.8, 43.3, 43.4, 46.16 and 46.17). Paragraphs labeled “Official guidance” come from the Officers’ & Committeemen’s Handbook or the Official Administrator’s Manual for Moose Lodges. They are Moose International guidance, not General Laws requirements.
   - level: recommended-practice
-    summary: Paragraphs labeled “Suggested practice,” the suggested next steps, the first steps for each committee, the hypothetical local committees and the templates are independent recommendations from this site.
+    summary: Paragraphs labeled “Suggested practice,” the suggested next steps, the first steps for each committee and the templates are independent recommendations from this site.
   - level: lodge-bylaws
-    summary: How Lacey Moose Lodge #1907 gives approvals, and any local committees it has, depend on its bylaws and decisions. This site does not publish them. Ask the lodge.
+    summary: How Lacey Moose Lodge #1907 gives approvals depends on its bylaws and practice. Paragraphs labeled “Proposed initiative” describe a local proposal; it becomes a committee only when the lodge establishes it.
 sources:
   - title: The General Laws, effective August 1, 2025
     publisher: Moose International
@@ -164,17 +164,30 @@ A lodge can have more than the eleven standing committees. The sources describe 
 
 **General Laws.** A lodge may organize activity groups as the lodge authorizes. Membership is restricted to active members of the lodge or its affiliated chapter, and the Board of Officers supervises every activity group (§46.16, p. 85). An activity group may not hold a social function or fundraiser, or incur any obligation, unless the Board of Officers and the membership at a regular meeting authorize and approve it (§46.17, p. 85).
 
-**Hypothetical examples.** A member might propose a kitchen committee to coordinate meal events, a technology committee to help with the lodge’s equipment and online tools, or a community volunteer committee for local service projects. **These are illustrations only. This site has not verified the formal status of any local committee at Lodge #1907; ask the lodge.** Whether a proposal becomes a special committee, an activity group or part of a standing committee’s work is for the President and the lodge to decide.
+**Suggested practice.** A proposal becomes a lodge committee only when the lodge establishes it. Whether it becomes a special committee, an activity group or part of a standing committee’s work is for the President, the Board of Officers and the membership to decide, and a clear written proposal helps them decide. The same path applies to other local ideas, such as a technology committee to help with the lodge’s equipment and online tools, or a community volunteer committee for local service projects.
 
 ### A proposed Kitchen Committee
 
-This guide uses a Kitchen Committee as a proposed example. It is not one of the eleven standing committees in the General Laws (§35.5, p. 59). This site has not verified its current local status at Lacey Moose Lodge #1907: whether such a group exists, whether the lodge has authorized one, or who leads it. Ask the lodge for its current status.
+**Proposed initiative.** The proposed Kitchen Committee aims to support kitchen operations, coordinate volunteers and develop a sustainable schedule for food service at Lacey Moose Lodge #1907. It is a local proposal. It is not one of the eleven standing committees in the General Laws (§35.5, p. 59).
 
-**Hypothetical examples.** If the lodge organized one, it might recruit and schedule volunteers for meal events the lodge has approved, such as cooks, prep help and cleanup, and bring ideas forward as written proposals.
+**Proposed initiative.** Its objectives are to:
 
-**Official guidance (Handbook).** A special committee’s authority never exceeds what the Board of Officers and the lodge grant (p. 41). A Board of Officers involved in food service must keep a very close watch over that operation, keeping food income and food costs separate so the result is always known (p. 46).
+- build a dependable group of volunteers, so food service does not rest on the same few people;
+- develop a sustainable food service schedule for the Board of Officers to consider; and
+- support the people who already run kitchen operations, under the Board’s oversight.
 
-**Suggested practice.** To propose one, describe the idea with the [project proposal](/learn/committee-templates/project-proposal/) or [committee charter](/learn/committee-templates/committee-charter/) template and talk with the President. If it is new business, put it in writing for the Board of Officers. Members who want to help now can check the [volunteer board](/volunteer/) for posted opportunities. This site describes the Kitchen Committee only as a proposed example, not as a committee.
+**Proposed initiative.** Once established, its responsibilities could include recruiting and scheduling volunteers for meal events the lodge approves, such as cooking, preparation, serving and cleanup; helping volunteers learn the lodge’s kitchen policies; reporting to the President and the Board of Officers; and bringing new ideas forward as written proposals. The lodge would set its actual duties when it establishes the committee.
+
+**Official guidance (Handbook).** A special committee’s authority never exceeds what the Board of Officers and the lodge grant (p. 41). A Board of Officers involved in food service must keep a very close watch over that operation, keeping food income and food costs separate so the result is always known (p. 46). A Kitchen Committee would support that oversight, not replace it.
+
+**Suggested practice.** The path from proposal to committee:
+
+1. Describe the committee with the [committee charter](/learn/committee-templates/committee-charter/) or [project proposal](/learn/committee-templates/project-proposal/) template: its purpose, objectives, the help it needs and any costs.
+2. Talk it over with the President, who appoints the chair of a special committee.
+3. Present it in writing as [new business](/meetings/written-new-business/). It goes to the Board of Officers, which reports at the next regular meeting (§42.8, p. 74).
+4. The President, the Board and, where required, the membership decide its form. An activity group, for example, needs Board and membership approval before it holds a function or incurs any obligation (§46.17, p. 85).
+
+Members who want to help with food service now can sign up for posted opportunities on the [volunteer board](/volunteer/) and add kitchen skills to their [volunteer skills profile](/account/skills/).
 
 ## Where the sources differ
 

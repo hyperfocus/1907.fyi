@@ -7,7 +7,7 @@ tags:
   - launch
   - website
 pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
+updatedDate: "2026-12-22"
 verifiedDate: "2026-12-16"
 author: 1907.fyi Editors
 draft: false
@@ -26,8 +26,8 @@ This notice is written by the site’s editors. It is not an official lodge anno
 - Open the [Resource Center](/resources/) for links to the General Laws and to public New Jersey and federal references.
 - Use [Search](/search/) from any page.
 
-## What is intentionally missing
+## What you will not find
 
-The calendar has no verified lodge dates yet. This site does not publish election schedules, candidates, nominations, open positions, or results. Meeting procedures and local bylaws stay in draft until they are checked against official sources.
+This site does not publish election schedules, candidates, nominations, open positions, or results. Lodge dates appear on the calendar only when they come from a lodge notice or another checked source.
 
 If you find a mistake, the [corrections](/about/corrections/) page explains how to report it without sending personal member information.
