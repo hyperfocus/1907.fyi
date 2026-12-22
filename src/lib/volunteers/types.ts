@@ -110,6 +110,12 @@ export interface VolunteerOpportunityRecord {
    */
   roleConfirmed?: Record<string, number>;
   /**
+   * Recurring schedule this date belongs to (`isSeriesId`). The document id is
+   * `${seriesId}-${startDate}`. Set at creation and never changed; it groups dates for display and
+   * grants no access. Absent on one-time opportunities.
+   */
+  seriesId?: string;
+  /**
    * UTC instant when registration closes, derived from America/New_York wall time
    * (end time when known, otherwise end of the last date). Compared to request.time in rules.
    */
@@ -143,6 +149,16 @@ export interface VolunteerAuditRecord {
   afterStatus?: OpportunityStatus | null;
   registrationUid?: string | null;
   registrationStatus?: RegistrationStatus | null;
+  /**
+   * Only on the create audit of a date in a recurring schedule (whose id is the date's id): every
+   * date the organizer approved, so an interrupted save can be finished. Audits never change.
+   */
+  seriesDates?: string[];
+  /**
+   * Only alongside `seriesDates`: the details every date of the schedule is created from
+   * (`SeriesTemplate`), so finishing an interrupted save never copies a date edited since.
+   */
+  seriesTemplate?: Record<string, unknown>;
 }
 
 /**

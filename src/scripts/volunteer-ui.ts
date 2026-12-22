@@ -1,4 +1,4 @@
-import { formatWhen } from '../lib/dates';
+import { formatTime, formatWhen, weekdayName } from '../lib/dates';
 import { remainingLabel } from '../lib/coordination';
 import { volunteerKindLabels, volunteerStatusLabels } from '../lib/site';
 import {
@@ -136,6 +136,7 @@ export function setHidden(node: Element | null, hidden: boolean): void {
   if (node instanceof HTMLElement) node.hidden = hidden;
 }
 
+/** “Friday, March 5, 2027, 4:00 PM–8:00 PM”, with the weekday so dates in a series are easy to tell apart. */
 export function opportunityWhen(opportunity: VolunteerOpportunityDoc): string {
   const when = formatWhen(
     opportunity.startDate,
@@ -143,7 +144,57 @@ export function opportunityWhen(opportunity: VolunteerOpportunityDoc): string {
     opportunity.endDate ?? undefined,
     opportunity.timeKnown ? (opportunity.endTime ?? undefined) : undefined,
   );
-  return opportunity.timeKnown && opportunity.startTime ? when : `${when} · Time not stated`;
+  const weekday = weekdayName(opportunity.startDate);
+  const dated = weekday ? `${weekday}, ${when}` : when;
+  return opportunity.timeKnown && opportunity.startTime ? dated : `${dated} · Time not stated`;
+}
+
+/** Times only, for a date listed under its series: “4:00 PM–8:00 PM” or “Time not stated”. */
+export function opportunityTimes(opportunity: Pick<VolunteerOpportunityDoc, 'timeKnown' | 'startTime' | 'endTime'>): string {
+  const start = opportunity.timeKnown ? formatTime(opportunity.startTime ?? undefined) : null;
+  if (!start) return 'Time not stated';
+  const end = formatTime(opportunity.endTime ?? undefined);
+  return end ? `${start}–${end}` : start;
+}
+
+export type StaffingState = 'cancelled' | 'full' | 'partial' | 'empty';
+
+export const staffingStateLabels: Record<StaffingState, string> = {
+  cancelled: 'Cancelled',
+  full: 'Fully staffed',
+  partial: 'Needs volunteers',
+  empty: 'No volunteers yet',
+};
+
+export function staffingState(opportunity: Pick<VolunteerOpportunityDoc, 'status' | 'confirmedCount' | 'volunteersRequested'>): StaffingState {
+  if (opportunity.status === 'cancelled') return 'cancelled';
+  if (opportunity.confirmedCount >= opportunity.volunteersRequested) return 'full';
+  return opportunity.confirmedCount === 0 ? 'empty' : 'partial';
+}
+
+export interface OpportunityGroup {
+  /** The series id, or the opportunity id for a one-time opportunity. */
+  key: string;
+  seriesId: string | null;
+  /** Earliest first. */
+  items: VolunteerOpportunityDoc[];
+}
+
+/**
+ * Groups dates of the same repeating schedule, keeping the order in which each group first
+ * appears. Every date stays in the list; nothing is dropped because another date is full or
+ * cancelled.
+ */
+export function groupBySeries(items: readonly VolunteerOpportunityDoc[]): OpportunityGroup[] {
+  const groups = new Map<string, OpportunityGroup>();
+  for (const item of items) {
+    const key = item.seriesId ?? item.id;
+    const group = groups.get(key) ?? { key, seriesId: item.seriesId ?? null, items: [] };
+    if (!group.items.some((existing) => existing.id === item.id)) group.items.push(item);
+    groups.set(key, group);
+  }
+  for (const group of groups.values()) group.items.sort((a, b) => a.startDate.localeCompare(b.startDate));
+  return [...groups.values()];
 }
 
 export function kindLabel(kind: string): string {

@@ -12,13 +12,23 @@ import { computeDashboardStats, type DashboardStats } from '../lib/volunteers/da
 import { loadedRecordsStatsNote, mergeById } from '../lib/volunteers/paging';
 import {
   hasNamedRoles,
+  opportunityRoles,
   registrationRoleId,
   roleNameFor,
   type VolunteerOpportunityDoc,
   type VolunteerRegistrationDoc,
 } from '../lib/volunteers/types';
+import { seriesSummary } from '../lib/volunteers/series';
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
-import { h, opportunityWhen, rolesList, setHidden, statusLabel } from './volunteer-ui';
+import {
+  groupBySeries,
+  h,
+  opportunityWhen,
+  setHidden,
+  staffingState,
+  staffingStateLabels,
+  statusLabel,
+} from './volunteer-ui';
 
 export type { DashboardStats };
 
@@ -142,66 +152,130 @@ function initVolunteerDashboard(root: HTMLElement) {
     const ordered = [...list].sort(
       (a, b) => b.startDate.localeCompare(a.startDate) || a.title.localeCompare(b.title),
     );
-    for (const item of ordered) {
-      const tr = h('tr', 'border-b border-line align-top dark:border-line-dark');
-      tr.setAttribute('data-dash-row', item.id);
-
-      const titleCell = h('th', 'py-3 pr-3 font-bold');
-      titleCell.scope = 'row';
-      const titleLink = h('a', 'text-navy-800 underline dark:text-sand', item.title);
-      titleLink.href = opportunityDetailHref(item.id);
-      titleCell.appendChild(titleLink);
-
-      const dateCell = h('td', 'px-3 py-3', opportunityWhen(item));
-      const statusCell = h('td', 'px-3 py-3', statusLabel(item.status));
-      const capacityCell = h(
-        'td',
-        'px-3 py-3',
-        `${item.confirmedCount} of ${item.volunteersRequested} · ${remainingLabel(item.volunteersRequested, item.confirmedCount)}`,
-      );
-      const roles = rolesList(item, 'mt-2 grid gap-1 text-sm');
-      if (roles) capacityCell.appendChild(roles);
-
-      const actions = h('td', 'py-3 pl-3');
-      const wrap = h('div', 'flex flex-wrap gap-2');
-      const adminLink = h('a', 'btn btn-secondary text-sm', 'Manage');
-      adminLink.href = '/admin/volunteers/';
-      wrap.appendChild(adminLink);
-      if (item.status !== 'draft') {
-        const publicLink = h('a', 'btn btn-secondary text-sm', 'Public page');
-        publicLink.href = opportunityDetailHref(item.id);
-        wrap.appendChild(publicLink);
-      }
-      const rosterButton = h('button', 'btn btn-secondary text-sm', 'Show roster');
-      rosterButton.type = 'button';
-      rosterButton.setAttribute('aria-expanded', 'false');
-      rosterButton.setAttribute('data-dash-roster-toggle', item.id);
-      wrap.appendChild(rosterButton);
-      actions.appendChild(wrap);
-
-      tr.append(titleCell, dateCell, statusCell, capacityCell, actions);
-      rows.appendChild(tr);
-
-      let rosterRow: HTMLTableRowElement | null = null;
-      rosterButton.addEventListener('click', () => {
-        if (rosterRow) {
-          rosterRow.remove();
-          rosterRow = null;
-          rosterButton.setAttribute('aria-expanded', 'false');
-          rosterButton.textContent = 'Show roster';
-          return;
-        }
-        rosterRow = h('tr', 'border-b border-line dark:border-line-dark');
-        rosterRow.setAttribute('data-dash-roster', item.id);
-        const cell = h('td', 'px-3 pb-4');
-        cell.colSpan = 5;
-        rosterRow.appendChild(cell);
-        tr.after(rosterRow);
-        rosterButton.setAttribute('aria-expanded', 'true');
-        rosterButton.textContent = 'Hide roster';
-        void fillRoster(cell, item);
-      });
+    const groups = groupBySeries(ordered);
+    for (const group of groups) {
+      if (group.seriesId) rows.appendChild(seriesHeaderRow(group.seriesId, group.items));
+      for (const item of group.items) appendRow(item, Boolean(group.seriesId));
     }
+  };
+
+  /** One row per date. Dates of a repeating schedule follow their schedule's header row. */
+  const appendRow = (item: VolunteerOpportunityDoc, inSeries: boolean) => {
+    if (!(rows instanceof HTMLElement)) return;
+    const tr = h('tr', 'border-b border-line align-top dark:border-line-dark');
+    tr.setAttribute('data-dash-row', item.id);
+    if (item.seriesId) tr.setAttribute('data-dash-series-row', item.seriesId);
+
+    const titleCell = h('th', `py-3 pr-3 font-bold ${inSeries ? 'pl-3' : ''}`);
+    titleCell.scope = 'row';
+    const titleLink = h('a', 'text-navy-800 underline dark:text-sand', item.title);
+    titleLink.href = opportunityDetailHref(item.id);
+    titleCell.appendChild(titleLink);
+
+    const dateCell = h('td', 'px-3 py-3', opportunityWhen(item));
+    const statusCell = h('td', 'px-3 py-3', statusLabel(item.status));
+    const state = staffingState(item);
+    const capacityCell = h('td', 'px-3 py-3');
+    const badge = h(
+      'p',
+      `inline-block rounded-full border px-2 text-sm font-bold ${
+        state === 'full'
+          ? 'border-line dark:border-line-dark'
+          : state === 'cancelled'
+            ? 'border-line text-muted dark:border-line-dark dark:text-mist'
+            : 'border-red-800 text-red-800 dark:border-red-200 dark:text-red-200'
+      }`,
+      staffingStateLabels[state],
+    );
+    badge.setAttribute('data-staffing-state', state);
+    capacityCell.appendChild(badge);
+    capacityCell.appendChild(
+      h(
+        'p',
+        'mt-1',
+        `${item.confirmedCount} of ${item.volunteersRequested} · ${remainingLabel(item.volunteersRequested, item.confirmedCount)}`,
+      ),
+    );
+    if (hasNamedRoles(item)) {
+      const roles = h('ul', 'mt-2 grid gap-1 text-sm');
+      roles.setAttribute('data-role-list', '');
+      for (const role of opportunityRoles(item)) {
+        const entry = h('li', 'flex flex-wrap justify-between gap-x-3');
+        entry.setAttribute('data-role', role.id);
+        entry.append(
+          h('span', 'font-bold', `${role.name} ${role.confirmed} / ${role.capacity}`),
+          h(
+            'span',
+            role.full ? 'text-muted dark:text-mist' : 'text-red-800 dark:text-red-200',
+            role.full ? 'Full' : `${role.remaining} more needed`,
+          ),
+        );
+        roles.appendChild(entry);
+      }
+      capacityCell.appendChild(roles);
+    }
+
+    const actions = h('td', 'py-3 pl-3');
+    const wrap = h('div', 'flex flex-wrap gap-2');
+    const adminLink = h('a', 'btn btn-secondary text-sm', 'Manage');
+    adminLink.href = '/admin/volunteers/';
+    wrap.appendChild(adminLink);
+    if (item.status !== 'draft') {
+      const publicLink = h('a', 'btn btn-secondary text-sm', 'Public page');
+      publicLink.href = opportunityDetailHref(item.id);
+      wrap.appendChild(publicLink);
+    }
+    const rosterButton = h('button', 'btn btn-secondary text-sm', 'Show roster');
+    rosterButton.type = 'button';
+    rosterButton.setAttribute('aria-expanded', 'false');
+    rosterButton.setAttribute('data-dash-roster-toggle', item.id);
+    wrap.appendChild(rosterButton);
+    actions.appendChild(wrap);
+
+    tr.append(titleCell, dateCell, statusCell, capacityCell, actions);
+    rows.appendChild(tr);
+
+    let rosterRow: HTMLTableRowElement | null = null;
+    rosterButton.addEventListener('click', () => {
+      if (rosterRow) {
+        rosterRow.remove();
+        rosterRow = null;
+        rosterButton.setAttribute('aria-expanded', 'false');
+        rosterButton.textContent = 'Show roster';
+        return;
+      }
+      rosterRow = h('tr', 'border-b border-line dark:border-line-dark');
+      rosterRow.setAttribute('data-dash-roster', item.id);
+      const cell = h('td', 'px-3 pb-4');
+      cell.colSpan = 5;
+      rosterRow.appendChild(cell);
+      tr.after(rosterRow);
+      rosterButton.setAttribute('aria-expanded', 'true');
+      rosterButton.textContent = 'Hide roster';
+      void fillRoster(cell, item);
+    });
+  };
+
+  /** Summary row for a repeating schedule: how many of its loaded dates are staffed. */
+  const seriesHeaderRow = (seriesId: string, items: VolunteerOpportunityDoc[]) => {
+    const tr = h('tr', 'border-b border-line bg-cream dark:border-line-dark dark:bg-night-2');
+    tr.setAttribute('data-dash-series', seriesId);
+    const cell = h('th', 'px-3 py-3 text-left');
+    cell.scope = 'colgroup';
+    cell.colSpan = 5;
+    cell.appendChild(h('span', 'block font-bold', `Repeating: ${items[0]!.title}`));
+    const counts = { full: 0, partial: 0, empty: 0, cancelled: 0 };
+    for (const item of items) counts[staffingState(item)] += 1;
+    const parts = [
+      seriesSummary(items.map((item) => item.startDate)),
+      counts.full ? `${counts.full} fully staffed` : '',
+      counts.partial ? `${counts.partial} need volunteers` : '',
+      counts.empty ? `${counts.empty} with no volunteers yet` : '',
+      counts.cancelled ? `${counts.cancelled} cancelled` : '',
+    ].filter(Boolean);
+    cell.appendChild(h('span', 'block text-sm font-normal', parts.join(' · ')));
+    tr.appendChild(cell);
+    return tr;
   };
 
   const loadPage = async (append: boolean) => {

@@ -46,6 +46,23 @@
       "collectionGroup": "volunteerOpportunities",
       "queryScope": "COLLECTION",
       "fields": [
+        { "fieldPath": "seriesId", "order": "ASCENDING" },
+        { "fieldPath": "startDate", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "volunteerOpportunities",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "seriesId", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "startDate", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "volunteerOpportunities",
+      "queryScope": "COLLECTION",
+      "fields": [
         { "fieldPath": "status", "order": "ASCENDING" },
         { "fieldPath": "registrationClosesAt", "order": "DESCENDING" },
         { "fieldPath": "startDate", "order": "DESCENDING" }

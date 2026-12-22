@@ -15,6 +15,7 @@ import {
   where,
   writeBatch,
   type DocumentData,
+  type DocumentReference,
   type Firestore,
   type QueryConstraint,
   type QueryDocumentSnapshot,
@@ -40,6 +41,20 @@ import {
   toOpportunityFirestorePayload,
   type VolunteerOpportunityInput,
 } from '../volunteers/validate';
+import {
+  isSeriesId,
+  isValidStoredApproval,
+  MAX_SERIES_OCCURRENCES,
+  missingSeriesDates,
+  sameSeriesApproval,
+  seriesApprovalChanges,
+  seriesDateInput,
+  seriesOccurrenceId,
+  seriesScheduleChangeError,
+  seriesTemplateFrom,
+  type SeriesApproval,
+} from '../volunteers/series';
+import { formatDateWithWeekday } from '../dates';
 import { resolveAfterCommit } from './volunteer-commit';
 import { assertOperationalMutationsAllowed } from './write-env';
 import { getFirestoreDb } from './client';
@@ -126,7 +141,7 @@ export function publicOccurrencesFromOpportunities(opportunities: VolunteerOppor
     });
 }
 
-async function commitOpportunityMutation(input: {
+interface OpportunityMutation {
   opportunityId: string;
   payload: Record<string, unknown>;
   uid: string;
@@ -136,16 +151,27 @@ async function commitOpportunityMutation(input: {
   afterStatus: OpportunityStatus;
   existingPrivate?: VolunteerOpportunityPrivateRecord | null;
   organizerContactLabel?: string | null;
-}): Promise<void> {
-  assertOperationalMutationsAllowed('Volunteer');
-  const auditId = input.existingPrivate ? newAuditId() : input.opportunityId;
+  /** Only when creating one date of a recurring schedule: the approved schedule, kept on its create audit. */
+  series?: { seriesId: string; approval: SeriesApproval };
+}
+
+/** Stages the audit, private record and opportunity writes on a batch or a transaction. */
+function stageOpportunityMutation(
+  put: (ref: DocumentReference<DocumentData>, data: DocumentData) => void,
+  input: OpportunityMutation,
+  auditId: string,
+): void {
   const opportunityRef = doc(db(), OPPORTUNITIES, input.opportunityId);
   const privateRef = doc(db(), PRIVATE, input.opportunityId);
   const auditRef = doc(db(), AUDITS, auditId);
   const now = serverTimestamp();
 
-  const batch = writeBatch(db());
-  batch.set(auditRef, {
+  const series =
+    !input.existingPrivate && input.series
+      ? { seriesDates: input.series.approval.dates, seriesTemplate: input.series.approval.template }
+      : {};
+
+  put(auditRef, {
     opportunityId: input.opportunityId,
     action: input.action,
     at: now,
@@ -155,8 +181,9 @@ async function commitOpportunityMutation(input: {
     afterStatus: input.afterStatus,
     registrationUid: null,
     registrationStatus: null,
+    ...series,
   } satisfies Omit<VolunteerAuditRecord, 'at'> & { at: unknown });
-  batch.set(privateRef, {
+  put(privateRef, {
     opportunityId: input.opportunityId,
     createdByUid: input.existingPrivate?.createdByUid ?? input.uid,
     updatedByUid: input.uid,
@@ -171,7 +198,20 @@ async function commitOpportunityMutation(input: {
     createdAt: unknown;
     updatedAt: unknown;
   });
-  batch.set(opportunityRef, input.payload, { merge: false });
+  put(opportunityRef, input.payload);
+}
+
+async function commitOpportunityMutation(input: OpportunityMutation): Promise<void> {
+  assertOperationalMutationsAllowed('Volunteer');
+  const auditId = input.existingPrivate ? newAuditId() : input.opportunityId;
+  const batch = writeBatch(db());
+  stageOpportunityMutation(
+    (ref, data) => {
+      batch.set(ref, data);
+    },
+    input,
+    auditId,
+  );
   await batch.commit();
 }
 
@@ -292,12 +332,18 @@ export async function getVolunteerOpportunityPrivate(
   return snap.data() as VolunteerOpportunityPrivateRecord;
 }
 
-export async function createVolunteerOpportunity(raw: unknown, uid: string): Promise<VolunteerOpportunityDoc> {
+export async function createVolunteerOpportunity(
+  raw: unknown,
+  uid: string,
+  options: { series?: { seriesId: string; approval: SeriesApproval } } = {},
+): Promise<VolunteerOpportunityDoc> {
   const input = parseVolunteerOpportunityInput(raw);
   if (input.status !== 'draft' && input.status !== 'open') {
     throw new Error('New opportunities must start as draft or open.');
   }
-  const ref = doc(collection(db(), OPPORTUNITIES));
+  const ref = options.series
+    ? doc(db(), OPPORTUNITIES, seriesOccurrenceId(options.series.seriesId, input.startDate))
+    : doc(collection(db(), OPPORTUNITIES));
   const payload = toOpportunityFirestorePayload(
     input,
     { createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
@@ -312,6 +358,7 @@ export async function createVolunteerOpportunity(raw: unknown, uid: string): Pro
         endTime: input.timeKnown ? (input.endTime ?? null) : null,
         timezone: input.timezone,
       }),
+      seriesId: options.series?.seriesId ?? null,
     },
   );
   await commitOpportunityMutation({
@@ -319,9 +366,12 @@ export async function createVolunteerOpportunity(raw: unknown, uid: string): Pro
     payload: { ...payload },
     uid,
     action: 'create',
-    summary: `Created “${payload.title}” as ${payload.status}.`,
+    summary: options.series
+      ? `Created “${payload.title}” for ${payload.startDate} as ${payload.status}, one of ${options.series.approval.dates.length} dates in a repeating schedule.`
+      : `Created “${payload.title}” as ${payload.status}.`,
     afterStatus: payload.status,
     organizerContactLabel: organizerContactFromInput(input),
+    series: options.series,
   });
   return asDoc(ref.id, payload as VolunteerOpportunityRecord);
 }
@@ -351,6 +401,9 @@ export async function updateVolunteerOpportunity(
     throw new Error(`Cannot change status from ${existing.status} to ${input.status}.`);
   }
 
+  const scheduleError = seriesScheduleChangeError(existing, input);
+  if (scheduleError) throw new Error(scheduleError);
+
   // Confirmed counts per role come from the record just read; the rules refuse the write if a
   // member signs up or cancels before it commits.
   const roles = planOpportunityRoles(input, existing);
@@ -369,6 +422,7 @@ export async function updateVolunteerOpportunity(
         endTime: input.timeKnown ? (input.endTime ?? null) : null,
         timezone: input.timezone,
       }),
+      seriesId: existing.seriesId ?? null,
     },
   );
 
@@ -436,6 +490,472 @@ export async function setVolunteerOpportunityStatus(
     existingPrivate: privateMeta,
   });
   return asDoc(id, record as VolunteerOpportunityRecord);
+}
+
+/** Every date of a schedule, drafts included (managers only), earliest first. */
+export async function listManagedSeriesOccurrences(seriesId: string): Promise<VolunteerOpportunityDoc[]> {
+  if (!isSeriesId(seriesId)) return [];
+  const snap = await getDocs(
+    query(
+      collection(db(), OPPORTUNITIES),
+      where('seriesId', '==', seriesId),
+      orderBy('startDate', 'asc'),
+      limit(MAX_SERIES_OCCURRENCES + 1),
+    ),
+  );
+  return snap.docs.map((row) => asDoc(row.id, row.data() as VolunteerOpportunityRecord));
+}
+
+/** Published dates of a schedule (never drafts or archives), earliest first. */
+export async function listPublicSeriesOccurrences(seriesId: string): Promise<VolunteerOpportunityDoc[]> {
+  if (!isSeriesId(seriesId)) return [];
+  const snap = await getDocs(
+    query(
+      collection(db(), OPPORTUNITIES),
+      where('seriesId', '==', seriesId),
+      ...publicStatusConstraints([orderBy('startDate', 'asc')]),
+      limit(MAX_SERIES_OCCURRENCES + 1),
+    ),
+  );
+  return snap.docs.map((row) => asDoc(row.id, row.data() as VolunteerOpportunityRecord));
+}
+
+export interface VolunteerSeriesState {
+  seriesId: string;
+  /**
+   * The schedule as the organizer approved it, read from the saved dates' create audits. Null when
+   * nothing is saved yet, or when it cannot be established (then `problem` says why).
+   */
+  approval: SeriesApproval | null;
+  /** Set when dates exist but their approved schedule cannot be confirmed; needs organizer review. */
+  problem: string | null;
+  /** Every approved date, or null when there is no confirmed approval. */
+  planned: string[] | null;
+  occurrences: VolunteerOpportunityDoc[];
+  /** Approved dates with no saved document yet. */
+  missing: string[];
+  drafts: VolunteerOpportunityDoc[];
+}
+
+const SERIES_REVIEW_MESSAGE =
+  'The details this schedule was approved with could not be confirmed for every saved date, so nothing more will be saved or published automatically. Review the saved dates one at a time, and post any missing dates as a new schedule.';
+
+/** A schedule whose approved details cannot be confirmed. Nothing is written until an organizer reviews it. */
+export class VolunteerSeriesReviewError extends Error {
+  constructor(
+    message: string,
+    readonly seriesId: string,
+  ) {
+    super(message);
+    this.name = 'VolunteerSeriesReviewError';
+  }
+}
+
+/** The schedule being confirmed differs from the one already partly saved under the same id. */
+export class VolunteerSeriesMismatchError extends Error {
+  constructor(
+    readonly seriesId: string,
+    readonly changes: string[],
+  ) {
+    super(
+      `This form no longer matches the schedule that was partly saved (changed: ${changes.join(', ')}). Nothing was saved. Save the form as a new schedule, or finish the earlier one from its schedule panel.`,
+    );
+    this.name = 'VolunteerSeriesMismatchError';
+  }
+}
+
+/**
+ * The approved schedule for a new repeating opportunity: the editor input parsed once, with role ids
+ * assigned once, so every date shares them and a retry can be compared field by field.
+ */
+export function prepareVolunteerSeriesApproval(raw: unknown, dates: readonly string[]): SeriesApproval {
+  const sorted = [...dates].sort();
+  const parsed = parseVolunteerOpportunityInput({
+    ...(raw as Record<string, unknown>),
+    startDate: sorted[0],
+    endDate: null,
+    status: 'draft',
+    cancellationNotice: null,
+  });
+  const planned = planOpportunityRoles(parsed, null);
+  const roles = Object.entries(planned.roles)
+    .sort(([, a], [, b]) => a.order - b.order)
+    .map(([id, role]) => ({ id, name: role.name, description: role.description, capacity: role.capacity }));
+  return { dates: sorted, template: seriesTemplateFrom({ ...parsed, roles }) };
+}
+
+/** The create audit's approval for one date: null when there is no audit, 'invalid' when it is unusable. */
+async function readCreateApproval(opportunityId: string): Promise<SeriesApproval | null | 'invalid'> {
+  const snap = await getDoc(doc(db(), AUDITS, opportunityId));
+  if (!snap.exists()) return null;
+  const audit = snap.data() as VolunteerAuditRecord;
+  if (audit.action !== 'create' || audit.opportunityId !== opportunityId) return 'invalid';
+  const approval = { dates: audit.seriesDates, template: audit.seriesTemplate };
+  return isValidStoredApproval(approval) ? { dates: [...approval.dates].sort(), template: approval.template } : 'invalid';
+}
+
+export async function getVolunteerSeriesState(seriesId: string): Promise<VolunteerSeriesState> {
+  const occurrences = await listManagedSeriesOccurrences(seriesId);
+  let approval: SeriesApproval | null = null;
+  let problem: string | null = null;
+  if (occurrences.length) {
+    // Every saved date must have been created from the same approved schedule.
+    const approvals = await Promise.all(occurrences.map((item) => readCreateApproval(item.id)));
+    const first = approvals[0];
+    const consistent =
+      first &&
+      first !== 'invalid' &&
+      approvals.every((other) => other && other !== 'invalid' && sameSeriesApproval(other, first)) &&
+      occurrences.every((item) => first.dates.includes(item.startDate));
+    if (consistent) approval = first;
+    else problem = SERIES_REVIEW_MESSAGE;
+  }
+  return {
+    seriesId,
+    approval,
+    problem,
+    planned: approval?.dates ?? null,
+    occurrences,
+    missing: approval ? missingSeriesDates(approval.dates, occurrences.map((item) => item.startDate)) : [],
+    drafts: occurrences.filter((item) => item.status === 'draft'),
+  };
+}
+
+export type VolunteerSeriesProgress = {
+  phase: 'save' | 'publish';
+  /** Dates saved so far, or draft dates checked so far when publishing. */
+  done: number;
+  total: number;
+  /** Dates this run actually published (publish phase only). */
+  published?: number;
+};
+
+export interface VolunteerSeriesPublishResult {
+  total: number;
+  /** Dates this run published. */
+  published: number;
+  /** Dates found already open or filled (published earlier or by another organizer). */
+  alreadyPublished: number;
+  /** Dates found cancelled, completed or archived; never reopened. */
+  leftAsIs: Array<{ date: string; status: OpportunityStatus }>;
+}
+
+export interface VolunteerSeriesResult {
+  seriesId: string;
+  total: number;
+  /** Dates this call created. */
+  created: number;
+  /** True when part of the same approved schedule was already saved. */
+  resumed: boolean;
+  /** Present when the call also published. */
+  publication: VolunteerSeriesPublishResult | null;
+}
+
+/**
+ * A schedule that is not completely saved or published. Nothing in it is published until every
+ * date is saved; running the same operation again finishes it without creating duplicates.
+ */
+export class VolunteerSeriesIncompleteError extends Error {
+  constructor(
+    message: string,
+    readonly seriesId: string,
+    readonly phase: 'save' | 'publish',
+    readonly done: number,
+    readonly total: number,
+    readonly cause?: unknown,
+  ) {
+    super(message);
+    this.name = 'VolunteerSeriesIncompleteError';
+  }
+}
+
+type SeriesFault = {
+  phase: 'save' | 'publish';
+  at: number;
+  /** `pause` waits until `releaseVolunteerSeriesPauseForTests` before writing. */
+  mode: 'before-write' | 'after-write' | 'pause';
+  /** Make the read that checks the outcome fail too. */
+  reconcile?: 'fail';
+};
+let seriesFault: SeriesFault | null = null;
+let reconcileFault = false;
+let seriesPause: (() => void) | null = null;
+
+/** Emulator browser tests only (exposed through the gated `__1907TestAuth`). */
+export function armVolunteerSeriesFaultForTests(fault: SeriesFault | null): void {
+  seriesFault = fault;
+  reconcileFault = false;
+}
+
+/** Emulator browser tests only: whether a `pause` fault is holding a write. */
+export function volunteerSeriesPausedForTests(): boolean {
+  return seriesPause !== null;
+}
+
+/** Emulator browser tests only: let a paused write continue. */
+export function releaseVolunteerSeriesPauseForTests(): void {
+  const release = seriesPause;
+  seriesPause = null;
+  release?.();
+}
+
+async function withSeriesFault<T>(phase: 'save' | 'publish', index: number, write: () => Promise<T>): Promise<T> {
+  const fault = seriesFault;
+  if (!fault || fault.phase !== phase || fault.at !== index) return write();
+  seriesFault = null;
+  reconcileFault = fault.reconcile === 'fail';
+  if (fault.mode === 'pause') {
+    await new Promise<void>((resolve) => {
+      seriesPause = resolve;
+    });
+    return write();
+  }
+  if (fault.mode === 'before-write') throw new Error('Simulated interruption before the write.');
+  await write();
+  throw new Error('Simulated lost response after the write.');
+}
+
+function assertReconcileAvailable() {
+  if (!reconcileFault) return;
+  reconcileFault = false;
+  throw new Error('Simulated unavailable read.');
+}
+
+/**
+ * After a failed create, whether this date was saved from this approved schedule: its create audit
+ * (same id, written in the same batch) must hold the same approval. A document with the series id
+ * alone proves nothing.
+ */
+async function reconcileSeriesCreate(
+  opportunityId: string,
+  approval: SeriesApproval,
+): Promise<'saved' | 'conflict' | 'missing' | 'unknown'> {
+  try {
+    assertReconcileAvailable();
+    const stored = await readCreateApproval(opportunityId);
+    if (stored === 'invalid') return 'conflict';
+    if (stored) return sameSeriesApproval(stored, approval) ? 'saved' : 'conflict';
+    return (await getVolunteerOpportunity(opportunityId)) ? 'unknown' : 'missing';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
+ * Save every date of a recurring schedule as its own draft opportunity, then publish them if asked.
+ * Dates are written one at a time (Firestore rules limit how many documents one request may check),
+ * with deterministic ids, so repeating the call—after a double submit, a lost response, a reload or
+ * another organizer finishing the same schedule—only fills in what is missing.
+ *
+ * Missing dates are always created from the approval stored when the schedule was first saved,
+ * never from a saved date (which may have been edited since). With `approval`, the call refuses to
+ * continue a partly saved schedule that differs from it; without it, it finishes the stored one.
+ */
+export async function saveVolunteerSeries(
+  request: { seriesId: string; approval?: SeriesApproval; publish: boolean },
+  uid: string,
+  onProgress: (progress: VolunteerSeriesProgress) => void = () => {},
+): Promise<VolunteerSeriesResult> {
+  assertOperationalMutationsAllowed('Volunteer');
+  const { seriesId } = request;
+  if (!isSeriesId(seriesId)) throw new Error('This schedule is not valid. Start again.');
+
+  const state = await getVolunteerSeriesState(seriesId);
+  if (state.problem) throw new VolunteerSeriesReviewError(state.problem, seriesId);
+  const resumed = state.occurrences.length > 0;
+  let approval: SeriesApproval;
+  if (state.approval) {
+    approval = state.approval;
+    if (request.approval) {
+      const changes = seriesApprovalChanges(state.approval, request.approval);
+      if (changes.length) throw new VolunteerSeriesMismatchError(seriesId, changes);
+    }
+  } else {
+    if (!request.approval) throw new Error('Nothing has been saved for this schedule yet.');
+    approval = request.approval;
+  }
+  if (!isValidStoredApproval(approval)) {
+    throw new Error(`A repeating schedule needs between 1 and ${MAX_SERIES_OCCURRENCES} different dates.`);
+  }
+
+  // A schedule that could not be published is refused before any date is written.
+  parseVolunteerOpportunityInput(seriesDateInput(approval, approval.dates[0]!, request.publish ? 'open' : 'draft'));
+
+  const saved = new Set(state.occurrences.map((item) => item.startDate));
+  const total = approval.dates.length;
+  let created = 0;
+  let writes = 0;
+  onProgress({ phase: 'save', done: saved.size, total });
+  for (const date of approval.dates) {
+    if (saved.has(date)) continue;
+    writes += 1;
+    const id = seriesOccurrenceId(seriesId, date);
+    try {
+      await withSeriesFault('save', writes, () =>
+        createVolunteerOpportunity(seriesDateInput(approval, date, 'draft'), uid, { series: { seriesId, approval } }),
+      );
+      created += 1;
+    } catch (error) {
+      const outcome = await reconcileSeriesCreate(id, approval);
+      if (outcome === 'conflict') {
+        throw new VolunteerSeriesReviewError(
+          `${formatDateWithWeekday(date)} was already saved with different details. ${SERIES_REVIEW_MESSAGE}`,
+          seriesId,
+        );
+      }
+      if (outcome !== 'saved') {
+        const unknown = outcome === 'unknown' ? ` Whether ${formatDateWithWeekday(date)} was saved could not be confirmed.` : '';
+        throw new VolunteerSeriesIncompleteError(
+          `${saved.size} of ${total} dates are saved. Nothing has been published.${unknown} Choose Finish saving to save the rest.`,
+          seriesId,
+          'save',
+          saved.size,
+          total,
+          error,
+        );
+      }
+    }
+    saved.add(date);
+    onProgress({ phase: 'save', done: saved.size, total });
+  }
+
+  const publication = request.publish ? await publishVolunteerSeries(seriesId, uid, onProgress) : null;
+  return { seriesId, total, created, resumed, publication };
+}
+
+type SeriesPublishOutcome =
+  | 'published'
+  | 'already-published'
+  | 'cancelled'
+  | 'completed'
+  | 'archived'
+  | 'missing'
+  | 'conflict'
+  | 'failed'
+  | 'unknown';
+
+function outcomeForStatus(status: OpportunityStatus): SeriesPublishOutcome {
+  if (status === 'open' || status === 'filled') return 'already-published';
+  if (status === 'draft') return 'failed';
+  return status;
+}
+
+/**
+ * Publish one draft date in a transaction: it writes only if the date is still a draft of this
+ * schedule when the write commits, from the record as it is then, so a date another organizer
+ * cancelled, archived or edited meanwhile is never reopened or overwritten.
+ */
+async function publishSeriesDraft(seriesId: string, opportunityId: string, uid: string, auditId: string): Promise<SeriesPublishOutcome> {
+  const opportunityRef = doc(db(), OPPORTUNITIES, opportunityId);
+  const privateRef = doc(db(), PRIVATE, opportunityId);
+  return runTransaction(db(), async (tx) => {
+    const snap = await tx.get(opportunityRef);
+    if (!snap.exists()) return 'missing';
+    const existing = asDoc(snap.id, snap.data() as VolunteerOpportunityRecord);
+    if (existing.seriesId !== seriesId) return 'conflict';
+    if (existing.status !== 'draft') return outcomeForStatus(existing.status);
+    const privateSnap = await tx.get(privateRef);
+    const nextStatus = deriveCapacityStatus('open', existing.confirmedCount, existing.volunteersRequested);
+    const { id: _id, ...record } = {
+      ...existing,
+      status: nextStatus,
+      cancellationNotice: null,
+      hasRegistrationHistory: existing.hasRegistrationHistory === true,
+      registrationClosesAt: existing.registrationClosesAt ?? closesAtTimestamp(existing),
+      updatedAt: serverTimestamp(),
+    };
+    void _id;
+    stageOpportunityMutation(
+      (ref, data) => {
+        tx.set(ref, data);
+      },
+      {
+        opportunityId,
+        payload: record,
+        uid,
+        action: 'status',
+        summary: `Published “${existing.title}” for ${existing.startDate}, one date of a repeating schedule.`,
+        beforeStatus: 'draft',
+        afterStatus: nextStatus,
+        existingPrivate: privateSnap.exists() ? (privateSnap.data() as VolunteerOpportunityPrivateRecord) : null,
+      },
+      auditId,
+    );
+    return 'published';
+  });
+}
+
+/** After a failed publish, what actually happened to the date: its own audit proves this run's write. */
+async function reconcileSeriesPublish(opportunityId: string, auditId: string): Promise<SeriesPublishOutcome> {
+  try {
+    assertReconcileAvailable();
+    if ((await getDoc(doc(db(), AUDITS, auditId))).exists()) return 'published';
+    const now = await getVolunteerOpportunity(opportunityId);
+    return now ? outcomeForStatus(now.status) : 'missing';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
+ * Publish the draft dates of a schedule, only once every approved date is saved. Dates already open
+ * or filled are counted as already published; cancelled, completed and archived dates are left as
+ * they are. The first date that fails, or whose outcome cannot be confirmed, stops the run.
+ */
+export async function publishVolunteerSeries(
+  seriesId: string,
+  uid: string,
+  onProgress: (progress: VolunteerSeriesProgress) => void = () => {},
+): Promise<VolunteerSeriesPublishResult> {
+  assertOperationalMutationsAllowed('Volunteer');
+  const state = await getVolunteerSeriesState(seriesId);
+  if (state.problem) throw new VolunteerSeriesReviewError(state.problem, seriesId);
+  if (!state.planned) throw new Error('Nothing has been saved for this schedule yet.');
+  if (state.missing.length) {
+    throw new VolunteerSeriesIncompleteError(
+      `${state.planned.length - state.missing.length} of ${state.planned.length} dates are saved. Nothing has been published. Choose Finish saving before publishing.`,
+      seriesId,
+      'save',
+      state.planned.length - state.missing.length,
+      state.planned.length,
+    );
+  }
+  const result: VolunteerSeriesPublishResult = { total: state.drafts.length, published: 0, alreadyPublished: 0, leftAsIs: [] };
+  onProgress({ phase: 'publish', done: 0, total: result.total, published: 0 });
+  for (const [index, draft] of state.drafts.entries()) {
+    const auditId = newAuditId();
+    let outcome: SeriesPublishOutcome;
+    let cause: unknown;
+    try {
+      outcome = await withSeriesFault('publish', index + 1, () => publishSeriesDraft(seriesId, draft.id, uid, auditId));
+    } catch (error) {
+      cause = error;
+      outcome = await reconcileSeriesPublish(draft.id, auditId);
+    }
+    if (outcome === 'published') result.published += 1;
+    else if (outcome === 'already-published') result.alreadyPublished += 1;
+    else if (outcome === 'cancelled' || outcome === 'completed' || outcome === 'archived') {
+      result.leftAsIs.push({ date: draft.startDate, status: outcome });
+    } else {
+      const when = formatDateWithWeekday(draft.startDate);
+      const reason =
+        outcome === 'unknown'
+          ? `Whether ${when} was published could not be confirmed.`
+          : outcome === 'failed'
+            ? `${when} could not be published.`
+            : `${when} is no longer part of this schedule.`;
+      throw new VolunteerSeriesIncompleteError(
+        `${result.published} of ${result.total} draft dates were published. ${reason} Choose Publish draft dates to check the schedule and publish the rest.`,
+        seriesId,
+        'publish',
+        result.published,
+        result.total,
+        cause,
+      );
+    }
+    onProgress({ phase: 'publish', done: index + 1, total: result.total, published: result.published });
+  }
+  return result;
 }
 
 export async function listOpportunityAuditsPage(

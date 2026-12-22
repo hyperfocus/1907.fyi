@@ -6,12 +6,40 @@ import {
   createVolunteerOpportunity,
   getVolunteerOpportunity,
   getVolunteerOpportunityPrivate,
+  getVolunteerSeriesState,
   listManagedVolunteerOpportunitiesPage,
   listOpportunityAuditsPage,
   listOpportunityRegistrationsPage,
+  prepareVolunteerSeriesApproval,
+  publishVolunteerSeries,
+  saveVolunteerSeries,
   setVolunteerOpportunityStatus,
   updateVolunteerOpportunity,
+  VolunteerSeriesIncompleteError,
+  VolunteerSeriesMismatchError,
+  VolunteerSeriesReviewError,
+  type VolunteerSeriesProgress,
+  type VolunteerSeriesPublishResult,
+  type VolunteerSeriesResult,
+  type VolunteerSeriesState,
 } from '../lib/firebase/volunteer-opportunities';
+import { formatDate, formatDateWithWeekday, formatTime, weekdayName } from '../lib/dates';
+import type { OrdinalWeek } from '../lib/events/types';
+import { todayEastern } from '../lib/volunteers/schedule';
+import {
+  isSeriesId,
+  monthlyWeekdayOrdinals,
+  newSeriesId,
+  ordinalLabels,
+  planVolunteerSeries,
+  seriesApprovalChanges,
+  seriesRepeatOptions,
+  seriesSummary,
+  type SeriesApproval,
+  type SeriesPlan,
+  type SeriesRepeat,
+  type SeriesRequest,
+} from '../lib/volunteers/series';
 import { listPublicGroups, organizationClientDb } from '../lib/firebase/organization';
 import {
   GENERAL_ROLE_NAME,
@@ -24,7 +52,7 @@ import {
   type VolunteerAuditRecord,
   type VolunteerRegistrationDoc,
 } from '../lib/volunteers/types';
-import { subscribeToAuthSession } from '../lib/firebase/session';
+import { subscribeToAuthSession, type AuthSession } from '../lib/firebase/session';
 import { createAsyncAction } from '../lib/ui/async-action';
 import { fieldErrorsFromZod, humanizeError } from '../lib/ui/errors';
 import { FormController } from '../lib/ui/form-controller';
@@ -359,13 +387,18 @@ function fillForm(opportunity: VolunteerOpportunityDoc | null) {
   el<HTMLInputElement>('vo-verifiedDate').value = data.verifiedDate;
   el<HTMLInputElement>('vo-relatedCalendarEventId').value = data.relatedCalendarEventId;
   el<HTMLElement>('vo-confirmed').textContent = String(opportunity?.confirmedCount ?? 0);
+  el<HTMLSelectElement>('vo-repeats').value = 'none';
+  el<HTMLInputElement>('vo-lastDate').value = '';
+  scheduleExcluded = new Set();
+  applyScheduleLock(opportunity);
   syncAll();
+  paintSchedule();
 }
 
 function syncAll() {
   const known = el<HTMLInputElement>('vo-timeKnown').checked;
-  el<HTMLInputElement>('vo-startTime').disabled = !known;
-  el<HTMLInputElement>('vo-endTime').disabled = !known;
+  el<HTMLInputElement>('vo-startTime').disabled = !known || scheduleTimesLocked;
+  el<HTMLInputElement>('vo-endTime').disabled = !known || scheduleTimesLocked;
 
   const status = el<HTMLSelectElement>('vo-status').value;
   const verification = el<HTMLSelectElement>('vo-verification').value;
@@ -384,12 +417,153 @@ function syncAll() {
 
 function syncSaveButtonLabel() {
   const button = document.getElementById('vo-save');
-  if (!(button instanceof HTMLButtonElement)) return;
+  const publish = document.getElementById('vo-publish');
+  if (!(button instanceof HTMLButtonElement) || !(publish instanceof HTMLButtonElement)) return;
+  if (button.classList.contains('is-loading') || publish.classList.contains('is-loading')) return;
   const selectedId = el<HTMLInputElement>('vo-id').value.trim();
   const status = el<HTMLSelectElement>('vo-status').value;
   const isNewOrDraft = !selectedId || status === 'draft';
-  button.textContent = isNewOrDraft ? 'Save draft' : 'Save changes';
+  const dates = isRepeating() ? scheduleDateCount : 0;
+  button.textContent = dates ? `Save ${dates} draft ${dates === 1 ? 'date' : 'dates'}` : isNewOrDraft ? 'Save draft' : 'Save changes';
+  publish.textContent = dates ? `Publish ${dates} ${dates === 1 ? 'date' : 'dates'}` : 'Publish';
   button.setAttribute('data-save-mode', isNewOrDraft ? 'draft' : 'changes');
+}
+
+/** Dates the organizer cleared in the schedule preview. Reset whenever the editor is reloaded. */
+let scheduleExcluded = new Set<string>();
+/** Dates in the current valid schedule, or 0 when it is not repeating or not valid. */
+let scheduleDateCount = 0;
+/** True while the loaded date has volunteers and belongs to a repeating schedule. */
+let scheduleTimesLocked = false;
+
+function repeatValue(): SeriesRepeat {
+  const value = el<HTMLSelectElement>('vo-repeats').value;
+  return (seriesRepeatOptions as readonly string[]).includes(value) ? (value as SeriesRepeat) : 'none';
+}
+
+/** Repeating applies only while creating; a saved date is edited on its own. */
+function isRepeating(): boolean {
+  return !el<HTMLInputElement>('vo-id').value.trim() && repeatValue() !== 'none';
+}
+
+function seriesRequest(excluded: Iterable<string>): SeriesRequest {
+  const ordinal = el<HTMLSelectElement>('vo-ordinalWeek').value;
+  return {
+    repeats: repeatValue(),
+    firstDate: el<HTMLInputElement>('vo-startDate').value,
+    lastDate: el<HTMLInputElement>('vo-lastDate').value || null,
+    ordinalWeek: ordinal ? (Number(ordinal) as OrdinalWeek) : null,
+    excludedDates: [...excluded],
+    today: todayEastern(),
+  };
+}
+
+function syncOrdinalOptions() {
+  const select = el<HTMLSelectElement>('vo-ordinalWeek');
+  const firstDate = el<HTMLInputElement>('vo-startDate').value;
+  const previous = select.value;
+  const options = monthlyWeekdayOrdinals(firstDate);
+  select.replaceChildren(
+    ...options.map(
+      (value) => new Option(`${ordinalLabels[String(value)]} ${weekdayName(firstDate)} of each month`, String(value)),
+    ),
+  );
+  if (options.some((value) => String(value) === previous)) select.value = previous;
+}
+
+function scheduleTimeText(): string {
+  if (!el<HTMLInputElement>('vo-timeKnown').checked) return 'Time not stated';
+  const start = formatTime(el<HTMLInputElement>('vo-startTime').value || undefined);
+  const end = formatTime(el<HTMLInputElement>('vo-endTime').value || undefined);
+  if (!start) return 'Start time not set';
+  return `${end ? `${start}–${end}` : start} Eastern time`;
+}
+
+function scheduleRolesText(): string {
+  const roles = readRoles();
+  const total = roles.reduce((sum, role) => sum + role.capacity, 0);
+  const parts = roles.map((role) => `${role.name.trim() || 'Unnamed role'} ${Number.isFinite(role.capacity) ? role.capacity : '?'}`);
+  return `${Number.isFinite(total) ? total : '?'} volunteers per date (${parts.join(', ')})`;
+}
+
+/** Shows or hides the repeat controls and repaints the live date preview. Never writes anything. */
+function paintSchedule(): SeriesPlan | null {
+  const repeating = isRepeating();
+  const repeats = repeatValue();
+  el<HTMLElement>('vo-repeat').hidden = Boolean(el<HTMLInputElement>('vo-id').value.trim());
+  el<HTMLElement>('vo-ordinal-field').hidden = !(repeating && repeats === 'monthly-weekday');
+  el<HTMLElement>('vo-lastDate-field').hidden = !repeating;
+  const preview = el<HTMLElement>('vo-schedule');
+  preview.hidden = !repeating;
+  const endDate = el<HTMLInputElement>('vo-endDate');
+  if (repeating) endDate.value = '';
+  endDate.disabled = repeating || Boolean(el<HTMLInputElement>('vo-id').value.trim() && currentLoadedSeries);
+  if (!repeating) {
+    scheduleDateCount = 0;
+    syncSaveButtonLabel();
+    return null;
+  }
+  syncOrdinalOptions();
+
+  const candidates = planVolunteerSeries(seriesRequest([])).generated;
+  scheduleExcluded = new Set([...scheduleExcluded].filter((date) => candidates.includes(date)));
+  const plan = planVolunteerSeries(seriesRequest(scheduleExcluded));
+
+  const list = preview.querySelector<HTMLElement>('[data-schedule-dates]')!;
+  const focused = document.activeElement instanceof HTMLInputElement ? document.activeElement.getAttribute('data-schedule-date') : null;
+  list.replaceChildren(
+    ...candidates.map((date) => {
+      const item = h('li', 'flex items-center gap-2');
+      const box = h('input', 'h-5 w-5');
+      box.type = 'checkbox';
+      box.id = `vo-schedule-${date}`;
+      box.checked = !scheduleExcluded.has(date);
+      box.setAttribute('data-schedule-date', date);
+      const label = h('label', box.checked ? '' : 'text-muted line-through dark:text-mist', formatDateWithWeekday(date));
+      label.htmlFor = box.id;
+      item.append(box, label);
+      if (!box.checked) item.appendChild(h('span', 'text-sm text-muted dark:text-mist', 'Skipped'));
+      return item;
+    }),
+  );
+  if (focused) list.querySelector<HTMLInputElement>(`[data-schedule-date="${focused}"]`)?.focus();
+
+  const error = preview.querySelector<HTMLElement>('[data-schedule-error]')!;
+  const summary = preview.querySelector<HTMLElement>('[data-schedule-summary]')!;
+  if (plan.ok) {
+    error.hidden = true;
+    error.textContent = '';
+    const skipped = plan.excluded.length ? ` Skipping ${plan.excluded.map(formatDate).join(', ')}.` : '';
+    summary.textContent = `${seriesSummary(plan.dates)}. ${scheduleTimeText()}. ${scheduleRolesText()}.${skipped}`;
+    scheduleDateCount = plan.dates.length;
+  } else {
+    error.hidden = false;
+    error.textContent = plan.error;
+    summary.textContent = candidates.length ? `${candidates.length} ${candidates.length === 1 ? 'date' : 'dates'} in this pattern.` : '';
+    scheduleDateCount = 0;
+  }
+  syncSaveButtonLabel();
+  return plan;
+}
+
+/** Series id of the date loaded in the editor, if any. */
+let currentLoadedSeries: string | null = null;
+
+/** A recurring date never moves, and its times are fixed once anyone is signed up. */
+function applyScheduleLock(doc: VolunteerOpportunityDoc | null) {
+  currentLoadedSeries = doc?.seriesId ?? null;
+  const series = Boolean(doc?.seriesId);
+  scheduleTimesLocked = series && (doc?.confirmedCount ?? 0) > 0;
+  el<HTMLInputElement>('vo-startDate').disabled = series;
+  el<HTMLInputElement>('vo-endDate').disabled = series;
+  el<HTMLInputElement>('vo-timeKnown').disabled = scheduleTimesLocked;
+  const hint = el<HTMLElement>('vo-schedule-lock');
+  hint.hidden = !series;
+  hint.textContent = !series
+    ? ''
+    : scheduleTimesLocked
+      ? 'This date is part of a repeating schedule and volunteers are signed up, so its date and times cannot change. Cancel the date instead if it cannot go ahead.'
+      : 'This date is part of a repeating schedule, so its date cannot change. Its times can change until someone signs up.';
 }
 
 function setRequired(controlId: string, labelId: string, required: boolean) {
@@ -428,7 +602,7 @@ function renderOpportunityList(opportunities: VolunteerOpportunityDoc[], selecte
       h(
         'span',
         'mt-1 block text-sm font-normal text-muted dark:text-mist',
-        `${item.startDate} · ${statusLabel(item.status)} · ${item.confirmedCount}/${item.volunteersRequested}`,
+        `${item.seriesId ? `${weekdayName(item.startDate).slice(0, 3)} ` : ''}${item.startDate} · ${statusLabel(item.status)} · ${item.confirmedCount}/${item.volunteersRequested}${item.seriesId ? ' · Repeating' : ''}`,
       ),
     );
     list.appendChild(button);
@@ -501,9 +675,66 @@ function setPagedButton(id: string, visible: boolean, label: string) {
   button.textContent = label;
 }
 
+/** Session storage key for the interrupted schedule's id and the account that started it. */
+const PENDING_SERIES_KEY = '1907:volunteer-series-pending';
+
+/** The settled account allowed to manage volunteers; null when signed out or not permitted. */
+let sessionAccount: string | null = null;
+let onAccountChange: (() => void) | null = null;
+
+function trackSessionAccount(session: AuthSession) {
+  if (session.status === 'initializing') return;
+  const next =
+    session.user && session.profile && canManageVolunteers(session.profile.role as SiteRole) ? session.user.uid : null;
+  if (next === sessionAccount) return;
+  sessionAccount = next;
+  onAccountChange?.();
+}
+
+function countDates(count: number) {
+  return `${count} ${count === 1 ? 'date' : 'dates'}`;
+}
+
+/** The approved details a finished save copies, for its confirmation. */
+function approvalText(approval: SeriesApproval) {
+  const template = approval.template;
+  const start = typeof template.startTime === 'string' ? template.startTime : '';
+  const end = typeof template.endTime === 'string' ? template.endTime : '';
+  const time =
+    template.timeKnown && start ? `${formatTime(start)}${end ? `–${formatTime(end)}` : ''} Eastern time` : 'Time to be announced';
+  const roles = Array.isArray(template.roles)
+    ? (template.roles as Array<{ name?: unknown; capacity?: unknown }>)
+        .map((role) => `${String(role.name)} (${String(role.capacity)} ${role.capacity === 1 ? 'place' : 'places'})`)
+        .join(', ')
+    : '';
+  const location = typeof template.location === 'string' && template.location.trim() ? `\n${template.location.trim()}` : '';
+  return `${time}${location}\nRoles: ${roles}`;
+}
+
+/** What publishing actually did, counting only dates this run published. */
+function publicationSummary(result: VolunteerSeriesPublishResult) {
+  const parts = [`Published ${countDates(result.published)}.`];
+  if (result.alreadyPublished) parts.push(`${countDates(result.alreadyPublished)} ${result.alreadyPublished === 1 ? 'was' : 'were'} already published.`);
+  if (result.leftAsIs.length) {
+    parts.push(
+      `Left as they are: ${result.leftAsIs.map((item) => `${formatDateWithWeekday(item.date)} (${statusLabel(item.status).toLowerCase()})`).join(', ')}.`,
+    );
+  }
+  return parts.join(' ');
+}
+
+function seriesSavedMessage(result: VolunteerSeriesResult, title: string) {
+  const saved =
+    result.created === result.total
+      ? `Saved ${countDates(result.total)} of “${title}”`
+      : `Saved ${result.created} more of the ${countDates(result.total)} of “${title}”`;
+  return result.publication ? `${saved}. ${publicationSummary(result.publication)}` : `${saved} as drafts.`;
+}
+
 export function initAdminVolunteersPage() {
   let started = false;
   subscribeToAuthSession((session) => {
+    trackSessionAccount(session);
     const ready = document.querySelector('[data-admin-ready]');
     if (!(ready instanceof HTMLElement) || ready.hidden) return;
     if (!session.user || !session.profile || !canManageVolunteers(session.profile.role as SiteRole)) {
@@ -568,11 +799,13 @@ export function initAdminVolunteersPage() {
         'vo-load-more',
         'vo-roster-load-more',
         'vo-audit-load-more',
+        'vo-series-finish',
+        'vo-series-publish',
       ]) {
         const node = document.getElementById(id);
         if (node instanceof HTMLButtonElement) node.disabled = busy || node.classList.contains('is-loading');
       }
-      for (const button of document.querySelectorAll<HTMLButtonElement>('[data-opportunity-id]')) {
+      for (const button of document.querySelectorAll<HTMLButtonElement>('[data-opportunity-id], [data-series-occurrence]')) {
         button.disabled = busy;
       }
     };
@@ -640,6 +873,7 @@ export function initAdminVolunteersPage() {
       syncSaveButtonLabel();
       const preview = document.getElementById('vo-preview-panel');
       if (preview instanceof HTMLElement) preview.hidden = true;
+      await paintSeriesPanel(doc?.seriesId ?? null);
     };
 
     const refreshList = async (append = false) => {
@@ -723,6 +957,385 @@ export function initAdminVolunteersPage() {
       setStatus(humanizeError(error), true);
       notify(humanizeError(error), 'error');
     };
+
+    /**
+     * The schedule the last confirmed save started, kept after a failure so pressing Save or Publish
+     * again continues the same schedule (deterministic ids, no duplicates). It belongs to the account
+     * that started it and is dropped when the account changes or loses volunteer management.
+     */
+    let pendingSeries: { seriesId: string; uid: string } | null = null;
+    const rememberPending = (value: { seriesId: string; uid: string } | null) => {
+      pendingSeries = value;
+      try {
+        if (value) sessionStorage.setItem(PENDING_SERIES_KEY, JSON.stringify(value));
+        else sessionStorage.removeItem(PENDING_SERIES_KEY);
+      } catch {
+        // Without session storage, recovery after a reload uses the schedule panel only.
+      }
+    };
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(PENDING_SERIES_KEY) ?? 'null') as { seriesId?: unknown; uid?: unknown } | null;
+      if (stored && stored.uid === uid && typeof stored.seriesId === 'string' && isSeriesId(stored.seriesId)) {
+        pendingSeries = { seriesId: stored.seriesId, uid };
+      } else {
+        sessionStorage.removeItem(PENDING_SERIES_KEY);
+      }
+    } catch {
+      // Unreadable storage holds no recovery state.
+    }
+    let panelSeriesId: string | null = null;
+
+    const accountCurrent = () => sessionAccount === uid;
+    const reportAccountChanged = () => {
+      const message =
+        'The signed-in account changed or can no longer manage volunteers, so nothing more was saved. Reload this page to continue with the current account.';
+      setStatus(message, true);
+      notify(message, 'error');
+    };
+    onAccountChange = () => {
+      if (accountCurrent()) return;
+      rememberPending(null);
+      panelSeriesId = null;
+      el<HTMLElement>('vo-series-section').hidden = true;
+      reportAccountChanged();
+    };
+
+    const paintSeriesPanel = async (seriesId: string | null, message = '') => {
+      const section = el<HTMLElement>('vo-series-section');
+      panelSeriesId = seriesId;
+      if (!seriesId || !accountCurrent()) {
+        section.hidden = true;
+        return;
+      }
+      const finish = el<HTMLButtonElement>('vo-series-finish');
+      const publish = el<HTMLButtonElement>('vo-series-publish');
+      const summary = section.querySelector<HTMLElement>('[data-series-summary]')!;
+      const list = section.querySelector<HTMLElement>('[data-series-dates]')!;
+      section.querySelector<HTMLElement>('[data-series-message]')!.textContent = message;
+      section.hidden = false;
+      let series: VolunteerSeriesState;
+      try {
+        series = await getVolunteerSeriesState(seriesId);
+      } catch (error) {
+        summary.textContent = `The schedule could not be loaded (${humanizeError(error)}). Refresh to try again.`;
+        finish.hidden = true;
+        publish.hidden = true;
+        list.replaceChildren();
+        return;
+      }
+      if (panelSeriesId !== seriesId || !accountCurrent()) return;
+      const planned = series.planned ?? series.occurrences.map((item) => item.startDate);
+      const saved = planned.length - series.missing.length;
+      section.setAttribute('data-series-id', seriesId);
+      section.setAttribute('data-series-missing', String(series.missing.length));
+      section.setAttribute('data-series-drafts', String(series.drafts.length));
+      section.toggleAttribute('data-series-problem', Boolean(series.problem));
+      if (series.problem) {
+        summary.textContent = series.problem;
+        finish.hidden = true;
+        publish.hidden = true;
+      } else {
+        summary.textContent = planned.length
+          ? `${seriesSummary(planned)}. ${saved} of ${planned.length} dates saved${series.drafts.length ? `, ${series.drafts.length} not yet published` : ''}.`
+          : 'No dates of this schedule are saved yet.';
+        finish.hidden = series.missing.length === 0;
+        finish.textContent = `Finish saving (${countDates(series.missing.length)} missing)`;
+        publish.hidden = series.missing.length > 0 || series.drafts.length === 0;
+        publish.textContent = `Publish ${series.drafts.length} draft ${series.drafts.length === 1 ? 'date' : 'dates'}`;
+      }
+
+      const byDate = new Map(series.occurrences.map((item) => [item.startDate, item]));
+      list.replaceChildren(
+        ...planned.map((date) => {
+          const item = h('li');
+          const occurrence = byDate.get(date);
+          if (!occurrence) {
+            item.className = 'rounded-lg border border-dashed border-line p-3 text-sm dark:border-line-dark';
+            item.setAttribute('data-series-missing-date', date);
+            item.textContent = `${formatDateWithWeekday(date)} · Not saved yet`;
+            return item;
+          }
+          const current = occurrence.id === state.selectedId;
+          const button = h(
+            'button',
+            `btn btn-secondary w-full min-w-0 !justify-start border text-left ${current ? 'border-navy-800 dark:border-sand' : 'border-line dark:border-line-dark'}`,
+          );
+          button.type = 'button';
+          button.setAttribute('data-series-occurrence', occurrence.id);
+          if (current) button.setAttribute('aria-current', 'true');
+          button.appendChild(h('span', 'font-bold text-navy-900 dark:text-fog', formatDateWithWeekday(date)));
+          const staffing = opportunityRoles(occurrence)
+            .map((role) => `${role.name} ${role.confirmed} / ${role.capacity}`)
+            .join(' · ');
+          button.appendChild(
+            h('span', 'mt-1 block text-sm font-normal text-muted dark:text-mist', `${statusLabel(occurrence.status)} · ${staffing}`),
+          );
+          item.appendChild(button);
+          return item;
+        }),
+      );
+      if (opLock.isBusy) setControlsBusy(true);
+    };
+
+    const seriesProgress = (progress: VolunteerSeriesProgress) => {
+      if (!accountCurrent()) return;
+      setStatus(
+        progress.phase === 'save'
+          ? `Saving dates: ${progress.done} of ${progress.total} saved…`
+          : `Publishing dates: ${progress.done} of ${progress.total} checked, ${progress.published ?? 0} published…`,
+      );
+    };
+
+    /** After a series write: show its first date when the form may be replaced, and the schedule panel. */
+    const showSeriesResult = async (seriesId: string, message: string, loadFirst: boolean) => {
+      if (!accountCurrent()) return;
+      if (loadFirst) {
+        const series = await getVolunteerSeriesState(seriesId).catch(() => null);
+        const first = series?.occurrences[0] ?? null;
+        if (first) await loadIntoEditor(first);
+      }
+      await afterCommit(message);
+      await paintSeriesPanel(seriesId).catch(() => undefined);
+    };
+
+    const reportSeriesFailure = async (seriesId: string, error: unknown) => {
+      if (!accountCurrent()) return;
+      const explained =
+        error instanceof VolunteerSeriesIncompleteError ||
+        error instanceof VolunteerSeriesReviewError ||
+        error instanceof VolunteerSeriesMismatchError;
+      const message = explained ? error.message : `${humanizeError(error)} Nothing has been published unless the schedule below says so.`;
+      if (error instanceof VolunteerSeriesReviewError && pendingSeries?.seriesId === seriesId) rememberPending(null);
+      setStatus(message, true);
+      notify(message, 'error');
+      try {
+        const series = await getVolunteerSeriesState(seriesId);
+        if (series.occurrences.length) await paintSeriesPanel(seriesId, message);
+        else setStatus(`${humanizeError(error)} Nothing was saved. Choose Save or Publish again to retry.`, true);
+      } catch {
+        // The status line already explains the failure.
+      }
+    };
+
+    /** After a reload, show the schedule an interrupted save left behind. */
+    const showInterruptedSeries = async () => {
+      const seriesId = pendingSeries?.seriesId;
+      if (!seriesId || !accountCurrent()) return;
+      const series = await getVolunteerSeriesState(seriesId).catch(() => null);
+      if (!series || !series.occurrences.length || (!series.problem && !series.missing.length && !series.drafts.length)) {
+        if (series) rememberPending(null);
+        return;
+      }
+      const message =
+        'A save of this repeating schedule was interrupted. Finish saving it here, or fill in the form and choose Save or Publish; a form that differs is saved as a separate schedule.';
+      await paintSeriesPanel(seriesId, message);
+      setStatus(message);
+    };
+
+    /** Save a repeating schedule from the form. Returns false when it is not repeating. */
+    const runSeries = async (publish: boolean): Promise<boolean> => {
+      if (!isRepeating()) return false;
+      if (!accountCurrent()) {
+        reportAccountChanged();
+        return true;
+      }
+      const payload = { ...readForm(0), endDate: null, status: publish ? ('open' as const) : ('draft' as const) };
+      const checked = validateForm(payload);
+      if (!checked.ok) {
+        formUi.showFieldErrors(fieldErrorsFromZod(checked.error));
+        setStatus('Please fix the highlighted fields.', true);
+        notify('Please fix the highlighted fields.', 'error');
+        return true;
+      }
+      const plan = paintSchedule();
+      if (!plan || !plan.ok) {
+        const message = plan?.error ?? 'Check the repeating schedule.';
+        setStatus(message, true);
+        notify(message, 'error');
+        el<HTMLInputElement>('vo-lastDate').focus();
+        return true;
+      }
+      let approval: SeriesApproval;
+      try {
+        approval = prepareVolunteerSeriesApproval(checked.data, plan.dates);
+      } catch (error) {
+        reportFailure(error);
+        return true;
+      }
+      const title = checked.data.title.trim();
+
+      // A retry continues the interrupted schedule only when the form still describes it exactly.
+      let seriesId = pendingSeries?.uid === uid ? pendingSeries.seriesId : null;
+      let alreadySaved = 0;
+      let intro = '';
+      if (seriesId) {
+        let earlier: VolunteerSeriesState;
+        try {
+          earlier = await getVolunteerSeriesState(seriesId);
+        } catch (error) {
+          const message = `The interrupted schedule could not be checked (${humanizeError(error)}). Nothing was saved. Try again.`;
+          setStatus(message, true);
+          notify(message, 'error');
+          return true;
+        }
+        if (earlier.problem) {
+          rememberPending(null);
+          const message = `${earlier.problem} Choose Save or Publish again to save this form as a new schedule.`;
+          setStatus(message, true);
+          notify(message, 'error');
+          await paintSeriesPanel(seriesId, message);
+          return true;
+        }
+        if (earlier.approval) {
+          const changes = seriesApprovalChanges(earlier.approval, approval);
+          if (changes.length) {
+            intro = `An earlier save of “${String(earlier.approval.template.title)}” was interrupted after ${earlier.occurrences.length} of ${countDates(earlier.approval.dates.length)}, and this form no longer matches it (changed: ${changes.join(', ')}).\n\nChoosing OK saves this form as a separate, new schedule. The earlier schedule's saved dates stay unpublished drafts; finish or archive them from its schedule panel.\n\n`;
+            seriesId = null;
+          } else {
+            alreadySaved = earlier.occurrences.length;
+          }
+        }
+      }
+
+      const skipped = plan.excluded.length ? `\nSkipping: ${plan.excluded.map(formatDate).join(', ')}.` : '';
+      const details = `${seriesSummary(plan.dates)}\n${scheduleTimeText()}\n${scheduleRolesText()}${skipped}`;
+      const question = alreadySaved
+        ? `Finish saving the interrupted schedule “${title}”? ${alreadySaved} of ${plan.dates.length} dates are already saved; the other ${countDates(plan.dates.length - alreadySaved)} will be saved now${
+            publish ? ', and then every draft date published' : ' as drafts'
+          }.\n\n${details}`
+        : `${intro}${publish ? 'Publish' : 'Save'} ${plan.dates.length} separate shifts for “${title}”?\n\n${details}\n\nEach date gets its own sign-ups and places. ${
+            publish ? 'Members can sign up once every date is saved and published.' : 'They stay private drafts until you publish them.'
+          }`;
+      if (!window.confirm(question)) {
+        setStatus('Nothing was saved.');
+        return true;
+      }
+      if (!accountCurrent()) {
+        reportAccountChanged();
+        return true;
+      }
+      seriesId ??= newSeriesId();
+      rememberPending({ seriesId, uid });
+      try {
+        const result = await saveVolunteerSeries({ seriesId, approval, publish }, uid, seriesProgress);
+        if (!accountCurrent()) return true;
+        rememberPending(null);
+        formUi.markClean();
+        await showSeriesResult(seriesId, seriesSavedMessage(result, title), true);
+      } catch (error) {
+        await reportSeriesFailure(seriesId, error);
+      }
+      return true;
+    };
+
+    /** The panel's schedule, re-read just before acting, or null after reporting why it cannot be used. */
+    const readPanelSeries = async (seriesId: string): Promise<VolunteerSeriesState | null> => {
+      try {
+        const series = await getVolunteerSeriesState(seriesId);
+        if (series.problem || !series.approval) {
+          await paintSeriesPanel(seriesId, series.problem ?? '');
+          if (series.problem) setStatus(series.problem, true);
+          return null;
+        }
+        return series;
+      } catch (error) {
+        const message = `The schedule could not be checked (${humanizeError(error)}). Nothing was changed.`;
+        setStatus(message, true);
+        notify(message, 'error');
+        return null;
+      }
+    };
+
+    el<HTMLButtonElement>('vo-series-finish').addEventListener('click', () => {
+      const seriesId = panelSeriesId;
+      if (!seriesId || opLock.isBusy) return;
+      if (!accountCurrent()) {
+        reportAccountChanged();
+        return;
+      }
+      void opLock.run(async () => {
+        const series = await readPanelSeries(seriesId);
+        if (!series?.approval || !accountCurrent()) return;
+        if (!series.missing.length) {
+          await paintSeriesPanel(seriesId, 'Every date of this schedule is already saved.');
+          return;
+        }
+        const confirmed = window.confirm(
+          `Save the ${countDates(series.missing.length)} of “${String(series.approval.template.title)}” that are missing (${series.missing
+            .map(formatDateWithWeekday)
+            .join(', ')}) as drafts?\n\nThey are created from the details approved when this schedule was first saved:\n${approvalText(
+            series.approval,
+          )}\n\nChanges made to individual dates since then are not copied.`,
+        );
+        if (!confirmed) return;
+        const loadFirst = !formUi.isDirty() || pendingSeries?.seriesId === seriesId;
+        try {
+          const result = await saveVolunteerSeries({ seriesId, publish: false }, uid, seriesProgress);
+          if (!accountCurrent()) return;
+          if (pendingSeries?.seriesId === seriesId) {
+            rememberPending(null);
+            formUi.markClean();
+          }
+          await showSeriesResult(
+            seriesId,
+            `Finished saving the schedule: ${result.created} more ${result.created === 1 ? 'date' : 'dates'} saved as drafts.`,
+            loadFirst,
+          );
+        } catch (error) {
+          await reportSeriesFailure(seriesId, error);
+        }
+      });
+    });
+
+    el<HTMLButtonElement>('vo-series-publish').addEventListener('click', () => {
+      const seriesId = panelSeriesId;
+      if (!seriesId || opLock.isBusy) return;
+      if (!accountCurrent()) {
+        reportAccountChanged();
+        return;
+      }
+      void opLock.run(async () => {
+        const series = await readPanelSeries(seriesId);
+        if (!series?.approval || !accountCurrent()) return;
+        const confirmed = window.confirm(
+          `Publish the ${countDates(series.drafts.length)} of “${String(series.approval.template.title)}” that are still drafts?\n\nDates that are already published, or were cancelled, completed or archived, are left as they are. Members can then sign up for each published date.`,
+        );
+        if (!confirmed) return;
+        try {
+          const result = await publishVolunteerSeries(seriesId, uid, seriesProgress);
+          if (!accountCurrent()) return;
+          if (pendingSeries?.seriesId === seriesId) rememberPending(null);
+          await showSeriesResult(seriesId, publicationSummary(result), !formUi.isDirty());
+        } catch (error) {
+          await reportSeriesFailure(seriesId, error);
+        }
+      });
+    });
+
+    el<HTMLElement>('vo-series-section').addEventListener('click', (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      const button = target.closest('[data-series-occurrence]');
+      const id = button?.getAttribute('data-series-occurrence');
+      if (!id || (button instanceof HTMLButtonElement && button.disabled)) return;
+      void opLock.run(() => select(id));
+    });
+
+    for (const id of ['vo-repeats', 'vo-lastDate', 'vo-ordinalWeek', 'vo-startDate']) {
+      el<HTMLElement>(id).addEventListener('change', () => paintSchedule());
+    }
+    form.addEventListener('input', (event) => {
+      if (event.target instanceof HTMLElement && event.target.hasAttribute('data-schedule-date')) return;
+      if (isRepeating()) paintSchedule();
+    });
+    el<HTMLElement>('vo-schedule').addEventListener('change', (event) => {
+      const box = event.target;
+      if (!(box instanceof HTMLInputElement) || !box.hasAttribute('data-schedule-date')) return;
+      const date = box.getAttribute('data-schedule-date')!;
+      if (box.checked) scheduleExcluded.delete(date);
+      else scheduleExcluded.add(date);
+      paintSchedule();
+    });
 
     /** Re-read the record and compare updatedAt before any write against an existing opportunity. */
     const ensureFresh = async (): Promise<boolean> => {
@@ -861,6 +1474,7 @@ export function initAdminVolunteersPage() {
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       void saveAction.run(async () => {
+        if (await runSeries(false)) return;
         const saveMode = el<HTMLButtonElement>('vo-save').getAttribute('data-save-mode') || 'draft';
         const payload =
           saveMode === 'draft'
@@ -946,6 +1560,7 @@ export function initAdminVolunteersPage() {
     el<HTMLButtonElement>('vo-publish').addEventListener('click', async () => {
       if (opLock.isBusy) return;
       await publishAction.run(async () => {
+        if (await runSeries(true)) return;
         const payload = { ...readForm(state.loadedConfirmed), status: 'open' as const };
         const checked = validateForm(payload);
         if (!checked.ok) {
@@ -985,6 +1600,15 @@ export function initAdminVolunteersPage() {
         if (formUi.isDirty() && !window.confirm(`You have unsaved changes. ${verb[0]!.toUpperCase()}${verb.slice(1)} this opportunity anyway?`)) {
           return;
         }
+        const seriesDate = state.loadedDoc?.seriesId ? state.loadedDoc.startDate : null;
+        if (
+          seriesDate &&
+          !window.confirm(
+            `${verb[0]!.toUpperCase()}${verb.slice(1)} only ${formatDateWithWeekday(seriesDate)}?\n\nOther dates of this schedule and their sign-ups stay as they are. Volunteers for this date are not moved to another date.`,
+          )
+        ) {
+          return;
+        }
         await action.run(async () => {
           try {
             if (!(await ensureFresh())) return;
@@ -1017,6 +1641,7 @@ export function initAdminVolunteersPage() {
         await refreshRoster(null);
         await refreshAudits(null);
         setStatus('Ready. Drafts stay private until published.');
+        await showInterruptedSeries();
       } catch (error) {
         setStatus(`Could not load opportunities (${humanizeError(error)}).`, true);
       }
