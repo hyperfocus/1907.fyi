@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   attendanceHref,
@@ -8,7 +10,7 @@ import {
   attendanceSummary,
   attendanceSummaryText,
   checkAttendanceAccess,
-  easternOffsetHoursForDate,
+  easternOffsetHours,
   planAttendanceChange,
   recordAttendanceGroupIds,
   rulesStartInstant,
@@ -99,15 +101,122 @@ describe('attendance state machine', () => {
   });
 });
 
+/**
+ * `easternOffsetHours` and `opportunityStartsAt` taken from firestore.rules itself and run as JavaScript,
+ * so these tests check the deployed rule text, not a hand copy. Rules' dayOfWeek() is 1 (Monday) to 7.
+ */
+function rulesFromSource() {
+  const source = readFileSync(resolve(process.cwd(), 'firestore.rules'), 'latin1');
+  const offsetBody = source.match(/function easternOffsetHours\(y, m, d, hour\) \{([\s\S]*?)\n {4}\}/)?.[1];
+  const startBody = source.match(/function opportunityStartsAt\(opp\) \{([\s\S]*?)\n {4}\}/)?.[1];
+  if (!offsetBody || !startBody) throw new Error('Attendance start functions not found in firestore.rules');
+  const js = offsetBody
+    .replace(/\blet (\w+) =/g, 'const $1 =')
+    .replace(/timestamp\.date\((\w+), (\d+), (\d+)\)\.dayOfWeek\(\)/g, 'dayOfWeek($1, $2, $3)');
+  const dayOfWeek = (y: number, m: number, d: number) => ((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7) + 1;
+  const offset = new Function('y', 'm', 'd', 'hour', 'dayOfWeek', js) as (
+    y: number, m: number, d: number, hour: number, dow: typeof dayOfWeek,
+  ) => number;
+  return {
+    startBody,
+    offset: (y: number, m: number, d: number, hour: number) => offset(y, m, d, hour, dayOfWeek),
+    /** `opportunityStartsAt`: the date at 00:00 UTC plus (hour + offset) * 60 + minute minutes. */
+    startsAt(isoDate: string, clock: string): number {
+      const [y, m, d] = isoDate.split('-').map(Number) as [number, number, number];
+      const [hour, minute] = clock.split(':').map(Number) as [number, number];
+      return Date.UTC(y, m - 1, d) + ((hour + this.offset(y, m, d, hour)) * 60 + minute) * 60_000;
+    },
+  };
+}
+
+const zone = 'America/New_York';
+const isoOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const pad = (n: number) => String(n).padStart(2, '0');
+const on = (startDate: string, startTime: string | null) =>
+  friday({ startDate, startTime, timeKnown: startTime !== null });
+
 describe('when attendance opens', () => {
-  it('matches the Intl time zone offset on every day of several years, like the rules', () => {
-    for (const year of [2026, 2027, 2028, 2030]) {
-      for (let day = Date.UTC(year, 0, 1); day < Date.UTC(year + 1, 0, 1); day += 86_400_000) {
-        const iso = new Date(day).toISOString().slice(0, 10);
-        const noon = wallTimeInZoneToUtc(iso, '12:00', 'America/New_York');
-        expect(noon.getUTCHours() - 12, iso).toBe(easternOffsetHoursForDate(iso));
+  const rules = rulesFromSource();
+
+  it('the rules compute the start exactly as the rules text says', () => {
+    expect(rules.startBody).toContain('let hour = int(clock[0]);');
+    expect(rules.startBody).toContain('(hour + easternOffsetHours(y, m, d, hour)) * 60 + int(clock[1])');
+    expect(rules.startBody).toContain(": ['0', '0'];");
+  });
+
+  it('rules, the site helper and the schedule calculation agree on every date, start known or not', () => {
+    for (let day = Date.UTC(2026, 0, 1); day < Date.UTC(2033, 0, 1); day += 86_400_000) {
+      const iso = isoOf(day);
+      for (const clock of ['00:00', '12:00', '19:30']) {
+        const exact = wallTimeInZoneToUtc(iso, clock, zone).getTime();
+        expect(rules.startsAt(iso, clock), `${iso} ${clock}`).toBe(exact);
+        expect(rulesStartInstant(on(iso, clock)).getTime(), `${iso} ${clock}`).toBe(exact);
+      }
+      // Unknown start time: the beginning of the day.
+      expect(attendanceOpensAt(on(iso, null)).getTime(), iso).toBe(wallTimeInZoneToUtc(iso, '00:00', zone).getTime());
+    }
+  }, 60_000);
+
+  it('agree at every half hour of every daylight saving transition day and the days around it', () => {
+    for (let year = 2026; year <= 2032; year += 1) {
+      const sunday = (month: number, from: number) => {
+        const weekday = new Date(Date.UTC(year, month - 1, from)).getUTCDay();
+        return Date.UTC(year, month - 1, from + ((7 - weekday) % 7));
+      };
+      for (const transition of [sunday(3, 8), sunday(11, 1)]) {
+        for (const day of [transition - 86_400_000, transition, transition + 86_400_000]) {
+          const iso = isoOf(day);
+          for (let minutes = 0; minutes < 24 * 60; minutes += 30) {
+            const clock = `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+            const exact = wallTimeInZoneToUtc(iso, clock, zone).getTime();
+            expect(rules.startsAt(iso, clock), `${iso} ${clock}`).toBe(exact);
+            expect(attendanceOpensAt(on(iso, clock)).getTime(), `${iso} ${clock}`).toBe(exact);
+            expect(easternOffsetHours(year, Number(iso.slice(5, 7)), Number(iso.slice(8)), Math.floor(minutes / 60))).toBe(
+              rules.offset(year, Number(iso.slice(5, 7)), Number(iso.slice(8)), Math.floor(minutes / 60)),
+            );
+          }
+        }
       }
     }
+  }, 60_000);
+
+  it('spring forward (March 14, 2027): standard time before 3 a.m., the skipped hour read as standard time', () => {
+    const cases: Array<[string, string]> = [
+      ['00:00', '2027-03-14T05:00:00Z'],
+      ['01:59', '2027-03-14T06:59:00Z'],
+      ['02:30', '2027-03-14T07:30:00Z'],
+      ['03:00', '2027-03-14T07:00:00Z'],
+      ['16:00', '2027-03-14T20:00:00Z'],
+    ];
+    for (const [clock, utc] of cases) {
+      const start = Date.parse(utc);
+      expect(attendanceOpensAt(on('2027-03-14', clock)).getTime(), clock).toBe(start);
+      expect(rules.startsAt('2027-03-14', clock), clock).toBe(start);
+      expect(attendanceOpen(on('2027-03-14', clock), start - 1)).toBe(false);
+      expect(attendanceOpen(on('2027-03-14', clock), start)).toBe(true);
+    }
+    // Unknown start time: midnight, still standard time.
+    expect(attendanceOpensAt(on('2027-03-14', null)).toISOString()).toBe('2027-03-14T05:00:00.000Z');
+    expect(attendanceOpensAt(on('2027-03-15', null)).toISOString()).toBe('2027-03-15T04:00:00.000Z');
+  });
+
+  it('fall back (November 7, 2027): daylight time before 2 a.m., the repeated hour read as daylight time', () => {
+    const cases: Array<[string, string]> = [
+      ['00:00', '2027-11-07T04:00:00Z'],
+      ['01:30', '2027-11-07T05:30:00Z'],
+      ['02:00', '2027-11-07T07:00:00Z'],
+      ['16:00', '2027-11-07T21:00:00Z'],
+    ];
+    for (const [clock, utc] of cases) {
+      const start = Date.parse(utc);
+      expect(attendanceOpensAt(on('2027-11-07', clock)).getTime(), clock).toBe(start);
+      expect(rules.startsAt('2027-11-07', clock), clock).toBe(start);
+      expect(attendanceOpen(on('2027-11-07', clock), start - 1)).toBe(false);
+      expect(attendanceOpen(on('2027-11-07', clock), start)).toBe(true);
+    }
+    expect(attendanceOpensAt(on('2027-11-07', null)).toISOString()).toBe('2027-11-07T04:00:00.000Z');
+    expect(attendanceOpensAt(on('2027-11-06', null)).toISOString()).toBe('2027-11-06T04:00:00.000Z');
+    expect(attendanceOpensAt(on('2027-11-08', null)).toISOString()).toBe('2027-11-08T05:00:00.000Z');
   });
 
   it('opens at the start time in Eastern time, never earlier than the rules allow', () => {

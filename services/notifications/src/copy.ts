@@ -63,8 +63,11 @@ export function cancellationCopy(kind: 'volunteer' | 'event', title: string, not
 /** The one optional note after attendance is recorded. It never says hours were recorded or sent. */
 export function hoursReportCopy(title: string): { title: string; body: string } {
   return {
-    title: 'Log your volunteer hours',
-    body: clampText(`Thanks for helping with ${title}. Remember to record your volunteer hours with Moose International.`, 320),
+    title: 'Volunteer hours',
+    body: clampText(
+      `Thanks for helping with ${title}. If this activity can be reported, you can record the hours you worked with Moose International. Whether it counts, and which activity type applies, may need confirmation.`,
+      320,
+    ),
   };
 }
 

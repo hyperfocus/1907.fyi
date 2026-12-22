@@ -48,7 +48,7 @@ export function buildHoursReport(input: {
     h(
       'p',
       undefined,
-      'Moose International keeps your volunteer hours. Enter the time you actually worked there; this website does not record or submit hours.',
+      'Moose International keeps volunteer hours. If this activity can be reported, enter the time you actually worked there; this website does not record or submit hours.',
     ),
   );
 
@@ -60,23 +60,12 @@ export function buildHoursReport(input: {
   if (assistance.sponsor) row(list, 'Sponsoring group', assistance.sponsor, 'sponsor');
   body.appendChild(list);
 
-  const suggestion = h('p', undefined);
-  suggestion.setAttribute('data-report-suggestion', assistance.suggestion?.key ?? 'none');
-  if (assistance.suggestion) {
-    suggestion.append(
-      h('strong', undefined, 'Suggested activity type: '),
-      document.createTextNode(
-        `${assistance.suggestion.label}. ${assistance.suggestion.why} This is only a suggestion; check the reporting instructions if you are unsure.`,
-      ),
-    );
-  } else {
-    suggestion.textContent =
-      'No activity type is suggested for this one. The reporting instructions explain the choices and the activities they do not address.';
-  }
-  body.appendChild(suggestion);
+  const eligibility = h('p', undefined, assistance.eligibilityNote);
+  eligibility.setAttribute('data-report-eligibility', '');
+  body.appendChild(eligibility);
 
   const label = h('label', 'field');
-  label.appendChild(h('span', 'field-label', 'Suggested activity description (change it in Moose International if you like)'));
+  label.appendChild(h('span', 'field-label', 'Activity description (change it in Moose International if you like)'));
   const text = document.createElement('textarea');
   text.className = 'field-control';
   text.rows = 3;

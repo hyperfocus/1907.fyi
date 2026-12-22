@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  documentId,
   getDocFromServer,
   getDocsFromServer,
   limit,
@@ -9,6 +10,7 @@ import {
   runTransaction,
   serverTimestamp,
   startAfter,
+  where,
   type DocumentData,
   type Firestore,
   type QueryConstraint,
@@ -23,13 +25,15 @@ import {
   attendanceStatusOf,
   attendanceVersionOf,
   planAttendanceChange,
+  toAttendanceRosterEntry,
   type AttendanceChangeRefusal,
+  type AttendanceRosterEntry,
   type AttendanceStatus,
   type VolunteerAttendanceAuditRecord,
   type VolunteerAttendanceDoc,
   type VolunteerAttendanceRecord,
 } from '../volunteers/attendance';
-import type { VolunteerOpportunityRecord, VolunteerRegistrationDoc, VolunteerRegistrationRecord } from '../volunteers/types';
+import type { VolunteerOpportunityRecord, VolunteerRegistrationRecord } from '../volunteers/types';
 
 /**
  * Milestone 4B attendance reads and writes. Rules authorize every one of them against the website role
@@ -108,9 +112,34 @@ export function volunteerAttendanceStore(db: Firestore) {
   }
 
   return {
-    /** Every registration for one date, from the server. */
-    roster(opportunityId: string): Promise<VolunteerRegistrationDoc[]> {
-      return readAll(opportunityId, 'registrations', (row) => ({ id: row.id, ...(row.data() as VolunteerRegistrationRecord) }));
+    /**
+     * The roster for one date, from the server: confirmed sign-ups, plus cancelled ones that already
+     * have attendance (`attendance`, from `list`) so they can be corrected. The rules give attendance
+     * coordinators exactly these; only uid, name, role and status are kept.
+     */
+    async roster(opportunityId: string, attendance: ReadonlyMap<string, unknown>): Promise<AttendanceRosterEntry[]> {
+      const rows: AttendanceRosterEntry[] = [];
+      let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+      for (;;) {
+        const constraints: QueryConstraint[] = [
+          where('status', '==', 'confirmed'),
+          orderBy(documentId(), 'asc'),
+          limit(PAGE_SIZE),
+          ...(cursor ? [startAfter(cursor)] : []),
+        ];
+        const snap: QuerySnapshot<DocumentData> = await getDocsFromServer(
+          query(collection(db, OPPORTUNITIES, opportunityId, 'registrations'), ...constraints),
+        );
+        rows.push(...snap.docs.map((row) => toAttendanceRosterEntry(row.id, row.data() as VolunteerRegistrationRecord)));
+        if (snap.docs.length < PAGE_SIZE) break;
+        cursor = snap.docs[snap.docs.length - 1] ?? null;
+      }
+      const confirmed = new Set(rows.map((row) => row.uid));
+      for (const uid of [...attendance.keys()].filter((key) => !confirmed.has(key)).sort()) {
+        const snap = await getDocFromServer(doc(db, OPPORTUNITIES, opportunityId, 'registrations', uid));
+        if (snap.exists()) rows.push(toAttendanceRosterEntry(uid, snap.data() as VolunteerRegistrationRecord));
+      }
+      return rows;
     },
 
     /** Every attendance record for one date, from the server, keyed by member uid. */

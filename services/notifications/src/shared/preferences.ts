@@ -35,6 +35,8 @@ export function defaultCategoryPreference(category: NotificationCategory): Categ
   if (category === 'savedCalendarEvents') {
     return { enabled: true, offsets: [...DEFAULT_EVENT_OFFSETS] };
   }
+  // Optional: off until the member turns it on, including preference documents saved before it existed.
+  if (category === 'volunteerHoursReporting') return { enabled: false };
   return { enabled: true };
 }
 

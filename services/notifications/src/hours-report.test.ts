@@ -11,7 +11,8 @@ import { reminderWorkDocumentId } from './shared/types.js';
 const NOW = new Date('2026-11-21T15:00:00.000Z');
 const FRIDAYS = ['2026-11-06', '2026-11-13', '2026-11-20'] as const;
 const IDS = ['kitchen-1106', 'kitchen-1113', 'kitchen-1120'] as const;
-const BODY = 'Thanks for helping with Friday kitchen. Remember to record your volunteer hours with Moose International.';
+const BODY =
+  'Thanks for helping with Friday kitchen. If this activity can be reported, you can record the hours you worked with Moose International. Whether it counts, and which activity type applies, may need confirmation.';
 
 function later(ms: number): Date {
   return new Date(NOW.getTime() + ms);
@@ -64,7 +65,8 @@ function fridays(extra: Record<string, DocData> = {}, prefs: DocData = {}): Reco
       masterEnabled: true,
       pushOptIn: true,
       quietHours: { enabled: false, startMinute: 21 * 60, endMinute: 7 * 60 },
-      categories: {},
+      // The note is optional and off by default; this member turned it on.
+      categories: { volunteerHoursReporting: { enabled: true } },
       ...prefs,
     },
     'users/m1/notificationDevices/dev1': { token: 'fcm-token-do-not-log', deliveryAuth: 'ab'.repeat(32), enabled: true },
@@ -112,7 +114,7 @@ describe('optional volunteer hours note after attendance', () => {
     expect(rows[0]?.data).toMatchObject({
       type: 'volunteer_hours_report',
       category: 'volunteerHoursReporting',
-      title: 'Log your volunteer hours',
+      title: 'Volunteer hours',
       body: BODY,
       href: `/volunteer/mine/?report=${IDS[0]}`,
       sourceId: IDS[0],
@@ -157,6 +159,46 @@ describe('optional volunteer hours note after attendance', () => {
     const { fcm, sends } = adapter();
     await tick(noPush, fcm);
     expect(await inbox(noPush)).toHaveLength(1);
+    expect(sends).toHaveLength(0);
+  });
+
+  it('is off unless the member turned it on: older preference documents and members without any stay opted out', async () => {
+    const older = createMemoryDb(
+      fridays({}, { categories: { volunteerCommitments: { enabled: true, offsets: ['1d'] }, importantAnnouncements: { enabled: true } } }),
+    );
+    const { fcm, sends } = adapter();
+    await tick(older, fcm);
+    expect(await inbox(older)).toHaveLength(0);
+    expect(await older.get(`reminderWork/${workId(IDS[0])}`)).toBeNull();
+
+    const base = fridays();
+    delete base['users/m1/notificationPreferences/settings'];
+    const none = createMemoryDb(base);
+    await tick(none, fcm);
+    expect(await inbox(none)).toHaveLength(0);
+    expect(sends).toHaveLength(0);
+
+    // Turning it on never turns on push: without push opt-in the note stays in the inbox.
+    const inboxOnly = createMemoryDb(fridays({}, { pushOptIn: false }));
+    await tick(inboxOnly, fcm);
+    expect(await inbox(inboxOnly)).toHaveLength(1);
+    expect(sends).toHaveLength(0);
+    expect((await inboxOnly.get('users/m1/notificationPreferences/settings'))?.data.pushOptIn).toBe(false);
+  });
+
+  it('keeps the existing delivery controls: the kill switch sends nothing and a dry run never reaches FCM', async () => {
+    const killed = createMemoryDb(fridays());
+    const { fcm, sends } = adapter();
+    const summary = await runTick({ db: killed, fcm, config: config({ killSwitch: true }), now: () => NOW });
+    expect(summary.killSwitch).toBe(true);
+    expect(await inbox(killed)).toHaveLength(0);
+    expect(await killed.get(`reminderWork/${workId(IDS[0])}`)).toBeNull();
+
+    const dry = createMemoryDb(fridays());
+    const dryRun = await runTick({ db: dry, fcm, config: config({ dryRun: true }), now: () => NOW });
+    expect(dryRun.dryRun).toBe(true);
+    expect(dryRun.delivered).toBe(0);
+    expect(await inbox(dry)).toHaveLength(0);
     expect(sends).toHaveLength(0);
   });
 

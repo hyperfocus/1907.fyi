@@ -16,12 +16,13 @@ import {
   attendanceVersionOf,
   checkAttendanceAccess,
   type AttendanceContext,
+  type AttendanceRosterEntry,
   type AttendanceStatus,
   type VolunteerAttendanceDoc,
 } from '../lib/volunteers/attendance';
 import { FINDER_RECHECK_MS, finderFailureIsLoss, finderResultsMayStay } from '../lib/volunteers/finder-access';
 import { remainingLabel } from '../lib/coordination';
-import { hasNamedRoles, registrationRoleId, roleNameFor, type VolunteerOpportunityDoc, type VolunteerRegistrationDoc } from '../lib/volunteers/types';
+import { hasNamedRoles, registrationRoleId, roleNameFor, type VolunteerOpportunityDoc } from '../lib/volunteers/types';
 import { installInterestTestDelay, interestTestPause } from './interest-test-delay';
 import { h, opportunityWhen, setHidden } from './volunteer-ui';
 import { resolveSponsor } from './volunteer-sponsor';
@@ -91,7 +92,7 @@ export function initVolunteerAttendance(): void {
 
   let context: AttendanceContext | null = null;
   let opportunity: VolunteerOpportunityDoc | null = null;
-  let registrations: VolunteerRegistrationDoc[] = [];
+  let registrations: AttendanceRosterEntry[] = [];
   let attendance = new Map<string, VolunteerAttendanceDoc>();
   let accessGen = 0;
   let verifiedAt = 0;
@@ -204,7 +205,7 @@ export function initVolunteerAttendance(): void {
     }
   };
 
-  const roleText = (registration: VolunteerRegistrationDoc) =>
+  const roleText = (registration: AttendanceRosterEntry) =>
     opportunity && hasNamedRoles(opportunity) ? roleNameFor(opportunity, registrationRoleId(registration)) : null;
 
   const changedText = (record: VolunteerAttendanceDoc | undefined, me: string | null) => {
@@ -261,7 +262,8 @@ export function initVolunteerAttendance(): void {
 
   /** The roster reads are the rules' own check of the role or grant, the sponsor and the start. */
   const loadRoster = async (id: string) => {
-    const [rows, records] = await Promise.all([listRosterFromServer(id), listAttendanceFromServer(id)]);
+    const records = await listAttendanceFromServer(id);
+    const rows = await listRosterFromServer(id, records);
     return { rows, records };
   };
 

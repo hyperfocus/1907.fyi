@@ -12,10 +12,12 @@ import {
   doc,
   getDoc,
   getDocs,
+  query,
   serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   writeBatch,
   type Firestore,
 } from 'firebase/firestore';
@@ -232,8 +234,8 @@ describe('milestone 4B: attendance', () => {
     expect((await store(MEMBER).get(FRIDAY_2, MEMBER))?.status).toBe('absent');
     expect(await store(MEMBER).get(FRIDAY_3, MEMBER)).toBeNull();
 
-    const roster = await store(COORDINATOR).roster(FRIDAY_1);
     const list = await store(COORDINATOR).list(FRIDAY_1);
+    const roster = await store(COORDINATOR).roster(FRIDAY_1, list);
     expect(attendanceSummary(roster.filter((row) => row.status === 'confirmed').map((row) => row.uid), list)).toEqual({
       registered: 1, attended: 1, absent: 0, unrecorded: 0,
     });
@@ -366,8 +368,9 @@ describe('milestone 4B: attendance', () => {
       await assertFails(getDocs(collection(as(uid), `volunteerOpportunities/${FRIDAY_1}/attendance`)));
       await assertFails(getDocs(collection(as(uid), `volunteerOpportunities/${FRIDAY_1}/registrations`)));
     }
-    await assertSucceeds(getDocs(collection(as(COORDINATOR), `volunteerOpportunities/${FRIDAY_1}/registrations`)));
-    await assertSucceeds(getDocs(collection(as(COORDINATOR), `volunteerOpportunities/${FRIDAY_1}/attendanceAudits`)));
+    await assertSucceeds(getDocs(query(collection(as(COORDINATOR), `volunteerOpportunities/${FRIDAY_1}/registrations`), where('status', '==', 'confirmed'))));
+    await assertFails(getDocs(collection(as(COORDINATOR), `volunteerOpportunities/${FRIDAY_1}/attendanceAudits`)));
+    await assertSucceeds(getDocs(collection(as(ORGANIZER), `volunteerOpportunities/${FRIDAY_1}/attendanceAudits`)));
     await assertSucceeds(getDocs(collection(as(ORGANIZER), `volunteerOpportunities/${FRIDAY_1}/attendance`)));
   });
 
@@ -376,8 +379,12 @@ describe('milestone 4B: attendance', () => {
     await assertFails(raw(as(COORDINATOR), FRIDAY_1, OTHER, first(COORDINATOR)));
     await registration(FRIDAY_1, OTHER, 'cancelled');
     expect(
-      await store(COORDINATOR).record({ opportunityId: FRIDAY_1, memberUid: OTHER, actorUid: COORDINATOR, target: 'attended', expectedVersion: 0 }),
+      await store(ORGANIZER).record({ opportunityId: FRIDAY_1, memberUid: OTHER, actorUid: ORGANIZER, target: 'attended', expectedVersion: 0 }),
     ).toEqual({ kind: 'refused', reason: 'not-registered' });
+    // A coordinator cannot even read a cancelled sign-up that has no attendance.
+    await expect(
+      store(COORDINATOR).record({ opportunityId: FRIDAY_1, memberUid: OTHER, actorUid: COORDINATOR, target: 'attended', expectedVersion: 0 }),
+    ).rejects.toMatchObject({ code: 'permission-denied' });
     await assertFails(raw(as(COORDINATOR), FRIDAY_1, OTHER, first(COORDINATOR)));
 
     // Not yet recorded is the default, not a first record; the audit is required and must match.
@@ -419,5 +426,90 @@ describe('milestone 4B: attendance', () => {
     await assertFails(raw(as(ORGANIZER), FRIDAY_1, MEMBER, first(ORGANIZER)));
     await seed(`volunteerOpportunities/${FRIDAY_1}`, opportunity({ status: 'completed' }));
     await assertSucceeds(raw(as(ORGANIZER), FRIDAY_1, MEMBER, first(ORGANIZER)));
+  });
+
+  it('coordinators get only names, roles and attendance: no cancelled sign-ups, audits or other fields', async () => {
+    const CANCELLED = 'att-cancelled';
+    const CORRECTED = 'att-corrected';
+    const registrations = `volunteerOpportunities/${FRIDAY_1}/registrations`;
+    await registration(FRIDAY_1, CORRECTED);
+    await raw(as(ORGANIZER), FRIDAY_1, CORRECTED, first(ORGANIZER));
+    await registration(FRIDAY_1, CORRECTED, 'cancelled');
+    await registration(FRIDAY_1, CANCELLED, 'cancelled');
+
+    // Only confirmed sign-ups can be listed; a query that could return cancelled ones is refused.
+    await assertFails(getDocs(collection(as(COORDINATOR), registrations)));
+    await assertFails(getDocs(query(collection(as(COORDINATOR), registrations), where('status', '==', 'cancelled'))));
+    const listed = await getDocs(query(collection(as(COORDINATOR), registrations), where('status', '==', 'confirmed')));
+    expect(listed.docs.map((row) => row.id)).toEqual([MEMBER]);
+    // A cancelled sign-up is readable only when it already has attendance to correct.
+    await assertFails(getDoc(doc(as(COORDINATOR), `${registrations}/${CANCELLED}`)));
+    await assertSucceeds(getDoc(doc(as(COORDINATOR), `${registrations}/${CORRECTED}`)));
+    // The change history is for website organizers and administrators.
+    await assertFails(getDoc(doc(as(COORDINATOR), `volunteerOpportunities/${FRIDAY_1}/attendanceAudits/${CORRECTED}__v1`)));
+    await assertFails(getDocs(collection(as(COORDINATOR), `volunteerOpportunities/${FRIDAY_1}/attendanceAudits`)));
+    await assertSucceeds(getDocs(collection(as(ADMIN), `volunteerOpportunities/${FRIDAY_1}/attendanceAudits`)));
+
+    // The store keeps uid, name, role and status only, and includes the cancelled member with a record.
+    const s = store(COORDINATOR);
+    const roster = await s.roster(FRIDAY_1, await s.list(FRIDAY_1));
+    expect(roster.map((row) => [row.uid, row.status])).toEqual([[MEMBER, 'confirmed'], [CORRECTED, 'cancelled']]);
+    for (const row of roster) expect(Object.keys(row).sort()).toEqual(['displayName', 'roleId', 'status', 'uid']);
+    expect(roster[0]).toEqual({ uid: MEMBER, displayName: `Fictional ${MEMBER}`, roleId: 'cook', status: 'confirmed' });
+    // That record can still be corrected by the coordinator.
+    expect(
+      await s.record({ opportunityId: FRIDAY_1, memberUid: CORRECTED, actorUid: COORDINATOR, target: 'absent', expectedVersion: 1 }),
+    ).toMatchObject({ kind: 'recorded', record: { version: 2 } });
+
+    // Website volunteer organizers and administrators keep their full access.
+    expect((await getDocs(collection(as(ORGANIZER), registrations))).size).toBe(3);
+    expect((await getDocs(collection(as(ADMIN), registrations))).size).toBe(3);
+    await assertSucceeds(getDoc(doc(as(ORGANIZER), `${registrations}/${CANCELLED}`)));
+  });
+
+  it('sponsor reassignment, expiry and revocation end every coordinator read at once', async () => {
+    await raw(as(ORGANIZER), FRIDAY_1, MEMBER, first(ORGANIZER));
+    const confirmedOnly = (uid: string) =>
+      getDocs(query(collection(as(uid), `volunteerOpportunities/${FRIDAY_1}/registrations`), where('status', '==', 'confirmed')));
+    const reads = (uid: string): Array<() => Promise<unknown>> => [
+      () => confirmedOnly(uid),
+      () => getDoc(doc(as(uid), `volunteerOpportunities/${FRIDAY_1}/registrations/${MEMBER}`)),
+      () => getDocs(collection(as(uid), `volunteerOpportunities/${FRIDAY_1}/attendance`)),
+      () => getDoc(doc(as(uid), `volunteerOpportunities/${FRIDAY_1}/attendance/${MEMBER}`)),
+    ];
+    for (const read of reads(COORDINATOR)) await assertSucceeds(read());
+    for (const read of reads(GROUNDS_COORDINATOR)) await assertFails(read());
+    for (const read of reads(EXPIRED)) await assertFails(read());
+
+    // The date moves to the grounds group: the kitchen coordinator loses it, the grounds one gains it.
+    await seed(`volunteerOpportunities/${FRIDAY_1}`, opportunity({ groupId: GROUNDS }));
+    for (const read of reads(COORDINATOR)) await assertFails(read());
+    for (const read of reads(GROUNDS_COORDINATOR)) await assertSucceeds(read());
+    await assertFails(raw(as(COORDINATOR), FRIDAY_1, MEMBER, { status: 'absent', version: 2, previousStatus: 'attended', actor: COORDINATOR }));
+    await seed(`volunteerOpportunities/${FRIDAY_1}`, opportunity());
+    for (const read of reads(COORDINATOR)) await assertSucceeds(read());
+
+    // Revoked, expired, or operations switched off: nothing is readable.
+    await grant(COORDINATOR, KITCHEN, ['record-attendance'], { status: 'revoked', revokedAt: Timestamp.now() });
+    for (const read of reads(COORDINATOR)) await assertFails(read());
+    await grant(COORDINATOR, KITCHEN, ['record-attendance'], { expiresAt: Timestamp.fromMillis(Date.now() - 1_000) });
+    for (const read of reads(COORDINATOR)) await assertFails(read());
+    await grant(COORDINATOR, KITCHEN, ['record-attendance']);
+    await seed('organizationSettings/control', { enabled: false });
+    for (const read of reads(COORDINATOR)) await assertFails(read());
+  });
+
+  it('opens with the start of the day in Eastern time when the start time is unknown', async () => {
+    const today = easternClock(Date.now()).date;
+    const tomorrow = easternClock(Date.now() + 86_400_000).date;
+    await seed('volunteerOpportunities/today-unknown', opportunity({ startDate: today, timeKnown: false, startTime: null, endTime: null, seriesId: null }));
+    await seed('volunteerOpportunities/tomorrow-unknown', opportunity({ startDate: tomorrow, timeKnown: false, startTime: null, endTime: null, seriesId: null }));
+    await registration('today-unknown', MEMBER);
+    await registration('tomorrow-unknown', MEMBER);
+    await assertSucceeds(raw(as(ORGANIZER), 'today-unknown', MEMBER, first(ORGANIZER)));
+    await assertFails(raw(as(ORGANIZER), 'tomorrow-unknown', MEMBER, first(ORGANIZER)));
+    expect(
+      await store(ORGANIZER).record({ opportunityId: 'tomorrow-unknown', memberUid: MEMBER, actorUid: ORGANIZER, target: 'attended', expectedVersion: 0 }),
+    ).toEqual({ kind: 'refused', reason: 'not-started' });
   });
 });

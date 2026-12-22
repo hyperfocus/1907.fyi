@@ -69,6 +69,21 @@ export interface VolunteerAttendanceAuditRecord {
 
 export type VolunteerAttendanceDoc = VolunteerAttendanceRecord & { id: string };
 
+/**
+ * All the attendance page keeps about a registration: who, which role, and whether the sign-up still
+ * stands. Sign-up times and audit references are dropped on read.
+ */
+export type AttendanceRosterEntry = Pick<VolunteerRegistrationRecord, 'uid' | 'displayName' | 'roleId' | 'status'>;
+
+export function toAttendanceRosterEntry(uid: string, data: Partial<VolunteerRegistrationRecord>): AttendanceRosterEntry {
+  return {
+    uid,
+    displayName: typeof data.displayName === 'string' ? data.displayName : '',
+    roleId: typeof data.roleId === 'string' ? data.roleId : null,
+    status: data.status === 'confirmed' ? 'confirmed' : 'cancelled',
+  };
+}
+
 export function isAttendanceStatus(value: unknown): value is AttendanceStatus {
   return typeof value === 'string' && (attendanceStatuses as readonly string[]).includes(value);
 }
@@ -87,39 +102,43 @@ export function attendanceVersionOf(record: Pick<VolunteerAttendanceRecord, 'ver
 }
 
 /**
- * America/New_York offset from UTC, in hours, on a calendar date, exactly as firestore.rules computes
- * it: 4 from the second Sunday in March through the Saturday before the first Sunday in November,
- * otherwise 5. The 2 a.m. switch itself is not modeled.
+ * America/New_York offset from UTC, in hours, for a wall-clock hour on a calendar date, exactly as
+ * `easternOffsetHours` in firestore.rules computes it and as `wallTimeInZoneToUtc` resolves it:
+ * daylight time from 2 a.m. on the second Sunday in March (the skipped 2 a.m. hour reads as standard
+ * time) until 2 a.m. on the first Sunday in November (the repeated 1 a.m. hour reads as daylight time).
  */
-export function easternOffsetHoursForDate(isoDate: string): number {
-  const [y, m, d] = isoDate.split('-').map(Number) as [number, number, number];
+export function easternOffsetHours(y: number, m: number, d: number, hour: number): number {
   const sundayOnOrAfter = (month: number, day: number) => {
     const weekday = new Date(Date.UTC(y, month - 1, day)).getUTCDay();
     return day + ((7 - weekday) % 7);
   };
   const marchSecondSunday = sundayOnOrAfter(3, 8);
   const novemberFirstSunday = sundayOnOrAfter(11, 1);
-  const summer = (m > 3 && m < 11) || (m === 3 && d >= marchSecondSunday) || (m === 11 && d < novemberFirstSunday);
+  if (m === 3 && d === marchSecondSunday) return hour < 3 ? 5 : 4;
+  if (m === 11 && d === novemberFirstSunday) return hour < 2 ? 4 : 5;
+  const summer = (m > 3 && m < 11) || (m === 3 && d > marchSecondSunday) || (m === 11 && d < novemberFirstSunday);
   return summer ? 4 : 5;
 }
 
 type StartFields = Pick<VolunteerOpportunityRecord, 'startDate' | 'timeKnown' | 'startTime' | 'timezone'>;
 
+/** The start time when known; otherwise the beginning of the day. */
 function clockOf(opportunity: StartFields): string {
   return opportunity.timeKnown && opportunity.startTime ? opportunity.startTime : '00:00';
 }
 
-/** The instant the rules use for the start of a date (see `easternOffsetHoursForDate`). */
+/** The instant firestore.rules (`opportunityStartsAt`) uses for the start of a date. */
 export function rulesStartInstant(opportunity: StartFields): Date {
   const [hour, minute] = clockOf(opportunity).split(':').map(Number) as [number, number];
   const [y, m, d] = opportunity.startDate.split('-').map(Number) as [number, number, number];
-  const offset = easternOffsetHoursForDate(opportunity.startDate);
-  return new Date(Date.UTC(y, m - 1, d, hour + offset, minute));
+  return new Date(Date.UTC(y, m - 1, d, hour + easternOffsetHours(y, m, d, hour), minute));
 }
 
 /**
- * When attendance may first be recorded: the start of the date (its start time when known, otherwise
- * the beginning of the day) in America/New_York, and never before the rules allow it.
+ * When attendance may first be recorded: the start of the date in America/New_York, from the same
+ * schedule calculation the site, registration closing and notifications use. Tests hold it equal to
+ * `rulesStartInstant` on every date; the later of the two is used so the page never offers a change
+ * the rules would refuse.
  */
 export function attendanceOpensAt(opportunity: StartFields): Date {
   const exact = wallTimeInZoneToUtc(opportunity.startDate, clockOf(opportunity), opportunity.timezone || VOLUNTEER_TIMEZONE);

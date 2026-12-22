@@ -167,11 +167,11 @@ async function seedShift(id: string, title: string, startDate: string, confirmed
   });
 }
 
-async function seedRegistration(opportunityId: string, uid: string, displayName: string) {
+async function seedRegistration(opportunityId: string, uid: string, displayName: string, status = 'confirmed') {
   await patchDocument(`volunteerOpportunities/${opportunityId}/registrations/${uid}`, {
     opportunityId,
     uid,
-    status: 'confirmed',
+    status,
     displayName,
     roleId: 'cook',
     lastAuditId: `seed-${uid}`,
@@ -314,8 +314,10 @@ test.describe('volunteer attendance and Moose International reporting assistance
     await expect(report.locator('[data-report-field="activity"]')).toHaveText('Friday kitchen');
     await expect(report.locator('[data-report-field="role"]')).toHaveText('Cook');
     await expect(report.locator('[data-report-field="sponsor"]')).toHaveText('Kitchen Committee');
-    await expect(report.locator('[data-report-suggestion]')).toHaveAttribute('data-report-suggestion', 'lodge');
-    await expect(report.locator('[data-report-suggestion]')).toContainText('only a suggestion');
+    // No official activity type is suggested; eligibility and type may need confirmation.
+    await expect(report.locator('[data-report-eligibility]')).toContainText('Attendance does not decide whether this activity can be reported');
+    await expect(report.locator('[data-report-eligibility]')).toContainText('may need confirmation');
+    await expect(report).not.toContainText(/Lodge Volunteer Activity|Heart of the Community|suggested activity type/i);
     const description = 'Volunteered as Cook with Friday kitchen for Lacey Moose Lodge #1907.';
     await expect(report.locator('[data-report-description]')).toHaveValue(description);
     await expect(report.locator('[data-report-open]')).toHaveAttribute('href', PORTAL);
@@ -366,14 +368,36 @@ test.describe('volunteer attendance and Moose International reporting assistance
     await expect(c.locator('[data-att-step="denied"]')).toBeVisible({ timeout: 20_000 });
     await expect(c.locator('[data-att-denied-reason]')).toContainText('once this date has started');
 
+    // A sign-up cancelled before any attendance was recorded never reaches the coordinator.
+    await seedRegistration(started, 'att-member-gone', 'Fictional Avery Cancelled', 'cancelled');
     await openAttendance(c, started);
     await expect(row(c, 'att-member-x')).toContainText('Fictional Jordan Private');
+    await expect(c.locator('[data-att-row]')).toHaveCount(1);
+    expect(await c.locator('[data-volunteer-attendance]').innerHTML()).not.toContain('Fictional Avery Cancelled');
+
+    const cleared = async () => {
+      await expect(c.locator('[data-att-step="ready"]')).toBeHidden({ timeout: 20_000 });
+      await expect(c.locator('[data-att-row]')).toHaveCount(0);
+      expect(await c.locator('[data-volunteer-attendance]').innerHTML()).not.toContain('Fictional Jordan Private');
+    };
+
+    // The date moves to another sponsor: the kitchen grant no longer reaches it.
+    await mergeDocument(`volunteerOpportunities/${started}`, { groupId: 'local-other-sponsor', updatedAt: stamp() });
+    await c.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await cleared();
+    await mergeDocument(`volunteerOpportunities/${started}`, { groupId: KITCHEN, updatedAt: stamp() });
+    await openAttendance(c, started);
 
     await mergeDocument(`organizationGrants/${coordinator.uid}__${KITCHEN}`, { status: 'revoked', revokedAt: stamp(), updatedAt: stamp() });
     await c.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await expect(c.locator('[data-att-step="ready"]')).toBeHidden({ timeout: 20_000 });
-    await expect(c.locator('[data-att-row]')).toHaveCount(0);
-    expect(await c.locator('[data-volunteer-attendance]').innerHTML()).not.toContain('Fictional Jordan Private');
+    await cleared();
     expect(await getDocument(`volunteerOpportunities/${started}/attendance/att-member-x`)).toBeNull();
+
+    // Switching to another account on the same page clears the roster; that account has no access.
+    await seedGrant(coordinator.uid);
+    await openAttendance(c, started);
+    await signInHere(c, `att-other-${run}@example.com`, 'Fictional Other Account');
+    await cleared();
+    await expect(c.locator('[data-att-step="denied"]')).toBeVisible({ timeout: 20_000 });
   });
 });

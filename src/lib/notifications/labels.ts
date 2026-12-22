@@ -7,7 +7,7 @@ export const categoryLabels: Record<NotificationCategory, string> = {
   volunteerCancellations: 'Volunteer opportunity cancellations',
   savedEventCancellations: 'Saved event cancellations',
   materialScheduleChanges: 'Material schedule changes',
-  volunteerHoursReporting: 'Volunteer hours note after you attend',
+  volunteerHoursReporting: 'Optional note about logging volunteer hours after you attend (off unless you turn it on)',
 };
 
 export const reminderOffsetLabels: Record<ReminderOffset, string> = {

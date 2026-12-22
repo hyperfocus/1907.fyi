@@ -882,13 +882,17 @@ service cloud.firestore {
       return /databases/$(database)/documents/volunteerOpportunities/$(opportunityId)/attendanceAudits/$(auditId);
     }
 
-    // America/New_York offset from UTC, in hours, on a calendar date: 4 from the second Sunday in March
-    // through the Saturday before the first Sunday in November, otherwise 5. dayOfWeek() is 7 on Sunday.
-    // The 2 a.m. switch itself is not modeled (src/lib/volunteers/attendance.ts mirrors this exactly).
-    function easternOffsetHours(y, m, d) {
+    // America/New_York offset from UTC, in hours, for a wall-clock hour on a calendar date, matching
+    // wallTimeInZoneToUtc (src/lib/volunteers/schedule.ts): daylight time from 2 a.m. on the second
+    // Sunday in March, where the skipped 2 a.m. hour reads as standard time, until 2 a.m. on the first
+    // Sunday in November, where the repeated 1 a.m. hour reads as daylight time. dayOfWeek() is 7 on
+    // Sunday. tests/volunteer-attendance.test.ts evaluates this function's own text.
+    function easternOffsetHours(y, m, d, hour) {
       let marchSecondSunday = 8 + (7 - timestamp.date(y, 3, 8).dayOfWeek()) % 7;
       let novemberFirstSunday = 1 + (7 - timestamp.date(y, 11, 1).dayOfWeek()) % 7;
-      return ((m > 3 && m < 11) || (m == 3 && d >= marchSecondSunday) || (m == 11 && d < novemberFirstSunday)) ? 4 : 5;
+      return (m == 3 && d == marchSecondSunday) ? (hour < 3 ? 5 : 4)
+        : (m == 11 && d == novemberFirstSunday) ? (hour < 2 ? 4 : 5)
+        : ((m > 3 && m < 11) || (m == 3 && d > marchSecondSunday) || (m == 11 && d < novemberFirstSunday)) ? 4 : 5;
     }
 
     // Start of a date: its start time when known, otherwise the beginning of the day, Eastern time.
@@ -900,8 +904,9 @@ service cloud.firestore {
       let clock = (opp.get('timeKnown', false) == true && opp.get('startTime', null) is string)
         ? opp.startTime.split(':')
         : ['0', '0'];
+      let hour = int(clock[0]);
       return timestamp.date(y, m, d)
-        + duration.value((int(clock[0]) + easternOffsetHours(y, m, d)) * 60 + int(clock[1]), 'm');
+        + duration.value((hour + easternOffsetHours(y, m, d, hour)) * 60 + int(clock[1]), 'm');
     }
 
     function attendanceDateOpen(opp) {
@@ -1443,11 +1448,16 @@ service cloud.firestore {
       allow delete: if false;
 
       // Writes are restricted to this nested path (not the collection-group wildcard).
+      // Attendance coordinators read confirmed sign-ups only (queries must filter status == 'confirmed'),
+      // plus a cancelled one that already has attendance so it can be corrected. Registrations hold
+      // no email or telephone (see create); the page keeps only uid, name, role and status.
       match /registrations/{regUid} {
-        allow get: if isSelf(regUid) || isVolunteerManager() || attendanceRosterReader(opportunityId);
+        allow get: if isSelf(regUid) || isVolunteerManager()
+          || (attendanceRosterReader(opportunityId)
+            && (resource.data.status == 'confirmed' || exists(attendancePath(opportunityId, regUid))));
         allow list: if isVolunteerManager()
           || (signedIn() && resource.data.uid == request.auth.uid)
-          || attendanceRosterReader(opportunityId);
+          || (attendanceRosterReader(opportunityId) && resource.data.status == 'confirmed');
 
         allow create: if isSelf(regUid)
           && request.resource.data.keys().hasOnly([
@@ -1527,8 +1537,9 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // The change history is for website volunteer organizers and administrators only.
       match /attendanceAudits/{auditId} {
-        allow get, list: if isVolunteerManager() || attendanceRosterReader(opportunityId);
+        allow get, list: if isVolunteerManager();
         allow create: if signedIn()
           && request.resource.data.keys().hasOnly([
             'opportunityId', 'uid', 'version', 'status', 'previousStatus', 'byUid', 'at'

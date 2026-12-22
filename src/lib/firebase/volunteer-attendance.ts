@@ -1,6 +1,5 @@
 import type { Firestore } from 'firebase/firestore';
-import type { AttendanceStatus, VolunteerAttendanceDoc } from '../volunteers/attendance';
-import type { VolunteerRegistrationDoc } from '../volunteers/types';
+import type { AttendanceRosterEntry, AttendanceStatus, VolunteerAttendanceDoc } from '../volunteers/attendance';
 import { getFirestoreDb } from './client';
 import { volunteerAttendanceStore, type RecordAttendanceOutcome } from './volunteer-attendance-store';
 import { assertOperationalMutationsAllowed } from './write-env';
@@ -14,8 +13,11 @@ function store() {
   return volunteerAttendanceStore(db);
 }
 
-export function listRosterFromServer(opportunityId: string): Promise<VolunteerRegistrationDoc[]> {
-  return store().roster(opportunityId);
+export function listRosterFromServer(
+  opportunityId: string,
+  attendance: ReadonlyMap<string, VolunteerAttendanceDoc>,
+): Promise<AttendanceRosterEntry[]> {
+  return store().roster(opportunityId, attendance);
 }
 
 export function listAttendanceFromServer(opportunityId: string): Promise<Map<string, VolunteerAttendanceDoc>> {

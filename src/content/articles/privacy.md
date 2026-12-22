@@ -37,9 +37,9 @@ Cancelling releases your place and records the cancellation. It does not erase t
 
 After a volunteer date has started, an organizer may record whether each registered member attended: Attended, Did not attend, or Not yet recorded (the default). Nothing is recorded automatically. We store your user ID, the opportunity, the attendance state, a version number, the account ID of the person who made the latest change and timestamps, plus an append-only history of each change. No hours, notes, scores or ratings are stored.
 
-You can see your own attendance on My commitments. Volunteer organizers, administrators, and people a website administrator has given “attendance” access for the committee or group sponsoring that date can see that date's roster and attendance, only after the date has started. Nobody can record their own attendance. Attendance is never shown publicly, ranked, exported or sent to Moose International. If it looks wrong, contact the organizer.
+You can see your own attendance on My commitments. Volunteer organizers, administrators, and people a website administrator has given “attendance” access for the committee or group sponsoring that date can see that date's roster and attendance, only after the date has started. People with attendance access see only confirmed sign-ups (and a cancelled one that already has attendance to correct), and use only each member's display name, role and attendance; they cannot see the history of changes. Volunteer sign-ups do not store your email address or telephone number. Nobody can record their own attendance. Attendance is never shown publicly, ranked, exported or sent to Moose International. If it looks wrong, contact the organizer.
 
-When you attended, My commitments can prepare a suggested description of the activity for you to copy and open Moose International's Volunteer Time page. Copying uses your browser's clipboard, and opening the page is a normal link: 1907.fyi does not send anything to Moose International, never sees your Moose International sign-in, and does not record or submit your hours. Moose International keeps your volunteer hours.
+When you attended, My commitments can prepare a description of the activity for you to copy and open Moose International's Volunteer Time page. Copying uses your browser's clipboard, and opening the page is a normal link: 1907.fyi does not send anything to Moose International, never sees your Moose International sign-in, and does not record or submit your hours. Moose International keeps your volunteer hours.
 
 ## Saved items on My 1907
 
@@ -77,7 +77,7 @@ If you allow push, Firebase Cloud Messaging issues a token for this site in this
 
 ## Delivery processing
 
-A scheduled worker reads your volunteer registrations, your attendance records and saved calendar items to prepare reminder jobs. After an organizer records that you attended, it may send one optional note reminding you to log your hours with Moose International; you can turn that category off. You cannot create those jobs from the browser. When a reminder is due, we may add an inbox item on My 1907 and, if you opted into push, send a short title, message, and link to this site. Quiet hours delay a notice until the quiet period ends. They do not delete it.
+A scheduled worker reads your volunteer registrations, your attendance records and saved calendar items to prepare reminder jobs. After an organizer records that you attended, it may send one optional note that you can record your hours with Moose International if the activity can be reported. That category is off unless you turn it on. You cannot create those jobs from the browser. When a reminder is due, we may add an inbox item on My 1907 and, if you opted into push, send a short title, message, and link to this site. Quiet hours delay a notice until the quiet period ends. They do not delete it.
 
 Notices that match this site’s election-content check are not delivered. Reminders are a convenience. They are not an official lodge channel, and a missed or delayed notice can happen.
 
