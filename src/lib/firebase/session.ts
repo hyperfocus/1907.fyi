@@ -44,6 +44,12 @@ import {
   volunteerSeriesPausedForTests,
 } from './volunteer-opportunities';
 import {
+  armVolunteerSkillsFaultForTests,
+  getVolunteerSkills,
+  releaseVolunteerSkillsPauseForTests,
+  volunteerSkillsPausedForTests,
+} from './volunteer-skills';
+import {
   createAnnouncement,
   getAnnouncement,
   listManagedAnnouncementsPage,
@@ -485,6 +491,10 @@ declare global {
       volunteerSeriesPausedForTests?: typeof volunteerSeriesPausedForTests;
       releaseVolunteerSeriesPauseForTests?: typeof releaseVolunteerSeriesPauseForTests;
       prepareVolunteerSeriesApproval?: typeof prepareVolunteerSeriesApproval;
+      getVolunteerSkills?: typeof getVolunteerSkills;
+      armVolunteerSkillsFaultForTests?: typeof armVolunteerSkillsFaultForTests;
+      volunteerSkillsPausedForTests?: typeof volunteerSkillsPausedForTests;
+      releaseVolunteerSkillsPauseForTests?: typeof releaseVolunteerSkillsPauseForTests;
       createAnnouncement: typeof createAnnouncement;
       updateAnnouncement: typeof updateAnnouncement;
       setAnnouncementStatus: typeof setAnnouncementStatus;
@@ -541,6 +551,10 @@ if (typeof window !== 'undefined' && FIREBASE_USE_EMULATORS) {
     volunteerSeriesPausedForTests,
     releaseVolunteerSeriesPauseForTests,
     prepareVolunteerSeriesApproval,
+    getVolunteerSkills,
+    armVolunteerSkillsFaultForTests,
+    volunteerSkillsPausedForTests,
+    releaseVolunteerSkillsPauseForTests,
     createAnnouncement,
     updateAnnouncement,
     setAnnouncementStatus,

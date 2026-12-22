@@ -2,7 +2,7 @@
 import TopicList from '../../components/TopicList.astro';
 import SectionLayout from '../../layouts/SectionLayout.astro';
 import { getArticlesBySection } from '../../lib/content';
-import { involvementTopics, sectionMeta } from '../../lib/site';
+import { involvementTopics, sectionMeta, shareSkillsInvitation, shareSkillsLabel } from '../../lib/site';
 
 const articles = await getArticlesBySection('get-involved');
 const meta = sectionMeta['get-involved'];
@@ -24,6 +24,11 @@ const meta = sectionMeta['get-involved'];
     </p>
     <p>
       The <a href="/calendar/">calendar</a> lists verified dates when they are confirmed.
+    </p>
+    <p data-share-skills-entry>
+      <strong>{shareSkillsLabel}.</strong> {shareSkillsInvitation}
+      <a href="/account/skills/">Create a private skills profile</a>. It is optional and never needed to volunteer or join
+      a committee.
     </p>
   </div>
   <TopicList topics={involvementTopics} articles={articles} />

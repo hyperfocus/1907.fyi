@@ -351,6 +351,110 @@ service cloud.firestore {
         );
     }
 
+    // Volunteer Skills Registry (milestone 3A). Owner-only; no role, grant or administrator access.
+    function skillsConsentVersion() {
+      return 'skills-2026-12-22';
+    }
+
+    function skillsDocPath(userId, docId) {
+      return /databases/$(database)/documents/users/$(userId)/volunteerSkills/$(docId);
+    }
+
+    // The owner, signed in with a valid website account (fails closed on a broken profile).
+    function skillsOwner(userId) {
+      return isSelf(userId) && exists(userPath()) && validRole(userData().role);
+    }
+
+    function skillsIdList(ids, max) {
+      return ids is list
+        && ids.size() <= max
+        && ids.toSet().size() == ids.size()
+        && (ids.size() == 0 || ids.join(',').matches('^[a-z][a-z0-9-]{1,39}(,[a-z][a-z0-9-]{1,39})*$'));
+    }
+
+    // Optional free text: trimmed by the client, bounded, and never a long run of digits (ID numbers).
+    function skillsText(value, max) {
+      return value == null
+        || (value is string && value.size() >= 1 && value.size() <= max && !value.matches('(?s).*[0-9]{6,}.*'));
+    }
+
+    function validSkillsProfile(userId, data) {
+      return data.keys().hasOnly([
+          'uid', 'schemaVersion', 'status', 'skills', 'otherSkills', 'experience', 'qualifications',
+          'activities', 'serviceScope', 'commitments', 'availability', 'availabilityNote',
+          'consentVersion', 'consentedAt', 'createdAt', 'updatedAt', 'revision', 'lastSaveId'
+        ])
+        && data.keys().hasAll([
+          'uid', 'schemaVersion', 'status', 'skills', 'activities', 'commitments', 'availability',
+          'consentVersion', 'consentedAt', 'createdAt', 'updatedAt', 'revision', 'lastSaveId'
+        ])
+        && data.uid == userId
+        && data.schemaVersion == 1
+        && data.status in ['active', 'paused']
+        && data.skills is map
+        && skillsIdList(data.skills.keys(), 50)
+        && data.skills.values().hasOnly(['unstated', 'learning', 'some', 'experienced', 'professional'])
+        && skillsText(data.get('otherSkills', null), 300)
+        && (data.skills.size() > 0 || data.get('otherSkills', null) != null)
+        && skillsText(data.get('experience', null), 1000)
+        && skillsText(data.get('qualifications', null), 500)
+        && skillsIdList(data.activities, 12)
+        && (data.get('serviceScope', null) == null || data.serviceScope in ['lodge', 'community', 'both'])
+        && data.commitments is list
+        && data.commitments.size() <= 4
+        && data.commitments.hasOnly(['one-time', 'recurring', 'occasional', 'urgent'])
+        && data.availability is list
+        && data.availability.size() <= 8
+        && data.availability.hasOnly([
+          'weekday-mornings', 'weekday-afternoons', 'weekday-evenings', 'weekend-mornings',
+          'weekend-afternoons', 'weekend-evenings', 'flexible', 'discuss'
+        ])
+        && skillsText(data.get('availabilityNote', null), 200)
+        && data.consentVersion is string
+        && data.consentVersion.size() <= 40
+        && data.consentedAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time
+        && data.revision is int
+        && data.lastSaveId is string
+        && data.lastSaveId.size() >= 8
+        && data.lastSaveId.size() <= 40;
+    }
+
+    function validSkillsContact(userId, data) {
+      return data.keys().hasOnly([
+          'uid', 'schemaVersion', 'website', 'email', 'phone', 'phoneNumber', 'preferredChannel', 'revision', 'updatedAt'
+        ])
+        && data.keys().hasAll(['uid', 'schemaVersion', 'website', 'email', 'phone', 'phoneNumber', 'preferredChannel', 'revision', 'updatedAt'])
+        && data.uid == userId
+        && data.schemaVersion == 1
+        && data.website is bool
+        && data.email is bool
+        && data.phone is bool
+        && (data.phone == true
+          ? (data.phoneNumber is string && data.phoneNumber.matches('^[0-9+(). -]{7,25}$'))
+          : data.phoneNumber == null)
+        && (data.preferredChannel == null
+          || (data.preferredChannel in ['website', 'email', 'phone'] && data[data.preferredChannel] == true))
+        && data.revision is int
+        && data.updatedAt == request.time;
+    }
+
+    // The profile and contact choices are always written together with the same revision.
+    function pairedSkillsWrite(userId, revision) {
+      return getAfter(skillsDocPath(userId, 'profile')).data.revision == revision
+        && getAfter(skillsDocPath(userId, 'contact')).data.revision == revision;
+    }
+
+    // Active participation always rests on consent to the current notice; a pause may keep older consent.
+    function skillsConsentKept(data) {
+      return data.consentVersion == skillsConsentVersion()
+        ? (data.consentedAt == request.time
+          || (resource != null && resource.data.consentVersion == data.consentVersion && resource.data.consentedAt == data.consentedAt))
+        : (data.status == 'paused' && resource != null
+          && resource.data.consentVersion == data.consentVersion && resource.data.consentedAt == data.consentedAt);
+    }
+
     match /users/{userId} {
       allow get: if isSelf(userId) || isAdministrator();
       allow list: if isAdministrator();
@@ -424,6 +528,42 @@ service cloud.firestore {
         allow update: if isSelf(userId)
           && validInboxNotificationUpdate(resource.data, request.resource.data);
         allow delete: if false;
+      }
+
+      // Volunteer skills profile and private contact choices. No list, no collection-group access.
+      match /volunteerSkills/{docId} {
+        allow get: if skillsOwner(userId) && docId in ['profile', 'contact'];
+        allow list: if false;
+        allow create: if skillsOwner(userId)
+          && (
+            (docId == 'profile'
+              && validSkillsProfile(userId, request.resource.data)
+              && request.resource.data.revision == 1
+              && request.resource.data.status == 'active'
+              && request.resource.data.createdAt == request.time
+              && request.resource.data.consentVersion == skillsConsentVersion()
+              && request.resource.data.consentedAt == request.time
+              && pairedSkillsWrite(userId, 1))
+            || (docId == 'contact'
+              && validSkillsContact(userId, request.resource.data)
+              && request.resource.data.revision == 1
+              && pairedSkillsWrite(userId, 1))
+          );
+        allow update: if skillsOwner(userId)
+          && request.resource.data.revision == resource.data.revision + 1
+          && pairedSkillsWrite(userId, request.resource.data.revision)
+          && (
+            (docId == 'profile'
+              && validSkillsProfile(userId, request.resource.data)
+              && request.resource.data.createdAt == resource.data.createdAt
+              && skillsConsentKept(request.resource.data))
+            || (docId == 'contact' && validSkillsContact(userId, request.resource.data))
+          );
+        // Withdrawal deletes both documents in one operation.
+        allow delete: if skillsOwner(userId)
+          && docId in ['profile', 'contact']
+          && !existsAfter(skillsDocPath(userId, 'profile'))
+          && !existsAfter(skillsDocPath(userId, 'contact'));
       }
     }
 

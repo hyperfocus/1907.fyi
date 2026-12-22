@@ -561,5 +561,6 @@ Each is a seam the Phase A, B4, and B5a designs leave open.
 | Group links on calendar events and announcements (C7) | Group ids from `standingCommitteeIds` and `local-` ids are the stable keys. Volunteer opportunities already use them (`groupId`, milestone 2A) and appear in the profile’s “Related” section. |
 | Private expressions of interest (C8) | Shipped in milestone 1A: `organizationInterests`, read against `organizationPublicGroups`. Coordinator review attaches in 1B. |
 | Service outcomes and summaries (D9) | Would key on group ids and existing volunteer opportunities. Not modeled in B4. |
+| Skills search and invitations (3B) | The 3A Volunteer Skills Registry (`users/{uid}/volunteerSkills/`) is owner-only today: no organization grant, coordinator capability or website role reads it. 3B would add a specific, consented scope rather than extend `review-interest`. See [ARCHITECTURE.md](ARCHITECTURE.md#volunteer-skills-registry-milestone-3a). |
 
 Later phases also depend on decisions the plan lists as release gates: who can authenticate local claims, which Trustee structure and bylaws apply, who owns each review queue, and what retention and publication approvals exist.

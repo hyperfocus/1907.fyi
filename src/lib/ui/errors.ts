@@ -50,6 +50,15 @@ const fieldLabels: Record<string, string> = {
   expiresAt: 'Expires at',
   role: 'Proposed website role',
   reason: 'Administrative reason',
+  skillChoices: 'Skills',
+  skillOther: 'Other skills',
+  skillExperience: 'Experience',
+  skillQualifications: 'Qualifications or training',
+  skillAvailabilityNote: 'Availability note',
+  skillEmail: 'Email contact',
+  skillPhone: 'Phone number',
+  skillPreferredChannel: 'Preferred way to be contacted',
+  skillConsent: 'Agreement',
 };
 
 const knownMessages: Record<string, string> = {
