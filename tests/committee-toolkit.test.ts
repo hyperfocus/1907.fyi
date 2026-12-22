@@ -206,7 +206,7 @@ describe('committee startup guidance', () => {
       expect(parsed.success, name).toBe(true);
       expect(data.section).toBe('learning');
       expect(data.draft).toBe(false);
-      expect(data.verifiedDate).toBe('2026-12-20');
+      expect(['2026-12-20', '2026-12-21'], name).toContain(data.verifiedDate);
       expect(learningTopics.some((topic) => topic.slug === name)).toBe(true);
       expect(source).not.toContain('Template:');
     }
@@ -296,14 +296,31 @@ describe('committee startup guidance', () => {
   it('labels the Kitchen Committee as a proposal, not one of the eleven', () => {
     const body = matter(guide).content;
     const kitchen = body.slice(body.indexOf('### A proposed Kitchen Committee'));
-    expect(kitchen).toContain('It is not one of the eleven standing committees. It has not been established or approved, and it has no chair.');
+    expect(kitchen).toContain('This guide uses a Kitchen Committee as a proposed example. It is not one of the eleven standing committees');
+    expect(kitchen).toContain('This site has not verified its current local status at Lacey Moose Lodge #1907: whether such a group exists, whether the lodge has authorized one, or who leads it.');
     expect(kitchen).not.toMatch(/\bchair is\b|has been appointed|sign up for the kitchen committee/i);
-    expect(read('src/content/articles/committees.md')).toContain('It has not been established or approved.');
+    expect(read('src/content/articles/committees.md')).toContain('This site has not verified that committee’s current local status, authorization or leadership.');
+  });
+
+  it('makes no unverified claim about the Kitchen Committee’s existence, approval or leadership', () => {
+    const claims = /not (?:been )?established|has not been (?:established|approved)|not approved|has no chair|no chair,|does not exist|kitchen shifts|until the lodge (?:acts|authorizes)|if the lodge authorizes/i;
+    const kitchenText = (source: string) =>
+      source.split(/\r?\n/).filter((line) => /kitchen/i.test(line)).join('\n');
+    for (const file of [
+      'src/content/articles/committee-startup-guide.md',
+      'src/content/articles/committees.md',
+      'src/components/ResourceDocumentGuide.astro',
+      'src/lib/toolkit/templates.ts',
+      'ROADMAP.md',
+    ]) {
+      expect(kitchenText(read(file)), file).not.toMatch(claims);
+    }
+    expect(read('ROADMAP.md')).toContain('Its current local status, authorization and leadership have not been verified');
   });
 
   it('never presents a proposed local committee as approved', () => {
     expect(guide).toContain('These are illustrations only. This site has not verified the formal status of any local committee at Lodge #1907; ask the lodge.');
-    expect(guide).toContain('Until the lodge acts, it is a proposal, not a committee.');
+    expect(guide).toContain('This site describes the Kitchen Committee only as a proposed example, not as a committee.');
     expect(guide).not.toMatch(/Lacey(?:’s)? (?:kitchen|technology|community volunteer) committee/i);
   });
 

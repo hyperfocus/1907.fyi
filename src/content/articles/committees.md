@@ -8,7 +8,7 @@ tags:
   - committees
 pubDate: '2026-12-16'
 updatedDate: '2026-12-21'
-verifiedDate: '2026-12-18'
+verifiedDate: '2026-12-21'
 author: 1907.fyi Editors
 draft: false
 authority: moose-international
@@ -22,7 +22,7 @@ sources:
   - title: The General Laws, effective August 1, 2025
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
-    note: §35.5, p. 59 lists the eleven standing committees. Each profile cites the other sections it relies on.
+    note: §35.5, p. 59 lists the eleven standing committees; §40.3, p. 70 names the Loss Prevention Committee chair. Each profile cites the other sections it relies on.
   - title: Officers’ & Committeemen’s Handbook (2023 file)
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2021/06/2023-Officer-Committeemen-Handbook.pdf
@@ -49,7 +49,7 @@ These are four different things, and only the lodge can make the last two happen
 - **Volunteering once.** Sign up for a single task on the [volunteer board](/volunteer/), such as setting up for an event. It is a commitment to that task only.
 - **Expressing interest in a committee.** When a committee’s profile shows an I’m Interested button, you can use it to say you would like to help. It is not an appointment, a volunteer commitment or proof of eligibility to serve.
 - **Serving on a committee.** Joining a committee’s ongoing work is arranged through the lodge, not through this website.
-- **Holding an appointed position.** The President appoints the chairs of the standing committees (General Laws §35.5, p. 59). Nothing on this website appoints anyone or shows who has been appointed.
+- **Holding an appointed position.** The President appoints the chairs of the standing committees (General Laws §35.5, p. 59), except where the General Laws name the chair, such as a Trustee chairing the Loss Prevention Committee (§40.3, p. 70). Nothing on this website appoints anyone or shows who has been appointed.
 
 If you are not sure where to start, try something like, “I can give two hours on Saturday. Does anyone need help setting up?”
 
@@ -57,7 +57,7 @@ If you are not sure where to start, try something like, “I can give two hours 
 
 ## Proposed committees
 
-Some members have suggested committees beyond the eleven standing ones. A proposal is not a committee until the lodge acts on it. The [Committee Startup Guide](/learn/committee-startup-guide/#proposed-local-committees-and-initiatives) explains how a proposed committee is considered, using a [proposed Kitchen Committee](/learn/committee-startup-guide/#a-proposed-kitchen-committee) as an example. It has not been established or approved.
+Some members have suggested committees beyond the eleven standing ones. A suggestion alone does not create a committee. The [Committee Startup Guide](/learn/committee-startup-guide/#proposed-local-committees-and-initiatives) explains how a proposed committee is considered, using a [proposed Kitchen Committee](/learn/committee-startup-guide/#a-proposed-kitchen-committee) as an example. This site has not verified that committee’s current local status, authorization or leadership.
 
 ## Starting or leading a committee
 

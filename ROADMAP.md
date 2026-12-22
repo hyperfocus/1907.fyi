@@ -86,13 +86,13 @@ Two planned enhancements come after 2A and before recurring volunteer shifts (2B
     - Written New Business procedures: who receives items, where, how, deadlines, receipt and outcome notice, and Board referral and reporting practice.
     - The approved lodge bylaws, with any amendments and policies.
     - The Social Quarters Rules and Regulations.
-    - Whether a Kitchen Committee is authorized, and its responsibilities.
+    - The current local status of a Kitchen Committee: whether one exists, whether it is authorized, its responsibilities and its leadership.
     - Verified committee leadership.
-  - **Proposed Kitchen Committee.** Described in the Committee Startup Guide as a proposed local initiative, not one of the eleven standing committees. It is not established or approved, and it has no chair, records or recruitment.
+  - **Proposed Kitchen Committee.** Described in the Committee Startup Guide as a proposed example, not one of the eleven standing committees. Its current local status, authorization and leadership have not been verified, and the site makes no claim about them. The site has no records or recruitment for it.
   - **Future considerations, not scheduled.**
     - Electronic submission of written New Business.
     - A suggestion box, or email integration and tracking for submitted items.
-    - A dedicated kitchen page, if the lodge authorizes a committee.
+    - A dedicated kitchen page, once the committee’s local status is confirmed.
     - Officer and Social Quarters pages, once local documents are verified.
 
 #### 4A(i). Volunteer hours guide and official reporting link

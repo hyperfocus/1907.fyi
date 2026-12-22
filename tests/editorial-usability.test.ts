@@ -47,6 +47,11 @@ describe('written New Business', () => {
     expect(content.match(/ask the lodge/gi) ?? []).toHaveLength(0);
   });
 
+  it('does not presume proposals must be delivered before a meeting', () => {
+    expect(content).toContain('- how and when written proposals may be delivered, including whether any submission deadline applies');
+    expect(source).not.toMatch(/by when|before a meeting|before the meeting/i);
+  });
+
   it('says the template submits nothing and offers every format', () => {
     expect(content).toContain('Filling in or downloading the template does not send anything to the lodge.');
     expect(content).toContain('(.rtf)');
@@ -81,9 +86,21 @@ describe('Understanding Lodge Officers', () => {
     for (const heading of ['President', 'Vice President', 'Administrator', 'Treasurer', 'Chaplain', 'Trustees', 'Junior Past President']) {
       expect(source).toMatch(new RegExp(`^## ${heading}\\r?$`, 'm'));
     }
-    expect(source).toContain('within 21 days');
-    expect(source).toContain('§36.10, p. 67');
     expect(source).toContain('it does not list Lacey Moose Lodge #1907’s current officers');
+  });
+
+  it('keeps the qualifications and exceptions the General Laws attach to each duty', () => {
+    const text = source.replace(/\s+/g, ' ');
+    expect(text).toContain('They may require reports from all committees except the Fellowship Committee, and from activity units and officers (§35.5, p. 59).');
+    expect(text).toContain('count all votes, but not ballots');
+    expect(text).toContain('Subject to §36.1, the Treasurer performs the Administrator’s duties when the Administrator cannot because of sickness or another short-term disability (§38.1, p. 68).');
+    expect(text).toContain('never for more than six months (§36.1, p. 63)');
+    expect(text).toContain('Within 21 days of receiving the written request, the Administrator must let the active member view them, but not copy or remove them.');
+    expect(text).toContain('(§36.10, pp. 66–67)');
+    expect(text).toContain('so your dues and membership record are part of the records they maintain (§36.4, p. 65)');
+    expect(text).not.toContain('are records the Administrator keeps');
+    expect(text).not.toMatch(/help the President keep order and count votes|the Treasurer steps in|chairs are appointed by the President\./);
+    expect(text).toContain('when the member is within a reasonable distance of the lodge and the lodge has not made other arrangements (§35.13, p. 62)');
   });
 });
 
@@ -95,7 +112,15 @@ describe('Resource Center document guide', () => {
       expect(guide).toContain(`data-document="${id}"`);
     }
     expect(guide).toContain('They do not describe it as holding the lodge’s Social Quarters rules');
-    expect(guide.replace(/\s+/g, ' ')).toContain('that is not a sign that none exist');
+    const text = guide.replace(/\s+/g, ' ');
+    expect(text).toContain('<dt class={dt}>The bylaws certificate</dt>');
+    expect(text).not.toMatch(/charter certificate/i);
+    expect(text).toContain('that is not a sign that none exist');
+    expect(text).toContain('after giving the membership 30 days’ written notice');
+    expect(text).toContain('No rule may conflict with the laws of The Moose or with local, state or national law.');
+    expect(text).toContain('eight members or 2% of the active members, whichever is greater');
+    expect(text).toContain('which is official guidance rather than law');
+    expect(text).not.toContain('Any kitchen policy would be a local lodge document');
     for (const citation of ['§26.7, p. 43', '§48.1, p. 89', '§48.2, pp. 89–90', '§48.3, p. 90']) {
       expect(guide).toContain(citation);
     }

@@ -192,7 +192,9 @@ test.describe('committee startup guide', () => {
     const tags = page.locator('article .source-tag');
     expect(await tags.count()).toBeGreaterThanOrEqual(25);
     await expect(page.getByRole('heading', { level: 3, name: 'A proposed Kitchen Committee' })).toBeVisible();
-    await expect(page.locator('article')).toContainText('It is not one of the eleven standing committees.');
+    await expect(page.locator('article')).toContainText('It is not one of the eleven standing committees');
+    await expect(page.locator('article')).toContainText('This site has not verified its current local status at Lacey Moose Lodge #1907');
+    await expect(page.locator('article')).not.toContainText('has not been established or approved');
     await expectNoHorizontalOverflow(page);
   });
 

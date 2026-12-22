@@ -9,7 +9,7 @@ tags:
   - participation
 pubDate: '2026-12-20'
 updatedDate: '2026-12-21'
-verifiedDate: '2026-12-20'
+verifiedDate: '2026-12-21'
 author: 1907.fyi Editors
 draft: false
 authority: moose-international
@@ -168,13 +168,13 @@ A lodge can have more than the eleven standing committees. The sources describe 
 
 ### A proposed Kitchen Committee
 
-A Kitchen Committee is a proposed local initiative. It is not one of the eleven standing committees. It has not been established or approved, and it has no chair.
+This guide uses a Kitchen Committee as a proposed example. It is not one of the eleven standing committees in the General Laws (§35.5, p. 59). This site has not verified its current local status at Lacey Moose Lodge #1907: whether such a group exists, whether the lodge has authorized one, or who leads it. Ask the lodge for its current status.
 
 **Hypothetical examples.** If the lodge organized one, it might recruit and schedule volunteers for meal events the lodge has approved, such as cooks, prep help and cleanup, and bring ideas forward as written proposals.
 
 **Official guidance (Handbook).** A special committee’s authority never exceeds what the Board of Officers and the lodge grant (p. 41). A Board of Officers involved in food service must keep a very close watch over that operation, keeping food income and food costs separate so the result is always known (p. 46).
 
-**Suggested practice.** To propose one, describe the idea with the [project proposal](/learn/committee-templates/project-proposal/) or [committee charter](/learn/committee-templates/committee-charter/) template and talk with the President. If it is new business, put it in writing for the Board of Officers. Members who want to help in the kitchen now can watch the [volunteer board](/volunteer/) for kitchen shifts. Until the lodge acts, it is a proposal, not a committee.
+**Suggested practice.** To propose one, describe the idea with the [project proposal](/learn/committee-templates/project-proposal/) or [committee charter](/learn/committee-templates/committee-charter/) template and talk with the President. If it is new business, put it in writing for the Board of Officers. Members who want to help now can check the [volunteer board](/volunteer/) for posted opportunities. This site describes the Kitchen Committee only as a proposed example, not as a committee.
 
 ## Where the sources differ
 
