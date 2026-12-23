@@ -4,7 +4,7 @@ Internal editorial inventory. This file lives in `docs/` and is not published.
 
 1907.fyi publishes useful information, not its internal research backlog. This file holds the few local facts that are still genuinely outstanding, plus the local context editors already have, so nobody asks for it again. Before adding an item, check the published site, `docs/`, the cited sources and the established context below.
 
-Last reviewed: 22 December 2026 (final editorial review; batch 5).
+Last reviewed: 22 December 2026 (leadership directory editorial review).
 
 ## Established local context
 
@@ -24,7 +24,7 @@ These points are settled. Do not request them again or reopen accurate pages tha
 
 ## Still outstanding
 
-1. **Officer roster.** To be provided. Publish only with approval and within the privacy rules; until then, pages point members to the President without implying vacancies.
+1. **Leadership directory.** The current roster is supplied and reflected in the new leadership directory. See [Leadership directory integration](Leadership-directory-integration.md) for approved-for-review names, editorial constraints and the requested admin photo-upload integration. Trustee term designations have not been assigned to names; do not invent them. Publication remains subject to final approval.
 2. **Committee leadership and membership.** To be provided, starting with the Financial Review Committee. Rosters stay out of git (operational records only).
 3. **Kitchen Committee establishment.** If the lodge establishes the committee, update the startup guide, `/get-involved/committees/`, `/learn/organization/` and the organization chart with the form it takes and its approved duties. Until then it remains a proposal.
 4. **Technology and community volunteer initiatives.** If either gains approved aims or a lodge form (committee, activity group or part of a standing committee’s work), describe it as the Kitchen Committee is described.
