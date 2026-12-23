@@ -1,4 +1,5 @@
 import { z } from 'astro/zod';
+import { LEADER_LIMITS, containsContactDetails, leaderSlots } from './leadership/model';
 import { citationProblem, citationSourceIds } from './organization/sources';
 import {
   committeeInterests,
@@ -234,6 +235,43 @@ export const organizationRoleSchema = z
     boardMember: z.boolean().default(false),
     optional: z.boolean().default(false),
     guideHref: z.string().startsWith('/').optional(),
+  })
+  .strict();
+
+/** Roles on the leadership directory: src/content/organization/leadership.yaml. Role text only. */
+export const leadershipRoleSchema = z
+  .object({
+    id: slug,
+    title: z.string().min(3).max(60),
+    section: z.enum(['board', 'operations']),
+    roleId: slug.optional(),
+    seats: z.array(z.enum(leaderSlots)).min(1).max(3),
+    description: z.string().min(40).max(600),
+    forMembers: z.string().min(10).max(300),
+    citation: z.string().min(10).max(120).optional(),
+    mooseUniversity: z
+      .object({ label: z.string().min(3).max(80), url: z.url().startsWith('https://mooseu.mooseintl.org/') })
+      .strict(),
+    links: z.array(z.object({ label: z.string().min(3).max(80), href: z.string().startsWith('/') }).strict()).default([]),
+  })
+  .strict();
+
+const rosterText = z
+  .string()
+  .min(1)
+  .max(LEADER_LIMITS.bio)
+  .refine((value) => !containsContactDetails(value), 'Leave out contact details and links.');
+
+/** The reviewed static roster: src/content/organization/leadership-roster.yaml. */
+export const leadershipRosterSchema = z
+  .object({
+    id: z.enum(leaderSlots),
+    displayName: z.string().min(2).max(LEADER_LIMITS.displayName),
+    service: rosterText.optional(),
+    recognition: rosterText.optional(),
+    professional: rosterText.optional(),
+    community: rosterText.optional(),
+    civic: rosterText.optional(),
   })
   .strict();
 

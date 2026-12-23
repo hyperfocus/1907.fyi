@@ -1,0 +1,100 @@
+# Roles shown on /learn/leadership-directory/. Role text only: names and person-specific biography
+# never go here. Current officeholders come from leadership-roster.yaml (before the live directory is
+# released) or from the published organizationPublicLeaders records (after). `seats` are stable
+# presentation keys, not terms: Trustee seats a, b and c carry no one-, two- or three-year meaning.
+# `roleId` links to the structural definition in roles.yaml where one exists.
+
+- id: president
+  title: President
+  section: board
+  roleId: president
+  seats: [president]
+  description: Leads the lodge's fraternal affairs, presides at lodge meetings, maintains order, enforces the General Laws, and appoints committee chairs where the laws assign that responsibility to the President.
+  forMembers: committee leadership, lodge-wide questions and meeting procedure.
+  citation: General Laws §§35.1–35.5, printed pp. 58–59.
+  mooseUniversity: { label: President — Moose University, url: 'https://mooseu.mooseintl.org/node/19' }
+  links:
+    - { label: Detailed responsibilities, href: /learn/officer-responsibilities/#president }
+
+- id: vice-president
+  title: Vice President
+  section: board
+  roleId: vice-president
+  seats: [vice-president]
+  description: Supports the President, helps maintain orderly meetings, presides when the President is absent and acts as President when that office becomes vacant until it is filled. At a three-Trustee lodge, the Vice President assists the President in counting votes other than ballots.
+  forMembers: meeting procedure when presiding and questions about the President's responsibilities when acting in that role.
+  citation: General Laws §§37.1–37.2, printed pp. 67–68.
+  mooseUniversity: { label: Vice President — Moose University, url: 'https://mooseu.mooseintl.org/node/28' }
+  links:
+    - { label: Detailed responsibilities, href: /learn/officer-responsibilities/#vice-president }
+
+- id: administrator
+  title: Administrator
+  section: board
+  roleId: administrator
+  seats: [administrator]
+  description: Maintains the lodge's membership records, financial accounts, official correspondence and meeting minutes. Handles funds and deposits, maintains required records and prepares reports.
+  forMembers: dues and membership records, lodge correspondence, and written requests to inspect non-confidential financial records and meeting minutes.
+  citation: General Laws §§36.3–36.10, printed pp. 64–67.
+  mooseUniversity: { label: Administrator — Moose University, url: 'https://mooseu.mooseintl.org/node/18' }
+  links:
+    - { label: Detailed responsibilities, href: /learn/officer-responsibilities/#administrator }
+    - { label: How to request lodge records, href: /meetings/meeting-minutes/ }
+
+- id: treasurer
+  title: Treasurer
+  section: board
+  roleId: treasurer
+  seats: [treasurer]
+  description: Provides financial oversight by inspecting lodge records weekly, checking deposits and ensuring accounting entries match receipts and expenditures. Shares responsibility for safeguarding lodge securities with the President and Administrator.
+  forMembers: understanding financial oversight and the Treasurer's responsibilities. The Administrator is the point of contact for formal requests to inspect records.
+  citation: General Laws §38.1, printed p. 68.
+  mooseUniversity: { label: Treasurer — Moose University, url: 'https://mooseu.mooseintl.org/node/20' }
+  links:
+    - { label: Detailed responsibilities, href: /learn/officer-responsibilities/#treasurer }
+
+- id: chaplain
+  title: Chaplain
+  section: board
+  roleId: chaplain
+  seats: [chaplain]
+  description: Supports members who are sick, disabled or experiencing hardship, reports on those visits at lodge meetings, supports lodge ceremonies and serves on the Financial Review Committee, but not as its chair.
+  forMembers: illness, bereavement and members in distress.
+  citation: General Laws §§39.1–39.2, printed pp. 68–69.
+  mooseUniversity: { label: Chaplain — Moose University, url: 'https://mooseu.mooseintl.org/node/25' }
+  links:
+    - { label: Detailed responsibilities, href: /learn/officer-responsibilities/#chaplain }
+
+- id: junior-past-president
+  title: Junior Past President
+  section: board
+  roleId: junior-past-president
+  seats: [junior-past-president]
+  description: Brings experience from prior service as President to the Board. Serves as the lodge's installing officer, presides when the President, Vice President and Chaplain are absent, and chairs the Moose of the Year Committee.
+  forMembers: lodge traditions, leadership guidance and the duties of the Junior Past President.
+  citation: General Laws §§34.2–34.3, printed p. 58.
+  mooseUniversity: { label: Junior Past — Moose University, url: 'https://mooseu.mooseintl.org/node/29' }
+  links:
+    - { label: Detailed responsibilities, href: /learn/officer-responsibilities/#junior-past-president }
+
+- id: trustees
+  title: Trustees
+  section: board
+  roleId: trustees
+  seats: [trustee-a, trustee-b, trustee-c]
+  description: Lacey has a three-Trustee structure. Trustees oversee property, conduct inventories, examine bills and recommend payment to the lodge, and serve on the Loss Prevention Committee. The One Year Trustee chairs that committee.
+  forMembers: lodge property, facility maintenance, safety and property-related concerns.
+  citation: General Laws §§40.1–40.3, printed pp. 69–70.
+  mooseUniversity: { label: Trustee — Moose University, url: 'https://mooseu.mooseintl.org/node/27' }
+  links:
+    - { label: Detailed responsibilities, href: /learn/officer-responsibilities/#trustees }
+
+- id: social-quarters-manager
+  title: Social Quarters Manager
+  section: operations
+  seats: [social-quarters-manager]
+  description: Oversees day-to-day Social Quarters operations. Responsibilities include staff supervision, service quality, inventory and cost control, cleanliness, cash handling and compliance with applicable operating requirements. The manager reports to and is supervised by the Board of Officers.
+  forMembers: service, Social Quarters operations and practical operational questions.
+  mooseUniversity: { label: Social Quarters Manager — Moose University, url: 'https://mooseu.mooseintl.org/node/26' }
+  links:
+    - { label: Social Quarters rules, href: /learn/social-quarters/ }

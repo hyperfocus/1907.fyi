@@ -24,7 +24,7 @@ These points are settled. Do not request them again or reopen accurate pages tha
 
 ## Still outstanding
 
-1. **Leadership directory.** The current roster is supplied and reflected in the new leadership directory. See [Leadership directory integration](Leadership-directory-integration.md) for approved-for-review names, editorial constraints and the requested admin photo-upload integration. Trustee term designations have not been assigned to names; do not invent them. Publication remains subject to final approval.
+1. **Leadership directory.** The current roster is supplied and is the reviewed static roster in `src/content/organization/leadership-roster.yaml`; the directory, administrator editing and portrait uploads are integrated (see [ORGANIZATION.md](../ORGANIZATION.md#leadership-directory)). Trustee term designations have not been assigned to names; do not invent them. Portraits and the administrator-managed roster wait on Scott's approval of Cloud Storage and the organization release control. Publication remains subject to final approval.
 2. **Committee leadership and membership.** To be provided, starting with the Financial Review Committee. Rosters stay out of git (operational records only).
 3. **Kitchen Committee establishment.** If the lodge establishes the committee, update the startup guide, `/get-involved/committees/`, `/learn/organization/` and the organization chart with the form it takes and its approved duties. Until then it remains a proposal.
 4. **Technology and community volunteer initiatives.** If either gains approved aims or a lodge form (committee, activity group or part of a standing committee’s work), describe it as the Kitchen Committee is described.

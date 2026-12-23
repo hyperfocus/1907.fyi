@@ -87,7 +87,11 @@ describe('Understanding Lodge Officers', () => {
     for (const heading of ['President', 'Vice President', 'Administrator', 'Treasurer', 'Chaplain', 'Trustees', 'Junior Past President']) {
       expect(source).toMatch(new RegExp(`^## ${heading}\\r?$`, 'm'));
     }
-    expect(source).toContain('This page describes the offices, not the people who hold them.');
+    expect(source).toContain('This page describes the offices.');
+    expect(source).toContain('[Meet Lacey\'s current lodge leadership](/learn/leadership-directory/)');
+    for (const name of ['Warren Smith', 'Joe Pandorf', 'Bobby Brown', 'Kasper', 'Rich Smith', 'Dan Cortese', 'Anthony Naia', 'DiNicola', 'Nicole Nielsen']) {
+      expect(source).not.toContain(name);
+    }
     expect(source).not.toMatch(/This site has not confirmed/);
   });
 

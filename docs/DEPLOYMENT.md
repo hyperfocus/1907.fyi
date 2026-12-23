@@ -393,6 +393,28 @@ firebase deploy --only hosting --project fyi-7fa4a
 
 The GitHub Hosting **production** job stays `--only hosting`. The Firestore job in `firebase-hosting.yml` is the automated path that changes rules or indexes; `firebase-firestore.yml` is manual (`workflow_dispatch`) only. Preview workflows must never modify production Firestore.
 
+### Leadership portraits: Cloud Storage (requires approval)
+
+Leadership directory portraits ([ORGANIZATION.md](ORGANIZATION.md#leadership-directory)) need Cloud Storage. Storage is **not** part of the approved Blaze services, and nothing in CI enables it, deploys `storage.rules` or uploads anything. CI deploys stay `--only hosting` and `--only firestore`. Until Scott approves these steps, production keeps the static roster without portraits, and `/admin/leadership/` cannot upload.
+
+**Expected cost.** About ten portraits of roughly 50 to 150 KB each, plus page views, which is far inside the Cloud Storage always-free allowance for a US default bucket. That allowance is 5 GB-months of storage, 5,000 Class A and 50,000 Class B operations, and 100 GB of North America egress a month; check current figures on [Cloud Storage pricing](https://cloud.google.com/storage/pricing). Storage rules read Firestore for each upload, administrator read and public portrait request. These are billed as ordinary Firestore document reads (one or two per request) and fall within the Firestore free daily reads at this site's traffic. Expected monthly cost: $0.
+
+**Steps, after approval.** These are run by Scott or with his explicit approval:
+
+1. **Build → Storage → Get started** in project `fyi-7fa4a`. Start in production mode and choose a US location that qualifies for the free tier (for example `us-east1`). Record the default bucket name. New projects use `fyi-7fa4a.firebasestorage.app`; older ones use `fyi-7fa4a.appspot.com`.
+2. Set the `PUBLIC_FIREBASE_STORAGE_BUCKET` repository Variable to that bucket name.
+3. Deploy the Storage rules:
+
+   ```bash
+   firebase deploy --only storage --project fyi-7fa4a
+   ```
+
+   `storage.rules` uses Firestore lookups (`firestore.get`). On the first deploy, the Firebase CLI asks to grant the Storage service agent the **Firebase Rules Firestore Service Agent** role. Approve that one IAM grant; nothing else changes.
+4. Enable the organization release control and build flag as in [ORGANIZATION.md](ORGANIZATION.md#initial-publication). Then import, review and publish entries on `/admin/leadership/`.
+5. In a reviewed pull request, switch `LEADERSHIP_ROSTER_RELEASE` to `live` and remove the names from `leadership-roster.yaml`.
+
+The Hosting CSP already allows `https://firebasestorage.googleapis.com` and `blob:` (for the administrator preview) in `img-src`. Locally, `npm run emulators`, `npm run test:rules` and `npm run test:browser` start the Storage emulator on port 9199.
+
 ### Administrator bootstrap and recovery (no self-service elevation)
 
 New Google accounts always create `users/{uid}` with `role: "member"`. Deleting an Authentication user does **not** automatically delete the Firestore profile (and the reverse is also true).
@@ -446,7 +468,7 @@ npm run test:rules
 npm run test:browser
 ```
 
-Both require Java for the Firestore emulator. `test:browser` builds with `PUBLIC_FIREBASE_USE_EMULATORS=true`, serves `dist/` via Astro preview, and runs Playwright against Auth/Firestore emulators. CI installs Temurin and Chromium before those scripts.
+Both require Java for the Firestore and Storage emulators. `test:browser` builds with `PUBLIC_FIREBASE_USE_EMULATORS=true`, serves `dist/` via Astro preview, and runs Playwright against the Auth, Firestore and Storage emulators. CI installs Temurin and Chromium before those scripts.
 
 ## Manual checklist: privacy, terms, and Google sign-in readiness
 

@@ -2405,6 +2405,129 @@ service cloud.firestore {
         && !orgPublishable(getAfter(orgGroupPath(groupId)).data);
     }
 
+    // --- Leadership directory ----------------------------------------------------------------------
+    // organizationLeaders/{slot} is an administrator's private draft of one directory seat: display
+    // name, optional biography and a portrait reference. organizationPublicLeaders/{slot} is the
+    // published copy visitors read, and holds nothing else. Editorial presentation only: an entry never
+    // appoints anyone, verifies membership or links to a website account. Every draft write pairs with
+    // an organizationAudits record and needs the organization release control.
+
+    function leaderSlot(slot) {
+      return slot in [
+        'president', 'vice-president', 'administrator', 'treasurer', 'chaplain', 'junior-past-president',
+        'trustee-a', 'trustee-b', 'trustee-c', 'social-quarters-manager'
+      ];
+    }
+
+    function leaderDraftPath(slot) {
+      return /databases/$(database)/documents/organizationLeaders/$(slot);
+    }
+
+    function leaderPublicPath(slot) {
+      return /databases/$(database)/documents/organizationPublicLeaders/$(slot);
+    }
+
+    function leaderText(value, max) {
+      return value == null || (value is string && value.size() > 0 && value.size() <= max);
+    }
+
+    function leaderPortraitValid(data) {
+      return (data.portraitId == null && data.portraitFormat == null && data.portraitAlt == null
+          && data.portraitPermission == false)
+        || (data.portraitId is string && data.portraitId.matches('^[A-Za-z0-9]{12,40}$')
+          && data.portraitFormat in ['webp', 'jpeg']
+          && data.portraitAlt is string && data.portraitAlt.size() > 0 && data.portraitAlt.size() <= 200
+          && data.portraitPermission == true);
+    }
+
+    function validLeaderDraft(slot, data) {
+      return data.keys().hasOnly([
+          'slot', 'personRef', 'displayName', 'service', 'recognition', 'professional', 'community', 'civic',
+          'portraitId', 'portraitFormat', 'portraitAlt', 'portraitPermission', 'publishedVersion', 'version',
+          'lastAuditId', 'updatedAt'
+        ])
+        && data.keys().size() == 16
+        && data.slot == slot
+        && data.personRef is string && data.personRef.matches('^p_[A-Za-z0-9]{8,40}$')
+        && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 80
+        && leaderText(data['service'], 500) && leaderText(data.recognition, 500)
+        && leaderText(data.professional, 500) && leaderText(data.community, 500) && leaderText(data.civic, 500)
+        && leaderPortraitValid(data)
+        && data.version is int
+        && (data.publishedVersion == null || data.publishedVersion is int)
+        && data.lastAuditId is string
+        && existsAfter(orgAuditPath(data.lastAuditId))
+        && data.updatedAt == request.time;
+    }
+
+    // A new person starts with no biography and no portrait, so nothing of a predecessor carries over.
+    function leaderPersonChangeClean(before, after) {
+      return after.personRef == before.personRef
+        || (after['service'] == null && after.recognition == null && after.professional == null
+          && after.community == null && after.civic == null && after.portraitId == null);
+    }
+
+    function leaderPortraitPathFor(slot, draft) {
+      return draft.portraitId == null ? null
+        : 'leadershipPortraits/public/' + slot + '/' + draft.personRef + '/' + draft.portraitId
+          + (draft.portraitFormat == 'webp' ? '.webp' : '.jpg');
+    }
+
+    // The public record is an exact copy of the draft at the version being published.
+    function leaderPublicDerived(slot, pub, draft) {
+      return pub.keys().hasOnly([
+          'slot', 'displayName', 'service', 'recognition', 'professional', 'community', 'civic',
+          'portraitPath', 'portraitAlt'
+        ])
+        && pub.keys().size() == 9
+        && draft.publishedVersion == draft.version
+        && pub.slot == slot
+        && pub.displayName == draft.displayName
+        && pub['service'] == draft['service']
+        && pub.recognition == draft.recognition
+        && pub.professional == draft.professional
+        && pub.community == draft.community
+        && pub.civic == draft.civic
+        && pub.portraitPath == leaderPortraitPathFor(slot, draft)
+        && pub.portraitAlt == (draft.portraitId == null ? null : draft.portraitAlt);
+    }
+
+    // Publishing writes the public copy; unpublishing removes it; an edit leaves it as published.
+    function leaderPublicationFollows(slot, before, after) {
+      return (after.publishedVersion == after.version
+          && existsAfter(leaderPublicPath(slot))
+          && leaderPublicDerived(slot, getAfter(leaderPublicPath(slot)).data, after))
+        || (after.publishedVersion == null && !existsAfter(leaderPublicPath(slot)))
+        || (after.publishedVersion != null && after.publishedVersion == before.publishedVersion
+          && after.publishedVersion != after.version);
+    }
+
+    match /organizationLeaders/{slot} {
+      allow get, list: if isAdministrator();
+      allow create: if isAdministrator() && orgOperationsEnabled() && leaderSlot(slot)
+        && validLeaderDraft(slot, request.resource.data)
+        && request.resource.data.version == 1
+        && request.resource.data.publishedVersion == null
+        && !exists(orgAuditPath(request.resource.data.lastAuditId));
+      allow update: if isAdministrator() && orgOperationsEnabled()
+        && validLeaderDraft(slot, request.resource.data)
+        && request.resource.data.version == resource.data.version + 1
+        && !exists(orgAuditPath(request.resource.data.lastAuditId))
+        && leaderPersonChangeClean(resource.data, request.resource.data)
+        && leaderPublicationFollows(slot, resource.data, request.resource.data);
+      allow delete: if false;
+    }
+
+    match /organizationPublicLeaders/{slot} {
+      allow get, list: if true;
+      allow create, update: if isAdministrator() && orgOperationsEnabled() && leaderSlot(slot)
+        && existsAfter(leaderDraftPath(slot))
+        && leaderPublicDerived(slot, request.resource.data, getAfter(leaderDraftPath(slot)).data);
+      allow delete: if isAdministrator() && orgOperationsEnabled()
+        && existsAfter(leaderDraftPath(slot))
+        && getAfter(leaderDraftPath(slot)).data.publishedVersion == null;
+    }
+
     // --- Expressions of interest (milestones 1A and 1B) ----------------------------------------
     // One record per account and group at {uid}__{groupId}. Only the account writes it; the account and
     // administrators read it. A website coordinator (an active 'review-interest' grant for the group,
@@ -3294,6 +3417,7 @@ service cloud.firestore {
         : targetType == 'assignment' ? orgAssignmentPath(targetId)
         : targetType == 'vacancy' ? orgVacancyPath(targetId)
         : targetType == 'evidence' ? orgEvidencePath(targetId)
+        : targetType == 'leader' ? leaderDraftPath(targetId)
         : orgGrantPath(targetId);
     }
 
@@ -3304,7 +3428,7 @@ service cloud.firestore {
         ])
         && data.keys().size() == 12
         && data.action in ['create', 'update']
-        && data.targetType in ['settings', 'group', 'position', 'assignment', 'vacancy', 'evidence', 'grant']
+        && data.targetType in ['settings', 'group', 'position', 'assignment', 'vacancy', 'evidence', 'grant', 'leader']
         && data.targetId is string
         && (data.groupId == null || data.groupId is string)
         && data.byUid == request.auth.uid
@@ -3322,7 +3446,8 @@ service cloud.firestore {
         ]
         && ((data.action == 'create') == (data.beforeVersion == null))
         && (data.action != 'create' || data.changedFields.size() == 0)
-        && (data.targetType != 'settings' || (data.targetId == 'lodge' && data.groupId == null));
+        && (data.targetType != 'settings' || (data.targetId == 'lodge' && data.groupId == null))
+        && (data.targetType != 'leader' || (leaderSlot(data.targetId) && data.groupId == null && isAdministrator()));
     }
 
     function orgAuditPaired(auditId, data) {
@@ -3333,7 +3458,7 @@ service cloud.firestore {
     function orgAuditTargetMatches(target, auditId, data) {
       return target.lastAuditId == auditId
         && target.version == data.afterVersion
-        && (data.targetType == 'settings' || target.groupId == data.groupId);
+        && (data.targetType in ['settings', 'leader'] || target.groupId == data.groupId);
     }
 
     // Delegates create audits only alongside a change their capability already allows. Every group

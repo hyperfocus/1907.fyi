@@ -1,0 +1,49 @@
+# The canonical public roster for /learn/leadership-directory/ until the administrator-managed
+# directory is released (see `leadershipRosterSource` in src/lib/leadership/config.ts and
+# docs/ORGANIZATION.md#leadership-directory). Roster current as of December 23, 2026; names and
+# biographical details were supplied for the December 23 editorial review and are used as stated.
+#
+# Biography is person-specific and kept apart from role text in leadership.yaml. Leave a field out
+# when nothing was supplied; never add contact details, hometowns, residence, social profiles,
+# unrelated schooling, terms or training records. A seat with no entry is simply not shown: no
+# vacancy notice. These records are also the reviewed starting point an administrator may import
+# into the private directory drafts; once the live directory is released, remove them from here.
+
+- id: president
+  displayName: Warren Smith
+  service: Trustee, 2021–2022; current President.
+
+- id: vice-president
+  displayName: Joe Pandorf
+  service: Prelate, 2019–2020; Vice President, 2021–2023 and current.
+  recognition: Moose Gold Jacket, October 2025.
+
+- id: administrator
+  displayName: Bobby Brown
+  service: Administrator since at least 2019.
+
+- id: treasurer
+  displayName: Louisa Rebecca Kasper
+  service: Trustee, 2021–2024; current Treasurer; has served as an orientation contact.
+  recognition: Women of the Moose Star Recorder Degree, June 2025.
+  professional: Ocean County Realtor with Keller Williams; experience in paralegal work and finance, SFR certification, and service on the Keller Williams Agent Leadership Council. Recognized as a Keller Williams International Cultural Icon/Ambassador in 2023.
+  community: Lacey Food Bank Kids volunteer.
+
+- id: chaplain
+  displayName: Rich Smith
+
+- id: junior-past-president
+  displayName: Dan Cortese
+  service: Junior Governor, 2019–2020; President/Governor, 2021–2025; current Junior Past President.
+  civic: Chairman of the Lacey Township Planning Board.
+
+- id: trustee-a
+  displayName: Anthony Naia
+  service: Trustee since 2023.
+
+- id: trustee-b
+  displayName: John DiNicola
+  professional: Retired Superintendent of Margate Public Schools; studied at Georgian Court University and St. John's University.
+
+- id: social-quarters-manager
+  displayName: Nicole Nielsen

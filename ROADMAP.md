@@ -63,7 +63,8 @@ Each milestone is a product outcome, not necessarily one pull request. Deliver t
 | 11 | 4B Volunteer attendance and Moose International reporting assistance | Done, PR #37 (`bb501a9`) |
 | 12 | Site-wide editorial review | Done, PR #38 (`8fce1b8`) |
 | 13 | Knowledge base integration | Done, PR #39 (`fbf9239`) |
-| 14 | Incremental committee tools and reporting enhancements | As needs arise |
+| 14 | Leadership directory: public directory, administrator editing and portraits | In review. The administrator-managed roster and portraits go live only after Scott approves Cloud Storage and the organization release control; until then the reviewed static roster is shown. See [docs/ORGANIZATION.md](docs/ORGANIZATION.md#leadership-directory) |
+| 15 | Incremental committee tools and reporting enhancements | As needs arise |
 
 Milestone 4A (educational toolkit and official reporting link) runs first because the member-first plan allows an approved standalone slice of it to move earlier. Milestone numbers below follow that plan.
 

@@ -1,0 +1,42 @@
+---
+import { bioEntries, leaderCardClasses as c, type LeaderCardData } from '../../lib/leadership/card';
+
+interface Props {
+  leader: LeaderCardData;
+}
+
+const { leader } = Astro.props;
+const entries = bioEntries(leader);
+---
+
+<div class={c.card} data-leader-card={leader.slot}>
+  {
+    leader.portraitUrl && leader.portraitAlt && (
+      <img
+        class={c.portrait}
+        src={leader.portraitUrl}
+        alt={leader.portraitAlt}
+        width="480"
+        height="600"
+        loading="lazy"
+        decoding="async"
+        data-leader-portrait
+      />
+    )
+  }
+  <div>
+    <h4 class={c.name} data-leader-name>{leader.displayName}</h4>
+    {
+      entries.length > 0 && (
+        <dl class={c.bio} data-leader-bio>
+          {entries.map((entry) => (
+            <div data-leader-bio-field={entry.field}>
+              <dt class={c.term}>{entry.label}</dt>
+              <dd class={c.detail}>{entry.text}</dd>
+            </div>
+          ))}
+        </dl>
+      )
+    }
+  </div>
+</div>

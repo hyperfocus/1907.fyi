@@ -52,7 +52,7 @@ export async function getArticlesBySection(section: ArticleSection) {
 /** Articles whose URL is owned by a dedicated route instead of src/pages/<section>/[slug].astro. */
 export const dedicatedArticleRoutes: Partial<Record<ArticleSection, readonly string[]>> = {
   'get-involved': ['committees'],
-  learning: ['organization', 'committee-startup-guide', 'committee-templates'],
+  learning: ['organization', 'committee-startup-guide', 'committee-templates', 'leadership-directory'],
 };
 
 /** Articles rendered by the generic section route. */

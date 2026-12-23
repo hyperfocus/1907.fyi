@@ -22,6 +22,8 @@ export const ORGANIZATION_COLLECTIONS = {
   audits: 'organizationAudits',
   publicGroups: 'organizationPublicGroups',
   interests: 'organizationInterests',
+  leaders: 'organizationLeaders',
+  publicLeaders: 'organizationPublicLeaders',
 } as const;
 
 /** `organizationSettings/control` is written only with the Admin SDK. Absent means disabled. */
@@ -439,7 +441,7 @@ export interface OrganizationGrantRecord {
   updatedAt: unknown;
 }
 
-export const auditTargetTypes = ['settings', 'group', 'position', 'assignment', 'vacancy', 'evidence', 'grant'] as const;
+export const auditTargetTypes = ['settings', 'group', 'position', 'assignment', 'vacancy', 'evidence', 'grant', 'leader'] as const;
 export type AuditTargetType = (typeof auditTargetTypes)[number];
 
 export const auditTargetCollections: Record<AuditTargetType, string> = {
@@ -450,6 +452,7 @@ export const auditTargetCollections: Record<AuditTargetType, string> = {
   vacancy: ORGANIZATION_COLLECTIONS.vacancies,
   evidence: ORGANIZATION_COLLECTIONS.evidence,
   grant: ORGANIZATION_COLLECTIONS.grants,
+  leader: ORGANIZATION_COLLECTIONS.leaders,
 };
 
 export const auditReasonCodes = [

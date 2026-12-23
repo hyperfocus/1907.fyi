@@ -1,0 +1,91 @@
+rules_version = '2';
+
+// Cloud Storage holds leadership directory portraits only. Nothing is listable. Originals never
+// arrive here: the administrator's browser decodes each photo, crops it and re-encodes it, which also
+// drops EXIF and GPS data, before the upload.
+//
+//   leadershipPortraits/staging/{slot}/{personRef}/{id}.{webp|jpg}   administrators only
+//   leadershipPortraits/public/{slot}/{personRef}/{id}.{webp|jpg}    anyone, only while the published
+//                                                                      directory entry names that file
+//
+// Rules read Firestore (users/{uid} for the administrator role, and the leadership records). Keep each
+// request to two document lookups or fewer.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function userPath() {
+      return /databases/(default)/documents/users/$(request.auth.uid);
+    }
+
+    function draftPath(slot) {
+      return /databases/(default)/documents/organizationLeaders/$(slot);
+    }
+
+    function publicPath(slot) {
+      return /databases/(default)/documents/organizationPublicLeaders/$(slot);
+    }
+
+    function isAdministrator() {
+      return request.auth != null
+        && firestore.exists(userPath())
+        && firestore.get(userPath()).data.role == 'administrator';
+    }
+
+    function portraitFile(file) {
+      return file.matches('^[A-Za-z0-9]{12,40}[.](webp|jpg)$');
+    }
+
+    function portraitId(file) {
+      return file.split('[.]')[0];
+    }
+
+    // A processed portrait for the person the draft currently names.
+    function portraitUpload(slot, personRef, file) {
+      return isAdministrator()
+        && portraitFile(file)
+        && firestore.exists(draftPath(slot))
+        && firestore.get(draftPath(slot)).data.personRef == personRef
+        && request.resource.size > 0
+        && request.resource.size <= 1024 * 1024
+        && ((file.matches('.*[.]webp$') && request.resource.contentType == 'image/webp')
+          || (file.matches('.*[.]jpg$') && request.resource.contentType == 'image/jpeg'));
+    }
+
+    function publishedPath(slot, personRef, file) {
+      return 'leadershipPortraits/public/' + slot + '/' + personRef + '/' + file;
+    }
+
+    function isPublished(slot, personRef, file) {
+      return firestore.exists(publicPath(slot))
+        && firestore.get(publicPath(slot)).data.portraitPath == publishedPath(slot, personRef, file);
+    }
+
+    function isCurrentDraftPortrait(slot, personRef, file) {
+      return firestore.exists(draftPath(slot))
+        && firestore.get(draftPath(slot)).data.personRef == personRef
+        && firestore.get(draftPath(slot)).data.portraitId == portraitId(file);
+    }
+
+    match /leadershipPortraits/staging/{slot}/{personRef}/{file} {
+      allow get: if isAdministrator();
+      allow list: if false;
+      allow create: if portraitUpload(slot, personRef, file);
+      allow update: if false;
+      // The draft's current portrait stays until the draft stops naming it.
+      allow delete: if isAdministrator() && !isCurrentDraftPortrait(slot, personRef, file);
+    }
+
+    match /leadershipPortraits/public/{slot}/{personRef}/{file} {
+      allow get: if isPublished(slot, personRef, file) || isAdministrator();
+      allow list: if false;
+      // Update lets an interrupted publish retry the same copy.
+      allow create, update: if portraitUpload(slot, personRef, file)
+        && firestore.get(draftPath(slot)).data.portraitId == portraitId(file);
+      // The published portrait stays until the public entry stops naming it.
+      allow delete: if isAdministrator() && !isPublished(slot, personRef, file);
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,396 @@
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { deleteApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
+import { connectAuthEmulator, getAuth, GoogleAuthProvider, signInWithCredential, type Auth } from 'firebase/auth';
+import { BROWSER_EMULATOR_PROJECT_ID, browserEmulatorFirebaseEnv } from '../../scripts/emulator-browser-env.mjs';
+
+/**
+ * Leadership directory with fictional emulator data: an administrator imports the reviewed roster,
+ * edits an entry, uploads and publishes a portrait, replaces a person and removes a photo; visitors
+ * read the published directory signed out at phone and desktop widths. Emulator builds use the live
+ * directory, so names come only from published records.
+ */
+
+const PROJECT_ID = BROWSER_EMULATOR_PROJECT_ID;
+const AUTH_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9099';
+const FIRESTORE_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
+const STORAGE_ORIGIN = 'http://127.0.0.1:9199';
+const BUCKET = browserEmulatorFirebaseEnv.PUBLIC_FIREBASE_STORAGE_BUCKET;
+const GPS_MARKER = 'GPS-1907-TEST-MARKER';
+const PAGE = '/learn/leadership-directory/';
+
+let app: FirebaseApp;
+let auth: Auth;
+
+function documentsUrl(path: string): string {
+  const [host, port] = FIRESTORE_HOST.split(':');
+  return `http://${host}:${port}/v1/projects/${PROJECT_ID}/databases/(default)/documents/${path}`;
+}
+
+async function patchDocument(path: string, fields: Record<string, { booleanValue?: boolean; stringValue?: string }>) {
+  const response = await fetch(documentsUrl(path), {
+    method: 'PATCH',
+    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields }),
+  });
+  if (!response.ok) throw new Error(`Failed to patch ${path}: ${response.status} ${await response.text()}`);
+}
+
+async function clearCollection(name: string) {
+  const response = await fetch(`${documentsUrl(name)}?pageSize=100`, { headers: { Authorization: 'Bearer owner' } });
+  if (!response.ok) return;
+  const body = (await response.json()) as { documents?: { name: string }[] };
+  for (const entry of body.documents ?? []) {
+    const id = entry.name.split('/').pop()!;
+    await fetch(documentsUrl(`${name}/${id}`), { method: 'DELETE', headers: { Authorization: 'Bearer owner' } });
+  }
+}
+
+async function resetDirectory() {
+  await clearCollection('organizationLeaders');
+  await clearCollection('organizationPublicLeaders');
+  await patchDocument('organizationSettings/control', { enabled: { booleanValue: true } });
+}
+
+async function signInWithRole(page: Page, email: string, displayName: string, role: string) {
+  await page.goto('/account/');
+  await page.waitForFunction(() => Boolean(window.__1907TestAuth));
+  await page.waitForFunction(() => {
+    const status = window.__1907AuthSession?.status;
+    return status === 'ready' || status === 'error';
+  });
+  await page.evaluate(
+    async ({ email: em, displayName: name }) => {
+      await window.__1907TestAuth!.signInWithEmulatorGoogle(em, name);
+    },
+    { email, displayName },
+  );
+  await expect(page.locator('#main [data-account-signed-in]')).toBeVisible();
+  const credential = GoogleAuthProvider.credential(
+    JSON.stringify({ sub: email.replace(/[^a-zA-Z0-9]/g, '_'), email, email_verified: true, name: displayName }),
+  );
+  const cred = await signInWithCredential(auth, credential);
+  const response = await fetch(`${documentsUrl(`users/${cred.user.uid}`)}?updateMask.fieldPaths=role&updateMask.fieldPaths=updatedAt`, {
+    method: 'PATCH',
+    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fields: { role: { stringValue: role }, updatedAt: { timestampValue: new Date().toISOString() } },
+    }),
+  });
+  if (!response.ok) throw new Error(`Emulator role update failed (${response.status}): ${await response.text()}`);
+  await page.evaluate(async () => {
+    await window.__1907TestAuth?.refreshAuthProfile();
+  });
+  await page.waitForFunction((expected) => window.__1907AuthSession?.role === expected, role, { timeout: 15_000 });
+}
+
+async function openAdmin(page: Page) {
+  await page.goto('/admin/leadership/');
+  await expect(page.locator('[data-admin-leadership]')).toHaveAttribute('data-leadership-loaded', 'true', { timeout: 20_000 });
+}
+
+async function expectStatus(page: Page, text: string | RegExp) {
+  await expect(page.locator('#leadership-admin-status')).toContainText(text, { timeout: 20_000 });
+}
+
+async function selectSeat(page: Page, slot: string) {
+  await page.locator(`[data-leadership-seat="${slot}"]`).click();
+  await expect(page.locator('#leadership-editor')).toHaveAttribute('data-leadership-editing', slot);
+}
+
+/** A real JPEG drawn by the browser, with an EXIF block carrying a GPS marker spliced in after SOI. */
+async function photoWithExif(page: Page, width = 900, height = 1200): Promise<Buffer> {
+  const bytes = await page.evaluate(
+    async ({ w, h, marker }) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d')!;
+      const gradient = ctx.createLinearGradient(0, 0, w, h);
+      gradient.addColorStop(0, '#1d3557');
+      gradient.addColorStop(1, '#e9c46a');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, w, h);
+      const blob = await new Promise<Blob>((resolve) => canvas.toBlob((b) => resolve(b!), 'image/jpeg', 0.9));
+      const jpeg = new Uint8Array(await blob.arrayBuffer());
+      const text = new TextEncoder().encode(marker);
+      const tiff = [0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+      const payload = [0x45, 0x78, 0x69, 0x66, 0x00, 0x00, ...tiff, ...text];
+      const length = payload.length + 2;
+      const app1 = [0xff, 0xe1, length >> 8, length & 0xff, ...payload];
+      return [...jpeg.slice(0, 2), ...app1, ...jpeg.slice(2)];
+    },
+    { w: width, h: height, marker: GPS_MARKER },
+  );
+  return Buffer.from(bytes);
+}
+
+async function choosePhoto(page: Page, file: { name: string; mimeType: string; buffer: Buffer }) {
+  await page.locator('#leadership-photo-file').setInputFiles(file);
+}
+
+async function publicObject(path: string): Promise<Response> {
+  return fetch(`${STORAGE_ORIGIN}/v0/b/${encodeURIComponent(BUCKET)}/o/${encodeURIComponent(path)}?alt=media`);
+}
+
+async function visitor(browser: Browser, width: number) {
+  const context = await browser.newContext({ viewport: { width, height: 900 } });
+  const page = await context.newPage();
+  await page.goto(PAGE);
+  await expect(page.locator('[data-leadership-directory]')).toHaveAttribute('data-leadership-state', 'ready', { timeout: 20_000 });
+  return { page, close: () => context.close() };
+}
+
+async function expectNoHorizontalOverflow(page: Page) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+}
+
+async function publicPortraitPath(slot: string): Promise<string | null> {
+  const response = await fetch(documentsUrl(`organizationPublicLeaders/${slot}`), { headers: { Authorization: 'Bearer owner' } });
+  if (!response.ok) return null;
+  const body = (await response.json()) as { fields?: { portraitPath?: { stringValue?: string } } };
+  return body.fields?.portraitPath?.stringValue ?? null;
+}
+
+async function publish(page: Page) {
+  await page.locator('#leadership-publish').click();
+  await expect(page.locator('#leadership-confirm')).toBeVisible();
+  await page.locator('#leadership-confirm-yes').click();
+  await expectStatus(page, 'Published');
+}
+
+test.describe('leadership directory', () => {
+  test.describe.configure({ mode: 'serial' });
+
+  test.beforeAll(() => {
+    if (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
+      throw new Error('Browser tests require Auth and Firestore emulator hosts.');
+    }
+    for (const existing of getApps()) void deleteApp(existing);
+    app = initializeApp({ apiKey: 'demo-browser-test-api-key', projectId: PROJECT_ID, appId: '1:1234567890:web:browser-emulator' });
+    auth = getAuth(app);
+    connectAuthEmulator(auth, `http://${AUTH_HOST}`, { disableWarnings: true });
+  });
+
+  test.afterAll(async () => {
+    await patchDocument('organizationSettings/control', { enabled: { booleanValue: true } });
+    if (app) await deleteApp(app);
+  });
+
+  test.beforeEach(async () => {
+    await resetDirectory();
+  });
+
+  test('signed-out visitors read role guidance with no names, vacancies or placeholders before anything is published', async ({ browser }) => {
+    for (const width of [320, 1280]) {
+      const { page, close } = await visitor(browser, width);
+      await expect(page.locator('[data-leadership-role]')).toHaveCount(8);
+      await expect(page.locator('[data-leader-card]')).toHaveCount(0);
+      await expect(page.locator('[data-leader-people]').first()).toBeHidden();
+      await expect(page.locator('[data-leadership-status]')).toBeHidden();
+      const main = page.locator('main');
+      await expect(main).toContainText('Board of Officers');
+      await expect(main).toContainText('Lodge operations');
+      await expect(main).toContainText('President — Moose University');
+      await expect(main).toContainText('Social Quarters Manager');
+      await expect(main).not.toContainText(/vacan(t|cy) seat|open position|candidate|nominat|Roster current as of/i);
+      await expect(page.locator('main img')).toHaveCount(0);
+      await expectNoHorizontalOverflow(page);
+      const html = await (await page.request.get(PAGE)).text();
+      for (const name of ['Warren Smith', 'Joe Pandorf', 'Louisa Rebecca Kasper', 'Nicole Nielsen']) expect(html).not.toContain(name);
+      await close();
+    }
+  });
+
+  test('administrators import, edit, add a photo and publish; visitors see it without location data', async ({ page, browser }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await signInWithRole(page, `leader-admin-${Date.now()}@example.com`, 'Leader Admin', 'administrator');
+    await openAdmin(page);
+
+    await expect(page.locator('#leadership-import')).toBeVisible();
+    await page.locator('#leadership-import-button').click();
+    await expectStatus(page, 'Imported 9 entries');
+    await expect(page.locator('#leadership-import')).toBeHidden();
+    await expect(page.locator('[data-leadership-seat]')).toHaveCount(10);
+    await expect(page.locator('[data-leadership-seat="trustee-c"]')).toContainText('No entry');
+    await expect(page.locator('[data-leadership-seat="president"]')).toContainText('Not published');
+
+    await selectSeat(page, 'president');
+    await expect(page.locator('#leadership-name')).toHaveValue('Warren Smith');
+    await expect(page.locator('#leadership-bio-service')).toHaveValue('Trustee, 2021–2022; current President.');
+    await page.locator('#leadership-bio-community').fill('Call 609-555-1212 for details');
+    await page.locator('#leadership-save').click();
+    await expect(page.locator('[data-field-error="community"]')).toContainText('contact details');
+    await page.locator('#leadership-bio-community').fill('Fictional community note for browser coverage.');
+    await page.locator('#leadership-save').click();
+    await expectStatus(page, 'Changes saved');
+
+    await expect(page.locator('#leadership-photo-file')).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp');
+    await choosePhoto(page, { name: 'portrait.jpg', mimeType: 'image/jpeg', buffer: await photoWithExif(page) });
+    await expect(page.locator('#leadership-photo-editor')).toBeVisible();
+    await expect(page.locator('#leadership-photo-alt')).toHaveValue('Portrait of Warren Smith, President');
+    await page.locator('#leadership-photo-zoom').fill('150');
+    await page.locator('#leadership-photo-confirm').click();
+    await expect(page.locator('#leadership-photo-error')).toContainText('agreed to have the photo shown');
+    await page.locator('#leadership-photo-permission').check();
+    await page.locator('#leadership-photo-confirm').click();
+    await expectStatus(page, 'Photo saved');
+    await expect(page.locator('#leadership-preview [data-leader-portrait]')).toHaveAttribute('alt', 'Portrait of Warren Smith, President');
+    await expect(page.locator('#leadership-preview')).toContainText('Fictional community note');
+    await expect(page.locator('[data-leadership-seat="president"]')).toContainText('Not published');
+
+    await publish(page);
+    await expect(page.locator('[data-leadership-seat="president"]')).toContainText('Published');
+    await expect(page.locator('#leadership-publish')).toBeDisabled();
+
+    const path = await publicPortraitPath('president');
+    expect(path).toMatch(/^leadershipPortraits\/public\/president\/p_[A-Za-z0-9]+\/[a-z0-9]+\.(webp|jpg)$/);
+    const object = await publicObject(path!);
+    expect(object.status).toBe(200);
+    const bytes = Buffer.from(await object.arrayBuffer());
+    expect(bytes.includes(Buffer.from(GPS_MARKER))).toBe(false);
+    expect(bytes.subarray(0, 4).toString('ascii') === 'RIFF' || bytes[0] === 0xff).toBe(true);
+    expect(bytes.length).toBeLessThanOrEqual(1024 * 1024);
+    expect((await publicObject(path!.replace('/public/', '/staging/'))).status).toBe(403);
+
+    for (const width of [390, 1280]) {
+      const { page: reader, close } = await visitor(browser, width);
+      const card = reader.locator('[data-leader-card="president"]');
+      await expect(card).toBeVisible();
+      await expect(card.locator('[data-leader-name]')).toHaveText('Warren Smith');
+      await expect(card.locator('[data-leader-bio-field="service"]')).toContainText('Lodge service');
+      const img = card.locator('[data-leader-portrait]');
+      await expect(img).toHaveAttribute('alt', 'Portrait of Warren Smith, President');
+      await expect.poll(() => img.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth)).toBe(480);
+      await expect(reader.locator('[data-leader-card="vice-president"]')).toHaveCount(0);
+      await expect(reader.locator('[data-leadership-role="vice-president"] [data-leader-people]')).toBeHidden();
+      await expectNoHorizontalOverflow(reader);
+      await close();
+    }
+
+    // Removing the photo keeps the name; once published, the old photo is no longer served.
+    await page.locator('#leadership-photo-remove').click();
+    await expectStatus(page, 'Publish to remove it');
+    await expect(page.locator('[data-leadership-seat="president"]')).toContainText('Changes not published');
+    await publish(page);
+    await expect.poll(async () => (await publicObject(path!)).status).not.toBe(200);
+    const { page: after, close } = await visitor(browser, 320);
+    const card = after.locator('[data-leader-card="president"]');
+    await expect(card.locator('[data-leader-name]')).toHaveText('Warren Smith');
+    await expect(card.locator('img')).toHaveCount(0);
+    await expectNoHorizontalOverflow(after);
+    await close();
+
+    await page.locator('#leadership-unpublish').click();
+    await page.locator('#leadership-confirm-yes').click();
+    await expectStatus(page, 'Unpublished');
+    const { page: gone, close: closeGone } = await visitor(browser, 1280);
+    await expect(gone.locator('[data-leader-card]')).toHaveCount(0);
+    await closeGone();
+  });
+
+  test('replacing a person carries over neither the biography nor the photo', async ({ page, browser }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 390, height: 900 });
+    await signInWithRole(page, `leader-replace-${Date.now()}@example.com`, 'Leader Replace', 'administrator');
+    await openAdmin(page);
+    await page.locator('#leadership-import-button').click();
+    await expectStatus(page, 'Imported 9 entries');
+    await selectSeat(page, 'treasurer');
+    await choosePhoto(page, { name: 'portrait.jpg', mimeType: 'image/jpeg', buffer: await photoWithExif(page, 800, 800) });
+    await page.locator('#leadership-photo-permission').check();
+    await page.locator('#leadership-photo-confirm').click();
+    await expectStatus(page, 'Photo saved');
+    await publish(page);
+    const oldPath = (await publicPortraitPath('treasurer'))!;
+    expect((await publicObject(oldPath)).status).toBe(200);
+
+    await page.locator('#leadership-replace-open').click();
+    await page.locator('#leadership-replace-name').fill('Morgan Example');
+    await page.locator('#leadership-replace-confirm').click();
+    await expectStatus(page, 'Person replaced');
+    await expect(page.locator('#leadership-name')).toHaveValue('Morgan Example');
+    for (const field of ['service', 'recognition', 'professional', 'community', 'civic']) {
+      await expect(page.locator(`#leadership-bio-${field}`)).toHaveValue('');
+    }
+    await expect(page.locator('#leadership-photo-current')).toContainText('No photo');
+    await expect(page.locator('#leadership-preview [data-leader-portrait]')).toHaveCount(0);
+    await expect(page.locator('#leadership-preview')).not.toContainText('Keller Williams');
+    await expect(page.locator('[data-leadership-seat="treasurer"]')).toContainText('Not published');
+    await expect.poll(async () => (await publicObject(oldPath)).status).not.toBe(200);
+
+    const { page: between, close: closeBetween } = await visitor(browser, 390);
+    await expect(between.locator('[data-leader-card="treasurer"]')).toHaveCount(0);
+    await expect(between.locator('main')).not.toContainText('Louisa Rebecca Kasper');
+    await closeBetween();
+
+    await publish(page);
+    const { page: reader, close } = await visitor(browser, 390);
+    const card = reader.locator('[data-leader-card="treasurer"]');
+    await expect(card.locator('[data-leader-name]')).toHaveText('Morgan Example');
+    await expect(card.locator('img')).toHaveCount(0);
+    await expect(card.locator('[data-leader-bio]')).toHaveCount(0);
+    await expect(reader.locator('main')).not.toContainText('Keller Williams');
+    await expectNoHorizontalOverflow(reader);
+    await close();
+  });
+
+  test('photo uploads reject SVG, non-images, oversized files and tiny photos on a phone', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signInWithRole(page, `leader-reject-${Date.now()}@example.com`, 'Leader Reject', 'administrator');
+    await openAdmin(page);
+    await page.locator('#leadership-import-button').click();
+    await expectStatus(page, 'Imported 9 entries');
+    await selectSeat(page, 'chaplain');
+
+    const error = page.locator('#leadership-photo-error');
+    await choosePhoto(page, {
+      name: 'logo.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="500"><rect width="400" height="500"/></svg>'),
+    });
+    await expect(error).toContainText('JPEG, PNG or WebP');
+    await choosePhoto(page, { name: 'notes.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('this is not an image') });
+    await expect(error).toContainText('JPEG, PNG or WebP');
+    const huge = Buffer.alloc(15 * 1024 * 1024 + 1);
+    huge.set([0xff, 0xd8, 0xff, 0xe0]);
+    await choosePhoto(page, { name: 'huge.jpg', mimeType: 'image/jpeg', buffer: huge });
+    await expect(error).toContainText('smaller than 15 MB');
+    await choosePhoto(page, { name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5]) });
+    await expect(error).toContainText('could not be read');
+    await choosePhoto(page, { name: 'tiny.jpg', mimeType: 'image/jpeg', buffer: await photoWithExif(page, 120, 150) });
+    await expect(error).toContainText('at least 240 pixels');
+    await expect(page.locator('#leadership-photo-editor')).toBeHidden();
+
+    // Cancelling a valid photo uploads nothing.
+    await choosePhoto(page, { name: 'portrait.jpg', mimeType: 'image/jpeg', buffer: await photoWithExif(page) });
+    await expect(page.locator('#leadership-photo-editor')).toBeVisible();
+    await page.locator('#leadership-photo-cancel').click();
+    await expect(page.locator('#leadership-photo-editor')).toBeHidden();
+    await expect(page.locator('#leadership-photo-current')).toContainText('No photo');
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test('only administrators can open the directory editor or change entries', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto('/admin/leadership/');
+    await expect(page.locator('[data-admin-leadership]')).not.toHaveAttribute('data-leadership-loaded', 'true');
+    for (const role of ['member', 'event-publisher', 'volunteer-organizer']) {
+      await signInWithRole(page, `leader-${role}-${Date.now()}@example.com`, `Leader ${role}`, role);
+      await page.goto('/admin/leadership/');
+      await expect(page.locator('[data-admin-denied]')).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('[data-leadership-workspace]')).toBeHidden();
+      await expect(page.locator('#leadership-seat-list li')).toHaveCount(0);
+    }
+
+    await signInWithRole(page, `leader-admin-off-${Date.now()}@example.com`, 'Leader Admin Off', 'administrator');
+    await patchDocument('organizationSettings/control', { enabled: { booleanValue: false } });
+    await openAdmin(page);
+    await expect(page.locator('#leadership-control-banner')).toBeVisible();
+    await expect(page.locator('#leadership-import')).toBeHidden();
+    await expect(page.locator('#leadership-save')).toBeDisabled();
+    await expect(page.locator('#leadership-photo-file')).toBeDisabled();
+  });
+});
