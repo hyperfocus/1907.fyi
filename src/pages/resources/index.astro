@@ -1,5 +1,4 @@
 ---
-import EmptyState from '../../components/EmptyState.astro';
 import ResourceDocumentGuide from '../../components/ResourceDocumentGuide.astro';
 import SectionLayout from '../../layouts/SectionLayout.astro';
 import { getResources } from '../../lib/content';
@@ -23,38 +22,29 @@ const resources = await getResources();
     {
       resourceGroups.map((group) => {
         const items = resources.filter((resource) => resource.entry.data.category === group.id);
+        if (items.length === 0) return null;
         return (
           <section id={group.id} aria-labelledby={`resource-${group.id}`} class="scroll-mt-24">
             <h2 id={`resource-${group.id}`} class="font-sans text-3xl text-navy-900 dark:text-fog">
               {group.title}
             </h2>
-            {items.length === 0 ? (
-              <p class="mt-3 text-muted dark:text-mist">{group.empty}</p>
-            ) : (
-              <ul class="mt-4 grid gap-3">
-                {items.map((resource) => (
-                  <li>
-                    <a class="block rounded-2xl border border-line bg-cream p-4 no-underline dark:border-line-dark dark:bg-night-2" href={resource.href}>
-                      <span class="font-sans text-2xl text-navy-900 dark:text-fog">{resource.entry.data.title}</span>
-                      <span class="mt-1 block text-muted dark:text-mist">{resource.entry.data.description}</span>
-                      {resource.entry.data.verifiedDate && (
-                        <span class="mt-2 block text-sm">Verified {formatDate(resource.entry.data.verifiedDate)}</span>
-                      )}
-                      {resource.entry.data.draft && <span class="mt-2 block text-sm font-bold text-copper">Draft</span>}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <ul class="mt-4 grid gap-3">
+              {items.map((resource) => (
+                <li>
+                  <a class="block rounded-2xl border border-line bg-cream p-4 no-underline dark:border-line-dark dark:bg-night-2" href={resource.href}>
+                    <span class="font-sans text-2xl text-navy-900 dark:text-fog">{resource.entry.data.title}</span>
+                    <span class="mt-1 block text-muted dark:text-mist">{resource.entry.data.description}</span>
+                    {resource.entry.data.verifiedDate && (
+                      <span class="mt-2 block text-sm">Verified {formatDate(resource.entry.data.verifiedDate)}</span>
+                    )}
+                    {resource.entry.data.draft && <span class="mt-2 block text-sm font-bold text-copper">Draft</span>}
+                  </a>
+                </li>
+              ))}
+            </ul>
           </section>
         );
       })
     }
-  </div>
-  <div class="mt-8">
-    <EmptyState
-      title="Local documents stay offline until they are verified"
-      text="Lodge bylaws, Social Quarters rules, kitchen policies and forms are not published from memory or from an unofficial copy. When an official copy is verified, it will be linked and dated."
-    />
   </div>
 </SectionLayout>

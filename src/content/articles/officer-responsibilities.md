@@ -17,7 +17,7 @@ authorityNotes:
   - level: moose-international
     summary: The cited General Laws describe the officer responsibilities summarized here.
   - level: lodge-bylaws
-    summary: Some duties depend on whether the lodge has one Trustee or three. Both structures are described here.
+    summary: Some duties depend on whether a lodge has three Trustees or one. Lacey Moose Lodge #1907 has three, and this page leads with that arrangement.
   - level: recommended-practice
     summary: The suggestions about where to direct questions are independent editorial guidance.
 featured: false
@@ -49,7 +49,7 @@ The President also shapes how committees work. At the first regular meeting afte
 
 The Vice President presides when the President is absent. If the office of President becomes vacant, they serve as acting President until the vacancy is filled (§37.1, p. 67).
 
-Their other duties depend on the lodge’s trustee structure. In a lodge with three Trustees, they help the President preserve order and decorum and, with the President, count all votes, but not ballots. In a lodge with one Trustee, they join the Trustee and Chaplain in recommending which bills to pay (§37.2, pp. 67–68).
+Lacey Moose Lodge #1907 has three Trustees, so the Vice President also helps the President preserve order and decorum and, with the President, counts all votes, but not ballots. (In a lodge with one Trustee, the Vice President instead joins the Trustee and Chaplain in recommending which bills to pay.) (§37.2, pp. 67–68)
 
 ## Administrator
 
@@ -65,15 +65,15 @@ Subject to §36.1, the Treasurer performs the Administrator’s duties when the 
 
 ## Chaplain
 
-The Chaplain visits members who are sick, disabled or in distress whenever possible, and reports at each lodge meeting (§39.2, p. 69). They also serve on the Financial Review Committee, though not as its chair. In a lodge with one Trustee, they also join the Trustee and Vice President in recommending which bills to pay (§39.1, pp. 68–69).
+The Chaplain visits members who are sick, disabled or in distress whenever possible, and reports at each lodge meeting (§39.2, p. 69). They also serve on the Financial Review Committee, though not as its chair (§39.1, pp. 68–69). Bill recommendations are not part of the Chaplain’s role in a lodge with three Trustees, such as Lacey Moose Lodge #1907; that duty applies only where a lodge has one Trustee.
 
 **For members:** if you know a member who is ill or going through a hard time, the Chaplain is the officer whose duty is to visit and report.
 
 ## Trustees
 
-Trustees look after the lodge’s property and bills. They take an inventory of furniture, fixtures and other property at least once a year, examine bills and report their payment recommendations to the lodge, and serve on the Loss Prevention Committee, which inspects the facility each month (§§40.1–40.3, pp. 69–70).
+Lacey Moose Lodge #1907 has three Trustees. They look after the lodge’s property and bills. They take an inventory of furniture, fixtures and other property at least once a year, examine bills and report their payment recommendations to the lodge, and serve on the Loss Prevention Committee, which inspects the facility each month. The One Year Trustee chairs that committee (§§40.1–40.3, pp. 69–70).
 
-Some lodges have three Trustees and others one. With one Trustee, the Vice President and Chaplain join the Trustee in the inventory and the bill review (§§40.1–40.2, p. 69).
+Some lodges have a single Trustee instead. There, the Vice President and Chaplain join the Trustee in the inventory and the bill review (§§40.1–40.2, p. 69).
 
 ## Junior Past President
 

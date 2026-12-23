@@ -31,10 +31,10 @@ export const authorityInfo: Record<AuthorityLevel, AuthorityInfo> = {
     description: 'A practical suggestion from the editors. It is not a rule unless an official source says so.',
   },
   'lodge-bylaws': {
-    label: 'Depends on lodge bylaws',
-    shortLabel: 'Lodge bylaws',
+    label: 'Local lodge decision',
+    shortLabel: 'Local decision',
     description:
-      'A point that can change under the lodge’s own bylaws or house rules. Confirm the current adopted text.',
+      'A point the lodge decides for itself within the General Laws, through its Board of Officers, its membership or, where a lodge has them, its bylaws.',
   },
   'site-editorial': {
     label: 'About this website',

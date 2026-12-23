@@ -43,7 +43,7 @@ related:
 - parliamentary-procedure
 ---
 
-New business is a proposal for the lodge to do something it has not already decided, such as hold a new event or spend money on a project. The General Laws require it to be in writing and to be referred to the Board of Officers first.
+New business is a proposal for the lodge to do something it has not already decided, such as hold a new event or spend money on a project. Members can bring New Business forward. The General Laws require it to be in writing and to be referred to the Board of Officers first.
 
 ## The process at a glance
 

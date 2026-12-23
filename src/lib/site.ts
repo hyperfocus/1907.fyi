@@ -41,7 +41,7 @@ export const primaryNav: NavItem[] = [
   { href: '/calendar/', label: 'Calendar', description: 'Official lodge business, social events, volunteer opportunities, and committee activities.' },
   { href: '/volunteer/', label: 'Volunteer', description: 'One-time and recurring requests for help. A committee seat is not required.' },
   { href: '/updates/', label: 'Updates', description: 'Announcements, educational posts, and community news.' },
-  { href: '/resources/', label: 'Resources', description: 'General Laws, bylaws, forms, handbooks, and New Jersey references.' },
+  { href: '/resources/', label: 'Resources', description: 'General Laws, Social Quarters rules, handbooks, and New Jersey references.' },
   { href: '/meetings/', label: 'Meetings', description: 'Agendas, motions, minutes, quorum, and meeting conduct.' },
   { href: '/learn/', label: 'Learn', description: 'Orientation, responsibilities, training, and frequently asked questions.' },
   { href: '/get-involved/', label: 'Get Involved', description: 'Committees, volunteer work, community service, and participation.' },
@@ -115,6 +115,11 @@ export const learningTopics: Topic[] = [
     slug: 'membership-rights-and-responsibilities',
     title: 'What can I do as a lodge member?',
     summary: 'Learn how to participate in meetings, bring forward an idea, vote on lodge business, volunteer and support your community.',
+  },
+  {
+    slug: 'social-quarters',
+    title: 'Social Quarters rules',
+    summary: 'The 18 Moose International rules for the social quarters: guests, purchases, minors, conduct, smoking, weapons and hearings.',
   },
   {
     slug: 'volunteer-hours',
@@ -264,45 +269,18 @@ export const topicsBySection: Record<ArticleSection, Topic[]> = {
 export interface ResourceGroup {
   id: ResourceCategory;
   title: string;
-  empty: string;
 }
 
+/** Resource Center groups, in display order. A group with no published resource is not shown. */
 export const resourceGroups: ResourceGroup[] = [
-  {
-    id: 'general-laws',
-    title: 'Moose International General Laws',
-    empty: 'The current General Laws will be linked here. This site does not reprint them.',
-  },
-  {
-    id: 'bylaws',
-    title: 'Lodge bylaws',
-    empty: 'For the current bylaws of Lacey Moose Lodge #1907, ask the Administrator. This site links only to an official copy.',
-  },
-  {
-    id: 'forms',
-    title: 'Official forms',
-    empty: 'For official Moose International and lodge forms, ask the Administrator. The committee templates on this site are recommendations, not official forms.',
-  },
-  {
-    id: 'handbooks',
-    title: 'Officer handbooks',
-    empty: 'The Officers’ & Committeemen’s Handbook and the Official Administrator’s Manual are linked under “Which document covers what?” above and from the pages that cite them.',
-  },
-  {
-    id: 'training',
-    title: 'Training resources',
-    empty: 'Officer training requirements are explained in the Learning Center guide Understanding Officer Training.',
-  },
-  {
-    id: 'new-jersey',
-    title: 'New Jersey nonprofit resources',
-    empty: 'Public New Jersey and federal references for members who want to read the law themselves.',
-  },
-  {
-    id: 'parliamentary',
-    title: 'Parliamentary authority',
-    empty: 'A link to the parliamentary authority adopted by the organization will be listed here.',
-  },
+  { id: 'general-laws', title: 'Moose International General Laws' },
+  { id: 'social-quarters', title: 'Social Quarters rules' },
+  { id: 'bylaws', title: 'Lodge bylaws' },
+  { id: 'forms', title: 'Official forms' },
+  { id: 'handbooks', title: 'Officer handbooks' },
+  { id: 'training', title: 'Training resources' },
+  { id: 'new-jersey', title: 'New Jersey nonprofit resources' },
+  { id: 'parliamentary', title: 'Parliamentary authority' },
 ];
 
 export const eventCategoryLabels: Record<EventCategory, string> = {
@@ -370,7 +348,7 @@ export const quickLinks = [
   {
     href: '/resources/',
     title: 'Resource Center',
-    text: 'General Laws, bylaws, forms, and public legal references.',
+    text: 'General Laws, Social Quarters rules, handbooks, and public legal references.',
     icon: 'book',
   },
   {

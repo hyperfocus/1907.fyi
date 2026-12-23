@@ -30,7 +30,7 @@ Every educational page on 1907.fyi carries a label. The label tells you what kin
 
 **New Jersey law.** The point comes from a New Jersey statute or from official state guidance. Whether it applies to the lodge depends on how the lodge is organized and on the facts. This site will not decide that for you.
 
-**Depends on lodge bylaws.** The point can be changed by the lodge’s own bylaws or house rules. Confirm the current adopted text. An old photocopy is not enough.
+**Local lodge decision.** The lodge decides the point for itself within the General Laws, through its Board of Officers, its membership or, where a lodge has them, its bylaws. Social Quarters hours and dress code, which the Board of Officers sets, are examples.
 
 **Recommended practice.** The editors think the step is useful. It is not a rule unless an official source says so.
 

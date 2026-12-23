@@ -299,11 +299,44 @@ describe('committee startup guidance', () => {
     expect(kitchen).toContain(
       '**Proposed initiative.** The proposed Kitchen Committee aims to support kitchen operations, coordinate volunteers and develop a sustainable schedule for food service at Lacey Moose Lodge #1907.',
     );
-    expect(kitchen).toContain('It is not one of the eleven standing committees in the General Laws (§35.5, p. 59).');
-    for (const part of ['objectives are to', 'responsibilities could include', 'The path from proposal to committee']) {
+    expect(kitchen).toContain('It is a local proposal, not one of the eleven standing committees in the General Laws (§35.5, p. 59).');
+    for (const part of [
+      'Its proposed responsibilities are:',
+      'coordinating kitchen volunteers and building consistent staffing',
+      'planning food service and supporting special events',
+      'developing kitchen operating procedures',
+      'maintaining appropriate cleanliness and food safety',
+      'identifying equipment and supply needs',
+      'reducing unnecessary food waste',
+      'coordinating with the President and the Board of Officers',
+      'These are proposed responsibilities, not delegated authority.',
+      'The path from proposal to committee',
+    ]) {
       expect(kitchen, part).toContain(part);
     }
     expect(read('src/content/articles/committees.md')).toContain('A proposal becomes a committee only when the lodge establishes it.');
+  });
+
+  it('describes the kitchen without implying it is closed or that food preparation is prohibited', () => {
+    const body = matter(guide).content;
+    const kitchen = body.slice(body.indexOf('### A proposed Kitchen Committee'), body.indexOf('### Other local initiatives'));
+    expect(kitchen).toContain('though food is still prepared for special events');
+    expect(kitchen).toContain('regular food service the lodge can sustain');
+    for (const source of [kitchen, read('src/components/ResourceDocumentGuide.astro')]) {
+      expect(source).not.toMatch(/kitchen (?:is|has been) closed|kitchen is unavailable|food (?:preparation|service) is (?:prohibited|not allowed)/i);
+      expect(source).not.toMatch(/the lodge’s kitchen policies|kitchen operating policy (?:is|requires)/i);
+    }
+  });
+
+  it('presents technology support and community volunteer coordination as initiatives, and website tools as tools', () => {
+    const body = matter(guide).content;
+    const other = body.slice(body.indexOf('### Other local initiatives'), body.indexOf('## Where the sources differ'));
+    expect(other).toMatch(/^\*\*Proposed initiative\.\*\* Two other local initiatives/m);
+    expect(other).toContain('**Technology support:**');
+    expect(other).toContain('**Community volunteer coordination:**');
+    expect(other).toContain('These are website tools. Using them does not appoint anyone or give an initiative lodge authority.');
+    for (const href of ['/volunteer/', '/account/skills/']) expect(other).toContain(`](${href})`);
+    expect(other).not.toMatch(/hypothetical|might propose|for example, a member/i);
   });
 
   const approvalClaims =
@@ -353,7 +386,7 @@ describe('committee startup guidance', () => {
 
   it('publishes no internal research backlog wording on member-facing pages', () => {
     const backlog =
-      /this site has not (?:yet )?(?:verified|confirmed)|has not been confirmed from an official|awaiting confirmation|pending verification|illustrations? only|hypothetical example|local status has not been established|information is unavailable|until an editor has/i;
+      /this site has not (?:yet )?(?:verified|confirmed)|has not been confirmed from an official|awaiting (?:local )?confirmation|pending verification|illustrations? only|hypothetical example|local status has not been established|information is unavailable|until an editor has|we do not know|scott (?:says|reports|said)|according to scott|bylaws will be linked|(?:ask|from) the administrator[^.\n]*bylaws|verified dates when they are confirmed/i;
     const files = [
       ...readdirSync(path.join(root, 'src/content/articles')).map((name) => `src/content/articles/${name}`),
       ...readdirSync(path.join(root, 'src/content/resources')).map((name) => `src/content/resources/${name}`),
@@ -365,8 +398,12 @@ describe('committee startup guidance', () => {
       ...files,
       'src/components/ResourceDocumentGuide.astro',
       'src/components/CalendarBoard.astro',
+      'src/components/TopicList.astro',
       'src/pages/index.astro',
+      'src/pages/get-involved/index.astro',
+      'src/pages/resources/index.astro',
       'src/lib/site.ts',
+      'src/lib/content.ts',
     ]) {
       expect(read(file), file).not.toMatch(backlog);
     }

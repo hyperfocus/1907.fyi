@@ -20,7 +20,7 @@ authorityNotes:
   - level: recommended-practice
     summary: Paragraphs labeled “Suggested practice,” the suggested next steps, the first steps for each committee and the templates are independent recommendations from this site.
   - level: lodge-bylaws
-    summary: How Lacey Moose Lodge #1907 gives approvals depends on its bylaws and practice. Paragraphs labeled “Proposed initiative” describe a local proposal; it becomes a committee only when the lodge establishes it.
+    summary: Beyond the General Laws, how Lacey Moose Lodge #1907 gives approvals follows the practice of its Board of Officers and membership. Paragraphs labeled “Proposed initiative” describe a local proposal; it becomes a committee only when the lodge establishes it.
 sources:
   - title: The General Laws, effective August 1, 2025
     publisher: Moose International
@@ -128,7 +128,7 @@ Signing up on this website, holding a website role, or keeping planning records 
 
 **Suggested practice.** Approval is not only about money. Once a plan is approved, routine work within it does not need a separate motion for every step. For anything new or outside the plan, find out which authorization applies, such as the Board of Officers, a regular or special membership meeting, or a Chief Compliance Officer dispensation, and get it first. An approved plan or budget does not replace the approvals §43.4 requires. [What can a committee decide?](/learn/committee-authority/) explains which decisions go where.
 
-How Lacey gives these approvals, such as which items go to the Board and which to the membership, depends on its bylaws and practice. Ask the President or Administrator.
+Beyond the rules above, which items go to the Board and which to the membership follows the lodge’s established practice. The President or the Administrator can tell you.
 
 ## 9. Set the meeting and reporting schedule
 
@@ -164,19 +164,23 @@ A lodge can have more than the eleven standing committees. The sources describe 
 
 **General Laws.** A lodge may organize activity groups as the lodge authorizes. Membership is restricted to active members of the lodge or its affiliated chapter, and the Board of Officers supervises every activity group (§46.16, p. 85). An activity group may not hold a social function or fundraiser, or incur any obligation, unless the Board of Officers and the membership at a regular meeting authorize and approve it (§46.17, p. 85).
 
-**Suggested practice.** A proposal becomes a lodge committee only when the lodge establishes it. Whether it becomes a special committee, an activity group or part of a standing committee’s work is for the President, the Board of Officers and the membership to decide, and a clear written proposal helps them decide. The same path applies to other local ideas, such as a technology committee to help with the lodge’s equipment and online tools, or a community volunteer committee for local service projects.
+**Suggested practice.** A proposal becomes a lodge committee only when the lodge establishes it. Whether it becomes a special committee, an activity group or part of a standing committee’s work is for the President, the Board of Officers and the membership to decide, and a clear written proposal helps them decide.
 
 ### A proposed Kitchen Committee
 
-**Proposed initiative.** The proposed Kitchen Committee aims to support kitchen operations, coordinate volunteers and develop a sustainable schedule for food service at Lacey Moose Lodge #1907. It is a local proposal. It is not one of the eleven standing committees in the General Laws (§35.5, p. 59).
+**Proposed initiative.** The proposed Kitchen Committee aims to support kitchen operations, coordinate volunteers and develop a sustainable schedule for food service at Lacey Moose Lodge #1907. The kitchen does not run regular food service at present, though food is still prepared for special events. The committee’s goal is regular food service the lodge can sustain. It is a local proposal, not one of the eleven standing committees in the General Laws (§35.5, p. 59).
 
-**Proposed initiative.** Its objectives are to:
+**Proposed initiative.** Its proposed responsibilities are:
 
-- build a dependable group of volunteers, so food service does not rest on the same few people;
-- develop a sustainable food service schedule for the Board of Officers to consider; and
-- support the people who already run kitchen operations, under the Board’s oversight.
+- coordinating kitchen volunteers and building consistent staffing;
+- planning food service and supporting special events;
+- developing kitchen operating procedures;
+- maintaining appropriate cleanliness and food safety;
+- identifying equipment and supply needs;
+- reducing unnecessary food waste; and
+- coordinating with the President and the Board of Officers.
 
-**Proposed initiative.** Once established, its responsibilities could include recruiting and scheduling volunteers for meal events the lodge approves, such as cooking, preparation, serving and cleanup; helping volunteers learn the lodge’s kitchen policies; reporting to the President and the Board of Officers; and bringing new ideas forward as written proposals. The lodge would set its actual duties when it establishes the committee.
+**Proposed initiative.** These are proposed responsibilities, not delegated authority. The lodge sets a committee’s actual duties and authority when it establishes it. Spending, contracts and other obligations still need the approvals in [step 8](#8-get-the-approvals-you-need).
 
 **Official guidance (Handbook).** A special committee’s authority never exceeds what the Board of Officers and the lodge grant (p. 41). A Board of Officers involved in food service must keep a very close watch over that operation, keeping food income and food costs separate so the result is always known (p. 46). A Kitchen Committee would support that oversight, not replace it.
 
@@ -189,10 +193,19 @@ A lodge can have more than the eleven standing committees. The sources describe 
 
 Members who want to help with food service now can sign up for posted opportunities on the [volunteer board](/volunteer/) and add kitchen skills to their [volunteer skills profile](/account/skills/).
 
+### Other local initiatives
+
+**Proposed initiative.** Two other local initiatives follow the same path from proposal to committee or activity group:
+
+- **Technology support:** helping the lodge with its equipment and online tools.
+- **Community volunteer coordination:** organizing members for local service projects, alongside the [Heart of the Community Committee](/get-involved/committees/heart-of-the-community/), which leads the lodge’s community service.
+
+This website already supports organized volunteering. The [volunteer board](/volunteer/) lists organized volunteer opportunities to sign up for. The [volunteer skills profile](/account/skills/) lets members share skills they would offer. A committee’s profile can show an I’m Interested button for members who would like to help. These are website tools. Using them does not appoint anyone or give an initiative lodge authority.
+
 ## Where the sources differ
 
 - **Reports.** The handbook says every committee must report regularly (p. 26). The General Laws say the President *may* require reports (§35.5, p. 59). Both are shown, each with its label.
-- **Approving a plan.** The handbook asks committees to gain approval from the officers and the lodge (p. 25). The General Laws state a Board-and-membership approval rule for activity groups (§46.17) but do not set one for standing committees in the cited sections. Follow your lodge’s bylaws and practice.
+- **Approving a plan.** The handbook asks committees to gain approval from the officers and the lodge (p. 25). The General Laws state a Board-and-membership approval rule for activity groups (§46.17) but do not set one for standing committees in the cited sections. Follow the lodge’s established practice.
 - **Chairing before an appointment.** The Administrator’s Manual says the President acts as chair until one is appointed (p. 64). The General Laws do not mention an interim chair. They do restrict who may serve: the President may not serve on the Financial Review Committee (§35.5, p. 59; §35.7, p. 60), only active Moose Legionnaires may serve on the Moose Legion Committee (§35.5, p. 59), and a Trustee chairs Loss Prevention (§40.3, p. 70). The manual’s guidance applies only where those rules allow.
 
 ## Not covered here

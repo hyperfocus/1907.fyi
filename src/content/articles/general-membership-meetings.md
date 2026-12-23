@@ -19,8 +19,6 @@ authorityNotes:
   summary: Recognition, motions, seconds, and points of order follow the parliamentary authority where the General Laws do not provide otherwise.
 - level: recommended-practice
   summary: Arrival advice, agenda examples, and the book-drive example are independent editorial guidance.
-- level: lodge-bylaws
-  summary: The lodge bylaws set the local membership meeting schedule.
 featured: false
 sources:
 - title: The General Laws, effective August 1, 2025
@@ -58,7 +56,7 @@ If you’re an active member of Lacey Moose Lodge #1907, you can attend its regu
 
 Bring your Moose membership card.
 
-The General Laws require at least two regular membership meetings each month. The lodge bylaws set the schedule. Check the [calendar](/calendar/) and any lodge notices for changes before you leave.
+The General Laws require at least two regular membership meetings each month. Check the [calendar](/calendar/) and any lodge notices for changes before you leave.
 
 ## What happens in the room?
 

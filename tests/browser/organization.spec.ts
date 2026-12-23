@@ -113,6 +113,10 @@ test.describe('organization chart', () => {
   test('the Trustee structure switch shows only the chosen rules', async ({ page }) => {
     await page.goto('/learn/organization/');
     const chart = page.locator('[data-org-chart]');
+    await expect(page.getByRole('radio', { name: 'Three Trustees' })).toBeChecked();
+    await expect(chart.locator('[data-model="three-trustees"]').first()).toBeVisible();
+    await expect(chart.locator('[data-model="one-trustee"]').first()).toBeHidden();
+    await page.getByRole('radio', { name: 'Show both' }).check();
     await expect(chart.locator('[data-model="three-trustees"]').first()).toBeVisible();
     await expect(chart.locator('[data-model="one-trustee"]').first()).toBeVisible();
     await page.getByRole('radio', { name: 'One Trustee' }).check();

@@ -7,7 +7,7 @@ tags:
   - corrections
   - editorial
 pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
+updatedDate: "2026-12-22"
 verifiedDate: "2026-12-16"
 author: 1907.fyi Editors
 draft: false
@@ -48,7 +48,7 @@ Those items will not be published. Allegations are outside the purpose of this s
 
 ## What a correction does not do
 
-A correction on 1907.fyi does not amend the General Laws, the lodge bylaws, or a meeting minute. It only changes what this independent website says. The lodge’s own records remain the lodge’s.
+A correction on 1907.fyi does not amend the General Laws, any lodge rule, or a meeting minute. It only changes what this independent website says. The lodge’s own records remain the lodge’s.
 
 ## Disagreements about the rules
 

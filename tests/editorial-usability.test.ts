@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import matter from 'gray-matter';
 import { describe, expect, it } from 'vitest';
@@ -94,7 +94,7 @@ describe('Understanding Lodge Officers', () => {
   it('keeps the qualifications and exceptions the General Laws attach to each duty', () => {
     const text = source.replace(/\s+/g, ' ');
     expect(text).toContain('They may require reports from all committees except the Fellowship Committee, and from activity units and officers (§35.5, p. 59).');
-    expect(text).toContain('count all votes, but not ballots');
+    expect(text).toContain('counts all votes, but not ballots');
     expect(text).toContain('Subject to §36.1, the Treasurer performs the Administrator’s duties when the Administrator cannot because of sickness or another short-term disability (§38.1, p. 68).');
     expect(text).toContain('never for more than six months (§36.1, p. 63)');
     expect(text).toContain('Within 21 days of receiving the written request, the Administrator must let the active member view them, but not copy or remove them.');
@@ -117,7 +117,12 @@ describe('Resource Center document guide', () => {
     const text = guide.replace(/\s+/g, ' ');
     expect(text).toContain('<dt class={dt}>The bylaws certificate</dt>');
     expect(text).not.toMatch(/charter certificate/i);
-    expect(text).toContain('For the kitchen and food service policies that apply at Lacey Moose Lodge #1907, ask a member of the Board of Officers.');
+    expect(text).toContain('Developing kitchen operating procedures is one aim of the');
+    expect(text).toContain('/learn/committee-startup-guide/#a-proposed-kitchen-committee');
+    expect(text).toContain('Rules and Regulations for Private Social Quarters Operation, revised August 2025, Rules 1–18');
+    expect(text).toContain('https://www.mooseintl.org/wp-content/uploads/2025/08/2025-Social-Quarters-Rules-Regulations.pdf');
+    expect(text).not.toMatch(/kitchen (?:is|has been) closed|food (?:preparation|service) is prohibited/i);
+    expect(text).not.toMatch(/ask the Administrator for[^.]*bylaws|current cop(?:y|ies) of[^.]*bylaws/i);
     expect(text).not.toMatch(/This site has not confirmed|no kitchen polic(?:y|ies) (?:exist|apply)/i);
     expect(text).toContain('after giving the membership 30 days’ written notice');
     expect(text).toContain('No rule may conflict with the laws of The Moose or with local, state or national law.');
@@ -129,8 +134,8 @@ describe('Resource Center document guide', () => {
     }
   });
 
-  it('keeps the local bylaws page in draft', () => {
-    expect(matter(read('src/content/resources/lodge-bylaws.md')).data.draft).toBe(true);
+  it('does not keep a placeholder asking for a local bylaws document', () => {
+    expect(existsSync(path.join(root, 'src/content/resources/lodge-bylaws.md'))).toBe(false);
   });
 });
 

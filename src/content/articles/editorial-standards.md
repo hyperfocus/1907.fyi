@@ -41,6 +41,8 @@ Educational articles say which kind of authority they are using. The labels are 
 
 1907.fyi publishes useful information, not its internal research backlog. Pages clearly distinguish facts, requirements, guidance and proposals without unnecessary disclaimers. Each page leads with what members need to know and, where a local detail comes from the lodge, says whom to ask. A local proposal is described as a proposal, never as an approved committee or program.
 
+Established local information is stated directly, without unnecessary personal attribution. Actual local initiatives are presented as real initiatives, with their status stated plainly. Editors do not ask again for information already supplied or reopen accurate pages without a meaningful reason. Not every established fact is published; some information only guides editorial decisions.
+
 ## What must be true before publication
 
 A page can leave draft status only when:

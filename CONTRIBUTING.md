@@ -35,6 +35,10 @@ If two official documents conflict, say so and link both. Do not pick a winner t
 - Lead with what the member needs: the established answer, then an actionable next step, such as which officer to ask.
 - When a local fact is not yet available, say so once and briefly, and give the next step. Do not publish lists of unanswered questions or phrases such as “this site has not verified” or “awaiting confirmation.”
 - Describe a proposal, such as the proposed Kitchen Committee, constructively: what it aims to do and how it could be established. Label it **Proposed initiative** in the committee guides. Never present it as approved, and never name a chair or members it does not have.
+- Communicate established local information directly, without unnecessary personal attribution. Write “Lacey Moose Lodge #1907 has three Trustees,” not “according to Scott.”
+- Present actual local initiatives as such, not as hypothetical examples. Keep website capabilities, such as the volunteer board or skills profile, distinct from lodge authorization.
+- Do not repeatedly request information already supplied or revisit accurate content without a meaningful reason. Check the established context in the follow-up file before identifying a gap.
+- Not every established fact requires publication. Some information provides context for editorial and engineering decisions.
 - Keep meaningful safety, privacy, legal, authorization, reporting and demonstration limits. Keep citations, neutrality and independence.
 - Track missing local information in [docs/editorial/Local-information-follow-up.md](docs/editorial/Local-information-follow-up.md), not on the public site.
 

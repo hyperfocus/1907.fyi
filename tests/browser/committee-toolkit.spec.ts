@@ -193,7 +193,7 @@ test.describe('committee startup guide', () => {
     const tags = page.locator('article .source-tag');
     expect(await tags.count()).toBeGreaterThanOrEqual(25);
     await expect(page.getByRole('heading', { level: 3, name: 'A proposed Kitchen Committee' })).toBeVisible();
-    await expect(page.locator('article')).toContainText('It is not one of the eleven standing committees');
+    await expect(page.locator('article')).toContainText('It is a local proposal, not one of the eleven standing committees');
     const proposal = page.locator('article p').filter({ hasText: 'The proposed Kitchen Committee aims to support kitchen operations' });
     await expect(proposal).toHaveCount(1);
     await expect(proposal.locator('.source-tag')).toHaveText('Proposed initiative.');

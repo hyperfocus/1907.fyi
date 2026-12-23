@@ -7,7 +7,7 @@ tags:
   - print
   - guides
 pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
+updatedDate: "2026-12-22"
 verifiedDate: "2026-12-16"
 author: 1907.fyi Editors
 draft: false
@@ -32,6 +32,6 @@ The printed page also includes the article’s web address, so a reader can retu
 
 A printout is a copy of this website on the day you printed it. It is not a lodge form, and it is not a substitute for the official document linked in the sources. If the page has a **Last verified** date, that date is the day an editor checked the sources, which may be earlier than the day you print.
 
-## Short reference guides
+## Printing templates
 
-One-page guides for meetings and officers will be added when the rules they summarize have been checked. Until then, print the published article you need. The unfinished guide is listed in the Learning Center as not yet published.
+The [committee templates](/learn/committee-templates/) have their own print view, and each can be downloaded as a Word-compatible (.rtf) or plain-text (.txt) file.

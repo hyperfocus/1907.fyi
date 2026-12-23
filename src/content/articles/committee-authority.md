@@ -20,7 +20,7 @@ authorityNotes:
   - level: recommended-practice
     summary: Paragraphs labeled “Suggested practice” and the examples are independent recommendations from this site.
   - level: lodge-bylaws
-    summary: Which items Lacey Moose Lodge #1907 sends to the Board of Officers or the membership, and any spending limits it sets, depend on its bylaws and decisions. The President or the Administrator can explain them.
+    summary: Which items Lacey Moose Lodge #1907 sends to the Board of Officers or the membership, and any spending limits it sets, are local decisions within the General Laws. The President or the Administrator can explain them.
 sources:
   - title: The General Laws, effective August 1, 2025
     publisher: Moose International
@@ -81,7 +81,7 @@ Examples: approval of a committee’s plan, a contract or purchase, and activity
 
 **General Laws.** A special meeting is a separate meeting, not part of a general membership meeting. The President may call one, and must call one when eight members or two percent of the active members, whichever is greater, request it in writing. Every active member gets at least seven days’ notice, and only the business stated in the notice may be considered (§42.3, pp. 72–73).
 
-**Suggested practice.** Ask the President which of your committee’s items go to the membership, and whether a regular or special meeting is required. Apart from the rules above, the answer depends on the lodge’s bylaws and practice.
+**Suggested practice.** Ask the President which of your committee’s items go to the membership, and whether a regular or special meeting is required. Apart from the rules above, the answer follows the lodge’s established practice.
 
 ## 5. Money and other obligations
 
