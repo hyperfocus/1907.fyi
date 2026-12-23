@@ -34,6 +34,8 @@ related:
 - meeting-minutes
 ---
 
+**Printable version:** [Read and print the quick reference](/learn/special-meeting-quick-reference/).
+
 A special membership meeting is a separate lodge meeting called to consider specific business. It is not an extra item on the regular membership meeting agenda. The notice identifies what the meeting will address, and no unrelated business may be transacted.
 
 ## Who can call a special meeting?

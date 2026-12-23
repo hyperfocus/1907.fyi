@@ -34,6 +34,8 @@ related:
 - parliamentary-procedure
 ---
 
+**Printable version:** [Read and print the quick reference](/learn/motions-and-voting-quick-reference/).
+
 A motion asks the meeting to take a specific action. Before voting, make sure you can describe what a yes vote would do.
 
 ## Follow the wording

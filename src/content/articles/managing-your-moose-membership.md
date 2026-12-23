@@ -16,6 +16,8 @@ sources: [{"title":"The General Laws, effective August 1, 2025","publisher":"Moo
 related: ["membership-changes","moose-member-benefits","new-member-orientation","membership-rights-and-responsibilities","volunteer-hours","sponsoring-a-new-member"]
 ---
 
+**Printable version:** [Read and print the quick reference](/learn/membership-services-quick-reference/).
+
 Your official Moose membership is managed by Moose International. Use the services below for your membership at Lacey Moose Lodge #1907.
 
 ## What would you like to do?

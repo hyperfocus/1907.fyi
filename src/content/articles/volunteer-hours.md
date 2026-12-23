@@ -64,6 +64,8 @@ related:
   - community-service
 ---
 
+**Printable version:** [Read and print the quick reference](/learn/volunteer-hours-quick-reference/).
+
 When you volunteer for the lodge, Moose International asks you to log the hours yourself in your My Membership Record. This guide explains why it matters, how to log hours on the website or in the app, and which activity type to choose.
 
 You log hours on Moose International's site. 1907.fyi does not record, submit, or confirm hours for you, and signing up for a volunteer opportunity on this site does not log any hours.

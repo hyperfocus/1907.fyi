@@ -20,11 +20,15 @@ related:
 
 Articles are written so they can be printed and handed to someone who would rather read on paper.
 
+## Short member references
+
+The [printable reference guides](/learn/printable-reference-guides/) collect short, individually printable summaries of member tasks. Open the one you need instead of printing a full-length article. The original articles and official sources remain available for detail.
+
 ## Print from an article
 
 1. Open the article.
 2. Select **Print this page**, or use your browser’s print command.
-3. Check the preview. Menus and the bottom navigation are left off. The title, label, dates, and sources stay.
+3. Check the preview. Menus and the bottom navigation are left off. The title, label, dates, and sources stay. Choose your printer or Save as PDF, and check the page size and coverage before printing.
 
 The printed page also includes the article’s web address, so a reader can return to the same copy later.
 
