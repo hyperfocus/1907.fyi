@@ -287,6 +287,26 @@ export async function listPublicAnnouncementsByCategoryPage(
   );
 }
 
+/** Live public announcements related to one committee or group, newest first. */
+export async function listGroupPublicAnnouncementsPage(
+  groupId: string,
+  pageSize: number = ANNOUNCEMENT_QUERY_LIMITS.public,
+  cursor: QueryDocumentSnapshot<DocumentData> | null = null,
+): Promise<AnnouncementPage<AnnouncementDoc>> {
+  return runPublicQuery(
+    (publishBound, expireBound) => [
+      where('status', '==', 'published'),
+      where('groupId', '==', groupId),
+      where('publishAt', '<=', publishBound),
+      where('expiresAt', '>', expireBound),
+      orderBy('publishAt', 'desc'),
+      orderBy('expiresAt', 'desc'),
+    ],
+    pageSize,
+    cursor,
+  );
+}
+
 /** Live pinned announcements for the homepage. */
 export async function listPinnedPublicAnnouncementsPage(
   pageSize: number = ANNOUNCEMENT_QUERY_LIMITS.pinned,
@@ -439,6 +459,7 @@ export async function setAnnouncementStatus(
     sourceType: existing.sourceType ?? null,
     verificationStatus: existing.verificationStatus,
     verifiedDate: existing.verifiedDate ?? null,
+    groupId: existing.groupId ?? null,
   });
 
   const nowMs = Date.now();

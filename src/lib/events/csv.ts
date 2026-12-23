@@ -467,6 +467,8 @@ export function buildImportPayload(
     sourceType: row.sourceType ?? null,
     verificationStatus,
     verifiedDate,
+    // The related committee is chosen in the editor; a CSV update keeps it.
+    groupId: existing?.groupId ?? null,
   };
 
   const parsed = calendarEventInputSchema.safeParse(candidate);

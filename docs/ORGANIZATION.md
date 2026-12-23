@@ -479,7 +479,7 @@ All public reads go to `organizationPublicGroups` only, and only when the build 
 
 ### Not in 1A
 
-Coordinator review and delegation (1B), appointments and vacancies (B5b), public rosters, the skills registry, volunteer matching, recurring shifts, hours, workspaces, notifications, election features, and links from groups to events, opportunities and announcements (C7, still outstanding in 1A).
+Coordinator review and delegation (1B), appointments and vacancies (B5b), public rosters, the skills registry, volunteer matching, recurring shifts, hours, workspaces, notifications, election features, and links from groups to events, opportunities and announcements (C7, delivered separately; see [Committee related activity (C7)](#committee-related-activity-c7)).
 
 ## Milestone 1B: committee coordinator work queue
 
@@ -537,16 +537,33 @@ The administrator’s group page (`/admin/organization/group/?id=…`) has a **W
 
 ### Not in 1B
 
-Notifications, messaging, exports, rosters, phone numbers, status changes on requests, appointments, chair designations, scheduling, shifts, skills, hours and workspaces. Links from groups to events and announcements (C7) remain outstanding; volunteer links shipped in 2A (below).
+Notifications, messaging, exports, rosters, phone numbers, status changes on requests, appointments, chair designations, scheduling, shifts, skills, hours and workspaces. Links from groups to opportunities shipped in 2A and to events and announcements with C7 (below).
 
 ## C7 volunteer associations (milestone 2A)
 
 A volunteer opportunity may name a sponsoring group in `groupId`: a standing committee, or a local group whose `organizationPublicGroups` display is current when the sponsor is chosen or changed. Rules check this on the organizer's save; the sponsor list in `/admin/volunteers/` offers the standing committees and the current public local groups.
 
 - The opportunity detail and the volunteer board show “Sponsored by” with a link to the group's public profile. A local group is named only while its public display is current; otherwise nothing is shown.
-- The Related section of a committee profile, and of a local group page, lists that group's published, upcoming opportunities (`GroupVolunteers.astro`, `src/scripts/group-volunteers.ts`), with remaining places by role. It reads only public opportunity fields: no registrations, names, drafts, archived records or private group records.
+- The Related section of a committee profile, and of a local group page, lists that group's published, upcoming opportunities, with remaining places by role (now part of the related activity section below). It reads only public opportunity fields: no registrations, names, drafts, archived records or private group records.
 - A coordinator grant, including `review-interest`, does not authorize volunteer management. Creating and staffing opportunities stays with the `volunteer-organizer` and `administrator` website roles.
-- Calendar event and announcement associations are not part of this slice.
+
+## Committee related activity (C7)
+
+Completes milestone 1A. Calendar events and announcements may name a related committee or group in the same optional `groupId` field, with the same choices and rule as an opportunity's sponsor. Nothing new is approved, scheduled or published: the field rides on the existing records, editors, roles and audits.
+
+- **Choosing a group.** `/admin/calendar/` (event publishers and administrators) and `/admin/announcements/` (administrators) have a **Related committee or group** picker. Like `/admin/volunteers/`, it uses `src/scripts/group-options.ts`, which offers None, the eleven standing committees and the local groups with a current public display. A saved group whose display has since lapsed stays selectable, labeled as kept.
+- **Rules.** `groupSponsorAllowed(data, previousGroupId)` in `firestore.rules`, formerly the volunteer-only `volunteerSponsorAllowed`, now checks opportunities, events and announcements. Any of them may be unrelated, related to a standing committee, or related to a local group whose `organizationPublicGroups` display is current. A save may also keep the group the record already had. `groupId` is in each record's allowed field list. The event publisher and administrator roles and the announcement administrator role are unchanged.
+- **Keeping the association.** Status changes (publish, cancel, archive, unpublish), bulk publishing and calendar CSV imports keep the saved `groupId`; the CSV format has no column for it, so the editor is the only place to change it.
+- **Committee pages.** `GroupActivity.astro` and `src/scripts/group-activity.ts` replace the volunteer-only section on each standing committee profile and local group page with **Events, announcements and volunteering**:
+  - upcoming dates of the group's published or cancelled events (`listGroupCalendarEvents`; repeating events are expanded, past dates dropped, five shown);
+  - its live announcements (`listGroupPublicAnnouncementsPage`, the same publish and expiry window as `/updates/`; three shown);
+  - its open volunteer opportunities, as before.
+
+  Each list appears only when it has items. One status line summarizes the counts, or says once that nothing is posted. Links to the calendar, announcements and volunteer board are always shown. Without Firebase configured, the section shows only that sentence and the links. The pure helpers are in `src/lib/organization/related-activity.ts`.
+- **Detail pages.** An event or announcement page shows **Related committee** with a link to the group's public profile, resolved like an opportunity's sponsor (`resolveSponsor`). A local group is named only while its display is current.
+- **Indexes.** `firestore.indexes.json` adds `calendarEvents` (`groupId`, `status`) and `announcements` (`status`, `groupId`, `publishAt` descending, `expiresAt` descending). They take effect only through the gated production Firestore deploy.
+- **Tests.** `tests/rules/committee-related-activity.test.ts`, `tests/related-activity.test.ts`, the event, announcement and CSV unit tests, and `tests/browser/committee-activity.spec.ts`. The browser spec covers both editors, the committee page at 390 and 1280 pixels, the detail-page links, and the empty state at 320, 390 and 1280 pixels.
+- **Not included.** Notifications to committee followers, committee-only calendars or feeds, coordinator publishing and private committee announcements.
 
 ## Milestone 3B: find volunteers access
 

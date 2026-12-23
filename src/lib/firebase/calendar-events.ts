@@ -134,6 +134,18 @@ export async function listPublicCalendarEvents(): Promise<CalendarEventDoc[]> {
   return snap.docs.map((row) => asDoc(row.id, row.data() as CalendarEventRecord));
 }
 
+/** Published and cancelled events related to one committee or group. Drafts and archived never load. */
+export async function listGroupCalendarEvents(groupId: string): Promise<CalendarEventDoc[]> {
+  const snap = await getDocs(
+    query(
+      collection(db(), EVENTS),
+      where('groupId', '==', groupId),
+      where('status', 'in', ['published', 'cancelled']),
+    ),
+  );
+  return snap.docs.map((row) => asDoc(row.id, row.data() as CalendarEventRecord));
+}
+
 export async function listManagedCalendarEvents(): Promise<CalendarEventDoc[]> {
   const snap = await getDocs(collection(db(), EVENTS));
   return snap.docs
@@ -231,6 +243,7 @@ export async function setCalendarEventStatus(
     sourceType: existing.sourceType ?? null,
     verificationStatus: existing.verificationStatus,
     verifiedDate: existing.verifiedDate ?? null,
+    groupId: existing.groupId ?? null,
   });
   const payload = toFirestorePayload(input, {
     createdAt: existing.createdAt,

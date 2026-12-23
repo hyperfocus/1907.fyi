@@ -41,7 +41,7 @@ import {
   type SeriesRepeat,
   type SeriesRequest,
 } from '../lib/volunteers/series';
-import { listPublicGroups, organizationClientDb } from '../lib/firebase/organization';
+import { loadLocalGroupOptions, paintGroupOptions } from './group-options';
 import {
   GENERAL_ROLE_NAME,
   MAX_VOLUNTEER_ROLES,
@@ -210,31 +210,6 @@ function fillRoles(opportunity: VolunteerOpportunityDoc | null) {
   syncRoles();
 }
 
-function readStandingLabels(): { id: string; name: string }[] {
-  const node = document.getElementById('organization-standing-labels');
-  if (!(node instanceof HTMLScriptElement) || !node.textContent) return [];
-  try {
-    const parsed = JSON.parse(node.textContent) as { id: string; name: string }[];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-/** Local groups with a current public profile, loaded once. Standing committees are built in. */
-let localSponsors: { id: string; name: string }[] = [];
-
-function paintSponsorOptions(selected: string) {
-  const select = el<HTMLSelectElement>('vo-groupId');
-  const options: { id: string; name: string }[] = [...readStandingLabels(), ...localSponsors];
-  select.replaceChildren(new Option('None', ''));
-  for (const option of options) select.appendChild(new Option(option.name, option.id));
-  if (selected && !options.some((option) => option.id === selected)) {
-    select.appendChild(new Option(`${selected} (no current public profile; kept as saved)`, selected));
-  }
-  select.value = selected;
-}
-
 /** The sponsor the open opportunity was saved with, or null for a new one. */
 let savedSponsor: string | null = null;
 
@@ -384,7 +359,7 @@ function fillForm(opportunity: VolunteerOpportunityDoc | null) {
   el<HTMLInputElement>('vo-location').value = data.location;
   el<HTMLInputElement>('vo-skills').value = data.skills;
   fillRoles(opportunity);
-  paintSponsorOptions(data.groupId);
+  paintGroupOptions(el<HTMLSelectElement>('vo-groupId'), data.groupId);
   savedSponsor = opportunity ? data.groupId : null;
   paintSponsorChangeNote();
   el<HTMLSelectElement>('vo-serviceScope').value = data.serviceScope;
@@ -852,18 +827,7 @@ export function initAdminVolunteersPage() {
       form.dispatchEvent(new Event('input', { bubbles: true }));
     });
 
-    void (async () => {
-      try {
-        const groups = await listPublicGroups(organizationClientDb());
-        localSponsors = groups
-          .filter((group) => group.groupId.startsWith('local-'))
-          .map((group) => ({ id: group.groupId, name: group.name || group.groupId }))
-          .sort((a, b) => a.name.localeCompare(b.name));
-        paintSponsorOptions(el<HTMLSelectElement>('vo-groupId').value);
-      } catch {
-        // Standing committees remain available; local groups need a readable public profile.
-      }
-    })();
+    void loadLocalGroupOptions(el<HTMLSelectElement>('vo-groupId'));
 
     const loadIntoEditor = async (doc: VolunteerOpportunityDoc | null) => {
       state.selectedId = doc?.id ?? null;

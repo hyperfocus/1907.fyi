@@ -1,5 +1,5 @@
 ---
-import GroupVolunteers from '../../../../components/organization/GroupVolunteers.astro';
+import GroupActivity from '../../../../components/organization/GroupActivity.astro';
 import InterestBox from '../../../../components/organization/InterestBox.astro';
 import BaseLayout from '../../../../layouts/BaseLayout.astro';
 import { committeesHref } from '../../../../lib/organization/model';
@@ -52,7 +52,7 @@ import { toolkitHrefs } from '../../../../lib/toolkit/templates';
           <li><a class="inline-flex min-h-11 items-center font-bold underline underline-offset-4" href={toolkitHrefs.guide}>Committee Startup Guide</a></li>
           <li><a class="inline-flex min-h-11 items-center font-bold underline underline-offset-4" href={committeesHref}>All committees</a></li>
         </ul>
-        <GroupVolunteers groupId="" />
+        <GroupActivity groupId="" />
       </section>
     </article>
   </div>

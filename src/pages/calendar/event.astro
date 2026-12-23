@@ -1,6 +1,10 @@
 ---
 import SaveControl from '../../components/SaveControl.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
+import { getCommittees } from '../../lib/organization/model';
+
+const committees = await getCommittees();
+const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.name }));
 ---
 
 <BaseLayout
@@ -8,6 +12,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
   description="Published lodge calendar event details, cancellation notices, sources, and ICS download."
   noindex
 >
+  <script type="application/json" id="organization-standing-labels" set:html={JSON.stringify(standingLabels)} />
   <div class="mx-auto max-w-3xl px-4 py-10" data-live-event-page>
     <p class="text-sm font-bold uppercase tracking-wide text-muted dark:text-mist">
       <a href="/calendar/">Calendar</a>
@@ -28,6 +33,9 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
       <p class="mt-2 text-muted dark:text-mist" data-live-event-location></p>
       <p class="mt-4 callout" data-live-event-cancelled hidden></p>
       <div class="prose mt-6 max-w-none" data-live-event-description></div>
+      <p class="mt-6" data-live-event-group hidden>
+        <span class="font-bold">Related committee:</span> <a data-live-event-group-link href="#"></a>
+      </p>
       <p class="mt-6" data-live-event-source hidden>
         <a data-live-event-source-link href="#">Source</a>
       </p>
@@ -79,6 +87,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
   import { getAuthSession } from '../../lib/firebase/session';
   import { eventIcsAlarms, icsAlarmsForChoice, type CalendarAlarmChoice } from '../../lib/notifications/ics-alarms';
   import { isReminderOffset } from '../../lib/notifications/types';
+  import { resolveSponsor } from '../../scripts/volunteer-sponsor';
 
   const params = new URLSearchParams(location.search);
   const id = params.get('id');
@@ -152,6 +161,14 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
           source.hidden = true;
         }
       }
+      void resolveSponsor(event.groupId).then((group) => {
+        const row = document.querySelector<HTMLElement>('[data-live-event-group]');
+        const link = document.querySelector<HTMLAnchorElement>('[data-live-event-group-link]');
+        if (!row || !link || !group) return;
+        link.href = group.href;
+        link.textContent = group.name;
+        row.hidden = false;
+      });
       if (verification) {
         const verifiedOfficial =
           event.verificationStatus === 'verified' &&

@@ -1,12 +1,17 @@
 ---
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { EVENT_TIMEZONE } from '../../../lib/events/types';
+import { getCommittees } from '../../../lib/organization/model';
+
+const committees = await getCommittees();
+const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.name }));
 ---
 
 <AdminLayout
   title="Calendar administration"
   description="Create, edit, publish, cancel, and archive operational calendar events in Firestore. Educational Markdown dates stay in git."
 >
+  <script type="application/json" id="organization-standing-labels" set:html={JSON.stringify(standingLabels)} />
   <div class="max-w-5xl" data-admin-calendar>
     <p class="max-w-3xl text-muted dark:text-mist">
       Times use <strong>{EVENT_TIMEZONE}</strong>. Leave “Time known” unchecked when a notice does not state a clock time —
@@ -121,6 +126,16 @@ import { EVENT_TIMEZONE } from '../../../lib/events/types';
               <span class="field-label field-optional">Location</span>
               <input id="ev-location" name="location" class="field-control" />
             </label>
+            <label class="field sm:col-span-2">
+              <span class="field-label field-optional">Related committee or group</span>
+              <select id="ev-groupId" name="groupId" class="field-control" aria-describedby="ev-groupId-hint">
+                <option value="">None</option>
+              </select>
+            </label>
+            <p id="ev-groupId-hint" class="field-hint sm:col-span-2">
+              Lists standing committees and local groups with a current public profile. Once published, the event also
+              appears on that committee’s page.
+            </p>
             <label class="field">
               <span class="field-label field-required">Repeats</span>
               <select id="ev-repeats" name="repeats" required class="field-control">

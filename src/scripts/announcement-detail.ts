@@ -10,6 +10,7 @@ import {
 } from '../lib/announcements/visibility';
 import { FIREBASE_USE_EMULATORS, isFirebaseConfigured } from '../lib/firebase/config';
 import { categoryLabel, renderAnnouncementBody } from './announcement-ui';
+import { resolveSponsor } from './volunteer-sponsor';
 
 function setHidden(node: Element | null, hidden: boolean) {
   if (node instanceof HTMLElement) node.hidden = hidden;
@@ -85,6 +86,14 @@ export async function initAnnouncementDetail(root: HTMLElement) {
 
   const body = root.querySelector('[data-ann-body]');
   if (body instanceof HTMLElement) renderAnnouncementBody(body, item.body);
+
+  void resolveSponsor(item.groupId).then((group) => {
+    const link = root.querySelector('[data-ann-group-link]');
+    if (!group || !(link instanceof HTMLAnchorElement)) return;
+    link.href = group.href;
+    link.textContent = group.name;
+    setHidden(root.querySelector('[data-ann-group-row]'), false);
+  });
 
   const sourceHref = item.sourceUrl ? safeLinkHref(item.sourceUrl) : null;
   setHidden(root.querySelector('[data-ann-source-row]'), !sourceHref);

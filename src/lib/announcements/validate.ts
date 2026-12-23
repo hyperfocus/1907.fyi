@@ -1,5 +1,6 @@
 import { z } from 'astro/zod';
 import { isRealCalendarDate } from '../events/validate';
+import { isGroupId } from '../organization/operations/types';
 import {
   announcementCategories,
   announcementOrigins,
@@ -95,6 +96,7 @@ export const announcementInputSchema = z
     sourceType: z.enum(announcementSourceTypes).nullable().optional(),
     verificationStatus: z.enum(announcementVerificationStatuses),
     verifiedDate: calendarDate.nullable().optional(),
+    groupId: z.string().refine(isGroupId, { message: 'Choose a listed committee or group' }).nullable().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.status === 'published') {
@@ -188,6 +190,7 @@ export function toAnnouncementFirestorePayload(
     sourceType: input.sourceType ?? null,
     verificationStatus: input.verificationStatus,
     verifiedDate: input.verifiedDate ?? null,
+    groupId: input.groupId ?? null,
     createdAt: timestamps.createdAt,
     updatedAt: timestamps.updatedAt,
   };

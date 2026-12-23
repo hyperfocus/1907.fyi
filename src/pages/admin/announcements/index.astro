@@ -1,5 +1,6 @@
 ---
 import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { getCommittees } from '../../../lib/organization/model';
 import {
   ANNOUNCEMENT_TIMEZONE,
   announcementCategories,
@@ -27,12 +28,15 @@ const verificationLabels: Record<(typeof announcementVerificationStatuses)[numbe
   verified: 'Verified',
   'needs-review': 'Needs review',
 };
+const committees = await getCommittees();
+const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.name }));
 ---
 
 <AdminLayout
   title="Announcement administration"
   description="Create, schedule, publish, unpublish, and archive short-lived operational notices. Administrators only. Lasting governance text remains Markdown in git."
 >
+  <script type="application/json" id="organization-standing-labels" set:html={JSON.stringify(standingLabels)} />
   <div class="max-w-5xl" data-admin-announcements>
     <p class="max-w-3xl text-muted dark:text-mist">
       Schedule times use <strong>{ANNOUNCEMENT_TIMEZONE}</strong>. Leave “Publish at” empty to go live when you publish, and
@@ -125,6 +129,16 @@ const verificationLabels: Record<(typeof announcementVerificationStatuses)[numbe
                 {announcementOrigins.map((value) => <option value={value}>{originLabels[value]}</option>)}
               </select>
             </label>
+            <label class="field sm:col-span-2">
+              <span class="field-label field-optional">Related committee or group</span>
+              <select id="an-groupId" name="groupId" class="field-control" aria-describedby="an-groupId-hint">
+                <option value="">None</option>
+              </select>
+            </label>
+            <p id="an-groupId-hint" class="field-hint sm:col-span-2">
+              Lists standing committees and local groups with a current public profile. While live, the announcement also
+              appears on that committee’s page.
+            </p>
             <label class="flex min-h-12 items-center gap-3 sm:col-span-2">
               <input id="an-pinned" name="pinned" type="checkbox" class="h-5 w-5" />
               <span class="font-bold">Pinned <span class="font-normal text-muted dark:text-mist">(listed first and shown on the homepage)</span></span>

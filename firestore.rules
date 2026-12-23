@@ -184,7 +184,7 @@ service cloud.firestore {
           'timeKnown', 'startTime', 'endTime', 'location', 'timezone',
           'repeats', 'repeatUntil', 'weekday', 'ordinalWeek', 'exceptionDates',
           'status', 'cancellationNotice', 'demonstration',
-          'sourceUrl', 'sourceType', 'verificationStatus', 'verifiedDate',
+          'sourceUrl', 'sourceType', 'verificationStatus', 'verifiedDate', 'groupId',
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasAll([
@@ -280,6 +280,7 @@ service cloud.firestore {
     function validEventUpdate(eventId, data) {
       return validEventShape(data)
         && data.createdAt == resource.data.createdAt
+        && groupSponsorAllowed(data, resource.data.get('groupId', null))
         && privateAuditPointerMoved(eventId)
         && matchingUpdateAudit(eventId, getAfter(privatePath(eventId)).data.lastAuditId, data.status);
     }
@@ -798,6 +799,7 @@ service cloud.firestore {
 
       allow create: if isEventManager()
         && validEventShape(request.resource.data)
+        && groupSponsorAllowed(request.resource.data, null)
         && matchingCreateAudit(eventId)
         && matchingPrivateCreate(eventId);
       allow update: if isEventManager() && validEventUpdate(eventId, request.resource.data);
@@ -1110,7 +1112,7 @@ service cloud.firestore {
             && after.volunteersRequested == before.volunteersRequested)
           || volunteerRolesConsistent(after))
         && volunteerManagerRoleCountsKept(before, after)
-        && volunteerSponsorAllowed(after, before == null ? null : before.get('groupId', null));
+        && groupSponsorAllowed(after, before == null ? null : before.get('groupId', null));
     }
 
     // Recurring shifts (milestone 2B) are ordinary opportunities that share a `seriesId`, one
@@ -1141,10 +1143,10 @@ service cloud.firestore {
                 == [resource.data.timeKnown, resource.data.startTime, resource.data.endTime])));
     }
 
-    // A sponsor is a standing committee or a local group with a current public profile. A sponsor
-    // whose profile has since lapsed may stay on an existing opportunity; it is only shown where the
-    // profile is current.
-    function volunteerSponsorAllowed(data, previousGroupId) {
+    // A sponsor or related group (volunteer opportunities, calendar events, announcements) is a standing
+    // committee or a local group with a current public profile. One whose profile has since lapsed may
+    // stay on an existing record; it is only shown where the profile is current.
+    function groupSponsorAllowed(data, previousGroupId) {
       return data.get('groupId', null) == null
         || data.groupId == previousGroupId
         || (data.groupId is string
@@ -1678,7 +1680,7 @@ service cloud.firestore {
       return data.keys().hasOnly([
           'title', 'summary', 'body', 'category', 'origin', 'status', 'pinned',
           'publishAt', 'expiresAt', 'sourceUrl', 'sourceType',
-          'verificationStatus', 'verifiedDate', 'createdAt', 'updatedAt'
+          'verificationStatus', 'verifiedDate', 'groupId', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasAll([
           'title', 'summary', 'body', 'category', 'origin', 'status', 'pinned',
@@ -1786,6 +1788,7 @@ service cloud.firestore {
     function validAnnouncementUpdate(announcementId, data) {
       return validAnnouncementShape(data)
         && data.createdAt == resource.data.createdAt
+        && groupSponsorAllowed(data, resource.data.get('groupId', null))
         && announcementTransitionAllowed(resource.data.status, data.status)
         && announcementMutated(announcementId)
         && announcementPrivateAuditPointerMoved(announcementId)
@@ -1844,6 +1847,7 @@ service cloud.firestore {
         && validAnnouncementShape(request.resource.data)
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
+        && groupSponsorAllowed(request.resource.data, null)
         && matchingAnnouncementCreateAudit(announcementId)
         && matchingAnnouncementPrivateCreate(announcementId);
       allow update: if isAnnouncementManager()

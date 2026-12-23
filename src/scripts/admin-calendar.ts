@@ -27,6 +27,7 @@ import { FormController } from '../lib/ui/form-controller';
 import { notify } from '../lib/ui/notify';
 import { OperationLock } from '../lib/ui/operation-lock';
 import { runBulkFollowUp, StaleEditorGuard } from '../lib/ui/stale-editor';
+import { loadLocalGroupOptions, paintGroupOptions } from './group-options';
 
 const weekdayLabels = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -52,6 +53,7 @@ const fieldMap: Record<string, string> = {
   sourceType: 'ev-sourceType',
   verificationStatus: 'ev-verification',
   verifiedDate: 'ev-verifiedDate',
+  groupId: 'ev-groupId',
 };
 
 function el<T extends HTMLElement>(id: string): T {
@@ -85,6 +87,7 @@ function emptyForm() {
     sourceType: 'lodge-notice',
     verificationStatus: 'unverified',
     verifiedDate: '',
+    groupId: '',
   };
 }
 
@@ -119,6 +122,7 @@ function readForm() {
     sourceType: el<HTMLSelectElement>('ev-sourceType').value || null,
     verificationStatus: el<HTMLSelectElement>('ev-verification').value,
     verifiedDate: el<HTMLInputElement>('ev-verifiedDate').value || null,
+    groupId: el<HTMLSelectElement>('ev-groupId').value || null,
   };
 }
 
@@ -148,6 +152,7 @@ function fillForm(event: CalendarEventDoc | null) {
         sourceType: event.sourceType ?? 'lodge-notice',
         verificationStatus: event.verificationStatus,
         verifiedDate: event.verifiedDate ?? '',
+        groupId: event.groupId ?? '',
       }
     : base;
 
@@ -172,6 +177,7 @@ function fillForm(event: CalendarEventDoc | null) {
   el<HTMLSelectElement>('ev-sourceType').value = data.sourceType;
   el<HTMLSelectElement>('ev-verification').value = data.verificationStatus;
   el<HTMLInputElement>('ev-verifiedDate').value = data.verifiedDate;
+  paintGroupOptions(el<HTMLSelectElement>('ev-groupId'), data.groupId);
   syncTimeFields();
   syncRepeatFields();
   syncConditionalLabels();
@@ -594,6 +600,7 @@ export function initAdminCalendarPage() {
     el<HTMLSelectElement>('ev-verification').addEventListener('change', syncAll);
     el<HTMLSelectElement>('ev-origin').addEventListener('change', syncAll);
     el<HTMLSelectElement>('ev-category').addEventListener('change', syncAll);
+    void loadLocalGroupOptions(el<HTMLSelectElement>('ev-groupId'));
 
     el<HTMLElement>('calendar-event-list').addEventListener('change', (event) => {
       const target = event.target;
@@ -1073,6 +1080,7 @@ export function initAdminCalendarPage() {
                 sourceType: event.sourceType ?? null,
                 verificationStatus: event.verificationStatus,
                 verifiedDate: event.verifiedDate ?? null,
+                groupId: event.groupId ?? null,
               };
               const checked = calendarEventInputSchema.safeParse(payload);
               if (!checked.success) {

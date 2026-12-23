@@ -46,6 +46,7 @@ import { notify } from '../lib/ui/notify';
 import { OperationLock } from '../lib/ui/operation-lock';
 import { StaleEditorGuard } from '../lib/ui/stale-editor';
 import { categoryLabel, h, renderAnnouncementBody } from './announcement-ui';
+import { loadLocalGroupOptions, paintGroupOptions } from './group-options';
 
 const fieldMap: Record<string, string> = {
   title: 'an-title',
@@ -60,6 +61,7 @@ const fieldMap: Record<string, string> = {
   sourceType: 'an-sourceType',
   verificationStatus: 'an-verification',
   verifiedDate: 'an-verifiedDate',
+  groupId: 'an-groupId',
 };
 
 const STALE_MESSAGE =
@@ -124,6 +126,7 @@ function readRaw() {
     sourceType: el<HTMLSelectElement>('an-sourceType').value,
     verificationStatus: el<HTMLSelectElement>('an-verification').value,
     verifiedDate: el<HTMLInputElement>('an-verifiedDate').value,
+    groupId: el<HTMLSelectElement>('an-groupId').value,
   };
 }
 
@@ -150,6 +153,7 @@ function readForm(status: AnnouncementPublicationStatus) {
     sourceType: raw.sourceType || null,
     verificationStatus: raw.verificationStatus,
     verifiedDate: raw.verifiedDate || null,
+    groupId: raw.groupId || null,
   };
 }
 
@@ -181,6 +185,7 @@ function fillForm(item: AnnouncementDoc | null) {
   el<HTMLSelectElement>('an-sourceType').value = item?.sourceType ?? '';
   el<HTMLSelectElement>('an-verification').value = item?.verificationStatus ?? 'unverified';
   el<HTMLInputElement>('an-verifiedDate').value = item?.verifiedDate ?? '';
+  paintGroupOptions(el<HTMLSelectElement>('an-groupId'), item?.groupId ?? '');
   el<HTMLElement>('an-current-status').textContent = item
     ? `${statusLabels[item.status]} · ${announcementVisibilityLabels[announcementVisibility(item)]}`
     : 'New draft';
@@ -368,6 +373,7 @@ export function initAdminAnnouncementsPage() {
     };
     opLock.subscribe(setControlsBusy);
 
+    void loadLocalGroupOptions(el<HTMLSelectElement>('an-groupId'));
     for (const id of ['an-verification', 'an-origin']) {
       el<HTMLElement>(id).addEventListener('change', () => syncAll(state.loadedStatus));
     }
