@@ -115,6 +115,11 @@ export const learningTopics: Topic[] = [
     summary: 'A welcoming guide to the Moose mission, lodge life, and practical first steps for new and longtime members.',
   },
   {
+    slug: 'understanding-one-moose',
+    title: 'Understanding One Moose',
+    summary: 'How women and men share equal lodge rights, and what separate Chapter and Legion memberships add.',
+  },
+  {
     slug: 'membership-rights-and-responsibilities',
     title: 'What can I do as a lodge member?',
     summary: 'Learn how to participate in meetings, bring forward an idea, vote on lodge business, volunteer and support your community.',
@@ -138,6 +143,21 @@ export const learningTopics: Topic[] = [
     slug: 'moose-member-benefits',
     title: 'Moose member benefits and rewards',
     summary: 'Find official discount programs and Moose Rewards.',
+  },
+  {
+    slug: 'women-of-the-moose',
+    title: 'Women of the Moose and Lacey Chapter #2230',
+    summary: 'How to join the Chapter, what its dues cover, who leads it and how members support Mooseheart and Moosehaven.',
+  },
+  {
+    slug: 'moose-legion-membership',
+    title: 'Moose Legion and the lodge committee',
+    summary: 'How to join the Degree of Service, how a Legion jurisdiction works and which Celebration events you can attend together.',
+  },
+  {
+    slug: 'higher-degrees-and-recognition',
+    title: 'Higher degrees and recognition',
+    summary: 'Recognize the blue and gold blazers, understand Chapter honors and see how a Council of Higher Degrees works.',
   },
   {
     slug: 'social-quarters',
@@ -295,11 +315,15 @@ export const learningTopicGroups: TopicGroup[] = [
     title: 'Membership',
     slugs: [
       'new-member-orientation',
+      'understanding-one-moose',
       'membership-rights-and-responsibilities',
       'managing-your-moose-membership',
       'membership-changes',
       'sponsoring-a-new-member',
       'moose-member-benefits',
+      'women-of-the-moose',
+      'moose-legion-membership',
+      'higher-degrees-and-recognition',
       'social-quarters',
       'volunteer-hours',
     ],

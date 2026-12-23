@@ -292,6 +292,66 @@
     font-weight: 700;
   }
 
+  .prose table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+
+  .prose th,
+  .prose td {
+    border-bottom: 1px solid var(--color-line);
+    padding: 0.55rem 0.75rem;
+    text-align: left;
+    vertical-align: top;
+  }
+
+  @media (max-width: 30rem) {
+    .prose table {
+      font-size: 0.9375rem;
+    }
+
+    .prose th,
+    .prose td {
+      padding: 0.45rem 0.4rem;
+      overflow-wrap: break-word;
+      hyphens: auto;
+    }
+  }
+
+  .prose thead th {
+    border-bottom-width: 2px;
+    font-family: var(--font-sans);
+    font-weight: 700;
+    color: var(--color-navy-900);
+  }
+
+  .dark .prose th,
+  .dark .prose td {
+    border-color: var(--color-line-dark);
+  }
+
+  .dark .prose thead th {
+    color: var(--color-fog);
+  }
+
+  /* Diagrams written as a table inside a figure: boxed, centred cells. */
+  .prose figure figcaption {
+    margin-bottom: 0.6rem;
+    font-family: var(--font-sans);
+  }
+
+  .prose figure :is(th, td) {
+    border: 1px solid var(--color-line);
+    text-align: center;
+    vertical-align: middle;
+  }
+
+  .dark .prose figure :is(th, td) {
+    border-color: var(--color-line-dark);
+  }
+
   .callout {
     border: 1px solid var(--color-line);
     border-left: 4px solid var(--color-navy-800);
@@ -949,8 +1009,19 @@
 
   .template-table th,
   .template-table td,
-  .template-lines {
+  .template-lines,
+  .prose th,
+  .prose td {
     border-color: #555 !important;
+  }
+
+  .prose thead th {
+    color: black !important;
+  }
+
+  .prose tr,
+  .prose figure {
+    break-inside: avoid;
   }
 
   .template-lines {

@@ -15,9 +15,36 @@ const pages = [
   '/get-involved/committees/',
   '/resources/',
   '/volunteer/',
+  '/learn/understanding-one-moose/',
+  '/learn/women-of-the-moose/',
+  '/learn/moose-legion-membership/',
+  '/learn/higher-degrees-and-recognition/',
 ];
 
 test.describe('editorial and navigation improvements', () => {
+  test('article tables and the One Moose diagram stay inside the text column at 320px', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    for (const path of ['/learn/understanding-one-moose/', '/learn/higher-degrees-and-recognition/', '/learn/committee-authority/']) {
+      for (const theme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme: theme });
+        await page.goto(path);
+        await expectNoHorizontalOverflow(page);
+        const outside = await page.evaluate(() =>
+          [...document.querySelectorAll('.prose table')].map((table) => {
+            const column = table.closest('.prose')!.getBoundingClientRect();
+            return Math.round(table.getBoundingClientRect().right - column.right);
+          }),
+        );
+        expect(outside.length, path).toBeGreaterThan(0);
+        for (const amount of outside) expect(amount, path).toBeLessThanOrEqual(1);
+      }
+    }
+    await page.goto('/learn/understanding-one-moose/');
+    const cell = page.locator('.prose figure td').first();
+    await expect(cell).toHaveCSS('border-top-style', 'solid');
+    await expect(cell).toHaveCSS('text-align', 'center');
+  });
+
   for (const width of [360, 390, 768, 1440]) {
     test(`pages fit a ${width}px viewport in light and dark themes`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
