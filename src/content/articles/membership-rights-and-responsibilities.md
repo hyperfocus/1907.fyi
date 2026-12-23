@@ -8,7 +8,7 @@ tags:
 - membership rights and responsibilities
 - participation
 pubDate: '2026-12-16'
-updatedDate: '2026-12-22'
+updatedDate: "2026-12-23"
 verifiedDate: '2026-12-22'
 author: 1907.fyi Editors
 draft: false
@@ -140,6 +140,8 @@ Signing in to 1907.fyi does not establish or verify your Moose membership status
 ## Use your member benefits
 
 Explore [Moose member benefits and rewards](/learn/moose-member-benefits/) for official discounts, program information and rewards access.
+
+See [Understanding One Moose](/learn/understanding-one-moose/) for the difference between lodge voting rights and additional memberships.
 
 ## Where should I start?
 

@@ -5,7 +5,7 @@ section: learning
 category: officers
 tags: [leadership, board of officers, officer directory, trustee, social quarters manager, moose university]
 pubDate: '2026-12-22'
-updatedDate: '2026-12-23'
+updatedDate: "2026-12-23"
 verifiedDate: '2026-12-22'
 author: 1907.fyi Editors
 draft: false
@@ -65,6 +65,8 @@ The Sergeant-at-Arms helps receive and seat visitors and looks after lodge cerem
 General Laws §§35.4 and 41.1–41.5, printed pp. 59 and 70.
 
 [Organization chart and role directory](/learn/organization/)
+
+For Chapter offices and the roles of Legionnaires, see [Women of the Moose](/learn/women-of-the-moose/) and [Moose Legion](/learn/moose-legion-membership/).
 
 ## Committee leadership and training
 

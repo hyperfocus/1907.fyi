@@ -7,7 +7,7 @@ tags:
   - participation
   - committees
 pubDate: '2026-12-16'
-updatedDate: '2026-12-22'
+updatedDate: "2026-12-23"
 verifiedDate: '2026-12-21'
 author: 1907.fyi Editors
 draft: false
@@ -38,7 +38,7 @@ related:
 
 ## How chairs are chosen
 
-At the first regular meeting after installation, the President appoints active lodge members to chair the standing committees (General Laws §35.5, p. 59). A few committees follow different rules. A Trustee chairs Loss Prevention (§40.3, p. 70). Financial Review is the Chaplain plus two members the President appoints (§35.7, p. 60). Every Moose Legion Committee member must be an active Legionnaire (§35.5, p. 59).
+At the first regular meeting after installation, the President appoints active lodge members to chair the standing committees (General Laws §35.5, p. 59). A few committees follow different rules. A Trustee chairs Loss Prevention (§40.3, p. 70). Financial Review is the Chaplain plus two members the President appoints (§35.7, p. 60). Every Moose Legion Committee member must be an active Legionnaire (§35.5, p. 59). See [how Legion membership works](/learn/moose-legion-membership/).
 
 Unless disqualified, the President is a member of every committee except Financial Review. The President may require reports from all committees except the Fellowship Committee, and from activity units and officers (§35.5, p. 59). The Fellowship Committee is not one of the eleven standing committees, so the President may require reports from any of them.
 
