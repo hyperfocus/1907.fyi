@@ -9,6 +9,7 @@ import Sources from './Sources.astro';
 import { authorityInfo } from '../lib/authority';
 import VolunteerHoursAction from './VolunteerHoursAction.astro';
 import { getArticles, type ArticleItem } from '../lib/content';
+import { isQuickReference } from '../lib/site';
 import { freshnessNotice } from '../lib/freshness';
 import { sectionMeta } from '../lib/site';
 import { tagSourceLabels } from '../lib/source-tags';
@@ -64,6 +65,7 @@ const actionHeadings =
   hasSources={data.sources.length > 0}
   saveType="article"
   saveSourceId={article.slug}
+  printCompact={isQuickReference(article.slug)}
 >
   {
     (hasLead || data.sourceKey) && (

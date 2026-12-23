@@ -18,13 +18,18 @@ test.describe('practical member education and committee participation', () => {
       '/get-involved/committees/',
       '/learn/committee-leadership/',
       '/learn/officer-training/',
+      '/learn/managing-your-moose-membership/',
+      '/learn/printable-reference-guides/',
     ];
     for (const href of questionHrefs) {
       await expect(page.locator(`main a[href="${href}"]`).first()).toBeVisible();
     }
 
     await expect(page.locator('main')).not.toContainText('Not yet published');
-    await expect(page.locator('main')).not.toContainText('Printable reference guides');
+    for (const group of ['membership', 'meetings', 'committees-officers', 'site-help']) {
+      await expect(page.locator(`main [data-topic-group="${group}"]`)).toBeVisible();
+    }
+    await expect(page.locator('main a[href$="-quick-reference/"]')).toHaveCount(0);
   });
 
   test('member pages lead with useful answers and present proposals as proposals', async ({ page }) => {

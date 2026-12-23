@@ -974,4 +974,172 @@
     margin-top: 2rem;
     font-size: 0.95rem;
   }
+
+  /* Quick references: aim for one US Letter page. Title, labels, verified date, sources with
+     full URLs and the return address stay; screen-only link lists and the label legend go. */
+  @page quick-reference {
+    size: letter portrait;
+    margin: 0.5in;
+  }
+
+  body:has(article[data-print-compact]) {
+    min-height: 0 !important;
+  }
+
+  main:has(> article[data-print-compact]) {
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+  }
+
+  article[data-print-compact] > .mt-8 {
+    margin-top: 0 !important;
+  }
+
+  article[data-print-compact] {
+    page: quick-reference;
+    font-size: 10pt;
+    line-height: 1.35;
+  }
+
+  article[data-print-compact] h1 {
+    font-size: 17pt !important;
+    line-height: 1.2 !important;
+  }
+
+  article[data-print-compact] [data-article-description],
+  article[data-print-compact] [data-article-notice] {
+    margin-top: 0.25rem !important;
+    font-size: 9.5pt !important;
+  }
+
+  article[data-print-compact] .article-toolbar {
+    margin-top: 0.4rem !important;
+  }
+
+  article[data-print-compact] [data-article-details-panel] {
+    padding: 0 !important;
+    border: 0 !important;
+  }
+
+  article[data-print-compact] [data-article-details-panel] dl {
+    display: flex !important;
+    flex-wrap: wrap;
+    gap: 0.15rem 1.25rem !important;
+    font-size: 8.5pt !important;
+  }
+
+  article[data-print-compact] [data-article-details-panel] dl > div {
+    display: flex;
+    gap: 0.3rem;
+  }
+
+  article[data-print-compact] [data-article-details-panel] dd {
+    margin: 0 !important;
+  }
+
+  article[data-print-compact] .prose {
+    margin-top: 0.6rem !important;
+    font-size: 10pt;
+  }
+
+  article[data-print-compact] .prose h2 {
+    margin: 0.55rem 0 0.2rem !important;
+    font-size: 12pt !important;
+    break-after: avoid;
+  }
+
+  article[data-print-compact] .prose :is(p, ul, ol, table) {
+    margin-top: 0.25rem !important;
+    margin-bottom: 0.25rem !important;
+  }
+
+  article[data-print-compact] .prose li {
+    margin: 0.1rem 0 !important;
+  }
+
+  article[data-print-compact] .prose :is(p, li, td, th) {
+    line-height: 1.35 !important;
+  }
+
+  article[data-print-compact] .prose :is(th, td) {
+    padding: 0.15rem 0.4rem !important;
+  }
+
+  article[data-print-compact] .prose tr {
+    break-inside: avoid;
+  }
+
+  article[data-print-compact] .prose a[href^="http"]::after {
+    content: none;
+  }
+
+  article[data-print-compact] .prose > p:last-child:has(> a[href^="/"]),
+  article[data-print-compact] [data-related],
+  article[data-print-compact] [data-authority-legend] {
+    display: none !important;
+  }
+
+  article[data-print-compact] :is([data-authority-labels], #sources) {
+    margin-top: 0.6rem !important;
+    padding-top: 0.4rem !important;
+    font-size: 8.5pt !important;
+  }
+
+  article[data-print-compact] :is([data-authority-labels], #sources) h2 {
+    font-size: 10pt !important;
+  }
+
+  article[data-print-compact] :is([data-authority-labels], #sources) ul {
+    margin-top: 0.25rem !important;
+    gap: 0.2rem !important;
+  }
+
+  article[data-print-compact] #sources li {
+    padding: 0 !important;
+    border: 0 !important;
+    break-inside: avoid;
+  }
+
+  article[data-print-compact] #sources li > * {
+    display: inline;
+    margin: 0 0.35rem 0 0 !important;
+    font-size: 8.5pt !important;
+  }
+
+  article[data-print-compact] #sources a[href^="http"]::after {
+    font-size: 1em;
+  }
+
+  article[data-print-compact] [data-authority-note] {
+    display: flex !important;
+    align-items: baseline;
+    gap: 0.4rem;
+    font-size: 8.5pt !important;
+    line-height: 1.3;
+  }
+
+  article[data-print-compact] [data-authority-note] > span:first-child {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  article[data-print-compact] [data-authority-note] > span:first-child > * {
+    padding: 0 0.4rem !important;
+    font-size: 8pt !important;
+  }
+
+  article[data-print-compact] .mt-10:has(> aside) {
+    margin-top: 0.5rem !important;
+  }
+
+  article[data-print-compact] aside {
+    padding: 0.2rem 0 !important;
+    border: 0 !important;
+    font-size: 8pt !important;
+  }
+
+  article[data-print-compact]::after {
+    margin-top: 0.4rem;
+    font-size: 8pt;
+  }
 }

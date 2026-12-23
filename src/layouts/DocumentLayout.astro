@@ -43,6 +43,8 @@ interface Props {
   saveType?: SavedItemType;
   saveSourceId?: string;
   saveOccurrenceId?: string;
+  /** Compact print layout for short quick references; screen rendering is unchanged. */
+  printCompact?: boolean;
 }
 
 const {
@@ -64,6 +66,7 @@ const {
   saveType,
   saveSourceId,
   saveOccurrenceId,
+  printCompact = false,
 } = Astro.props;
 
 const toc = headings.filter((heading) => heading.depth === 2 || heading.depth === 3);
@@ -82,7 +85,7 @@ const detailsFreshness =
   section={section}
   noindex={draft}
 >
-  <article data-print-url={pageUrl}>
+  <article data-print-url={pageUrl} data-print-compact={printCompact ? '' : undefined}>
     <Breadcrumbs items={crumbs} />
     {
       draft && (
