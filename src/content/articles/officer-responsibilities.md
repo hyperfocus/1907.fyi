@@ -27,13 +27,14 @@ sources:
     url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
     note: §§34.2–34.3, p. 58 • §§35.1–35.5, pp. 58–59 • §35.13, p. 62 • §36.1, p. 63 • §§36.3–36.10, pp. 64–67 • §§37.1–37.2, pp. 67–68 • §38.1, p. 68 • §§39.1–39.2, pp. 68–69 • §§40.1–40.3, pp. 69–70 (printed pages).
 related:
+  - leadership-directory
   - membership-rights-and-responsibilities
   - board-of-officers-meetings
   - committees
   - general-membership-meetings
 ---
 
-Every lodge officer has duties set by the General Laws. Knowing them helps you see how decisions are made and who handles what. This page describes the offices, not the people who hold them.
+Every lodge officer has duties set by the General Laws. Knowing them helps you see how decisions are made and who handles what. This page describes the offices. [Meet Lacey's current lodge leadership](/learn/leadership-directory/) for the current officeholders and role-specific Moose University links.
 
 Related pages: [What can I do as a lodge member?](/learn/membership-rights-and-responsibilities/), [What happens at a Board meeting?](/meetings/board-of-officers-meetings/), [Which committee fits my interests?](/get-involved/committees/), and [Your first general membership meeting](/meetings/general-membership-meetings/).
 
