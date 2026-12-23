@@ -16,6 +16,21 @@ Commit `50178cc121f81481147a5a112fc5417ae23266cb` replaces three resource drafts
 - The printable-reference-guide draft remains unpublished until its separate editorial batch is ready.
 - No local counts, actual record contents, new local procedures, election content, member names, or schedule changes have been introduced. Keep the existing meeting schedule component and source policy.
 
+## Batch 3: Membership management and benefits
+
+Four new published-ready Learning Center articles form a membership group. Add them to the Learning Center topic list in `src/lib/site.ts` (or its successor) and ensure mobile navigation/search reaches them:
+
+| Slug | Title | Display summary |
+| --- | --- | --- |
+| `managing-your-moose-membership` | Manage your Moose membership | Renew dues, view your card, update your address and access your official account. |
+| `membership-changes` | Transfers, reinstatement and life membership | Move or restore membership, preserve service history or obtain life membership. |
+| `sponsoring-a-new-member` | Joining the Moose and sponsoring a member | Understand eligibility, sponsorship, applications and enrollment. |
+| `moose-member-benefits` | Moose member benefits and rewards | Find official discount programs and Moose Rewards. |
+
+Use `/learn/<slug>/` for each article. Orientation, member rights and the FAQ link to the new guides. Consider a compact **Moose International services** shortcut from the Learning Center and My 1907, leading to the membership guide and its external official service links. Keep My 1907 distinct from the Moose International account. No API, account linkage, official attendance or payment integration is claimed; do not collect Moose credentials or member numbers. Do not duplicate the volunteer-hours guide. Keep rewards/benefit offers and prices on their official program pages.
+
+The General Laws, effective August 1, 2025 (chapters 28–32), and the official Moose International membership, app, benefits and sponsorship pages were checked on December 22, 2026. Official membership-record and QuickPay links resolve to sign-in pages; no authenticated access or payments were attempted. The published articles do not invent local procedures. Lacey uses Moose International's governing rules; local operational facts remain distinct from local governance. No additional local policy documents are required for this batch.
+
 ## Verification and follow-up
 
 Sources: the August 1, 2025 General Laws, the two effective May 1, 2021 meeting agenda PDFs (official links checked; scanned project copies reviewed via OCR), the February 2023 Administrator’s Manual, the linked Officers’ & Committeemen’s Handbook and the official Robert’s Rules FAQ. Scope includes §§35.3, 36.10, 42.1–42.10 as applicable; each article specifies the relevant sections and printed pages. §42.8 controls the older agenda’s potentially ambiguous wording about immediate consideration of New Business.

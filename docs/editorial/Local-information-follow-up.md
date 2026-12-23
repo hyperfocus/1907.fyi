@@ -13,7 +13,7 @@ These points are settled. Do not request them again or reopen accurate pages tha
 | Subject | Established context | How the site uses it |
 | --- | --- | --- |
 | Trustees | Lacey Moose Lodge #1907 has three Trustees. | Officer duties, quorum, the Loss Prevention Committee and the organization chart lead with the three-Trustee rules. The one-Trustee alternative stays only where it helps explain the General Laws. |
-| Lodge bylaws | The lodge has no local bylaws. | Pages do not request bylaws or announce their absence. Educational explanations of what the General Laws say about bylaws stay; do not conclude that General Laws requirements about bylaws are inapplicable. Local points are labeled **Local lodge decision**. |
+| Governing rules and local policies | Lacey has not implemented or written separate local bylaws, rules, policies or procedures. Moose International is the governing source. | Do not imply locally authored rules, repeatedly request them or publish caveats about their absence. Describe the applicable Moose International rules directly, including where they allocate authority to lodge officers or the membership. Do not invent decisions, procedures or exemptions. Preserve established local operational facts. |
 | Membership meetings | The schedule is already documented on the site (`MembershipMeetingSchedule`). | Keep it as is; do not duplicate it or reopen it. |
 | Written New Business | Open to members, under the procedure in the General Laws. | `/meetings/written-new-business/` explains the process from Moose International documents and keeps the template. No invented deadline, address, email or recipient. |
 | Social Quarters | Governed by Moose International’s *Rules and Regulations for Private Social Quarters Operation* (revised August 2025). | `/learn/social-quarters/` and the `social-quarters-rules` resource. Rules 9, 13 and 14 leave minors, hours and dress code to the Board of Officers; do not invent the Board’s choices. |
@@ -37,6 +37,7 @@ Updated on the editorial feature branch, December 22, 2026. `draft: false` here 
 
 - **Completed resources:** `official-forms`, `officer-handbooks`, `training-resources`; ten individual official resource entries accompany those directories (editorial batch 1).
 - **Completed articles:** `meeting-agendas`, `meeting-conduct`; new `special-meetings` article (editorial batch 2).
+- **New membership guides:** `managing-your-moose-membership`, `membership-changes`, `sponsoring-a-new-member`, `moose-member-benefits` (editorial batch 3). Official services and rules are sufficient; no local policy or additional local information is needed for these guides.
 - **Consolidate rather than publish:** `committee-meetings` is covered by the Committee Startup Guide, committee templates and the Meetings agenda comparison. `member-participation` is covered by the expanded membership-rights article. `volunteer-opportunities` is covered by the live volunteer board. Leave these draft placeholders unpublished until Cursor removes their redundant topic configuration and checks references/tests; do not add public placeholders or duplicate full guides.
 - **Develop next:** `printable-reference-guides` remains a draft until the one-page references have been authored and verified.
 
