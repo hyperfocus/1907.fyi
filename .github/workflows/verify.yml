@@ -21,7 +21,7 @@ name: Verify
 #            callers report and that promotion requires.
 #
 # Public Firebase web config is passed as workflow_call inputs from repository variables
-# (not secrets). Callers must forward vars.PUBLIC_FIREBASE_*.
+# (not secrets). Callers must forward vars.PUBLIC_FIREBASE_* and vars.PUBLIC_ORGANIZATION_OPERATIONS.
 
 on:
   workflow_call:
@@ -58,6 +58,13 @@ on:
         default: ''
       firebase_vapid_key:
         description: Public Web Push VAPID key (repository variable PUBLIC_FIREBASE_VAPID_KEY; never the private key)
+        type: string
+        required: false
+        default: ''
+      organization_operations:
+        description: >-
+          Organization operations build flag (repository variable PUBLIC_ORGANIZATION_OPERATIONS; "true" or empty).
+          Firestore rules still refuse organization writes until organizationSettings/control.enabled is true.
         type: string
         required: false
         default: ''
@@ -158,12 +165,17 @@ jobs:
           unset PUBLIC_FIREBASE_USE_EMULATORS || true
           npm run build
           node scripts/assert-firebase-build.mjs --mode configured
+        env:
+          # Build steps only: unit tests keep checking the default-off behaviour.
+          PUBLIC_ORGANIZATION_OPERATIONS: ${{ inputs.organization_operations }}
 
       - name: Build deploy artifact
         run: |
           unset PUBLIC_FIREBASE_USE_EMULATORS || true
           npm run build
           node scripts/assert-firebase-build.mjs --mode deploy
+        env:
+          PUBLIC_ORGANIZATION_OPERATIONS: ${{ inputs.organization_operations }}
 
       - name: Validate production output and Hosting headers
         run: npm run test:links
@@ -171,6 +183,9 @@ jobs:
       - name: Record release provenance
         # Packs the deploy build checked above with the tested commit, tree, pull request, run and build config.
         run: node scripts/release-provenance.mjs record --dist dist --out release
+        env:
+          # The same flag the deploy build used.
+          PUBLIC_ORGANIZATION_OPERATIONS: ${{ inputs.organization_operations }}
 
       - name: Upload verified release bundle
         uses: actions/upload-artifact@v4

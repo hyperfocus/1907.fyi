@@ -165,6 +165,12 @@ describe('verified artifact promotion', () => {
       ).toMatch(/build configuration differs/);
     });
 
+    it('built with a different organization operations flag', () => {
+      expect(
+        refusal((input) => (input.config = buildConfig({ ...productionEnv, PUBLIC_ORGANIZATION_OPERATIONS: 'true' }))),
+      ).toMatch(/build configuration differs/);
+    });
+
     it('for another pull request or head', () => {
       expect(refusal((input) => (input.manifest.pullRequest.number = 31))).toMatch(/another pull request/);
       expect(refusal((input) => (input.manifest.pullRequest.headSha = sha('9')))).toMatch(/another pull request head/);

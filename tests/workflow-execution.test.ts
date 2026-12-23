@@ -215,6 +215,7 @@ describe('merge into main promotes the verified artifact', () => {
     expect(run['release-gate']).toBe('success');
     for (const job of deployJobs) expect(run[job]).toBe('success');
     const promote = jobSlice(hosting, 'promote');
+    expect(promote).toContain('PUBLIC_ORGANIZATION_OPERATIONS: ${{ vars.PUBLIC_ORGANIZATION_OPERATIONS }}');
     expect(promote).not.toMatch(/npm (ci|run build|test)/);
     expect(promote).toContain('node scripts/release-provenance.mjs promote --source "${SOURCE}"');
     expect(promote).toContain("'pull-request'");
@@ -391,6 +392,17 @@ describe('full verification on every pull request', () => {
     expect(positions.every((position) => position > 0)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
     expect(staticJob).toContain('fetch-depth: 2');
+  });
+
+  it('builds and records the organization operations flag without leaking it into the unit tests', () => {
+    const staticJob = jobSlice(verify, 'static');
+    const flag = 'PUBLIC_ORGANIZATION_OPERATIONS: ${{ inputs.organization_operations }}';
+    for (const step of ['Build and assert configured production output', 'Build deploy artifact', 'Record release provenance']) {
+      expect(stepSlice(staticJob, step)).toContain(flag);
+    }
+    expect(staticJob.slice(0, staticJob.indexOf('    steps:'))).not.toContain('PUBLIC_ORGANIZATION_OPERATIONS');
+    expect(stepSlice(staticJob, 'Test')).not.toContain('PUBLIC_ORGANIZATION_OPERATIONS');
+    expect(stepSlice(staticJob, 'Build and assert unconfigured production output')).not.toContain('PUBLIC_ORGANIZATION_OPERATIONS');
   });
 
   it('keeps every quality gate in verify.yml', () => {
