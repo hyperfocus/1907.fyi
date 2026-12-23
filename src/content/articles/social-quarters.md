@@ -71,7 +71,7 @@ Minors are admitted under guidelines the lodge’s Board of Officers sets, in li
 
 ## Events with non-members
 
-The social quarters may not be used for an event involving non-members unless the Chief Compliance Officer grants a dispensation, received 30 days before the event (Rule 12). If you are planning an event that includes guests beyond the qualified guests above, start early.
+The social quarters may not be used for an event involving non-members unless the Chief Compliance Officer grants a dispensation, received 30 days before the event (Rule 12).
 
 ## Hours and dress code
 
@@ -100,7 +100,7 @@ Three rules leave the details to the lodge’s Board of Officers:
 | 13 | Social quarters hours |
 | 14 | The dress code |
 
-The other rules apply the same way at every lodge. For the Board’s current guidelines, hours or dress code, ask an officer.
+For the Board’s current guidelines, hours or dress code, ask an officer.
 
 ## How these rules fit with other documents
 
