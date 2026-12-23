@@ -16,17 +16,15 @@ authority: moose-international
 sourceKey: true
 authorityNotes:
   - level: moose-international
-    summary: Paragraphs labeled “General Laws” come from The General Laws of The Moose, August 2025 (§§35.5, 42.2, 42.3, 42.8, 43.3, 43.4, 46.11, 46.12, 46.16 and 46.17). Paragraphs labeled “Official guidance (Handbook)” are Moose International guidance from the 2023 Officers’ & Committeemen’s Handbook, not General Laws requirements.
+    summary: Paragraphs labeled “General Laws” come from The General Laws of The Moose, August 2025 (§§35.5, 42.2, 42.3, 42.8, 43.3, 43.4, 46.11, 46.12, 46.16 and 46.17). Paragraphs labeled “Official guidance (Handbook)” are Moose International guidance from the Officers’ & Committeemen’s Handbook, not General Laws requirements.
   - level: recommended-practice
     summary: Paragraphs labeled “Suggested practice” and the examples are independent recommendations from this site.
-  - level: lodge-bylaws
-    summary: Which items Lacey Moose Lodge #1907 sends to the Board of Officers or the membership, and any spending limits it sets, are local decisions within the General Laws. The President or the Administrator can explain them.
 sources:
   - title: The General Laws, effective August 1, 2025
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
     note: §35.5, p. 59 • §42.2, p. 72 • §42.3, pp. 72–73 • §42.8, p. 74 • §43.3, p. 75 • §43.4, pp. 75–76 • §46.11, p. 83 • §46.12, pp. 83–84 • §46.16 and §46.17, p. 85 (printed pages).
-  - title: Officers’ & Committeemen’s Handbook (2023)
+  - title: Officers’ & Committeemen’s Handbook (2021 copyright; official 2023 filename)
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2021/06/2023-Officer-Committeemen-Handbook.pdf
     note: “Committees and Activities,” pp. 25–26; other special committees and activity groups, p. 41.
@@ -81,7 +79,7 @@ Examples: approval of a committee’s plan, a contract or purchase, and activity
 
 **General Laws.** A special meeting is a separate meeting, not part of a general membership meeting. The President may call one, and must call one when eight members or two percent of the active members, whichever is greater, request it in writing. Every active member gets at least seven days’ notice, and only the business stated in the notice may be considered (§42.3, pp. 72–73).
 
-**Suggested practice.** Ask the President which of your committee’s items go to the membership, and whether a regular or special meeting is required. Apart from the rules above, the answer follows the lodge’s established practice.
+**Suggested practice.** Use the rules above to route a proposed action. Obtain approval from the authorized body before making a commitment; for transactions requiring a special meeting or a dispensation, follow those requirements even when the committee has an approved plan.
 
 ## 5. Money and other obligations
 

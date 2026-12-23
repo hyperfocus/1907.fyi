@@ -1,6 +1,6 @@
 ---
 title: How to use this site
-description: Find meetings, resources, and updates, and tell an independent article from an official lodge announcement.
+description: Find meetings, official resources, membership services, announcements and ways to get involved.
 section: learning
 category: orientation
 tags:
@@ -18,19 +18,30 @@ related:
   - how-we-label-information
   - frequently-asked-questions
   - printing-articles
+  - managing-your-moose-membership
+  - printable-reference-guides
+  - membership-rights-and-responsibilities
 ---
 
 1907.fyi is a reading site for members of Lacey Moose Lodge #1907. You do not need an account to read it; signing in is optional and is described on the [privacy page](/about/privacy/). You do not need to install anything. Installing it on your phone is optional and is explained on the [install page](/install/).
 
-## The sections
+## Find what you need
 
-- [Calendar](/calendar/) has four filters: official lodge business, social events, volunteer opportunities, and committee activities. It can be read as a month, an agenda, or a list of what is coming up. Demonstration listings are labeled and are not lodge dates.
-- [Updates](/updates/) holds announcements, educational posts, and community news. Each one says whether it is an official lodge announcement or independent writing.
-- [Resource Center](/resources/) links to official documents and public legal references. It does not reprint the General Laws.
-- [Meetings](/meetings/) explains general membership and Board meetings, motions and voting, minutes, quorum, parliamentary procedure, and Written New Business.
-- [Learning Center](/learn/) holds orientation and reference pages, including [New Member Orientation](/learn/new-member-orientation/), this page, and [How Members May Discuss Lodge Elections](/learn/how-members-may-discuss-lodge-elections/).
-- [Get Involved](/get-involved/) explains committees and participation. [Volunteer opportunities](/volunteer/) are listed separately and do not require a committee seat. Signing in lets you sign up for an open opportunity. Listings marked as demonstrations are examples and do not record a commitment.
-- [About](/about/) explains the site’s purpose, independence, corrections, privacy, and terms.
+- **I'm new to the Moose:** [New Member Orientation](/learn/new-member-orientation/) and [membership rights and responsibilities](/learn/membership-rights-and-responsibilities/).
+- **I need to renew or manage my membership:** [Moose membership services](/learn/managing-your-moose-membership/), [membership changes](/learn/membership-changes/) and [benefits and rewards](/learn/moose-member-benefits/). These link to Moose International, not your My 1907 website account.
+- **I want to attend or participate in a meeting:** [Meetings](/meetings/), the [first-meeting guide](/meetings/general-membership-meetings/), [Written New Business](/meetings/written-new-business/) and [viewing financial records and minutes](/meetings/meeting-minutes/).
+- **I want to help:** [Get Involved](/get-involved/) leads to [committees](/get-involved/committees/), [volunteer opportunities](/volunteer/) and [Share Your Skills](/account/skills/). A committee seat is not required to volunteer. Use [logging volunteer hours](/learn/volunteer-hours/) to report eligible actual hours to Moose International.
+- **I need an official rule or form:** [Resource Center](/resources/) links to governing documents, manuals, training and forms. [Social Quarters rules](/learn/social-quarters/) explains the official rules in plain language.
+- **I want a short reference to keep:** [Printable reference guides](/learn/printable-reference-guides/) provides individual references for common membership tasks.
+
+## Find your way around on a phone
+
+The mobile navigation includes **Home**, **Calendar**, **Learn**, **Get Involved** and **More**. Select **More** for links to Announcements, Meetings, Resources, About and app installation. Search, My 1907 and Notifications are available from the header. The same sections are available on desktop.
+
+- [Calendar](/calendar/) includes official lodge business, social events, volunteer opportunities and committee activities. Demonstration listings are examples, not lodge dates.
+- [Announcements](/updates/) contains notices, educational posts and community news. Each identifies official lodge information or independent writing.
+- [Learning Center](/learn/) holds educational guides and member references.
+- [About](/about/) explains the site's purpose, independence, corrections, privacy and terms.
 
 ## Search
 
@@ -44,7 +55,7 @@ Official lodge announcements are marked **Official lodge announcement**. Indepen
 
 ## What you can do with a page
 
-Each article has a **Print this page** button. The printed copy keeps the title, the label, the dates, and the sources, and it drops the menus. See [Printing an article](/learn/printing-articles/).
+Each article has a **Print this page** button. The printed copy keeps the title, the label, the dates, and the sources, and it drops the menus. See [Printing an article](/learn/printing-articles/) or choose a [short printable reference](/learn/printable-reference-guides/).
 
 You can share a page by copying the address in the browser. Every article has its own address.
 

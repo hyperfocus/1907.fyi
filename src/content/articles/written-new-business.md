@@ -19,15 +19,13 @@ authorityNotes:
   summary: Motions, seconds, discussion and voting follow the parliamentary authority where the General Laws do not provide otherwise.
 - level: recommended-practice
   summary: The book-drive example, the preparation checklist and the template are independent suggestions from this site.
-- level: lodge-bylaws
-  summary: Any local arrangements at Lacey Moose Lodge #1907 for handing in written items, and for telling members the outcome, are set by the lodge. The President or the Administrator can explain them.
 featured: false
 sources:
 - title: The General Laws, effective August 1, 2025
   publisher: Moose International
   url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
   note: §42.8, p. 74 • §42.2, p. 72 (printed pages).
-- title: Officers’ & Committeemen’s Handbook (2023)
+- title: Officers’ & Committeemen’s Handbook (2021 copyright; official 2023 filename)
   publisher: Moose International
   url: https://www.mooseintl.org/wp-content/uploads/2021/06/2023-Officer-Committeemen-Handbook.pdf
   note: Officers’ meeting “Old and New Business,” p. 16; conducting the Lodge meeting, pp. 17–18.
@@ -90,7 +88,7 @@ The [Written New Business template](/learn/committee-templates/written-new-busin
 
 The official sources describe written New Business brought before the lodge under New Business in the order of business and referred to the Board of Officers (Officers’ & Committeemen’s Handbook, pp. 17–18; Official Administrator’s Manual, p. 11 of 92). They do not set a form, address or deadline for handing in a written item.
 
-To learn how to hand in a written proposal, and how you will hear the Board’s report, ask the President or the Administrator.
+Bring your written proposal to the regular membership meeting and present it under New Business for referral. The Board reports at the next regular meeting. If you need assistance handing in the written item, ask the President or the Administrator.
 
 ## After the Board reports
 

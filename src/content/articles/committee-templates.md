@@ -8,7 +8,7 @@ tags:
   - leadership
   - templates
 pubDate: '2026-12-20'
-updatedDate: '2026-12-20'
+updatedDate: '2026-12-22'
 verifiedDate: '2026-12-20'
 author: 1907.fyi Editors
 draft: false
@@ -23,7 +23,7 @@ sources:
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
     note: §42.8, p. 74 • §43.3, p. 75 (printed pages).
-  - title: Officers’ & Committeemen’s Handbook (2023)
+  - title: Officers’ & Committeemen’s Handbook (2021 copyright; official 2023 filename)
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2021/06/2023-Officer-Committeemen-Handbook.pdf
     note: “Committees and Activities,” pp. 25–26 (plans, approval and authority).
@@ -53,4 +53,4 @@ They are recommended templates, not Moose International forms. They do not repla
 
 ## Keep confidential matters out
 
-Do not use these templates for Application Review investigations or findings, Financial Review records, executive session matters, or personal member information. Follow your lodge’s procedures for those records.
+Do not use these templates for Application Review investigations or findings, Financial Review records, executive session matters, or personal member information. Use the applicable Moose International procedures and official forms for those records.

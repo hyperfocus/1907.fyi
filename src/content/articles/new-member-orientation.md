@@ -156,7 +156,7 @@ You don’t need to take on a major responsibility to become involved. Consider 
 - Attend a general membership meeting.
 - Introduce yourself to another member.
 - Attend a lodge activity.
-- Ask the lodge whether it holds an orientation program for new members.
+- Explore the official [Moose New Member Orientation Program](https://www.mooseintl.org/new-member-orientation-program/).
 - Volunteer for a small task.
 - Learn about a community service project.
 - Ask about a committee that interests you.

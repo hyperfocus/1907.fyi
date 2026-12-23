@@ -23,7 +23,7 @@ sources:
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
     note: §35.5, p. 59 lists the eleven standing committees; §40.3, p. 70 names the Loss Prevention Committee chair. Each profile cites the other sections it relies on.
-  - title: Officers’ & Committeemen’s Handbook (2023 file)
+  - title: Officers’ & Committeemen’s Handbook (2021 copyright; official 2023 filename)
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2021/06/2023-Officer-Committeemen-Handbook.pdf
     note: Committees and Activities, printed pages 25–39. Each profile cites its pages.
@@ -68,7 +68,7 @@ Chairs can follow the [Committee Startup Guide](/learn/committee-startup-guide/)
 Each statement in a profile carries one of three labels:
 
 - **General Laws** — a rule from *The General Laws of The Moose*, in force August 1, 2025, that applies to every lodge.
-- **Official guidance (Handbook)** — how Moose International’s existing *Officers’ & Committeemen’s Handbook* (2023) describes the work.
+- **Official guidance (Handbook)** — how Moose International’s existing *Officers’ & Committeemen’s Handbook* describes the work.
 - **Suggested practice** — an idea from this site, not a lodge rule.
 
 The General Laws control where the handbook differs, and profiles point out those differences. For example, the handbook describes the Application Review Committee rejecting an applicant by its own vote (pp. 28–29). Under §28.3, p. 47, the President or presiding officer declares the rejection after an unfavorable report.

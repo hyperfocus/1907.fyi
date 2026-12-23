@@ -4,7 +4,7 @@ Internal editorial inventory. This file lives in `docs/` and is not published.
 
 1907.fyi publishes useful information, not its internal research backlog. This file holds the few local facts that are still genuinely outstanding, plus the local context editors already have, so nobody asks for it again. Before adding an item, check the published site, `docs/`, the cited sources and the established context below.
 
-Last reviewed: 22 December 2026 (comprehensive editorial review).
+Last reviewed: 22 December 2026 (final editorial review; batch 5).
 
 ## Established local context
 
@@ -40,6 +40,6 @@ Updated on the editorial feature branch, December 22, 2026. `draft: false` here 
 - **New membership guides:** `managing-your-moose-membership`, `membership-changes`, `sponsoring-a-new-member`, `moose-member-benefits` (editorial batch 3). Official services and rules are sufficient; no local policy or additional local information is needed for these guides.
 - **Consolidate rather than publish:** `committee-meetings` is covered by the Committee Startup Guide, committee templates and the Meetings agenda comparison. `member-participation` is covered by the expanded membership-rights article. `volunteer-opportunities` is covered by the live volunteer board. Leave these draft placeholders unpublished until Cursor removes their redundant topic configuration and checks references/tests; do not add public placeholders or duplicate full guides.
 - **Completed printable references:** `printable-reference-guides` is now a source-checked index with seven separately printable articles (editorial batch 4); see integration notes for print layout acceptance and the exact slugs. Existing official Social Quarters rules and committee templates are linked rather than duplicated. No additional local policy information is needed.
-- **Remaining unpublished placeholders:** only the redundant articles listed under “Consolidate rather than publish” should remain unpublished; retire them during final navigation integration after reference checks.
+- **Final audit:** 47 articles, 19 resource documents and 11 committee profiles were reviewed for publication status and internal references. 74 are marked publication-ready on this branch; three are redundant draft articles listed above. The only published-ready article reference to a draft was corrected. Retire the three placeholders together with their topic configuration during integration. No missing local policy information blocks any of these documents.
 
 The editorial integration notes record the small navigation changes needed to make the new content visible.
