@@ -8,7 +8,7 @@ tags:
   - leadership
   - participation
 pubDate: '2026-12-17'
-updatedDate: '2026-12-21'
+updatedDate: '2026-12-22'
 verifiedDate: '2026-12-21'
 author: 1907.fyi Editors
 draft: false
@@ -24,7 +24,7 @@ sources:
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
     note: §35.5, p. 59 • §42.8, p. 74 • §43.3, p. 75 (printed pages).
-  - title: Officers’ & Committeemen’s Handbook (2023)
+  - title: Officers’ & Committeemen’s Handbook (2021 copyright; official 2023 filename)
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2021/06/2023-Officer-Committeemen-Handbook.pdf
     note: “Committees and Activities” and “General Responsibilities of the Chairmen,” pp. 25–26.
@@ -50,7 +50,7 @@ Some committees have additional qualifications. For example, the chair and membe
 
 ## What is a chair responsible for?
 
-Moose International’s *Officers’ & Committeemen’s Handbook* (2023) describes a chair’s general responsibilities on pages 25–26. It is official guidance, not General Laws text.
+Moose International’s *Officers’ & Committeemen’s Handbook* describes a chair’s general responsibilities on pages 25–26. It is official guidance, not General Laws text.
 
 - **Get direction.** The President and Board of Officers should communicate the goals they have set for the committee. If they haven’t, the chair should ask for that direction.
 - **Plan, get approval, carry it out.** Every committee develops a plan for its task, gets the plan approved by the officers and the lodge, and then implements it. A committee has only the authority the General Laws, the Board of Officers and the membership give it.

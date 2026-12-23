@@ -1,6 +1,6 @@
 ---
 title: Frequently asked questions
-description: Answers about 1907.fyi itself, including accounts, the calendar, elections, drafts and how to report a mistake.
+description: Answers about 1907.fyi, website accounts, Moose membership services, the calendar, volunteering, publication and corrections.
 section: learning
 category: faq
 tags:
@@ -18,6 +18,8 @@ related:
   - how-members-may-discuss-lodge-elections
   - corrections
   - privacy
+  - managing-your-moose-membership
+  - moose-member-benefits
 ---
 
 These answers describe the website. They do not describe lodge rules. For meetings, quorum and other lodge procedures, see the [Meetings](/meetings/) and [Learning Center](/learn/) guides.
@@ -29,6 +31,14 @@ No. 1907.fyi is an independent resource for members. It is not an official websi
 ## Do I need an account?
 
 Not to read. Articles, search, the calendar and the volunteer board are open to everyone. Signing in with Google is optional. It lets you save pages, sign up for volunteer opportunities and choose notifications on [My 1907](/account/). A website account does not verify Moose membership, and there is no membership directory. The [privacy page](/about/privacy/) explains what is stored.
+
+## Can I renew my Moose membership here?
+
+1907.fyi does not process dues or manage your official membership record. Use [Manage your Moose membership](/learn/managing-your-moose-membership/) to open the Moose International services for dues, your membership card and contact information. [Moose member benefits and rewards](/learn/moose-member-benefits/) links to the official benefit programs.
+
+## Where do I find volunteer opportunities or log hours?
+
+Open [Get Involved](/get-involved/) to choose a committee, find [volunteer opportunities](/volunteer/) or share your skills. If you want to report the hours you actually worked, use [Moose International’s volunteer time instructions](/learn/volunteer-hours/). Website sign-ups and attendance do not submit official hours.
 
 ## Does adding it to my home screen change that?
 

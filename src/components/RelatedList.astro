@@ -16,7 +16,7 @@ const { items, title = 'Related', headingId = 'related-title' } = Astro.props;
 
 {
   items.length > 0 && (
-    <section class="mt-10" aria-labelledby={headingId}>
+    <section class="mt-10" aria-labelledby={headingId} data-related>
       <h2 id={headingId} class="font-sans text-2xl text-navy-900 dark:text-fog">{title}</h2>
       <ul class="mt-4 grid gap-3">
         {items.map((item) => (

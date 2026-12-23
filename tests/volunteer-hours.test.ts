@@ -39,11 +39,25 @@ describe('volunteer hours reporting destinations', () => {
     expect(reporting.signInNote).toContain('does not record or submit hours');
   });
 
-  it('keeps the Moose International record URLs in one module', () => {
+  it('keeps the Moose International record URLs in one code module', () => {
+    const contentDir = `${path.sep}content${path.sep}`;
     const offenders = walk('src')
       .filter((file) => !file.endsWith(path.join('lib', 'volunteer-hours.ts')))
+      .filter((file) => !file.includes(contentDir))
       .filter((file) => /secure\.mooseintl\.org/i.test(read(file)));
     expect(offenders).toEqual([]);
+  });
+
+  it('lets editorial guides link only to known official Moose International sign-in pages', () => {
+    const allowed = new Set([
+      'https://secure.mooseintl.org/MyRecord/',
+      'https://secure.mooseintl.org/MyRecord/VolunteerTime.aspx',
+      'https://secure.mooseintl.org/QuickPay/',
+      'https://secure.mooseintl.org/mooseonlineapplication/memberprompt.aspx',
+    ]);
+    const found = walk('src/content').flatMap((file) => read(file).match(/https?:\/\/secure\.mooseintl\.org[^\s)"'\]]*/gi) ?? []);
+    expect(found.length).toBeGreaterThan(0);
+    for (const url of found) expect(allowed, url).toContain(url);
   });
 
   it('renders the action through the shared component on the volunteer board only', () => {

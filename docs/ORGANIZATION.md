@@ -54,10 +54,10 @@ A unit test fails if a relationship has none of the three. A browser test checks
 - Open the cited page in the official PDF before adding or changing a statement. General Laws PDF page = printed page + 5. Handbook PDF page = printed page.
 - To cite a General Laws section that is not yet in `generalLawsSectionPages`, add it with the printed page range you checked. Do not widen a range to make a citation pass.
 - One statement, one authority. A statement labeled `general-laws` may cite only the General Laws, and one labeled `handbook` only the handbook; the schema rejects anything else. When a General Laws rule and handbook guidance cover the same point, write two statements.
-- Use `general-laws` only for text the General Laws state. Use `handbook` for the 2023 handbook. Use `editorial` for ideas from this site; those need no citation.
+- Use `general-laws` only for text the General Laws state. Use `handbook` for the Officers' & Committeemen's Handbook (2021 edition; source id `handbook-2023` after its filename). Use `editorial` for ideas from this site; those need no citation.
 - Add a relationship only when a source states it, and cite that source. Use `model` when the rule depends on the Trustee structure.
 - Never add names, current assignments, vacancies, recruitment status, local groups, nominations or election material to git. Those are operational records (Phase B4) and stay private. `local-groups` stays “None are listed” until a local committee or initiative has documented authorization and Scott approves publishing it.
-- Related articles must be published. Do not link drafts such as `committee-meetings`.
+- Related articles must be published. Do not link drafts.
 
 ## Source review
 

@@ -28,7 +28,7 @@ responsibilities:
   - text: Build a well-rounded effort across Moose International core initiatives, companion initiatives and local volunteer services.
     basis: handbook
     cite: [{ source: handbook-2023, pages: '33' }]
-  - text: File Heart of the Community reports. The 2023 handbook describes quarterly reports to Moose International.
+  - text: File Heart of the Community reports. The Moose International handbook describes quarterly reports to Moose International.
     basis: handbook
     cite: [{ source: handbook-2023, pages: '34' }]
 activities:
@@ -53,7 +53,7 @@ reporting:
   - text: The President may require reports from the committee at any time.
     basis: general-laws
     cite: [{ source: general-laws-2025, section: '35.5', pages: '59' }]
-  - text: The 2023 handbook describes quarterly reports filed with Moose International and graded by its Membership Department.
+  - text: The Moose International handbook describes quarterly reports filed with Moose International and graded by its Membership Department.
     basis: handbook
     cite: [{ source: handbook-2023, pages: '34' }]
 safeguards:

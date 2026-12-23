@@ -66,7 +66,8 @@ const committeeNames = JSON.stringify(committees.map((item) => ({ id: item.id, n
       <h2 class="font-sans text-3xl text-navy-900 dark:text-fog">Sign in for My 1907</h2>
       <p class="mt-3 text-muted dark:text-mist">
         Create a website account with Google to save articles and events, manage volunteer commitments, and open a
-        personal dashboard. Signing in does not verify Moose membership.
+        personal dashboard. Signing in does not verify Moose membership. For dues, your membership card or address, see{' '}
+        <a class="font-bold underline underline-offset-4" href="/learn/managing-your-moose-membership/">Moose International services</a>.
       </p>
       <ul class="mt-4 grid gap-2 text-sm text-muted dark:text-mist">
         <li>Save educational articles, calendar events, volunteer opportunities, and announcements</li>
@@ -129,6 +130,11 @@ const committeeNames = JSON.stringify(committees.map((item) => ({ id: item.id, n
         <p class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" data-my1907-invitations hidden>
           <span>Volunteer invitations: <span class="font-bold" data-my1907-invitations-status></span></span>
           <a class="font-bold underline underline-offset-4" href="/account/invitations/">Review</a>
+        </p>
+        <p class="mt-2 text-sm" data-my1907-moose-services>
+          Dues, membership card or address?{' '}
+          <a class="font-bold underline underline-offset-4" href="/learn/managing-your-moose-membership/">Moose International services</a>{' '}
+          are separate from this website account.
         </p>
         <div class="mt-5" hidden data-my1907-role-tools>
           <h4 class="font-sans text-lg font-bold text-navy-900 dark:text-fog">Organizer and administrator tools</h4>

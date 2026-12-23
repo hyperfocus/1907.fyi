@@ -17,7 +17,7 @@ sources:
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
     note: Officers and the Board, §§33.1, 34.1–34.3, 35.1–35.7, 36.1–41.5 and 42.1–42.2. Each entry in the directory cites its section and printed page.
-  - title: Officers’ & Committeemen’s Handbook (2023 file)
+  - title: Officers’ & Committeemen’s Handbook (2021 copyright; official 2023 filename)
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2021/06/2023-Officer-Committeemen-Handbook.pdf
     note: Committees and Activities, pp. 25–26, and Special Committees, p. 39.

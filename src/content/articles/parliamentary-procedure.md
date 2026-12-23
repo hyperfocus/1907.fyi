@@ -7,8 +7,8 @@ tags:
 - procedure
 - parliamentary procedure
 pubDate: '2026-12-16'
-updatedDate: '2026-12-16'
-verifiedDate: '2026-12-16'
+updatedDate: '2026-12-22'
+verifiedDate: '2026-12-22'
 author: 1907.fyi Editors
 draft: false
 authority: moose-international
@@ -26,6 +26,8 @@ sources:
 related:
 - written-new-business
 - motions-and-voting
+- meeting-conduct
+- meeting-agendas
 ---
 
 If you lose track of what the meeting is deciding, ask the chair to clarify the procedure. You can do that without arguing for or against the proposal.
@@ -42,7 +44,7 @@ For example, a general explanation of making a motion cannot replace the Moose r
 - “Which rule sets the vote needed for this decision?”
 - “Could you explain the ruling and how an appeal would work?”
 
-These are examples of respectful questions. Asking for an explanation does not by itself start a formal appeal.
+These are examples of respectful questions. Asking for an explanation does not by itself start a formal appeal. The [meeting conduct guide](/meetings/meeting-conduct/) explains recognition, decorum and recording rules.
 
 ## Check the source
 

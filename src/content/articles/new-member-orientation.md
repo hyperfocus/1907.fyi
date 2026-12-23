@@ -18,7 +18,7 @@ authorityNotes:
   - level: moose-international
     summary: The cited General Laws and Moose New Member Orientation Program describe enrollment expectations and the recommended orientation topics summarized here.
   - level: recommended-practice
-    summary: The first-steps suggestions, the meeting walkthrough, and the questions to ask your lodge are independent editorial guidance, not mandatory membership requirements.
+    summary: The first-steps suggestions, meeting walkthrough and navigation to useful member resources are independent editorial guidance, not mandatory membership requirements.
   - level: site-editorial
     summary: This page does not replace official enrollment or certify completion of any Moose International orientation requirement.
   - level: lodge-bylaws
@@ -52,6 +52,9 @@ related:
   - officer-training
   - committees
   - committee-leadership
+  - managing-your-moose-membership
+  - moose-member-benefits
+  - sponsoring-a-new-member
 ---
 
 Welcome to Lacey Moose Lodge #1907.
@@ -66,6 +69,8 @@ You don’t have to learn everything at once. Start with something that interest
   <ul>
     <li><a href="/meetings/">Find my next meeting</a></li>
     <li><a href="/learn/membership-rights-and-responsibilities/">Understand my membership</a></li>
+    <li><a href="/learn/managing-your-moose-membership/">Manage my membership, dues and card</a></li>
+    <li><a href="/learn/moose-member-benefits/">Explore member benefits</a></li>
     <li><a href="/calendar/">See what’s happening</a></li>
     <li><a href="/volunteer/">Find a volunteer opportunity</a></li>
     <li><a href="/get-involved/committees/">Explore committees</a></li>
@@ -112,18 +117,16 @@ If you hear a term you don’t understand, make a note of it and explore the rel
 
 ## Get to know your lodge
 
-Every lodge has its own activities, traditions and local procedures. Here are a few useful questions to ask.
+Explore the resources already available for lodge life:
 
-- When is the lodge open?
-- When are meals and activities scheduled?
-- What are the current guest policies?
-- How can I find out about upcoming events?
-- Who can help with membership questions?
-- Which committees could use additional help?
+- [Calendar](/calendar/) — upcoming meetings, activities and opportunities.
+- [Social Quarters rules](/learn/social-quarters/) — guests, access and conduct under Moose International's rules.
+- [Manage your Moose membership](/learn/managing-your-moose-membership/) — dues, your membership card and official account.
+- [Committees](/get-involved/committees/) — how committees work and how members can participate.
 
 Moose International’s rules for the social quarters cover who may come in as a guest, who may make purchases and what conduct is expected. The Board of Officers sets the hours, the dress code and the guidelines for minors. [Social Quarters rules](/learn/social-quarters/) explains them.
 
-**Source:** Moose New Member Orientation Program, May 2022, PDF page 7, question 3. The questions above adapt the basics listed in that answer.
+**Source:** Moose New Member Orientation Program, May 2022, PDF page 7, question 3. The links above provide practical starting points for the topics in that answer.
 
 ### Topics in Moose International’s sample agenda
 
@@ -153,7 +156,7 @@ You don’t need to take on a major responsibility to become involved. Consider 
 - Attend a general membership meeting.
 - Introduce yourself to another member.
 - Attend a lodge activity.
-- Ask the lodge whether it holds an orientation program for new members.
+- Explore the official [Moose New Member Orientation Program](https://www.mooseintl.org/new-member-orientation-program/).
 - Volunteer for a small task.
 - Learn about a community service project.
 - Ask about a committee that interests you.
@@ -166,7 +169,7 @@ You can explore this website without creating an account.
 
 Signing in lets you save useful guides, manage volunteer commitments and choose available notification preferences.
 
-Your website account is separate from your Moose membership and does not verify your membership status. You can manage it on [My 1907](/account/).
+Your website account is separate from your Moose membership and does not verify your membership status. You can manage it on [My 1907](/account/). For dues, your membership record and digital membership card, use [Manage your Moose membership](/learn/managing-your-moose-membership/).
 
 ## Official orientation resources
 
