@@ -58,6 +58,8 @@ export interface AnnouncementRecord {
   sourceType?: AnnouncementSourceType | null;
   verificationStatus: AnnouncementVerificationStatus;
   verifiedDate?: string | null;
+  /** Optional related committee or group; same choices and rules as a calendar event's. */
+  groupId?: string | null;
   createdAt: unknown;
   updatedAt: unknown;
 }

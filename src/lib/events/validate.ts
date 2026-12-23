@@ -1,4 +1,5 @@
 import { z } from 'astro/zod';
+import { isGroupId } from '../organization/operations/types';
 import { eventCategories } from '../schemas';
 import {
   EVENT_TIMEZONE,
@@ -71,6 +72,7 @@ export const calendarEventInputSchema = z
     sourceType: z.enum(eventSourceTypes).nullable().optional(),
     verificationStatus: z.enum(eventVerificationStatuses),
     verifiedDate: calendarDate.nullable().optional(),
+    groupId: z.string().refine(isGroupId, { message: 'Choose a listed committee or group' }).nullable().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.timeKnown) {
@@ -222,6 +224,7 @@ export function toFirestorePayload(
     sourceType: input.sourceType ?? null,
     verificationStatus: input.verificationStatus,
     verifiedDate: input.verifiedDate ?? null,
+    groupId: input.groupId ?? null,
     createdAt: meta.createdAt,
     updatedAt: meta.updatedAt,
   };

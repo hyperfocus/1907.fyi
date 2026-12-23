@@ -1,7 +1,7 @@
 ---
 import BasisLabel from '../../../components/organization/BasisLabel.astro';
 import Citations from '../../../components/organization/Citations.astro';
-import GroupVolunteers from '../../../components/organization/GroupVolunteers.astro';
+import GroupActivity from '../../../components/organization/GroupActivity.astro';
 import InterestBox from '../../../components/organization/InterestBox.astro';
 import StatementList from '../../../components/organization/StatementList.astro';
 import RelatedList from '../../../components/RelatedList.astro';
@@ -278,15 +278,11 @@ const card = 'rounded-2xl border border-line bg-cream p-4 dark:border-line-dark 
             </>
           )
         }
-        <GroupVolunteers groupId={committee.id} headingClass={h3} />
+        <GroupActivity groupId={committee.id} headingClass={h3} />
         <h3 class={`${h3} mt-6`}>Related topics</h3>
         <ul class="mt-2 flex flex-wrap gap-2 text-sm" role="list" aria-label="Topics">
           {data.keywords.map((keyword) => <li class="rounded-full bg-paper-2 px-3 py-1 dark:bg-night-3">{keyword}</li>)}
         </ul>
-        <p class="mt-4 text-sm text-muted dark:text-mist">
-          Committee calendar dates and announcements are not linked on this site yet. Check the{' '}
-          <a class="underline underline-offset-4" href="/calendar/">calendar</a> for anything the lodge has published.
-        </p>
       </section>
     </div>
   </Fragment>

@@ -197,6 +197,8 @@ describe('calendar csv contract', () => {
     }).row;
     expect(hasMaterialVerificationChange(unchanged, existing)).toBe(false);
     const preserved = buildImportPayload(unchanged, existing);
+    expect(preserved.payload?.groupId).toBeNull();
+    expect(buildImportPayload(unchanged, { ...existing, groupId: 'activities' }).payload?.groupId).toBe('activities');
     expect(preserved.payload?.verificationStatus).toBe('verified');
     expect(preserved.payload?.verifiedDate).toBe('2027-04-01');
     expect(preserved.warnings.some((item) => /preserved/i.test(item))).toBe(true);

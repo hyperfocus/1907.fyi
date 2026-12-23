@@ -2,6 +2,10 @@
 import SaveControl from '../../../components/SaveControl.astro';
 import SharePage from '../../../components/SharePage.astro';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
+import { getCommittees } from '../../../lib/organization/model';
+
+const committees = await getCommittees();
+const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.name }));
 ---
 
 <BaseLayout
@@ -10,6 +14,7 @@ import BaseLayout from '../../../layouts/BaseLayout.astro';
   section="Announcements"
   noindex
 >
+  <script type="application/json" id="organization-standing-labels" set:html={JSON.stringify(standingLabels)} />
   <div class="mx-auto max-w-3xl px-4 py-10" data-announcement-detail>
     <p class="text-sm font-bold uppercase tracking-wide text-muted dark:text-mist">
       <a href="/updates/">Announcements</a>
@@ -39,6 +44,10 @@ import BaseLayout from '../../../layouts/BaseLayout.astro';
       </dl>
       <div class="mt-6 text-lg leading-relaxed" data-ann-body></div>
       <dl class="mt-6 grid gap-3">
+        <div data-ann-group-row hidden>
+          <dt class="font-bold">Related committee</dt>
+          <dd><a data-ann-group-link href="#"></a></dd>
+        </div>
         <div data-ann-source-row hidden>
           <dt class="font-bold">Source</dt>
           <dd><a data-ann-source-link href="#" rel="noopener noreferrer">Source</a></dd>

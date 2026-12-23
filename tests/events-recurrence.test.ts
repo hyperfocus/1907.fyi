@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { expandDates } from '../src/lib/calendar';
 import { expandRecurrence, nthWeekdayOfMonth } from '../src/lib/events/recurrence';
-import { parseCalendarEventInput } from '../src/lib/events/validate';
+import { parseCalendarEventInput, toFirestorePayload } from '../src/lib/events/validate';
 import { EVENT_TIMEZONE } from '../src/lib/events/types';
 
 describe('ordinal weekday recurrence', () => {
@@ -79,6 +79,29 @@ describe('calendar event validation', () => {
     });
     expect(parsed.startTime).toBe('19:30');
     expect(parsed.timezone).toBe(EVENT_TIMEZONE);
+  });
+
+  it('accepts a related standing committee or local group and rejects other ids', () => {
+    const base = {
+      title: 'Kitchen work day',
+      description: 'Committee work day in the kitchen.',
+      category: 'social',
+      origin: 'independent',
+      startDate: '2027-01-16',
+      timeKnown: false,
+      timezone: EVENT_TIMEZONE,
+      repeats: 'none',
+      exceptionDates: [],
+      status: 'draft',
+      demonstration: false,
+      verificationStatus: 'unverified',
+    };
+    expect(parseCalendarEventInput({ ...base, groupId: 'activities' }).groupId).toBe('activities');
+    expect(parseCalendarEventInput({ ...base, groupId: 'local-coffee-club' }).groupId).toBe('local-coffee-club');
+    expect(parseCalendarEventInput({ ...base, groupId: null }).groupId).toBeNull();
+    expect(toFirestorePayload(parseCalendarEventInput(base), { createdAt: 'c', updatedAt: 'u' }).groupId).toBeNull();
+    expect(() => parseCalendarEventInput({ ...base, groupId: 'Not A Group' })).toThrow();
+    expect(() => parseCalendarEventInput({ ...base, groupId: 'local-' })).toThrow();
   });
 
   it('rejects impossible calendar dates, bad time ranges, and verified member-reported labels', () => {

@@ -62,6 +62,11 @@ export interface CalendarEventRecord {
   sourceType?: EventSourceType | null;
   verificationStatus: EventVerificationStatus;
   verifiedDate?: string | null;
+  /**
+   * Optional related committee or group, chosen like a volunteer opportunity's sponsor: a standing
+   * committee id, or a local group id that had a current public display when chosen.
+   */
+  groupId?: string | null;
   createdAt: unknown;
   updatedAt: unknown;
 }

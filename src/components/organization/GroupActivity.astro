@@ -1,0 +1,43 @@
+---
+/**
+ * Published events, live announcements and open volunteer opportunities related to a committee or
+ * group. Reads only the public collections; never drafts, registrations, rosters or private records.
+ * Each list appears only when it has items. Leave `groupId` empty to take the group from the page's
+ * `?id=` (local group profiles).
+ */
+interface Props {
+  groupId: string;
+  headingClass?: string;
+}
+
+const { groupId, headingClass = 'font-sans text-xl text-navy-900 dark:text-fog' } = Astro.props;
+const subheading = 'font-sans text-lg font-bold text-navy-900 dark:text-fog';
+---
+
+<div class="mt-6" data-group-activity={groupId}>
+  <h3 class={headingClass}>Events, announcements and volunteering</h3>
+  <p class="mt-2 text-sm text-muted dark:text-mist" role="status" data-group-activity-status>
+    The lodge calendar, announcements and volunteer board list everything published for this group.
+  </p>
+  <div class="mt-3" hidden data-group-events>
+    <h4 class={subheading}>Upcoming events</h4>
+    <ul class="mt-2 grid gap-2" role="list" data-group-events-list></ul>
+  </div>
+  <div class="mt-4" hidden data-group-announcements>
+    <h4 class={subheading}>Announcements</h4>
+    <ul class="mt-2 grid gap-2" role="list" data-group-announcements-list></ul>
+  </div>
+  <div class="mt-4" hidden data-group-volunteers={groupId}>
+    <h4 class={subheading}>Volunteer opportunities</h4>
+    <ul class="mt-2 grid gap-3" role="list" data-group-volunteers-list></ul>
+  </div>
+  <p class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+    <a class="inline-flex min-h-11 items-center font-bold underline underline-offset-4" href="/calendar/">Calendar</a>
+    <a class="inline-flex min-h-11 items-center font-bold underline underline-offset-4" href="/updates/">Announcements</a>
+    <a class="inline-flex min-h-11 items-center font-bold underline underline-offset-4" href="/volunteer/">Volunteer board</a>
+  </p>
+</div>
+
+<script>
+  import '../../scripts/group-activity';
+</script>

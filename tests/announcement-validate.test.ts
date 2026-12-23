@@ -123,6 +123,7 @@ describe('announcement validation', () => {
         'category',
         'createdAt',
         'expiresAt',
+        'groupId',
         'origin',
         'pinned',
         'publishAt',
@@ -136,5 +137,20 @@ describe('announcement validation', () => {
         'verifiedDate',
       ].sort(),
     );
+    expect(payload.groupId).toBeNull();
+  });
+
+  it('accepts a related standing committee or local group and rejects other ids', () => {
+    expect(issuePaths(input({ groupId: 'activities' }))).toEqual([]);
+    expect(issuePaths(input({ groupId: 'local-coffee-club' }))).toEqual([]);
+    expect(issuePaths(input({ groupId: null }))).toEqual([]);
+    expect(issuePaths(input({ groupId: 'Not A Group' }))).toContain('groupId');
+    expect(issuePaths(input({ groupId: 7 }))).toContain('groupId');
+    const payload = toAnnouncementFirestorePayload(
+      parseAnnouncementInput(input({ groupId: 'activities' })),
+      { createdAt: 'c', updatedAt: 'u' },
+      { publishAt: 'p', expiresAt: 'e' },
+    );
+    expect(payload.groupId).toBe('activities');
   });
 });
