@@ -31,7 +31,13 @@ These points are settled. Do not request them again or reopen accurate pages tha
 
 Do not contact lodge leadership or invent answers to close these items.
 
-## Pages kept in draft
+## Documentation publication inventory
 
-- **Draft resources** `official-forms`, `officer-handbooks`, `training-resources`: publish only with an official document to link. The Resource Center hides groups with no published resource.
-- **Draft articles** `committee-meetings`, `meeting-agendas`, `meeting-conduct`, `member-participation`, `volunteer-opportunities`, `printable-reference-guides`: largely covered by the Committee Startup Guide, the first-meeting guide, motions and voting, membership rights and the volunteer board. Consider retiring them rather than publishing thin pages. Production topic lists show only published articles.
+Updated on the editorial feature branch, December 22, 2026. `draft: false` here marks source-checked content for review; nothing is live until Scott approves integration and release.
+
+- **Completed resources:** `official-forms`, `officer-handbooks`, `training-resources`; ten individual official resource entries accompany those directories (editorial batch 1).
+- **Completed articles:** `meeting-agendas`, `meeting-conduct`; new `special-meetings` article (editorial batch 2).
+- **Consolidate rather than publish:** `committee-meetings` is covered by the Committee Startup Guide, committee templates and the Meetings agenda comparison. `member-participation` is covered by the expanded membership-rights article. `volunteer-opportunities` is covered by the live volunteer board. Leave these draft placeholders unpublished until Cursor removes their redundant topic configuration and checks references/tests; do not add public placeholders or duplicate full guides.
+- **Develop next:** `printable-reference-guides` remains a draft until the one-page references have been authored and verified.
+
+The editorial integration notes record the small navigation changes needed to make the new content visible.

@@ -8,7 +8,7 @@ tags:
 - general membership meetings
 pubDate: '2026-12-16'
 updatedDate: '2026-12-22'
-verifiedDate: '2026-12-17'
+verifiedDate: '2026-12-22'
 author: 1907.fyi Editors
 draft: false
 authority: moose-international
@@ -29,10 +29,10 @@ sources:
   publisher: Moose International
   url: https://www.mooseintl.org/wp-content/uploads/2021/03/Lodge-General-Membership-Meeting.pdf
   note: Printed pp. 1–6 (PDF pp. 3–8). Standard Moose agenda sequence only; item 12 on printed p. 4 is subject to §42.8.
-- title: Officers’ & Committeemen’s Handbook (2023)
+- title: Officers’ & Committeemen’s Handbook
   publisher: Moose International
   url: https://www.mooseintl.org/wp-content/uploads/2021/06/2023-Officer-Committeemen-Handbook.pdf
-  note: Conducting the Lodge meeting, pp. 17–18 (new business is referred to the Board with no further debate until the Board reports).
+  note: Official linked PDF bears a 2021 copyright; Conducting the Lodge meeting, pp. 17–18 (referral before debate).
 - title: Robert’s Rules of Order Newly Revised, 12th edition
   publisher: Robert’s Rules Association
   url: https://robertsrules.com/
@@ -41,13 +41,17 @@ sources:
   publisher: Robert’s Rules Association
   url: https://robertsrules.com/frequently-asked-questions/
   note: Companion public FAQ on the official Robert’s Rules site. It does not replace the 12th-edition text.
+- title: Official Administrator’s Manual for Moose Lodges, February 2023
+  publisher: Moose International
+  url: https://www.mooseintl.org/wp-content/uploads/2023/04/Administrator-Manual-for-Moose-Lodges.pdf
+  note: 'February 2023, pp. 10–11: regular membership meeting format and New Business referral.'
 related:
-- new-member-orientation
+- meeting-agendas
+- meeting-conduct
 - written-new-business
 - motions-and-voting
-- parliamentary-procedure
 - quorum-requirements
-- membership-rights-and-responsibilities
+- special-meetings
 ---
 
 ## Before you go
@@ -56,7 +60,7 @@ If you’re an active member of Lacey Moose Lodge #1907, you can attend its regu
 
 Bring your Moose membership card.
 
-The General Laws require at least two regular membership meetings each month. Check the [calendar](/calendar/) and any lodge notices for changes before you leave.
+The General Laws require at least two regular membership meetings each month. See the membership meeting schedule above and the [calendar](/calendar/) for lodge activities.
 
 ## What happens in the room?
 
@@ -70,13 +74,15 @@ Here’s a short version of the **standard Moose agenda** from Moose Internation
 4. **Unfinished and new business.** Members return to pending matters and hear new items, which are referred to the Board of Officers. If you have a new proposal, see [How do I bring an idea?](#how-do-i-bring-an-idea) below.
 5. **Closing.** There’s time for matters of general interest before the meeting closes. Listen for who will follow up and what help is needed.
 
+For a more detailed overview and the official document, see [Meeting agendas](/meetings/meeting-agendas/).
+
 ## When can I speak?
 
 For ordinary discussion, signal the chair and wait to be called on. That’s called **recognition**. If you’re unsure what’s being decided, try asking, “Could you read the motion again before we vote?”
 
 A **motion** asks the group to take a specific action. A **second** means another member wants the group to consider it. That member can still vote against it. A **point of order** flags a possible problem with the procedure. The chair rules on it, subject to appeal.
 
-The General Laws take priority. Robert’s Rules of Order Newly Revised governs proceedings where the General Laws do not provide otherwise. See [parliamentary procedure](/meetings/parliamentary-procedure/) and [motions and voting](/meetings/motions-and-voting/).
+The General Laws take priority. Robert’s Rules of Order Newly Revised governs proceedings where the General Laws do not provide otherwise. See [parliamentary procedure](/meetings/parliamentary-procedure/), [motions and voting](/meetings/motions-and-voting/) and [meeting conduct](/meetings/meeting-conduct/) for the rules on participating, alcohol and recording.
 
 ## How do I bring an idea?
 
@@ -107,4 +113,4 @@ A meeting needs enough qualified members present, and an eligible person to pres
 
 ## After the meeting
 
-If you offered to help, check who is coordinating the work and when to follow up. You can also [explore committees](/get-involved/committees/), [look for volunteer requests](/volunteer/) or [read about participating as a member](/learn/membership-rights-and-responsibilities/).
+If you offered to help, check who is coordinating the work and when to follow up. If you want to inspect past meeting minutes or non-confidential financial records, see [Meeting minutes and financial records](/meetings/meeting-minutes/). You can also [explore committees](/get-involved/committees/), [look for volunteer requests](/volunteer/) or [read about participating as a member](/learn/membership-rights-and-responsibilities/).
