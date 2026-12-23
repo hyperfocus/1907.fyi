@@ -3,16 +3,25 @@ import NewMemberEntry from '../../components/NewMemberEntry.astro';
 import TopicList from '../../components/TopicList.astro';
 import SectionLayout from '../../layouts/SectionLayout.astro';
 import { getArticlesBySection } from '../../lib/content';
-import { learningTopics, sectionMeta } from '../../lib/site';
+import { learningTopicGroups, learningTopics, meetingTopics, sectionMeta } from '../../lib/site';
 import { volunteerHoursReporting } from '../../lib/volunteer-hours';
 
-const articles = await getArticlesBySection('learning');
+const articles = [...(await getArticlesBySection('learning')), ...(await getArticlesBySection('meetings'))];
 const meta = sectionMeta.learning;
+const topicsBySlug = new Map([...learningTopics, ...meetingTopics].map((topic) => [topic.slug, topic]));
+const groups = learningTopicGroups.map((group) => ({
+  ...group,
+  topics: group.slugs.flatMap((slug) => topicsBySlug.get(slug) ?? []),
+}));
 
 const practicalQuestions = [
   {
     href: '/learn/membership-rights-and-responsibilities/',
     label: 'What can I do as a lodge member?',
+  },
+  {
+    href: '/learn/managing-your-moose-membership/',
+    label: 'How do I renew my dues or manage my membership?',
   },
   {
     href: '/meetings/written-new-business/',
@@ -37,6 +46,10 @@ const practicalQuestions = [
   {
     href: volunteerHoursReporting.guideHref,
     label: 'How do I log my volunteer hours?',
+  },
+  {
+    href: '/learn/printable-reference-guides/',
+    label: 'Is there a short version I can print?',
   },
 ] as const;
 ---
@@ -72,8 +85,40 @@ const practicalQuestions = [
     </ul>
   </section>
 
-  <section aria-labelledby="guides-title">
-    <h2 id="guides-title" class="mb-4 font-sans text-3xl text-navy-900 dark:text-fog">All guides</h2>
-    <TopicList topics={learningTopics} articles={articles} hideUnpublished />
-  </section>
+  <h2 id="guides-title" class="mb-2 font-sans text-3xl text-navy-900 dark:text-fog">All guides</h2>
+  <nav aria-label="Guide themes" class="mb-6">
+    <ul class="flex flex-wrap gap-2">
+      {
+        groups.map((group) => (
+          <li>
+            <a
+              class="inline-flex min-h-11 items-center rounded-xl border border-line px-3 text-sm font-bold text-navy-800 no-underline hover:bg-paper-2 dark:border-line-dark dark:text-sand dark:hover:bg-night-3"
+              href={`#topics-${group.id}`}
+            >
+              {group.title}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </nav>
+  <div class="grid gap-10">
+    {
+      groups.map((group) => (
+        <section aria-labelledby={`topics-${group.id}`} data-topic-group={group.id}>
+          <h3 id={`topics-${group.id}`} class="mb-4 scroll-mt-24 font-sans text-2xl text-navy-900 dark:text-fog">
+            {group.title}
+          </h3>
+          <TopicList topics={group.topics} articles={articles} hideUnpublished />
+          {group.more && (
+            <p class="mt-3">
+              <a class="inline-flex min-h-11 items-center font-bold text-navy-800 underline dark:text-sand" href={group.more.href}>
+                {group.more.label}
+              </a>
+            </p>
+          )}
+        </section>
+      ))
+    }
+  </div>
 </SectionLayout>

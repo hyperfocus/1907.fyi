@@ -3,9 +3,18 @@ import ResourceDocumentGuide from '../../components/ResourceDocumentGuide.astro'
 import SectionLayout from '../../layouts/SectionLayout.astro';
 import { getResources } from '../../lib/content';
 import { formatDate } from '../../lib/dates';
-import { resourceGroups } from '../../lib/site';
+import { resourceDirectorySlugs, resourceGroups } from '../../lib/site';
 
 const resources = await getResources();
+const directories = new Set<string>(resourceDirectorySlugs);
+const groups = resourceGroups
+  .map((group) => ({
+    ...group,
+    items: resources
+      .filter((resource) => resource.entry.data.category === group.id)
+      .sort((a, b) => Number(directories.has(b.slug)) - Number(directories.has(a.slug))),
+  }))
+  .filter((group) => group.items.length > 0);
 ---
 
 <SectionLayout
@@ -17,22 +26,56 @@ const resources = await getResources();
   ]}
   section="Resource Center"
 >
-  <ResourceDocumentGuide />
-  <div class="mt-10 grid gap-8">
-    {
-      resourceGroups.map((group) => {
-        const items = resources.filter((resource) => resource.entry.data.category === group.id);
-        if (items.length === 0) return null;
-        return (
-          <section id={group.id} aria-labelledby={`resource-${group.id}`} class="scroll-mt-24">
-            <h2 id={`resource-${group.id}`} class="font-sans text-3xl text-navy-900 dark:text-fog">
+  <nav aria-label="Resource Center" class="mb-8" data-resource-jump>
+    <ul class="flex flex-wrap gap-2">
+      {
+        groups.map((group) => (
+          <li>
+            <a
+              class="inline-flex min-h-11 items-center rounded-xl border border-line px-3 text-sm font-bold text-navy-800 no-underline hover:bg-paper-2 dark:border-line-dark dark:text-sand dark:hover:bg-night-3"
+              href={`#${group.id}`}
+            >
               {group.title}
-            </h2>
-            <ul class="mt-4 grid gap-3">
-              {items.map((resource) => (
-                <li>
-                  <a class="block rounded-2xl border border-line bg-cream p-4 no-underline dark:border-line-dark dark:bg-night-2" href={resource.href}>
-                    <span class="font-sans text-2xl text-navy-900 dark:text-fog">{resource.entry.data.title}</span>
+            </a>
+          </li>
+        ))
+      }
+      <li>
+        <a
+          class="inline-flex min-h-11 items-center rounded-xl border border-line px-3 text-sm font-bold text-navy-800 no-underline hover:bg-paper-2 dark:border-line-dark dark:text-sand dark:hover:bg-night-3"
+          href="#which-document"
+        >
+          Which document covers what?
+        </a>
+      </li>
+    </ul>
+  </nav>
+
+  <div class="grid gap-8">
+    {
+      groups.map((group) => (
+        <section id={group.id} aria-labelledby={`resource-${group.id}`} class="scroll-mt-24">
+          <h2 id={`resource-${group.id}`} class="font-sans text-3xl text-navy-900 dark:text-fog">
+            {group.title}
+          </h2>
+          <ul class="mt-4 grid gap-3">
+            {group.items.map((resource) => {
+              const directory = directories.has(resource.slug);
+              return (
+                <li data-resource-kind={directory ? 'directory' : 'document'}>
+                  <a
+                    class:list={[
+                      'block rounded-2xl border p-4 no-underline',
+                      directory
+                        ? 'border-navy-800/30 bg-paper-2 dark:border-sand/30 dark:bg-night-3'
+                        : 'border-line bg-cream dark:border-line-dark dark:bg-night-2',
+                    ]}
+                    href={resource.href}
+                  >
+                    <span class="text-sm font-bold tracking-wide text-copper uppercase">
+                      {directory ? 'Directory of documents' : 'Reference'}
+                    </span>
+                    <span class="mt-1 block font-sans text-2xl text-navy-900 dark:text-fog">{resource.entry.data.title}</span>
                     <span class="mt-1 block text-muted dark:text-mist">{resource.entry.data.description}</span>
                     {resource.entry.data.verifiedDate && (
                       <span class="mt-2 block text-sm">Verified {formatDate(resource.entry.data.verifiedDate)}</span>
@@ -40,11 +83,15 @@ const resources = await getResources();
                     {resource.entry.data.draft && <span class="mt-2 block text-sm font-bold text-copper">Draft</span>}
                   </a>
                 </li>
-              ))}
-            </ul>
-          </section>
-        );
-      })
+              );
+            })}
+          </ul>
+        </section>
+      ))
     }
+  </div>
+
+  <div class="mt-12">
+    <ResourceDocumentGuide />
   </div>
 </SectionLayout>

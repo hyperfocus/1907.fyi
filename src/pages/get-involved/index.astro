@@ -7,7 +7,7 @@ import { involvementTopics, sectionMeta, shareSkillsInvitation, shareSkillsLabel
 
 const articles = await getArticlesBySection('get-involved');
 const meta = sectionMeta['get-involved'];
-const featuredSlugs = ['committees', 'volunteer-opportunities'];
+const featuredSlugs = ['committees'];
 const moreTopics = involvementTopics.filter((topic) => !featuredSlugs.includes(topic.slug));
 const card =
   'flex h-full flex-col rounded-2xl border border-line bg-cream p-5 dark:border-line-dark dark:bg-night-2';

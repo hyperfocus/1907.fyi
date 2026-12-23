@@ -120,6 +120,26 @@ export const learningTopics: Topic[] = [
     summary: 'Learn how to participate in meetings, bring forward an idea, vote on lodge business, volunteer and support your community.',
   },
   {
+    slug: 'managing-your-moose-membership',
+    title: 'Manage your Moose membership',
+    summary: 'Renew dues, view your card, update your address and access your official account.',
+  },
+  {
+    slug: 'membership-changes',
+    title: 'Transfers, reinstatement and life membership',
+    summary: 'Move or restore membership, preserve service history or obtain life membership.',
+  },
+  {
+    slug: 'sponsoring-a-new-member',
+    title: 'Joining the Moose and sponsoring a member',
+    summary: 'Understand eligibility, sponsorship, applications and enrollment.',
+  },
+  {
+    slug: 'moose-member-benefits',
+    title: 'Moose member benefits and rewards',
+    summary: 'Find official discount programs and Moose Rewards.',
+  },
+  {
     slug: 'social-quarters',
     title: 'Social Quarters rules',
     summary: 'The 18 Moose International rules for the social quarters: guests, purchases, minors, conduct, smoking, weapons and hearings.',
@@ -182,7 +202,7 @@ export const learningTopics: Topic[] = [
   {
     slug: 'printable-reference-guides',
     title: 'Printable reference guides',
-    summary: 'Short guides members can print and keep.',
+    summary: 'Seven one-topic references to print and keep, from meetings and quorum to membership services.',
   },
 ];
 
@@ -193,14 +213,24 @@ export const meetingTopics: Topic[] = [
     summary: 'Follow the agenda, know when to speak, and see how an idea reaches the floor.',
   },
   {
+    slug: 'written-new-business',
+    title: 'Written New Business',
+    summary: 'How a member puts a written item on the agenda for New Business.',
+  },
+  {
+    slug: 'quorum-requirements',
+    title: 'Quorum requirements',
+    summary: 'How many members must be present before the meeting can act.',
+  },
+  {
+    slug: 'special-meetings',
+    title: 'Special membership meetings',
+    summary: 'How to request a special meeting, how notice works, and what business may be considered.',
+  },
+  {
     slug: 'board-of-officers-meetings',
     title: 'Board of Officers meetings',
     summary: 'How officer meetings differ from meetings of the lodge membership.',
-  },
-  {
-    slug: 'committee-meetings',
-    title: 'Committee meetings',
-    summary: 'How committees meet, keep notes, and report back.',
   },
   {
     slug: 'meeting-agendas',
@@ -208,29 +238,19 @@ export const meetingTopics: Topic[] = [
     summary: 'What belongs on an agenda and how members can read it before they vote.',
   },
   {
-    slug: 'parliamentary-procedure',
-    title: 'Parliamentary procedure',
-    summary: 'Where the lodge’s parliamentary authority comes from, and how to read it.',
-  },
-  {
     slug: 'motions-and-voting',
     title: 'Motions and voting',
     summary: 'How a proposal gets before the meeting and how a vote is taken.',
   },
   {
-    slug: 'written-new-business',
-    title: 'Written New Business',
-    summary: 'How a member puts a written item on the agenda for New Business.',
-  },
-  {
     slug: 'meeting-minutes',
-    title: 'Meeting minutes',
-    summary: 'What minutes record, what they leave out, and how members obtain them.',
+    title: 'Financial records and meeting minutes',
+    summary: 'What minutes record, which financial records and minutes members may view, and how to ask in writing.',
   },
   {
-    slug: 'quorum-requirements',
-    title: 'Quorum requirements',
-    summary: 'How many members must be present before the meeting can act.',
+    slug: 'parliamentary-procedure',
+    title: 'Parliamentary procedure',
+    summary: 'Where the lodge’s parliamentary authority comes from, and how to read it.',
   },
   {
     slug: 'meeting-conduct',
@@ -246,19 +266,68 @@ export const involvementTopics: Topic[] = [
     summary: 'Search the eleven standing committees by interest and read a sourced profile of each.',
   },
   {
-    slug: 'volunteer-opportunities',
-    title: 'Volunteer opportunities',
-    summary: 'Current requests for help, with dates, tasks and how to sign up.',
-  },
-  {
     slug: 'community-service',
     title: 'How Lacey members helped local organizations in 2021',
     summary: 'A 2021 barbecue where members presented checks and collected food for the Lacey Food Bank.',
   },
+];
+
+export interface TopicGroup {
+  id: string;
+  title: string;
+  /** Slugs from `learningTopics` or `meetingTopics`. */
+  slugs: string[];
+  more?: { href: string; label: string };
+}
+
+/**
+ * Learning Center themes, in display order. Every learning topic appears in exactly one group.
+ * The seven quick references are reached through the printable guides hub, not listed here.
+ */
+export const learningTopicGroups: TopicGroup[] = [
   {
-    slug: 'member-participation',
-    title: 'Member participation',
-    summary: 'Practical ways to take part in meetings and lodge life.',
+    id: 'membership',
+    title: 'Membership',
+    slugs: [
+      'new-member-orientation',
+      'membership-rights-and-responsibilities',
+      'managing-your-moose-membership',
+      'membership-changes',
+      'sponsoring-a-new-member',
+      'moose-member-benefits',
+      'social-quarters',
+      'volunteer-hours',
+    ],
+  },
+  {
+    id: 'meetings',
+    title: 'Meetings & participation',
+    slugs: [
+      'general-membership-meetings',
+      'written-new-business',
+      'special-meetings',
+      'quorum-requirements',
+      'how-members-may-discuss-lodge-elections',
+    ],
+    more: { href: '/meetings/', label: 'All meeting guides' },
+  },
+  {
+    id: 'committees-officers',
+    title: 'Committee & officer guidance',
+    slugs: [
+      'organization',
+      'officer-responsibilities',
+      'officer-training',
+      'committee-leadership',
+      'committee-startup-guide',
+      'committee-authority',
+      'committee-templates',
+    ],
+  },
+  {
+    id: 'site-help',
+    title: 'Site help & printable references',
+    slugs: ['how-to-use-this-site', 'how-we-label-information', 'frequently-asked-questions', 'printing-articles', 'printable-reference-guides'],
   },
 ];
 
@@ -279,12 +348,20 @@ export const resourceGroups: ResourceGroup[] = [
   { id: 'general-laws', title: 'Moose International General Laws' },
   { id: 'social-quarters', title: 'Social Quarters rules' },
   { id: 'bylaws', title: 'Lodge bylaws' },
-  { id: 'forms', title: 'Official forms' },
-  { id: 'handbooks', title: 'Officer handbooks' },
-  { id: 'training', title: 'Training resources' },
+  { id: 'forms', title: 'Official forms and meeting agendas' },
+  { id: 'handbooks', title: 'Handbooks and manuals' },
+  { id: 'training', title: 'Training and orientation' },
   { id: 'new-jersey', title: 'New Jersey nonprofit resources' },
   { id: 'parliamentary', title: 'Parliamentary authority' },
 ];
+
+/** Resource pages that list several official documents rather than describing one. Shown first in their group. */
+/** The short printable references linked from /learn/printable-reference-guides/. */
+export function isQuickReference(slug: string): boolean {
+  return slug.endsWith('-quick-reference');
+}
+
+export const resourceDirectorySlugs = ['official-forms', 'officer-handbooks', 'training-resources'] as const;
 
 export const eventCategoryLabels: Record<EventCategory, string> = {
   official: 'Official lodge business',

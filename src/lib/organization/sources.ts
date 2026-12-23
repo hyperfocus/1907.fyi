@@ -27,12 +27,13 @@ export const citationSources: Record<CitationSourceId, CitationSource> = {
     edition: 'Effective August 1, 2025',
     role: 'Governing law. Controls where other guidance differs.',
   },
+  // The id keeps "2023" from the publisher's filename; the document itself is the 2021 edition.
   'handbook-2023': {
-    title: 'Officers’ & Committeemen’s Handbook (2023 file)',
+    title: 'Officers’ & Committeemen’s Handbook (2021 copyright; official 2023 filename)',
     shortTitle: 'Handbook',
     publisher: 'Moose International',
     url: 'https://www.mooseintl.org/wp-content/uploads/2021/06/2023-Officer-Committeemen-Handbook.pdf',
-    edition: '2023 file, “Committees and Activities”',
+    edition: '2021 copyright, revised through May 2021, “Committees and Activities”',
     role: 'Operational guidance. Yields to the General Laws.',
   },
 };

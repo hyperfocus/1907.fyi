@@ -53,7 +53,7 @@ describe('new member orientation article', () => {
     expect(article).not.toContain('lacey lodge holds orientation');
     expect(article).not.toContain('lacey lodge currently holds');
     expect(article).not.toMatch(/lacey (?:moose )?lodge(?: #1907)? (?:currently )?(?:holds|schedules|offers) (?:an |a separate )?orientation/);
-    expect(article).toContain('ask the lodge whether it holds an orientation program for new members.');
+    expect(article).toContain('explore the official [moose new member orientation program](https://www.mooseintl.org/new-member-orientation-program/).');
     expect(article).toContain('these are suggestions, not membership requirements.');
     expect(article).not.toMatch(/\bcompleting this (website )?guide (satisfies|fulfills)\b/);
   });
