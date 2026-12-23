@@ -39,6 +39,8 @@ related:
 - meeting-conduct
 ---
 
+**Printable version:** [Read and print the quick reference](/learn/records-request-quick-reference/).
+
 Active lodge members may request an appointment with the Administrator to view **non-confidential lodge financial records and minutes**. Under General Laws §36.10, the Administrator must permit the viewing within 21 days after receiving the written request.
 
 ## What records does the rule cover?

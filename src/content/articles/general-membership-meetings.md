@@ -54,6 +54,8 @@ related:
 - special-meetings
 ---
 
+**Printable version:** [Read and print the quick reference](/learn/meeting-quick-reference/).
+
 ## Before you go
 
 If you’re an active member of Lacey Moose Lodge #1907, you can attend its regular membership meetings. Active members of another lodge need an invitation. The Board of Officers meets separately and has its own attendance rules. If you arrive while the Board is meeting, ask where to wait for the membership meeting.
