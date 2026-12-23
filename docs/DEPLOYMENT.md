@@ -34,7 +34,7 @@ The production domain is `https://1907.fyi`. The Firebase project ID and Hosting
 - `browser`: Playwright browser tests against Auth/Firestore emulators. This is the longest job.
 - `verify` (aggregate): fails unless `static`, `rules` and `browser` all succeeded. It keeps the check name `verify / verify`, which callers report and promotion requires.
 
-All three suites run on every verification. See [Why every pull request gets full verification](#why-every-pull-request-gets-full-verification). Callers pass `PUBLIC_FIREBASE_*` repository **variables** as `workflow_call` inputs. Browser tests always force project `demo-1907-fyi` via `scripts/emulator-browser-env.mjs` and ignore production variables so emulator config cannot leak into the Hosting artifact.
+All three suites run on every verification. See [Why every pull request gets full verification](#why-every-pull-request-gets-full-verification). Callers pass the `PUBLIC_FIREBASE_*` and `PUBLIC_ORGANIZATION_OPERATIONS` repository **variables** as `workflow_call` inputs. Browser tests always force project `demo-1907-fyi` via `scripts/emulator-browser-env.mjs` and ignore production variables so emulator config cannot leak into the Hosting artifact.
 
 `.github/workflows/ci.yml` calls that reusable workflow for pushes to `develop` and for pull requests into branches other than `main` (`pull_request: branches-ignore: [main]`). Its `route` job (`scripts/branch-verification.mjs`) skips a `develop` push when an open pull request from `develop` exists, because that push also triggers the pull request's verification. If the open pull requests cannot be listed, or the route job fails, the push is verified. It does not deploy.
 
@@ -60,7 +60,7 @@ Pull request verification checks out GitHub's merge candidate (`refs/pull/<n>/me
 - Repository, workflow reference (`firebase-hosting.yml`), event, run id and attempt.
 - The tested commit, its source tree, and its parents (the base and the pull request head).
 - Pull request number, head SHA, head branch and repository, base SHA and base branch.
-- The public `PUBLIC_FIREBASE_*` build configuration and its SHA-256 fingerprint.
+- The public `PUBLIC_FIREBASE_*` and `PUBLIC_ORGANIZATION_OPERATIONS` build configuration and its SHA-256 fingerprint.
 - The archive's SHA-256, size and file count.
 
 The final merge commit has a different SHA from the tested merge candidate, and squash or rebase merges differ again. So promotion compares source trees, not commit SHAs: the merged `main` commit must have exactly the tree that was tested. Matching the pull request head alone is not enough, because `main` may have moved after verification.
@@ -362,11 +362,12 @@ Set these as **repository Variables** (Settings → Secrets and variables → Ac
 | `PUBLIC_FIREBASE_API_KEY` | from web app config |
 | `PUBLIC_FIREBASE_AUTH_DOMAIN` | `fyi-7fa4a.firebaseapp.com` |
 | `PUBLIC_FIREBASE_PROJECT_ID` | `fyi-7fa4a` |
-| `PUBLIC_FIREBASE_STORAGE_BUCKET` | `fyi-7fa4a.appspot.com` |
+| `PUBLIC_FIREBASE_STORAGE_BUCKET` | `fyi-7fa4a.firebasestorage.app` |
 | `PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | from web app config |
 | `PUBLIC_FIREBASE_APP_ID` | from web app config |
+| `PUBLIC_ORGANIZATION_OPERATIONS` | `true` to build the organization screens (including `/admin/leadership/`); unset or empty otherwise |
 
-`.github/workflows/ci.yml` and `firebase-hosting.yml` pass those variables into the reusable `verify.yml` workflow as `workflow_call` inputs. Astro reads them through explicit `import.meta.env.PUBLIC_FIREBASE_*` references at build time. Builds without them still publish the public site; `/account/` and `/admin/` show an unconfigured state.
+`.github/workflows/ci.yml` and `firebase-hosting.yml` pass those variables into the reusable `verify.yml` workflow as `workflow_call` inputs. Astro reads them through explicit `import.meta.env.PUBLIC_FIREBASE_*` and `import.meta.env.PUBLIC_ORGANIZATION_OPERATIONS` references at build time. Builds without the Firebase values still publish the public site; `/account/` and `/admin/` show an unconfigured state. `PUBLIC_ORGANIZATION_OPERATIONS` is not a security control: Firestore rules still refuse every organization write until `organizationSettings/control.enabled` is true ([ORGANIZATION.md](ORGANIZATION.md#release-controls)). Changing it changes the recorded build configuration, so the next release must come from a pull request verified with the new value.
 
 Locally, copy `.env.example` to `.env` (never commit `.env`).
 
@@ -395,7 +396,9 @@ The GitHub Hosting **production** job stays `--only hosting`. The Firestore job 
 
 ### Leadership portraits: Cloud Storage (requires approval)
 
-Leadership directory portraits ([ORGANIZATION.md](ORGANIZATION.md#leadership-directory)) need Cloud Storage. Storage is **not** part of the approved Blaze services, and nothing in CI enables it, deploys `storage.rules` or uploads anything. CI deploys stay `--only hosting` and `--only firestore`. Until Scott approves these steps, production keeps the static roster without portraits, and `/admin/leadership/` cannot upload.
+Leadership directory portraits ([ORGANIZATION.md](ORGANIZATION.md#leadership-directory)) need Cloud Storage. Nothing in CI enables Storage, deploys `storage.rules` or uploads anything. CI deploys stay `--only hosting` and `--only firestore`, so a change to `storage.rules` needs its own approved manual deploy (step 3).
+
+**Status (23 December 2026).** Scott approved Cloud Storage and steps 1 to 3 are done: the default bucket is `fyi-7fa4a.firebasestorage.app` in `US-EAST1`, the repository Variable matches it, the reviewed `storage.rules` is released to that bucket, and the Storage service agent holds the Firebase Rules Firestore Service Agent role. `organizationSettings/control.enabled` is `true` and the `PUBLIC_ORGANIZATION_OPERATIONS` repository Variable is `true`. The public page keeps the static roster until step 5.
 
 **Expected cost.** About ten portraits of roughly 50 to 150 KB each, plus page views, which is far inside the Cloud Storage always-free allowance for a US default bucket. That allowance is 5 GB-months of storage, 5,000 Class A and 50,000 Class B operations, and 100 GB of North America egress a month; check current figures on [Cloud Storage pricing](https://cloud.google.com/storage/pricing). Storage rules read Firestore for each upload, administrator read and public portrait request. These are billed as ordinary Firestore document reads (one or two per request) and fall within the Firestore free daily reads at this site's traffic. Expected monthly cost: $0.
 

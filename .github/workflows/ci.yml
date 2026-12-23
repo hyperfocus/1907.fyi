@@ -56,3 +56,4 @@ jobs:
       firebase_messaging_sender_id: ${{ vars.PUBLIC_FIREBASE_MESSAGING_SENDER_ID }}
       firebase_app_id: ${{ vars.PUBLIC_FIREBASE_APP_ID }}
       firebase_vapid_key: ${{ vars.PUBLIC_FIREBASE_VAPID_KEY }}
+      organization_operations: ${{ vars.PUBLIC_ORGANIZATION_OPERATIONS }}

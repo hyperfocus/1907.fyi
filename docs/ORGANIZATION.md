@@ -659,6 +659,8 @@ With no drafts, **Import reviewed roster** creates unpublished drafts from `lead
 3. On `/admin/leadership/`, import the reviewed roster, add any approved photos, review each preview and publish each entry.
 4. Change `LEADERSHIP_ROSTER_RELEASE` to `live`, and remove the names and biographies from `leadership-roster.yaml`, in one pull request.
 
+Steps 1 and 2 were completed on 23 December 2026 ([DEPLOYMENT.md](DEPLOYMENT.md#leadership-portraits-cloud-storage-requires-approval)). `/admin/leadership/` works in production from the first release built with `PUBLIC_ORGANIZATION_OPERATIONS=true`.
+
 ### Tests
 
 - Unit: `tests/leadership-directory.test.ts`.
