@@ -20,9 +20,6 @@ const { showGuideLink = true, emphasizeGuideLink = false, class: className = '' 
   <h2 id="membership-meeting-schedule-title" class="font-sans text-2xl text-navy-900 dark:text-fog">
     {schedule.title}
   </h2>
-  <p class="mt-2 text-sm font-bold text-copper" data-meeting-schedule-qualification>
-    {schedule.qualification}
-  </p>
   <ul class="mt-4 grid gap-3">
     {
       schedule.sessions.map((session) => (

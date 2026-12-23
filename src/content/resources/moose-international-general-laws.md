@@ -6,7 +6,7 @@ tags:
   - general-laws
   - moose-international
 pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
+updatedDate: "2026-12-22"
 verifiedDate: "2026-12-16"
 author: 1907.fyi Editors
 draft: false
@@ -30,6 +30,6 @@ The link above opens a PDF on mooseintl.org whose cover reads that it is in forc
 
 ## How to use it
 
-Read the official file for any question about membership, meetings, officers, or lodge powers. Pages on this website that discuss those topics stay unpublished until an editor has checked them against the current text. This page does not summarize sections, and it does not give page numbers.
+Read the official file for any question about membership, meetings, officers, or lodge powers. The guides in the [Learning Center](/learn/) and [Meetings](/meetings/) cite the sections and printed pages they rely on, so you can check each point in the official file.
 
 The Moose International website is the place to look for a newer public copy or for member resources that are not posted as open files.

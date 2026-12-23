@@ -1,13 +1,13 @@
 ---
 title: How many people make a quorum?
-description: Use the meeting type, trustee structure and presiding officer to check whether the lodge can conduct business.
+description: How many members or officers must be present at a Lacey Moose Lodge #1907 meeting, and who must be there to preside.
 section: meetings
 category: procedure
 tags:
 - procedure
 - quorum requirements
 pubDate: '2026-12-16'
-updatedDate: '2026-12-16'
+updatedDate: '2026-12-22'
 verifiedDate: '2026-12-16'
 author: 1907.fyi Editors
 draft: false
@@ -32,16 +32,18 @@ A quorum is the minimum attendance needed to conduct business. Start with the ty
 
 ## Count the right people
 
-| Meeting | Three trustees | One trustee |
-| --- | --- | --- |
-| Membership | 7 qualified members | 7 qualified members |
-| Board of Officers | 5 elected officers | 4 elected officers |
+Lacey Moose Lodge #1907 has three Trustees, so these are its numbers:
 
-Use the lodge’s established trustee structure. A vacancy alone does not tell you which column applies. Visitors in the room do not count toward the elected officer total.
+| Meeting | Quorum |
+| --- | --- |
+| Membership | 7 qualified members |
+| Board of Officers | 5 elected officers |
+
+The Board figure follows the lodge’s three-Trustee structure even when an office is vacant. Visitors in the room do not count toward the elected officer total. (A lodge with one Trustee needs 4 elected officers for a Board meeting; the membership figure is the same.)
 
 ## Check who can preside
 
-Both columns require an eligible person present to preside. The order starts with the President, then Vice President, Chaplain, Junior Past President and then another active Past President of the lodge in the order specified by §42.7.
+Both kinds of meeting require an eligible person present to preside. The order starts with the President, then Vice President, Chaplain, Junior Past President and then another active Past President of the lodge in the order specified by §42.7.
 
 The presiding requirement is a separate check. A qualified member who presides can be one of the seven.
 

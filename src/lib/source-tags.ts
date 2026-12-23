@@ -7,7 +7,7 @@ export const sourceTagLabels = [
   'Official guidance (Handbook).',
   'Official guidance (Administrator’s Manual).',
   'Suggested practice.',
-  'Hypothetical examples.',
+  'Proposed initiative.',
   'Editorial example.',
 ] as const;
 

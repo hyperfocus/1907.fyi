@@ -32,16 +32,19 @@ const h2 = 'scroll-mt-28 font-sans text-2xl text-navy-900 dark:text-fog';
   <div class="mt-6 grid gap-4 rounded-2xl border border-line bg-paper-2 p-4 dark:border-line-dark dark:bg-night-3" hidden data-org-controls>
     <fieldset>
       <legend class="field-label">Trustee structure</legend>
-      <p class="field-hint">A lodge has three Trustees or one (General Laws §33.1). Choose one to see only its rules.</p>
+      <p class="field-hint">
+        Lacey Moose Lodge #1907 has three Trustees, so the chart starts with those rules. A lodge can instead have one Trustee (General
+        Laws §33.1); choose it or Show both to compare.
+      </p>
       <div class="mt-2 flex flex-wrap gap-2">
         <label class={pill}>
-          <input type="radio" name="org-trustee-model" value="" checked data-trustee-choice />
+          <input type="radio" name="org-trustee-model" value="" data-trustee-choice />
           Show both
         </label>
         {
           trusteeModels.map((trustee) => (
             <label class={pill}>
-              <input type="radio" name="org-trustee-model" value={trustee} data-trustee-choice />
+              <input type="radio" name="org-trustee-model" value={trustee} checked={trustee === 'three-trustees'} data-trustee-choice />
               {trusteeModelLabels[trustee]}
             </label>
           ))

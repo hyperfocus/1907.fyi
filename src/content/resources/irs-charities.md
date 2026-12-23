@@ -6,7 +6,7 @@ tags:
   - irs
   - nonprofit
 pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
+updatedDate: "2026-12-22"
 verifiedDate: "2026-12-16"
 author: 1907.fyi Editors
 draft: false
@@ -20,8 +20,8 @@ sources:
 
 The Internal Revenue Service publishes a public section for charities and nonprofits. It explains, in the agency’s own words, how tax-exempt organizations are generally treated and where to look up an organization.
 
-## What this page does not say
+## Looking up an organization
 
-It does not state the federal tax status of Lacey Moose Lodge #1907. Look that up in official filings or IRS tools linked from the IRS site, and treat a third-party summary as unverified.
+To check an organization’s federal tax status, including the lodge’s, use the IRS lookup tools linked from that page rather than a third-party summary.
 
 This page is grouped with New Jersey resources because members who are learning about the lodge’s legal setting usually need the state statute and the federal tax guidance side by side. The IRS is a federal agency.

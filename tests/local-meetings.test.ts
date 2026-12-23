@@ -12,7 +12,8 @@ function read(relative: string) {
 describe('shared membership meeting schedule', () => {
   it('keeps one source-controlled record for reported local timing', () => {
     expect(membershipMeetingSchedule.title).toBe('General membership meetings');
-    expect(membershipMeetingSchedule.qualification).toContain('Confirm with the lodge before traveling');
+    expect(membershipMeetingSchedule).not.toHaveProperty('qualification');
+    expect(read('src/components/MembershipMeetingSchedule.astro')).not.toMatch(/Reported local schedule|before traveling/);
     expect(membershipMeetingSchedule.sessions).toHaveLength(2);
     expect(membershipMeetingSchedule.sessions[0]?.detail).toBe('at 7:00 p.m.');
     expect(membershipMeetingSchedule.sessions[1]?.detail).toContain('Board starts at 7:00 p.m.');

@@ -7,7 +7,7 @@ tags:
 - procedure
 - written new business
 pubDate: '2026-12-16'
-updatedDate: '2026-12-21'
+updatedDate: '2026-12-22'
 verifiedDate: '2026-12-21'
 author: 1907.fyi Editors
 draft: false
@@ -20,7 +20,7 @@ authorityNotes:
 - level: recommended-practice
   summary: The book-drive example, the preparation checklist and the template are independent suggestions from this site.
 - level: lodge-bylaws
-  summary: Who at Lacey Moose Lodge #1907 receives written items, how and when they may be delivered, whether any deadline applies, and how members hear the outcome have not been confirmed from an official local source.
+  summary: Any local arrangements at Lacey Moose Lodge #1907 for handing in written items, and for telling members the outcome, are set by the lodge. The President or the Administrator can explain them.
 featured: false
 sources:
 - title: The General Laws, effective August 1, 2025
@@ -43,7 +43,7 @@ related:
 - parliamentary-procedure
 ---
 
-New business is a proposal for the lodge to do something it has not already decided, such as hold a new event or spend money on a project. The General Laws require it to be in writing and to be referred to the Board of Officers first.
+New business is a proposal for the lodge to do something it has not already decided, such as hold a new event or spend money on a project. Members can bring New Business forward. The General Laws require it to be in writing and to be referred to the Board of Officers first.
 
 ## The process at a glance
 
@@ -86,16 +86,9 @@ The [Written New Business template](/learn/committee-templates/written-new-busin
 
 ## Delivering your proposal
 
-The General Laws and the official guidance cited here describe new business presented to the lodge and referred to the Board. They do not name a particular person, form, address, time or deadline for handing in a written item.
+The official sources describe written New Business brought before the lodge under New Business in the order of business and referred to the Board of Officers (Officers’ & Committeemen’s Handbook, pp. 17–18; Official Administrator’s Manual, p. 11 of 92). They do not set a form, address or deadline for handing in a written item.
 
-This site has not yet confirmed how Lacey Moose Lodge #1907 receives written New Business, so it does not describe a submission method. These local details are awaiting confirmation:
-
-- who receives written items, and where
-- how and when written proposals may be delivered, including whether any submission deadline applies
-- how receipt is confirmed
-- how the member who submitted an item learns the Board’s report and any outcome
-
-This page will be updated when the lodge’s procedure is confirmed from an official source.
+To learn how to hand in a written proposal, and how you will hear the Board’s report, ask the President or the Administrator.
 
 ## After the Board reports
 

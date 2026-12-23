@@ -16,7 +16,8 @@ interface Props {
 
 const { topics, articles, hideUnpublished = false } = Astro.props;
 
-const visibleTopics = hideUnpublished
+/** Production lists only published topics; local development also shows drafts so editors can open them. */
+const visibleTopics = hideUnpublished || !import.meta.env.DEV
   ? topics.filter((topic) => {
       const article = articles.find((item) => item.slug === topic.slug);
       return Boolean(article && !article.entry.data.draft);

@@ -27,6 +27,60 @@ test.describe('practical member education and committee participation', () => {
     await expect(page.locator('main')).not.toContainText('Printable reference guides');
   });
 
+  test('member pages lead with useful answers and present proposals as proposals', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const backlog = /This site has not (?:yet )?(?:verified|confirmed)|awaiting confirmation|illustrations? only/i;
+    for (const path of [
+      '/get-involved/committees/',
+      '/learn/committee-startup-guide/',
+      '/meetings/written-new-business/',
+      '/learn/officer-responsibilities/',
+      '/meetings/general-membership-meetings/',
+      '/learn/new-member-orientation/',
+      '/meetings/quorum-requirements/',
+      '/learn/social-quarters/',
+      '/get-involved/',
+      '/resources/',
+    ]) {
+      await page.goto(path);
+      await expect(page.locator('main'), path).not.toContainText(backlog);
+    }
+
+    await page.goto('/get-involved/committees/');
+    const proposed = page.locator('main').getByText('aims to support kitchen operations, coordinate volunteers');
+    await expect(proposed).toBeVisible();
+    await expect(page.locator('main')).toContainText('A proposal becomes a committee only when the lodge establishes it.');
+    await expect(page.locator('main a[href="/learn/committee-startup-guide/#a-proposed-kitchen-committee"]')).toBeVisible();
+
+    await page.goto('/meetings/written-new-business/');
+    await expect(page.locator('main')).toContainText('Members can bring New Business forward.');
+    await expect(page.locator('main')).toContainText('ask the President or the Administrator');
+
+    await page.goto('/learn/committee-startup-guide/');
+    await expect(page.locator('main')).toContainText('These are proposed responsibilities, not delegated authority.');
+    await expect(page.locator('main')).toContainText('Using them does not appoint anyone or give an initiative lodge authority.');
+  });
+
+  test('topic lists show only published pages, and the Social Quarters guide is reachable', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const path of ['/meetings/', '/get-involved/']) {
+      await page.goto(path);
+      await expect(page.locator('main'), path).not.toContainText('Not yet published');
+      await expect(page.locator('main'), path).not.toContainText('Draft — open in local development');
+    }
+
+    await page.goto('/resources/');
+    await expect(page.locator('main')).not.toContainText(/will be linked here|stay offline/i);
+    const rules = page.locator('main a[href="/learn/social-quarters/"]').first();
+    await expect(rules).toBeVisible();
+    await rules.click();
+    await expect(page.locator('h1')).toHaveText('Social Quarters rules');
+    await expect(page.locator('main')).toContainText('(Rules 11 and 18)');
+    await expect(
+      page.locator('main a[href="https://www.mooseintl.org/wp-content/uploads/2025/08/2025-Social-Quarters-Rules-Regulations.pdf"]').first(),
+    ).toBeVisible();
+  });
+
   for (const theme of THEMES) {
     for (const width of VIEWPORTS) {
       test(`committee leadership, committees, and officer training render cleanly (${width}px, ${theme})`, async ({ page }) => {

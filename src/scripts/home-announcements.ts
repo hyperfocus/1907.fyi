@@ -5,7 +5,7 @@ import { isFirebaseConfigured } from '../lib/firebase/config';
 import { humanizeError } from '../lib/ui/errors';
 import { buildAnnouncementCard, h } from './announcement-ui';
 
-/** Pinned live announcements above “Latest updates”. Hidden when there are none. */
+/** Pinned live announcements above “Latest announcements”. Hidden when there are none. */
 export async function initHomeAnnouncements(root: HTMLElement) {
   if (!isFirebaseConfigured()) return;
   const list = root.querySelector('[data-home-pinned-list]');

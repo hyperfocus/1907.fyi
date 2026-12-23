@@ -37,30 +37,33 @@ export interface NavItem {
   description: string;
 }
 
+/** Desktop header and footer navigation. Labels match the mobile bottom bar and More menu. */
 export const primaryNav: NavItem[] = [
   { href: '/calendar/', label: 'Calendar', description: 'Official lodge business, social events, volunteer opportunities, and committee activities.' },
-  { href: '/volunteer/', label: 'Volunteer', description: 'One-time and recurring requests for help. A committee seat is not required.' },
-  { href: '/updates/', label: 'Updates', description: 'Announcements, educational posts, and community news.' },
-  { href: '/resources/', label: 'Resources', description: 'General Laws, bylaws, forms, handbooks, and New Jersey references.' },
-  { href: '/meetings/', label: 'Meetings', description: 'Agendas, motions, minutes, quorum, and meeting conduct.' },
   { href: '/learn/', label: 'Learn', description: 'Orientation, responsibilities, training, and frequently asked questions.' },
-  { href: '/get-involved/', label: 'Get Involved', description: 'Committees, volunteer work, community service, and participation.' },
+  { href: '/get-involved/', label: 'Get Involved', description: 'Committees, volunteer opportunities, and sharing your skills.' },
+  { href: '/updates/', label: 'Announcements', description: 'Announcements, educational posts, and community news.' },
+  { href: '/meetings/', label: 'Meetings', description: 'Agendas, motions, minutes, quorum, and meeting conduct.' },
+  { href: '/resources/', label: 'Resources', description: 'General Laws, Social Quarters rules, handbooks, and New Jersey references.' },
   { href: '/about/', label: 'About', description: 'Purpose, independence, editorial standards, privacy, and terms.' },
 ];
 
 export const bottomNav = [
   { href: '/', label: 'Home', icon: 'home' },
   { href: '/calendar/', label: 'Calendar', icon: 'calendar' },
-  { href: '/updates/', label: 'Updates', icon: 'updates' },
   { href: '/learn/', label: 'Learn', icon: 'learn' },
+  { href: '/get-involved/', label: 'Get Involved', icon: 'people' },
 ] as const;
 
-export const moreNav: NavItem[] = [
-  ...primaryNav.filter((item) => !['/calendar/', '/updates/', '/learn/'].includes(item.href)),
-  { href: '/search/', label: 'Search', description: 'Search articles, updates, events, and resources.' },
-  { href: '/account/', label: 'My 1907', description: 'Personal dashboard for saved items, volunteer commitments, notifications, and website tools. Public reading does not require an account.' },
-  { href: '/account/notifications/', label: 'Notifications', description: 'Private reminder history and notification preferences for your website account.' },
-  { href: '/install/', label: 'Install the app', description: 'Add 1907.fyi to your home screen.' },
+/**
+ * Compact rows in the mobile More menu. Destinations already in the bottom bar or the header
+ * (Search, My 1907 and Notifications icons) are left out.
+ */
+export const moreNav: Pick<NavItem, 'href' | 'label'>[] = [
+  ...primaryNav
+    .filter((item) => !bottomNav.some((bottom) => bottom.href === item.href))
+    .map(({ href, label }) => ({ href, label })),
+  { href: '/install/', label: 'Install the app' },
 ];
 
 export interface Topic {
@@ -117,6 +120,11 @@ export const learningTopics: Topic[] = [
     summary: 'Learn how to participate in meetings, bring forward an idea, vote on lodge business, volunteer and support your community.',
   },
   {
+    slug: 'social-quarters',
+    title: 'Social Quarters rules',
+    summary: 'The 18 Moose International rules for the social quarters: guests, purchases, minors, conduct, smoking, weapons and hearings.',
+  },
+  {
     slug: 'volunteer-hours',
     title: 'How to log your volunteer hours',
     summary: 'Why logging hours with Moose International matters, how to log them on the website or app, and which activity type to choose.',
@@ -164,7 +172,7 @@ export const learningTopics: Topic[] = [
   {
     slug: 'frequently-asked-questions',
     title: 'Frequently asked questions',
-    summary: 'Answers about this website. Lodge-rule questions stay unpublished until they are verified.',
+    summary: 'Answers about this website: accounts, the calendar, elections, drafts and corrections.',
   },
   {
     slug: 'printing-articles',
@@ -174,7 +182,7 @@ export const learningTopics: Topic[] = [
   {
     slug: 'printable-reference-guides',
     title: 'Printable reference guides',
-    summary: 'Short guides members can keep, after the underlying rules are verified.',
+    summary: 'Short guides members can print and keep.',
   },
 ];
 
@@ -240,7 +248,7 @@ export const involvementTopics: Topic[] = [
   {
     slug: 'volunteer-opportunities',
     title: 'Volunteer opportunities',
-    summary: 'Current requests for help. Nothing is listed until the details are confirmed.',
+    summary: 'Current requests for help, with dates, tasks and how to sign up.',
   },
   {
     slug: 'community-service',
@@ -264,45 +272,18 @@ export const topicsBySection: Record<ArticleSection, Topic[]> = {
 export interface ResourceGroup {
   id: ResourceCategory;
   title: string;
-  empty: string;
 }
 
+/** Resource Center groups, in display order. A group with no published resource is not shown. */
 export const resourceGroups: ResourceGroup[] = [
-  {
-    id: 'general-laws',
-    title: 'Moose International General Laws',
-    empty: 'The current General Laws will be linked here. This site does not reprint them.',
-  },
-  {
-    id: 'bylaws',
-    title: 'Lodge bylaws',
-    empty: 'Lacey Moose Lodge #1907’s bylaws will be linked here after an official copy is verified. Unofficial versions are not published.',
-  },
-  {
-    id: 'forms',
-    title: 'Official forms',
-    empty: 'Official forms will be linked here after they are verified. The committee templates on this site are recommendations, not official forms.',
-  },
-  {
-    id: 'handbooks',
-    title: 'Officer handbooks',
-    empty: 'The Officers’ & Committeemen’s Handbook and the Official Administrator’s Manual are linked under “Which document covers what?” above and from the pages that cite them.',
-  },
-  {
-    id: 'training',
-    title: 'Training resources',
-    empty: 'Training links will be added after the material and its publisher are confirmed.',
-  },
-  {
-    id: 'new-jersey',
-    title: 'New Jersey nonprofit resources',
-    empty: 'Public New Jersey and federal references for members who want to read the law themselves.',
-  },
-  {
-    id: 'parliamentary',
-    title: 'Parliamentary authority',
-    empty: 'A link to the parliamentary authority adopted by the organization will be listed here.',
-  },
+  { id: 'general-laws', title: 'Moose International General Laws' },
+  { id: 'social-quarters', title: 'Social Quarters rules' },
+  { id: 'bylaws', title: 'Lodge bylaws' },
+  { id: 'forms', title: 'Official forms' },
+  { id: 'handbooks', title: 'Officer handbooks' },
+  { id: 'training', title: 'Training resources' },
+  { id: 'new-jersey', title: 'New Jersey nonprofit resources' },
+  { id: 'parliamentary', title: 'Parliamentary authority' },
 ];
 
 export const eventCategoryLabels: Record<EventCategory, string> = {
@@ -370,7 +351,7 @@ export const quickLinks = [
   {
     href: '/resources/',
     title: 'Resource Center',
-    text: 'General Laws, bylaws, forms, and public legal references.',
+    text: 'General Laws, Social Quarters rules, handbooks, and public legal references.',
     icon: 'book',
   },
   {
@@ -395,5 +376,6 @@ export const quickLinks = [
 
 export function isCurrent(pathname: string, href: string): boolean {
   if (href === '/') return pathname === '/';
+  if (href === '/get-involved/' && pathname.startsWith('/volunteer/')) return true;
   return pathname === href || pathname.startsWith(href);
 }

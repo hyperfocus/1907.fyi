@@ -36,6 +36,7 @@ export const volunteerStatuses = ['open', 'filled', 'completed', 'cancelled'] as
 export const contactVisibilities = ['none', 'public', 'organizers-only'] as const;
 export const resourceCategories = [
   'general-laws',
+  'social-quarters',
   'bylaws',
   'forms',
   'handbooks',

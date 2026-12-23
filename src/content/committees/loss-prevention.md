@@ -6,12 +6,12 @@ interests: [safety]
 keywords: [safety, inspections, hazards, accidents, Trustees, facility, CAP manual]
 specialRules: true
 chairSelection:
-  text: A Trustee chairs the committee — the One Year Trustee in a lodge with three Trustees, or the Trustee in a lodge with one.
+  text: A Trustee chairs the committee. Lacey Moose Lodge #1907 has three Trustees, so the One Year Trustee chairs. In a lodge with one Trustee, that Trustee chairs.
   basis: general-laws
   cite: [{ source: general-laws-2025, section: '40.3', pages: '70' }]
 composition:
   summary:
-    text: Membership depends on whether the lodge has three Trustees or one.
+    text: Lacey Moose Lodge #1907 has three Trustees, so the committee has five members, including all three Trustees. A lodge with one Trustee uses the other arrangement shown.
     basis: general-laws
     cite: [{ source: general-laws-2025, section: '40.3', pages: '70' }]
   variants:
@@ -79,13 +79,13 @@ differences:
       - { source: handbook-2023, pages: '37' }
       - { source: general-laws-2025, section: '40.3', pages: '70' }
 startup:
-  - Confirm the committee’s members under the lodge’s Trustee structure.
+  - Confirm the two members who serve with the three Trustees.
   - Set a monthly inspection date and a simple way to track each hazard until it is corrected.
   - Find out when the annual Lodge Safety Inspection Form is due.
 relatedArticles: [officer-responsibilities]
 relatedCommittees: []
 pubDate: '2026-12-18'
-updatedDate: '2026-12-18'
+updatedDate: '2026-12-22'
 verifiedDate: '2026-12-18'
 draft: false
 ---

@@ -126,7 +126,8 @@ describe('volunteer hours guide', () => {
   });
 
   it('does not invent a partnership or treat a sign-up as hours', () => {
-    expect(article).toContain('This is an illustration only. It does not describe an actual partnership or event.');
+    expect(article).toContain('Suppose the lodge organizes a group of members to help at a local food pantry or shelter.');
+    expect(article).not.toMatch(/Providence House|partnership with|the lodge partners/i);
     expect(article).toContain('A sign-up or a scheduled shift is not the same thing.');
   });
 

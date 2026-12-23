@@ -52,8 +52,9 @@ describe('new member orientation article', () => {
     const article = read(articlePath).toLowerCase();
     expect(article).not.toContain('lacey lodge holds orientation');
     expect(article).not.toContain('lacey lodge currently holds');
-    expect(article).toContain('does not claim that lacey lodge currently schedules a separate orientation class');
-    expect(article).toContain('not a list of mandatory membership requirements');
+    expect(article).not.toMatch(/lacey (?:moose )?lodge(?: #1907)? (?:currently )?(?:holds|schedules|offers) (?:an |a separate )?orientation/);
+    expect(article).toContain('ask the lodge whether it holds an orientation program for new members.');
+    expect(article).toContain('these are suggestions, not membership requirements.');
     expect(article).not.toMatch(/\bcompleting this (website )?guide (satisfies|fulfills)\b/);
   });
 });

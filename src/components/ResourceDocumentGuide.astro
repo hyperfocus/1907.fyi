@@ -4,6 +4,7 @@ import AuthorityBadge from './AuthorityBadge.astro';
 const generalLaws = 'https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf';
 const handbook = 'https://www.mooseintl.org/wp-content/uploads/2021/06/2023-Officer-Committeemen-Handbook.pdf';
 const manual = 'https://www.mooseintl.org/wp-content/uploads/2023/04/Administrator-Manual-for-Moose-Lodges.pdf';
+const socialQuarters = 'https://www.mooseintl.org/wp-content/uploads/2025/08/2025-Social-Quarters-Rules-Regulations.pdf';
 const card = 'rounded-2xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2';
 const dt = 'font-sans text-xl font-bold text-navy-900 dark:text-fog';
 const cite = 'mt-2 text-sm text-muted dark:text-mist';
@@ -54,13 +55,22 @@ const cite = 'mt-2 text-sm text-muted dark:text-mist';
     <div class={card} data-document="social-quarters">
       <dt class={dt}>Social Quarters rules and regulations</dt>
       <dd class="mt-2">
-        <p>
-          The Board of Officers governs the social quarters and prepares its rules, including conduct, dress code and the admission of
-          minors. A rule takes effect only after the lodge adopts it at a regular general membership meeting, and adopted rules are posted
+        <AuthorityBadge level="moose-international" />
+        <p class="mt-2">
+          Moose International’s{' '}
+          <a class="underline underline-offset-4" href={socialQuarters}>Rules and Regulations for Private Social Quarters Operation</a>{' '}
+          (revised August 2025) set 18 rules for every lodge: who may enter, guests, purchases, conduct, smoking, cannabis, weapons and
+          hearings. Three of them leave the admission of minors, the hours and the dress code to the Board of Officers. The{' '}
+          <a class="underline underline-offset-4" href="/learn/social-quarters/">Social Quarters rules guide</a> explains each one.
+        </p>
+        <p class={cite}>Rules and Regulations for Private Social Quarters Operation, revised August 2025, Rules 1–18</p>
+        <p class="mt-3">
+          Under the General Laws, the Board of Officers governs the social quarters and prepares its rules, including conduct, dress code
+          and the admission of minors. A rule takes effect only after the lodge adopts it at a regular general membership meeting, and adopted rules are posted
           where social activities take place. No rule may conflict with the laws of The Moose or with local, state or national law.
           Members may ask the Board in writing to adopt or rescind a rule. If the Board declines, the President calls a special meeting
-          on a written request from eight members or 2% of the active members, whichever is greater. These rules are separate from the
-          bylaws.
+          on a written request from eight members or 2% of the active members, whichever is greater. Social quarters rules are separate
+          from any lodge bylaws.
         </p>
         <p class={cite}>§48.1, p. 89 • §48.2, pp. 89–90 • §48.3, p. 90</p>
       </dd>
@@ -71,8 +81,8 @@ const cite = 'mt-2 text-sm text-muted dark:text-mist';
         <p>
           The General Laws sections cited on this page do not set kitchen rules. Moose International’s Officers’ &amp; Committeemen’s
           Handbook, which is official guidance rather than law, says a Board of Officers involved in food service must keep a very close
-          watch over it and keep food income and food costs separate. This site has not confirmed what written kitchen or food service
-          policies apply at Lacey Moose Lodge #1907, or where they are kept, and that is not a sign that none exist.
+          watch over it and keep food income and food costs separate. Developing kitchen operating procedures is one aim of the{' '}
+          <a class="underline underline-offset-4" href="/learn/committee-startup-guide/#a-proposed-kitchen-committee">proposed Kitchen Committee</a>.
         </p>
         <p class={cite}>
           <a class="underline underline-offset-4" href={handbook}>Officers’ &amp; Committeemen’s Handbook</a>, p. 46
@@ -93,8 +103,4 @@ const cite = 'mt-2 text-sm text-muted dark:text-mist';
       </dd>
     </div>
   </dl>
-  <p class="mt-4 text-sm text-muted dark:text-mist">
-    Local copies of Lacey Moose Lodge #1907’s bylaws, Social Quarters rules and other policies are published here only after an official
-    copy is verified.
-  </p>
 </section>

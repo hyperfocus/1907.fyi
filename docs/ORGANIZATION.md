@@ -156,7 +156,7 @@ Reviewed 2026-12-20 against the official PDFs, including page images where text 
 
 - A template is a recommendation. Never call one a Moose International form, and never add fields for confidential material, names of applicants, or financial review findings.
 - The link validator rejects the capitalized text `Template:` in built HTML (it marks unpublished drafts). Do not use it as a label.
-- Hypothetical local committees stay labeled as illustrations. Do not state whether Lacey has formally created any local committee; that status is unverified. Do not name a real Lacey committee until its authorization is documented and Scott approves publishing it.
+- Actual local initiatives (the proposed Kitchen Committee, technology support and community volunteer coordination) are labeled **Proposed initiative**, never as approved or established. Do not describe any local committee as established, or name a chair, until its authorization is documented and Scott approves publishing it. Do not imply that other local committees do not exist.
 - Do not imply that an approved plan or budget replaces the approvals in General Laws §43.4, or that every new decision needs its own motion. Point to the applicable procedure.
 
 ## Phase B4: operational data foundation

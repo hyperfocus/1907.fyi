@@ -53,19 +53,19 @@ reporting:
   - text: The President may require reports from the committee at any time.
     basis: general-laws
     cite: [{ source: general-laws-2025, section: '35.5', pages: '59' }]
-  - text: The 2023 handbook describes quarterly reports filed with Moose International and graded by its Membership Department. Confirm the current reporting instructions with the lodge.
+  - text: The 2023 handbook describes quarterly reports filed with Moose International and graded by its Membership Department.
     basis: handbook
     cite: [{ source: handbook-2023, pages: '34' }]
 safeguards:
-  - Check current reporting instructions with the lodge before describing an independent project as lodge service.
+  - Describe a project as lodge service only when the lodge or one of its committees organizes it.
 startup:
-  - Ask the lodge for the current Heart of the Community reporting instructions and deadlines.
+  - Ask the President for the current Heart of the Community reporting instructions and deadlines.
   - Choose a balance of Moose International initiatives and local volunteer projects for the year.
   - Remind volunteers to log their own hours with Moose International after each project.
 relatedArticles: [volunteer-hours, community-service, committee-leadership]
 relatedCommittees: [moose-charities, activities]
 pubDate: '2026-12-18'
-updatedDate: '2026-12-18'
+updatedDate: '2026-12-22'
 verifiedDate: '2026-12-18'
 draft: false
 ---

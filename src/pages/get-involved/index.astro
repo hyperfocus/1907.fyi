@@ -1,4 +1,5 @@
 ---
+import Icon from '../../components/Icon.astro';
 import TopicList from '../../components/TopicList.astro';
 import SectionLayout from '../../layouts/SectionLayout.astro';
 import { getArticlesBySection } from '../../lib/content';
@@ -6,6 +7,12 @@ import { involvementTopics, sectionMeta, shareSkillsInvitation, shareSkillsLabel
 
 const articles = await getArticlesBySection('get-involved');
 const meta = sectionMeta['get-involved'];
+const featuredSlugs = ['committees', 'volunteer-opportunities'];
+const moreTopics = involvementTopics.filter((topic) => !featuredSlugs.includes(topic.slug));
+const card =
+  'flex h-full flex-col rounded-2xl border border-line bg-cream p-5 dark:border-line-dark dark:bg-night-2';
+const cardLink =
+  'mt-auto inline-flex min-h-12 items-center pt-4 font-bold text-navy-800 underline dark:text-sand';
 ---
 
 <SectionLayout
@@ -17,19 +24,37 @@ const meta = sectionMeta['get-involved'];
   ]}
   section={meta.label}
 >
-  <div class="prose mb-8 max-w-3xl">
-    <p>
-      Have an afternoon to spare? Look for a <a href="/volunteer/">one-time volunteer request</a>. If you’d like to
-      help regularly, learn <a href="/get-involved/committees/">what committees do</a>.
-    </p>
-    <p>
-      The <a href="/calendar/">calendar</a> lists verified dates when they are confirmed.
-    </p>
-    <p data-share-skills-entry>
-      <strong>{shareSkillsLabel}.</strong> {shareSkillsInvitation}
-      <a href="/account/skills/">Create a private skills profile</a>. It is optional and never needed to volunteer or join
-      a committee.
-    </p>
-  </div>
-  <TopicList topics={involvementTopics} articles={articles} />
+  <ul class="grid gap-4 md:grid-cols-3" data-get-involved-primary>
+    <li class={card} data-get-involved="committees">
+      <Icon name="people" class="h-7 w-7 text-copper" />
+      <h2 class="mt-3 font-sans text-2xl text-navy-900 dark:text-fog">Committees</h2>
+      <p class="mt-2 text-muted dark:text-mist">
+        Help regularly. Find the committee that fits your interests and read what it does.
+      </p>
+      <a class={cardLink} href="/get-involved/committees/">Explore committees</a>
+    </li>
+    <li class={card} data-get-involved="volunteer">
+      <Icon name="calendar" class="h-7 w-7 text-copper" />
+      <h2 class="mt-3 font-sans text-2xl text-navy-900 dark:text-fog">Volunteer Opportunities</h2>
+      <p class="mt-2 text-muted dark:text-mist">
+        Sign up for a one-time or recurring request for help. No committee seat is needed.
+      </p>
+      <a class={cardLink} href="/volunteer/">See volunteer opportunities</a>
+    </li>
+    <li class={card} data-get-involved="skills" data-share-skills-entry>
+      <Icon name="bookmark" class="h-7 w-7 text-copper" />
+      <h2 class="mt-3 font-sans text-2xl text-navy-900 dark:text-fog">{shareSkillsLabel}</h2>
+      <p class="mt-2 text-muted dark:text-mist">
+        {shareSkillsInvitation} It is optional and never needed to volunteer or join a committee.
+      </p>
+      <a class={cardLink} href="/account/skills/">Create a private skills profile</a>
+    </li>
+  </ul>
+
+  <p class="mt-6 max-w-3xl text-muted dark:text-mist">
+    The <a class="font-bold text-navy-800 underline dark:text-sand" href="/calendar/">calendar</a> shows lodge meetings and events.
+  </p>
+
+  <h2 class="mt-10 mb-4 font-sans text-3xl text-navy-900 dark:text-fog">More ways to take part</h2>
+  <TopicList topics={moreTopics} articles={articles} />
 </SectionLayout>

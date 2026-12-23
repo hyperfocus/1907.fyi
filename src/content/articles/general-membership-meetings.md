@@ -7,7 +7,7 @@ tags:
 - meetings
 - general membership meetings
 pubDate: '2026-12-16'
-updatedDate: '2026-12-21'
+updatedDate: '2026-12-22'
 verifiedDate: '2026-12-17'
 author: 1907.fyi Editors
 draft: false
@@ -18,9 +18,7 @@ authorityNotes:
 - level: parliamentary
   summary: Recognition, motions, seconds, and points of order follow the parliamentary authority where the General Laws do not provide otherwise.
 - level: recommended-practice
-  summary: Arrival advice, agenda examples, and the book-drive illustration are independent editorial guidance.
-- level: lodge-bylaws
-  summary: The lodge bylaws set the local membership meeting schedule. Confirm times with the lodge before traveling.
+  summary: Arrival advice, agenda examples, and the book-drive example are independent editorial guidance.
 featured: false
 sources:
 - title: The General Laws, effective August 1, 2025
@@ -54,17 +52,17 @@ related:
 
 ## Before you go
 
-If you’re an active member of Lacey Moose Lodge #1907, you can attend its regular membership meetings. Active members of another lodge need an invitation. The Board of Officers meets separately and has its own attendance rules. If you arrive while the Board is meeting, ask where to wait for the membership meeting—that arrival advice is practical guidance, not a published Lacey house rule.
+If you’re an active member of Lacey Moose Lodge #1907, you can attend its regular membership meetings. Active members of another lodge need an invitation. The Board of Officers meets separately and has its own attendance rules. If you arrive while the Board is meeting, ask where to wait for the membership meeting.
 
 Bring your Moose membership card.
 
-The General Laws require at least two regular membership meetings each month. The lodge bylaws set the schedule. Check with the lodge for changes before you leave.
+The General Laws require at least two regular membership meetings each month. Check the [calendar](/calendar/) and any lodge notices for changes before you leave.
 
 ## What happens in the room?
 
 The President normally chairs the meeting. If the President is absent, the Vice President is next in line. The General Laws specify who follows if both are absent.
 
-Here’s a short version of the **standard Moose agenda** from Moose International. Lacey’s order for a particular night may vary; confirm with the lodge.
+Here’s a short version of the **standard Moose agenda** from Moose International. The order on a particular night may vary.
 
 1. **Opening and minutes.** After the opening, members review the previous meeting’s minutes. Listen for anything that needs correcting.
 2. **Finances and reports.** You may hear a financial summary, bills for payment, notices, committee reports and news of members who need support. Listen for the difference between a report for information and a request for a decision.
@@ -97,7 +95,7 @@ New ideas reach the membership in two stages.
 5. The chair puts it to a vote.
 6. The chair announces the result.
 
-That book-drive path is an illustration of how a decision can unfold, not a Lacey schedule. The [Written New Business guide](/meetings/written-new-business/) explains each stage and has a template to help you write the proposal.
+The [Written New Business guide](/meetings/written-new-business/) explains each stage and has a template to help you write the proposal.
 
 ## Do I have to be there in person to vote?
 
@@ -105,7 +103,7 @@ Yes. Active members present may vote on matters properly before the lodge. Absen
 
 ## How many people make a quorum?
 
-A meeting needs enough qualified members present, and an eligible person to preside, before it can act. The General Laws set those figures. This site does not invent a local count. Read [quorum requirements](/meetings/quorum-requirements/) before you rely on a number.
+A meeting needs enough qualified members present, and an eligible person to preside, before it can act. The General Laws set those figures. [Quorum requirements](/meetings/quorum-requirements/) explains them.
 
 ## After the meeting
 

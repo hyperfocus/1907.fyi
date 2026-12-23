@@ -8,7 +8,7 @@ tags:
   - authority
   - editorial
 pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
+updatedDate: "2026-12-22"
 verifiedDate: "2026-12-16"
 author: 1907.fyi Editors
 draft: false
@@ -30,7 +30,7 @@ Every educational page on 1907.fyi carries a label. The label tells you what kin
 
 **New Jersey law.** The point comes from a New Jersey statute or from official state guidance. Whether it applies to the lodge depends on how the lodge is organized and on the facts. This site will not decide that for you.
 
-**Depends on lodge bylaws.** The point can be changed by the lodge’s own bylaws or house rules. Confirm the current adopted text. An old photocopy is not enough.
+**Local lodge decision.** The lodge decides the point for itself within the General Laws, through its Board of Officers, its membership or, where a lodge has them, its bylaws. Social Quarters hours and dress code, which the Board of Officers sets, are examples.
 
 **Recommended practice.** The editors think the step is useful. It is not a rule unless an official source says so.
 
@@ -38,12 +38,14 @@ Every educational page on 1907.fyi carries a label. The label tells you what kin
 
 A page can carry more than one label when a single topic mixes those sources. Each extra label says, in plain language, which part of the page it covers.
 
+The committee guides also label each paragraph. A paragraph labeled **Proposed initiative** describes a local proposal, such as the [proposed Kitchen Committee](/learn/committee-startup-guide/#a-proposed-kitchen-committee): what it aims to do and how it could be established. A proposal is not a lodge committee or program until the lodge establishes it.
+
 ## What a label is not
 
 A label is not a citation by itself. Published pages that rely on an outside authority also list the source, with a link, and a date when an editor last checked it.
 
 <aside class="callout callout-verify">
-  <p><strong>Example of a label, not a lodge rule.</strong> If a future article says members must be told about a meeting a certain number of days ahead, the page will name the document that number comes from and link to it. Until an editor has opened that document, the article stays in draft and does not appear on the public site.</p>
+  <p><strong>Example of a label, not a lodge rule.</strong> If an article says members must be told about a meeting a certain number of days ahead, it names the document that number comes from and links to it.</p>
 </aside>
 
 ## Drafts stay off the public site

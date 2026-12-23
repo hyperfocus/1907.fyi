@@ -6,7 +6,7 @@ tags:
   - new-jersey
   - filings
 pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
+updatedDate: "2026-12-22"
 verifiedDate: "2026-12-16"
 author: 1907.fyi Editors
 draft: false
@@ -24,6 +24,4 @@ sources:
 
 New Jersey lets the public search business names and related filings through the Division of Revenue and Enterprise Services. A member who wants to see what the state has on file can use that search.
 
-1907.fyi does not paste those records here and does not interpret a search result as a statement about the lodge’s status. Open the official search, read the record the state shows you, and treat this page only as a pointer.
-
-Questions about which filing rules apply to the lodge are New Jersey law questions. They stay off the educational pages until an editor has checked the current statute and the lodge’s own documents.
+Open the official search and read the record the state shows you. The state’s record is the authority; this page is a pointer to it. For the statute that governs New Jersey nonprofit corporations, see the [New Jersey Nonprofit Corporation Act](/resources/new-jersey-nonprofit-act/).

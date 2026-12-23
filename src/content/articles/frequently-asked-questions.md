@@ -1,14 +1,14 @@
 ---
 title: Frequently asked questions
-description: Answers about 1907.fyi itself. Questions about lodge rules stay unpublished until an editor has checked the official text.
+description: Answers about 1907.fyi itself, including accounts, the calendar, elections, drafts and how to report a mistake.
 section: learning
 category: faq
 tags:
   - faq
   - independence
 pubDate: "2026-12-16"
-updatedDate: "2026-12-16"
-verifiedDate: "2026-12-16"
+updatedDate: "2026-12-22"
+verifiedDate: "2026-12-22"
 author: 1907.fyi Editors
 draft: false
 authority: site-editorial
@@ -20,7 +20,7 @@ related:
   - privacy
 ---
 
-These answers describe the website. They do not describe lodge rules. A question about quorum or a meeting date belongs in a draft until someone checks the official source.
+These answers describe the website. They do not describe lodge rules. For meetings, quorum and other lodge procedures, see the [Meetings](/meetings/) and [Learning Center](/learn/) guides.
 
 ## Is this the lodge’s website?
 
@@ -28,15 +28,15 @@ No. 1907.fyi is an independent resource for members. It is not an official websi
 
 ## Do I need an account?
 
-No. There is no login and no membership database on this site.
+Not to read. Articles, search, the calendar and the volunteer board are open to everyone. Signing in with Google is optional. It lets you save pages, sign up for volunteer opportunities and choose notifications on [My 1907](/account/). A website account does not verify Moose membership, and there is no membership directory. The [privacy page](/about/privacy/) explains what is stored.
 
 ## Does adding it to my home screen change that?
 
 No. Installing the site stores pages on your device so you can open them more like an app. It does not create an account. Instructions are on the [install page](/install/).
 
-## Why is the calendar empty?
+## Where do calendar dates come from?
 
-Because no event has been verified yet. The calendar does not use a guessed meeting night. When an editor confirms a date from a notice or another checked source, the event is published with that source.
+A lodge date appears on the calendar when it comes from a lodge notice or another checked source. The calendar never guesses a meeting night. Listings marked as demonstrations are examples, not lodge dates.
 
 ## Why doesn’t this site cover lodge elections?
 

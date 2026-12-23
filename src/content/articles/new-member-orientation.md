@@ -9,8 +9,8 @@ tags:
   - mooseheart
   - moosehaven
 pubDate: "2026-12-16"
-updatedDate: "2026-12-18"
-verifiedDate: "2026-12-18"
+updatedDate: "2026-12-22"
+verifiedDate: "2026-12-22"
 author: 1907.fyi Editors
 draft: false
 authority: moose-international
@@ -22,7 +22,7 @@ authorityNotes:
   - level: site-editorial
     summary: This page does not replace official enrollment or certify completion of any Moose International orientation requirement.
   - level: lodge-bylaws
-    summary: Social Quarters guest policies, conduct expectations, and other local rules belong to the lodge. Confirm current practice with the lodge.
+    summary: The Board of Officers sets the social quarters hours, dress code and guidelines for minors.
 featured: false
 sources:
   - title: Moose New Member Orientation Program, May 2022
@@ -37,7 +37,12 @@ sources:
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
     note: §28.6, p. 48 (printed pages).
+  - title: Rules and Regulations for Private Social Quarters Operation (Revised August 2025)
+    publisher: Moose International
+    url: https://www.mooseintl.org/wp-content/uploads/2025/08/2025-Social-Quarters-Rules-Regulations.pdf
+    note: Rules 2–5, 9–10, 13–14.
 related:
+  - social-quarters
   - how-to-use-this-site
   - membership-rights-and-responsibilities
   - general-membership-meetings
@@ -116,7 +121,7 @@ Every lodge has its own activities, traditions and local procedures. Here are a 
 - Who can help with membership questions?
 - Which committees could use additional help?
 
-Social Quarters follow the lodge’s guest policies and conduct expectations. Confirm current local information directly with the lodge.
+Moose International’s rules for the social quarters cover who may come in as a guest, who may make purchases and what conduct is expected. The Board of Officers sets the hours, the dress code and the guidelines for minors. [Social Quarters rules](/learn/social-quarters/) explains them.
 
 **Source:** Moose New Member Orientation Program, May 2022, PDF page 7, question 3. The questions above adapt the basics listed in that answer.
 
@@ -153,7 +158,7 @@ You don’t need to take on a major responsibility to become involved. Consider 
 - Learn about a community service project.
 - Ask about a committee that interests you.
 
-These are suggestions. Choose what works for you. This is independent guidance from 1907.fyi, not a list of mandatory membership requirements, and this page does not claim that Lacey Lodge currently schedules a separate orientation class.
+These are suggestions, not membership requirements. Choose what works for you.
 
 ## Make 1907.fyi work for you
 
@@ -165,7 +170,7 @@ Your website account is separate from your Moose membership and does not verify 
 
 ## Official orientation resources
 
-Use these official Moose International materials. This site links to them; it does not embed third-party video players.
+Use these official Moose International materials.
 
 - [Moose International New Member Orientation Program (PDF)](https://www.mooseintl.org/wp-content/uploads/2023/04/Moose-Orientation-Guide-2022.pdf)
 - [Official Orientation Booklet on the Moose International orientation page](https://www.mooseintl.org/new-member-orientation-program/)

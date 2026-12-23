@@ -7,7 +7,7 @@ tags:
   - participation
   - committees
 pubDate: '2026-12-16'
-updatedDate: '2026-12-21'
+updatedDate: '2026-12-22'
 verifiedDate: '2026-12-21'
 author: 1907.fyi Editors
 draft: false
@@ -57,7 +57,7 @@ If you are not sure where to start, try something like, “I can give two hours 
 
 ## Proposed committees
 
-Some members have suggested committees beyond the eleven standing ones. A suggestion alone does not create a committee. The [Committee Startup Guide](/learn/committee-startup-guide/#proposed-local-committees-and-initiatives) explains how a proposed committee is considered, using a [proposed Kitchen Committee](/learn/committee-startup-guide/#a-proposed-kitchen-committee) as an example. This site has not verified that committee’s current local status, authorization or leadership.
+Members can propose committees beyond the eleven standing ones. The [proposed Kitchen Committee](/learn/committee-startup-guide/#a-proposed-kitchen-committee) aims to support kitchen operations, coordinate volunteers and develop a sustainable schedule for food service at the lodge. A proposal becomes a committee only when the lodge establishes it. The [Committee Startup Guide](/learn/committee-startup-guide/#proposed-local-committees-and-initiatives) explains how that happens.
 
 ## Starting or leading a committee
 
