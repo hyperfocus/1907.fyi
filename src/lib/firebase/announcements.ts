@@ -267,7 +267,7 @@ export async function listPublicAnnouncementsPage(
   );
 }
 
-/** Live public announcements in one category (Updates page sections each page independently). */
+/** Live public announcements in one category (Announcements page sections each page independently). */
 export async function listPublicAnnouncementsByCategoryPage(
   category: AnnouncementCategory,
   pageSize: number = ANNOUNCEMENT_QUERY_LIMITS.public,

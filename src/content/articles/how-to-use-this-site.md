@@ -25,7 +25,7 @@ related:
 ## The sections
 
 - [Calendar](/calendar/) has four filters: official lodge business, social events, volunteer opportunities, and committee activities. It can be read as a month, an agenda, or a list of what is coming up. Demonstration listings are labeled and are not lodge dates.
-- [Updates](/updates/) holds announcements, educational posts, and community news. Each one says whether it is an official lodge announcement or independent writing.
+- [Announcements](/updates/) holds announcements, educational posts, and community news. Each one says whether it is an official lodge announcement or independent writing.
 - [Resource Center](/resources/) links to official documents and public legal references. It does not reprint the General Laws.
 - [Meetings](/meetings/) explains general membership and Board meetings, motions and voting, minutes, quorum, parliamentary procedure, and Written New Business.
 - [Learning Center](/learn/) holds orientation and reference pages, including [New Member Orientation](/learn/new-member-orientation/), this page, and [How Members May Discuss Lodge Elections](/learn/how-members-may-discuss-lodge-elections/).

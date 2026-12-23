@@ -43,7 +43,7 @@ export async function initAnnouncementDetail(root: HTMLElement) {
   };
 
   if (!id) {
-    showMissing('No announcement was specified. Choose one from the Updates page.');
+    showMissing('No announcement was specified. Choose one from the Announcements page.');
     return;
   }
   if (!isFirebaseConfigured()) {
@@ -64,7 +64,7 @@ export async function initAnnouncementDetail(root: HTMLElement) {
     return;
   }
 
-  document.title = `${item.title} · Member updates`;
+  document.title = `${item.title} · Announcements`;
   setText(root, '[data-ann-meta]', `${originLabel(item.origin)} · ${categoryLabel(item.category)}${item.pinned ? ' · Pinned' : ''}`);
   setText(root, '[data-ann-title]', item.title);
   setText(root, '[data-ann-summary]', item.summary);

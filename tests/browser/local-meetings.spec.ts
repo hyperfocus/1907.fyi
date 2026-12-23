@@ -10,9 +10,8 @@ test.describe('shared membership meeting schedule', () => {
 
     const schedule = schedules.first();
     await expect(schedule.getByRole('heading', { name: 'General membership meetings' })).toBeVisible();
-    await expect(schedule.locator('[data-meeting-schedule-qualification]')).toContainText(
-      'Reported local schedule',
-    );
+    await expect(schedule.locator('[data-meeting-schedule-qualification]')).toHaveCount(0);
+    await expect(schedule).not.toContainText(/Reported local schedule|before traveling/);
     await expect(schedule.locator('[data-meeting-session="first-tuesday"]')).toContainText('7:00 p.m.');
     await expect(schedule.locator('[data-meeting-session="third-tuesday"]')).toContainText(
       'Board starts at 7:00 p.m.',

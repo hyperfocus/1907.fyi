@@ -22,12 +22,12 @@ const moreCurrent = moreNav.some((item) => isCurrent(pathname, item.href));
               href={item.href}
               aria-current={current ? 'page' : undefined}
               class:list={[
-                'flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-bold',
+                'flex min-h-16 flex-col items-center justify-center gap-1 px-0.5 text-center text-[0.6875rem] leading-tight font-bold min-[360px]:text-xs',
                 current ? 'text-navy-900 dark:text-sand' : 'text-muted dark:text-mist',
               ]}
             >
               <Icon name={item.icon} />
-              {item.label}
+              <span data-bottom-nav-label>{item.label}</span>
             </a>
           </li>
         );
@@ -38,7 +38,7 @@ const moreCurrent = moreNav.some((item) => isCurrent(pathname, item.href));
         id="open-more"
         type="button"
         class:list={[
-          'flex min-h-16 w-full flex-col items-center justify-center gap-1 text-xs font-bold',
+          'flex min-h-16 w-full flex-col items-center justify-center gap-1 px-0.5 text-center text-[0.6875rem] leading-tight font-bold min-[360px]:text-xs',
           moreCurrent ? 'text-navy-900 dark:text-sand' : 'text-muted dark:text-mist',
         ]}
         aria-haspopup="dialog"
@@ -60,16 +60,25 @@ const moreCurrent = moreNav.some((item) => isCurrent(pathname, item.href));
         <button type="submit" class="inline-flex min-h-12 items-center rounded-xl px-3 font-bold">Close</button>
       </form>
     </div>
-    <ul class="grid gap-1">
+    <ul class="divide-y divide-line dark:divide-line-dark" data-more-nav>
       {
-        moreNav.map((item) => (
-          <li>
-            <a class="block rounded-xl px-2 py-3 hover:bg-paper-2 dark:hover:bg-night-3" href={item.href}>
-              <span class="font-bold">{item.label}</span>
-              <span class="mt-1 block text-sm text-muted dark:text-mist">{item.description}</span>
-            </a>
-          </li>
-        ))
+        moreNav.map((item) => {
+          const current = isCurrent(pathname, item.href);
+          return (
+            <li>
+              <a
+                class:list={[
+                  'flex min-h-12 items-center rounded-xl px-2 font-bold hover:bg-paper-2 dark:hover:bg-night-3',
+                  current ? 'text-navy-900 dark:text-sand' : undefined,
+                ]}
+                href={item.href}
+                aria-current={current ? 'page' : undefined}
+              >
+                {item.label}
+              </a>
+            </li>
+          );
+        })
       }
     </ul>
   </div>

@@ -117,9 +117,9 @@ const events = (await getEvents())
   </section>
 
   <section class="mt-10" aria-labelledby="pinned-title" data-home-announcements hidden>
-    <div class="flex items-end justify-between gap-3">
+    <div class="flex flex-wrap items-end justify-between gap-x-3">
       <h2 id="pinned-title" class="font-sans text-3xl text-navy-900 dark:text-fog">Pinned announcements</h2>
-      <a class="inline-flex min-h-12 items-center font-bold text-navy-800 underline dark:text-sand" href="/updates/">All updates</a>
+      <a class="inline-flex min-h-12 items-center font-bold text-navy-800 underline dark:text-sand" href="/updates/">All announcements</a>
     </div>
     <ul class="mt-4 grid gap-3 lg:grid-cols-2" data-home-pinned-list></ul>
     <p class="mt-3 font-bold" role="status" data-home-pinned-status hidden></p>
@@ -159,14 +159,14 @@ const events = (await getEvents())
     </section>
 
     <section aria-labelledby="updates-title">
-      <div class="flex items-end justify-between gap-3">
-        <h2 id="updates-title" class="font-sans text-3xl text-navy-900 dark:text-fog">Latest updates</h2>
-        <a class="inline-flex min-h-12 items-center font-bold text-navy-800 underline dark:text-sand" href="/updates/">All updates</a>
+      <div class="flex flex-wrap items-end justify-between gap-x-3">
+        <h2 id="updates-title" class="font-sans text-3xl text-navy-900 dark:text-fog">Latest announcements</h2>
+        <a class="inline-flex min-h-12 items-center font-bold text-navy-800 underline dark:text-sand" href="/updates/">All announcements</a>
       </div>
       {
         updates.length === 0 ? (
           <p class="mt-4 rounded-2xl border border-dashed border-line px-4 py-5 text-muted dark:border-line-dark dark:text-mist">
-            No member updates are published yet.
+            No announcements are published yet.
           </p>
         ) : (
           <ul class="mt-4 grid gap-3">

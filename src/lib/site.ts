@@ -37,30 +37,33 @@ export interface NavItem {
   description: string;
 }
 
+/** Desktop header and footer navigation. Labels match the mobile bottom bar and More menu. */
 export const primaryNav: NavItem[] = [
   { href: '/calendar/', label: 'Calendar', description: 'Official lodge business, social events, volunteer opportunities, and committee activities.' },
-  { href: '/volunteer/', label: 'Volunteer', description: 'One-time and recurring requests for help. A committee seat is not required.' },
-  { href: '/updates/', label: 'Updates', description: 'Announcements, educational posts, and community news.' },
-  { href: '/resources/', label: 'Resources', description: 'General Laws, Social Quarters rules, handbooks, and New Jersey references.' },
-  { href: '/meetings/', label: 'Meetings', description: 'Agendas, motions, minutes, quorum, and meeting conduct.' },
   { href: '/learn/', label: 'Learn', description: 'Orientation, responsibilities, training, and frequently asked questions.' },
-  { href: '/get-involved/', label: 'Get Involved', description: 'Committees, volunteer work, community service, and participation.' },
+  { href: '/get-involved/', label: 'Get Involved', description: 'Committees, volunteer opportunities, and sharing your skills.' },
+  { href: '/updates/', label: 'Announcements', description: 'Announcements, educational posts, and community news.' },
+  { href: '/meetings/', label: 'Meetings', description: 'Agendas, motions, minutes, quorum, and meeting conduct.' },
+  { href: '/resources/', label: 'Resources', description: 'General Laws, Social Quarters rules, handbooks, and New Jersey references.' },
   { href: '/about/', label: 'About', description: 'Purpose, independence, editorial standards, privacy, and terms.' },
 ];
 
 export const bottomNav = [
   { href: '/', label: 'Home', icon: 'home' },
   { href: '/calendar/', label: 'Calendar', icon: 'calendar' },
-  { href: '/updates/', label: 'Updates', icon: 'updates' },
   { href: '/learn/', label: 'Learn', icon: 'learn' },
+  { href: '/get-involved/', label: 'Get Involved', icon: 'people' },
 ] as const;
 
-export const moreNav: NavItem[] = [
-  ...primaryNav.filter((item) => !['/calendar/', '/updates/', '/learn/'].includes(item.href)),
-  { href: '/search/', label: 'Search', description: 'Search articles, updates, events, and resources.' },
-  { href: '/account/', label: 'My 1907', description: 'Personal dashboard for saved items, volunteer commitments, notifications, and website tools. Public reading does not require an account.' },
-  { href: '/account/notifications/', label: 'Notifications', description: 'Private reminder history and notification preferences for your website account.' },
-  { href: '/install/', label: 'Install the app', description: 'Add 1907.fyi to your home screen.' },
+/**
+ * Compact rows in the mobile More menu. Destinations already in the bottom bar or the header
+ * (Search, My 1907 and Notifications icons) are left out.
+ */
+export const moreNav: Pick<NavItem, 'href' | 'label'>[] = [
+  ...primaryNav
+    .filter((item) => !bottomNav.some((bottom) => bottom.href === item.href))
+    .map(({ href, label }) => ({ href, label })),
+  { href: '/install/', label: 'Install the app' },
 ];
 
 export interface Topic {
@@ -373,5 +376,6 @@ export const quickLinks = [
 
 export function isCurrent(pathname: string, href: string): boolean {
   if (href === '/') return pathname === '/';
+  if (href === '/get-involved/' && pathname.startsWith('/volunteer/')) return true;
   return pathname === href || pathname.startsWith(href);
 }

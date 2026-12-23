@@ -1,12 +1,11 @@
 /**
- * Member-reported local meeting schedule for Lacey Moose Lodge #1907.
+ * Established general membership meeting schedule for Lacey Moose Lodge #1907.
  * Keep timing strings here so homepage, Meetings, and the guide share one source.
  * Do not auto-calculate next dates, emit structured event data, or treat Board
  * start time as the membership meeting time.
  */
 export const membershipMeetingSchedule = {
   title: 'General membership meetings',
-  qualification: 'Reported local schedule · Confirm with the lodge before traveling.',
   sessions: [
     {
       id: 'first-tuesday',
