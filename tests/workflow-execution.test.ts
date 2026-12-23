@@ -394,6 +394,17 @@ describe('full verification on every pull request', () => {
     expect(staticJob).toContain('fetch-depth: 2');
   });
 
+  it('builds and records the organization operations flag without leaking it into the unit tests', () => {
+    const staticJob = jobSlice(verify, 'static');
+    const flag = 'PUBLIC_ORGANIZATION_OPERATIONS: ${{ inputs.organization_operations }}';
+    for (const step of ['Build and assert configured production output', 'Build deploy artifact', 'Record release provenance']) {
+      expect(stepSlice(staticJob, step)).toContain(flag);
+    }
+    expect(staticJob.slice(0, staticJob.indexOf('    steps:'))).not.toContain('PUBLIC_ORGANIZATION_OPERATIONS');
+    expect(stepSlice(staticJob, 'Test')).not.toContain('PUBLIC_ORGANIZATION_OPERATIONS');
+    expect(stepSlice(staticJob, 'Build and assert unconfigured production output')).not.toContain('PUBLIC_ORGANIZATION_OPERATIONS');
+  });
+
   it('keeps every quality gate in verify.yml', () => {
     for (const gate of ['npm run check', 'npm run lint', 'npm test', 'npm run test:rules', 'npm run test:browser', 'npm run test:links', 'docker build', '--mode unconfigured', '--mode configured', '--mode deploy']) {
       expect(verify).toContain(gate);
