@@ -34,6 +34,10 @@ sources:
   publisher: Moose International
   url: https://www.mooseintl.org/wp-content/uploads/2023/04/Administrator-Manual-for-Moose-Lodges.pdf
   note: 'pp. 10–11 of 92: New Business in writing and referral to the Board.'
+- title: Membership Information
+  publisher: Moose International
+  url: https://www.mooseintl.org/member-info/
+  note: Official directory of membership services, including My Membership Record.
 related:
 - general-membership-meetings
 - quorum-requirements
@@ -41,6 +45,9 @@ related:
 - meeting-conduct
 - special-meetings
 - meeting-minutes
+- managing-your-moose-membership
+- membership-changes
+- moose-member-benefits
 ---
 
 Being a Moose member gives you opportunities to participate in the decisions, activities and charitable work of your lodge. You can start with something as simple as attending a meeting, asking a question or offering an hour of your time.
@@ -126,9 +133,13 @@ Your membership status matters when you want to exercise membership privileges.
 
 You are responsible for knowing when your dues expire. Under the General Laws, members whose dues have expired are in arrears and lose membership privileges while in that status.
 
-If you recently renewed or have questions about your status, ask the lodge Administrator for assistance.
+Check your status directly in [My Membership Record](https://secure.mooseintl.org/MyRecord/). [Manage your Moose membership](/learn/managing-your-moose-membership/) explains renewals, cards and account help. If your dues have expired, [membership changes](/learn/membership-changes/) explains how to restore your membership and preserve your service history.
 
 Signing in to 1907.fyi does not establish or verify your Moose membership status.
+
+## Use your member benefits
+
+Explore [Moose member benefits and rewards](/learn/moose-member-benefits/) for official discounts, program information and rewards access.
 
 ## Where should I start?
 
