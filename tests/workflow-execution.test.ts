@@ -215,6 +215,7 @@ describe('merge into main promotes the verified artifact', () => {
     expect(run['release-gate']).toBe('success');
     for (const job of deployJobs) expect(run[job]).toBe('success');
     const promote = jobSlice(hosting, 'promote');
+    expect(promote).toContain('PUBLIC_ORGANIZATION_OPERATIONS: ${{ vars.PUBLIC_ORGANIZATION_OPERATIONS }}');
     expect(promote).not.toMatch(/npm (ci|run build|test)/);
     expect(promote).toContain('node scripts/release-provenance.mjs promote --source "${SOURCE}"');
     expect(promote).toContain("'pull-request'");

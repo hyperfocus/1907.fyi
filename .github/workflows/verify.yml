@@ -21,7 +21,7 @@ name: Verify
 #            callers report and that promotion requires.
 #
 # Public Firebase web config is passed as workflow_call inputs from repository variables
-# (not secrets). Callers must forward vars.PUBLIC_FIREBASE_*.
+# (not secrets). Callers must forward vars.PUBLIC_FIREBASE_* and vars.PUBLIC_ORGANIZATION_OPERATIONS.
 
 on:
   workflow_call:
@@ -61,6 +61,13 @@ on:
         type: string
         required: false
         default: ''
+      organization_operations:
+        description: >-
+          Organization operations build flag (repository variable PUBLIC_ORGANIZATION_OPERATIONS; "true" or empty).
+          Firestore rules still refuse organization writes until organizationSettings/control.enabled is true.
+        type: string
+        required: false
+        default: ''
       artifact_retention_days:
         description: Days to keep the site-release artifact (pull requests into main keep it until promotion)
         type: number
@@ -89,6 +96,7 @@ jobs:
       PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ inputs.firebase_messaging_sender_id }}
       PUBLIC_FIREBASE_APP_ID: ${{ inputs.firebase_app_id }}
       PUBLIC_FIREBASE_VAPID_KEY: ${{ inputs.firebase_vapid_key }}
+      PUBLIC_ORGANIZATION_OPERATIONS: ${{ inputs.organization_operations }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -139,6 +147,7 @@ jobs:
           PUBLIC_FIREBASE_APP_ID: ''
           PUBLIC_FIREBASE_VAPID_KEY: ''
           PUBLIC_FIREBASE_USE_EMULATORS: ''
+          PUBLIC_ORGANIZATION_OPERATIONS: ''
 
       - name: Build and assert configured production output
         run: |

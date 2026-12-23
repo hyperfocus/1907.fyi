@@ -305,11 +305,15 @@ describe('firebase hosting prep', () => {
     expect(verify).toContain('PUBLIC_FIREBASE_VAPID_KEY');
     expect(verify).toContain('Never export or require a private Web Push key');
 
+    expect(verify).toContain('PUBLIC_ORGANIZATION_OPERATIONS: ${{ inputs.organization_operations }}');
+
     const ci = readFileSync(path.join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
     expect(ci).toContain('vars.PUBLIC_FIREBASE_VAPID_KEY');
+    expect(ci).toContain('organization_operations: ${{ vars.PUBLIC_ORGANIZATION_OPERATIONS }}');
 
     const hosting = readFileSync(path.join(root, '.github', 'workflows', 'firebase-hosting.yml'), 'utf8');
     expect(hosting).toContain('vars.PUBLIC_FIREBASE_VAPID_KEY');
+    expect(hosting).toContain('organization_operations: ${{ vars.PUBLIC_ORGANIZATION_OPERATIONS }}');
 
     const cloudRun = readFileSync(path.join(root, 'services', 'notifications', 'cloudrun.yaml'), 'utf8');
     expect(cloudRun).toContain('minScale: "0"');

@@ -9,7 +9,8 @@
  * Commands:
  *   record   (verify.yml static job) Pack dist/ into release/site-dist.tar.gz and write release/provenance.json:
  *            repository, workflow, event, run, tested commit and tree (GitHub's merge candidate for a pull request),
- *            pull request head and base, the public Firebase build configuration, and the archive's SHA-256.
+ *            pull request head and base, the public Firebase and organization build configuration, and the archive's
+ *            SHA-256.
  *   unpack   Check an archive against its manifest (and optionally an expected SHA-256), then extract it to dist/.
  *   promote  (firebase-hosting.yml, main) Find the verification that covers this main commit and fail closed unless
  *            every check passes. Writes the checked bundle to verified-release/ and unpacks it to dist/.
@@ -67,6 +68,7 @@ export const CONFIG_KEYS = [
   'PUBLIC_FIREBASE_MESSAGING_SENDER_ID',
   'PUBLIC_FIREBASE_APP_ID',
   'PUBLIC_FIREBASE_VAPID_KEY',
+  'PUBLIC_ORGANIZATION_OPERATIONS',
 ];
 
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
@@ -80,7 +82,7 @@ export function sha256(data) {
   return createHash('sha256').update(data).digest('hex');
 }
 
-/** Public Firebase web configuration used by the deploy build. Values are public client config, not secrets. */
+/** Public Firebase web configuration and build flags used by the deploy build. Public client config, not secrets. */
 export function buildConfig(env) {
   const values = Object.fromEntries(CONFIG_KEYS.map((key) => [key, String(env[key] ?? '').trim()]));
   return { values, sha256: sha256(JSON.stringify(CONFIG_KEYS.map((key) => [key, values[key]]))) };
