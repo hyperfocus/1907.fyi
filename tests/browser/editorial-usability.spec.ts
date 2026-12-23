@@ -73,7 +73,7 @@ test.describe('editorial and navigation improvements', () => {
     await page.goto('/meetings/written-new-business/');
     const labels = page.locator('[data-authority-labels]');
     await expect(labels.getByRole('heading', { name: 'Where this page’s information comes from' })).toBeVisible();
-    await expect(labels.locator('[data-authority-note]')).toHaveCount(4);
+    await expect(labels.locator('[data-authority-note]')).toHaveCount(3);
     const legend = labels.locator('[data-authority-legend]');
     await expect(legend).toHaveJSProperty('open', false);
     await legend.locator('summary').focus();

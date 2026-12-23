@@ -133,7 +133,11 @@ test.describe('orientation article and Learning Center entry point', () => {
     await expect(page.getByRole('heading', { name: 'Make 1907.fyi work for you' })).toBeVisible();
 
     const start = page.locator('aside[aria-label="Practical starting points"]');
-    await expect(start.getByRole('link')).toHaveCount(6);
+    await expect(start.getByRole('link')).toHaveCount(8);
+    await expect(start.getByRole('link', { name: 'Manage my membership, dues and card' })).toHaveAttribute(
+      'href',
+      '/learn/managing-your-moose-membership/',
+    );
     await expect(start.getByRole('link', { name: 'Find my next meeting' })).toHaveAttribute('href', '/meetings/');
     await expect(start.getByRole('link', { name: 'Explore committees' })).toHaveAttribute(
       'href',
@@ -142,7 +146,9 @@ test.describe('orientation article and Learning Center entry point', () => {
 
     const body = page.locator('article');
     await expect(body).toContainText('does not replace official enrollment');
-    await expect(body).toContainText('Ask the lodge whether it holds an orientation program for new members.');
+    await expect(
+      body.getByRole('link', { name: 'Moose New Member Orientation Program' }).first(),
+    ).toHaveAttribute('href', 'https://www.mooseintl.org/new-member-orientation-program/');
     await expect(body).not.toContainText(/Lacey Lodge (?:currently )?(?:holds|schedules) (?:an|a separate) orientation/i);
     await expect(body.getByRole('link', { name: 'My 1907' })).toHaveAttribute('href', '/account/');
     await expect(body.getByRole('link', { name: 'Your first general membership meeting' }).first()).toHaveAttribute(
