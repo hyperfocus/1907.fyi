@@ -39,9 +39,9 @@ Educational articles say which kind of authority they are using. The labels are 
 
 ## Useful information first
 
-1907.fyi publishes useful information, not its internal research backlog. Pages clearly distinguish facts, requirements, guidance and proposals without unnecessary disclaimers. Each page leads with what members need to know and, where a local detail comes from the lodge, says whom to ask. A local proposal is described as a proposal, never as an approved committee or program.
+1907.fyi publishes useful information, not its internal research backlog. Pages clearly distinguish facts, requirements, guidance and proposals without unnecessary disclaimers. Each page leads with what members need to know, states the applicable Moose International rules directly, and describes established local operational facts without attributing them to individual members. Where a decision belongs to an authorized lodge body, the governing rule identifies that authority. A local proposal is described as a proposal, never as an approved committee or program.
 
-Established local information is stated directly, without unnecessary personal attribution. Actual local initiatives are presented as real initiatives, with their status stated plainly. Editors do not ask again for information already supplied or reopen accurate pages without a meaningful reason. Not every established fact is published; some information only guides editorial decisions.
+Established local information is stated directly, without unnecessary personal attribution. Actual local initiatives are presented as real initiatives, with their status stated plainly. Editors do not ask again for information already supplied or reopen accurate pages without a meaningful reason. Not every established fact is published; some information only guides editorial decisions. Editors never imply a separate locally written policy or procedure unless one has actually been established.
 
 ## What must be true before publication
 

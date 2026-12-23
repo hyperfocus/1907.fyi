@@ -8,7 +8,7 @@ tags:
   - local history
   - lacey
 pubDate: "2026-12-16"
-updatedDate: "2026-12-17"
+updatedDate: "2026-12-22"
 verifiedDate: "2026-12-17"
 author: 1907.fyi Editors
 draft: false
@@ -25,7 +25,8 @@ sources:
     url: https://www.jerseyshoreonline.com/southern-ocean/moose-lodge-gives-back-to-community/
     note: Bob Vosseller, June 30, 2021. Historical reporting of the barbecue and distributions.
 related:
-  - volunteer-opportunities
+  - volunteer-hours
+  - membership-rights-and-responsibilities
   - committees
 ---
 

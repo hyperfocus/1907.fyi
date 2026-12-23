@@ -1,6 +1,6 @@
 ---
 title: Frequently asked questions
-description: Answers about 1907.fyi itself, including accounts, the calendar, elections, drafts and how to report a mistake.
+description: Answers about 1907.fyi, website accounts, Moose membership services, the calendar, volunteering, publication and corrections.
 section: learning
 category: faq
 tags:
@@ -35,6 +35,10 @@ Not to read. Articles, search, the calendar and the volunteer board are open to 
 ## Can I renew my Moose membership here?
 
 1907.fyi does not process dues or manage your official membership record. Use [Manage your Moose membership](/learn/managing-your-moose-membership/) to open the Moose International services for dues, your membership card and contact information. [Moose member benefits and rewards](/learn/moose-member-benefits/) links to the official benefit programs.
+
+## Where do I find volunteer opportunities or log hours?
+
+Open [Get Involved](/get-involved/) to choose a committee, find [volunteer opportunities](/volunteer/) or share your skills. If you want to report the hours you actually worked, use [Moose International’s volunteer time instructions](/learn/volunteer-hours/). Website sign-ups and attendance do not submit official hours.
 
 ## Does adding it to my home screen change that?
 

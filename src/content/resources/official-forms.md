@@ -46,7 +46,7 @@ Use Moose International’s official forms when lodge business calls for one. Th
 
 ## Membership
 
-Open the [official forms directory](https://www.mooseintl.org/forms/) and find **Membership Application (English)** under Membership. For orientation and getting started, see [New Member Orientation](/learn/new-member-orientation/).
+Open the [official forms directory](https://www.mooseintl.org/forms/) and find **Membership Application (English)** under Membership. For step-by-step help, see [Joining the Moose and sponsoring a member](/learn/sponsoring-a-new-member/), [Manage your Moose membership](/learn/managing-your-moose-membership/) and [New Member Orientation](/learn/new-member-orientation/).
 
 ## Meetings
 
