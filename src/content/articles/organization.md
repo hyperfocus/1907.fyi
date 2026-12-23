@@ -21,8 +21,10 @@ sources:
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2021/06/2023-Officer-Committeemen-Handbook.pdf
     note: Committees and Activities, pp. 25–26, and Special Committees, p. 39.
-related: [officer-responsibilities, committees, committee-leadership, board-of-officers-meetings]
+related: [leadership-directory, officer-responsibilities, committees, committee-leadership, board-of-officers-meetings]
 ---
+
+[Meet Lacey's current lodge leadership](/learn/leadership-directory/) to see the people who serve in these roles and their official Moose University learning pathways.
 
 ## Where reports go
 

@@ -1,0 +1,18 @@
+---
+import ArticlePage from '../../../components/ArticlePage.astro';
+import LeadershipDirectory from '../../../components/leadership/LeadershipDirectory.astro';
+import { getArticle } from '../../../lib/content';
+
+const article = await getArticle('learning', 'leadership-directory');
+if (!article) throw new Error('Missing learning article: leadership-directory');
+---
+
+<ArticlePage
+  article={article}
+  leadHeadings={[
+    { depth: 2, slug: 'board-of-officers', text: 'Board of Officers' },
+    { depth: 2, slug: 'lodge-operations', text: 'Lodge operations' },
+  ]}
+>
+  <LeadershipDirectory slot="lead" />
+</ArticlePage>

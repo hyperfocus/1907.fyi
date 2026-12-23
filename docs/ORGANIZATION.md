@@ -584,6 +584,100 @@ Milestone 4B adds a ninth capability, `record-attendance`, on the same terms: on
 - Revocation, expiry, switching operations off or moving the date to another sponsor stops roster reads and recording on the next request, and the attendance page clears the roster. Records already made stay, with their audits.
 - Attendance data, rules and pages are in [ARCHITECTURE.md](ARCHITECTURE.md#volunteer-attendance-milestone-4b).
 
+## Leadership directory
+
+`/learn/leadership-directory/` introduces the people who serve the lodge: name and position, a plain-language role description, a suggested point of contact, an optional biography kept apart from the role text, and the role's Moose University pathway. It is readable signed out and reached from the Learning Center's **Committee & officer guidance** group (**Lodge leadership**) and from the organization guide. The editorial brief is `docs/editorial/Leadership-directory-integration.md`.
+
+A directory entry is presentation only. It never appoints anyone, never verifies membership, and is never linked to a website account, role or grant. The named people do not need accounts.
+
+### Sources of the content
+
+| What | Where |
+| --- | --- |
+| Role text: title, description, “For members”, citation, Moose University link, related links | `src/content/organization/leadership.yaml` (`leadershipRoles` collection). No names. |
+| The reviewed roster (names and supplied biography) | `src/content/organization/leadership-roster.yaml` (`leadershipRoster`), until the live directory is released |
+| The live roster | `organizationPublicLeaders/{slot}`, published from administrator drafts |
+| Which roster the page shows | `leadershipRosterSource` in `src/lib/leadership/config.ts` |
+| Article text that applies to every roster (appointed roles, committee leadership, sources, labels) | `src/content/articles/leadership-directory.md` |
+
+There is one roster at a time. With the `static` release (the default), the page renders names from `leadership-roster.yaml`, without portraits. With `live`, the page HTML and the search index carry role text only, and `src/scripts/leadership-directory.ts` fills names, biographies and portraits from the published records. Emulator builds always use `live`. Once the live directory is released, remove the names and biographies from `leadership-roster.yaml`; nothing else holds them.
+
+Seats are stable presentation keys: `president`, `vice-president`, `administrator`, `treasurer`, `chaplain`, `junior-past-president`, `trustee-a`, `trustee-b`, `trustee-c` and `social-quarters-manager`. Trustee letters only order the cards; they carry no one-, two- or three-year meaning, and no named Trustee is given a term. A seat with no published entry shows the role text alone: no vacancy notice, total or badge. Sergeant-at-Arms and the optional Inner and Outer Guard are described in the article as appointed roles without names. Committee chairs are not part of the directory. Social Quarters Manager is listed under **Lodge operations**, not the Board.
+
+### Records
+
+- `organizationLeaders/{slot}` is the private draft: `personRef` (opaque, new for each person, never an account), `displayName`, the optional biography fields `service`, `recognition`, `professional`, `community` and `civic`, the portrait reference (`portraitId`, `portraitFormat`, `portraitAlt`, `portraitPermission`), `publishedVersion`, `version`, `lastAuditId` and `updatedAt`. Administrators only.
+- `organizationPublicLeaders/{slot}` is the public copy: `slot`, `displayName`, the five biography fields, `portraitPath` and `portraitAlt`. Nothing else: no person reference, versions, timestamps, permission flags or audit data.
+- Every draft write is version-checked and paired with an `organizationAudits` entry (`targetType: 'leader'`, `groupId: null`, field names only). Reason codes: `initial-record` (create or import), `correction` (text and photo edits), `term-change` (a different person) and `publication-review` (publish and unpublish).
+- Writes need the administrator role and `organizationSettings/control.enabled`, like every organization record, and `organizationDb()` refuses Hosting preview domains.
+
+### Rules
+
+- A draft changes one version at a time and only with its new audit.
+- Changing `personRef` requires an empty biography and no portrait, so a predecessor's details never carry over. **Replace person** also unpublishes the predecessor in the same write.
+- A portrait needs a description and confirmed display permission.
+- `publishedVersion` either stays where it was (unpublished changes), becomes the new version with an exact public copy in the same write (publish), or becomes null with the public copy deleted (unpublish). The public copy cannot be written or deleted any other way.
+
+### Portraits
+
+Portraits are optional and stored in Cloud Storage (`storage.rules`):
+
+| Path | Who |
+| --- | --- |
+| `leadershipPortraits/staging/{slot}/{personRef}/{id}.{webp,jpg}` | Administrators read, upload and delete. Upload needs the draft's current `personRef`. |
+| `leadershipPortraits/public/{slot}/{personRef}/{id}.{webp,jpg}` | Anyone may read it while `organizationPublicLeaders/{slot}.portraitPath` names it. Administrators copy the draft's current portrait here when publishing. |
+
+Nothing is listable, files are capped at 1 MB with a matching WebP or JPEG content type, and everything else is denied. Neither a portrait the draft still names nor one that is published can be deleted.
+
+The administrator's browser does the processing (`src/lib/leadership/portrait-processing.ts`):
+
+1. It accepts JPEG, PNG or WebP up to 15 MB, identified by the file's bytes, never its name or claimed type. SVG and everything else are refused.
+2. It decodes the photo, requiring 240 to 8,000 pixels on each side.
+3. It crops to 4:5 with adjustable position and zoom, and redraws at 480 × 600 as WebP, or JPEG where the browser cannot encode WebP.
+
+Only the redrawn image is uploaded, so the original file and its EXIF and GPS data never leave the device. Image bytes never go into Firestore, and portraits never come from third-party URLs. Public URLs carry no download token, so Storage rules decide every read.
+
+Publishing copies the staged portrait to its public path and then writes the draft and public copy together. Replacing a photo, removing it, unpublishing or replacing the person returns the objects that are no longer referenced, and the screen deletes them. Until that cleanup runs, the rules already refuse to serve them. With no photo, the card shows the name and role and no image. A portrait that fails to load is removed from the card.
+
+### Administrator screen
+
+`/admin/leadership/` is for administrators only. It lists the ten seats with each one's state: no entry, not published, published, or changes not published. For each seat an administrator can:
+
+- create an entry, or edit the name and the five biography fields. Contact details, links and markup are refused.
+- replace the person.
+- choose or take a photo. The phone file picker offers the camera. The screen then lets you position and zoom the photo, describe it, confirm the person's permission, and confirm or cancel, with progress and error messages.
+- edit the photo description or remove the photo.
+- preview the public card.
+- publish or unpublish, each with a confirmation.
+
+### Initial publication
+
+With no drafts, **Import reviewed roster** creates unpublished drafts from `leadership-roster.yaml`. Seats that already have a draft are left alone. Nothing is seeded automatically or published by importing. The production sequence, after Scott approves each step:
+
+1. Enable Cloud Storage and deploy `storage.rules` ([DEPLOYMENT.md](DEPLOYMENT.md#leadership-portraits-cloud-storage-requires-approval)).
+2. Set `organizationSettings/control.enabled` with the Admin SDK, and build with `PUBLIC_ORGANIZATION_OPERATIONS=true`.
+3. On `/admin/leadership/`, import the reviewed roster, add any approved photos, review each preview and publish each entry.
+4. Change `LEADERSHIP_ROSTER_RELEASE` to `live`, and remove the names and biographies from `leadership-roster.yaml`, in one pull request.
+
+### Tests
+
+- Unit: `tests/leadership-directory.test.ts`.
+- Rules: `tests/rules/leadership-directory.test.ts` covers Firestore and Storage. Its cases include:
+  - signed-out reads;
+  - administrator-only drafts, audits and uploads;
+  - forged public copies;
+  - replacing a person;
+  - rejected types and sizes;
+  - unlisted staging;
+  - portraits served only while published, and cleanup.
+- Browser: `tests/browser/leadership-directory.spec.ts` covers:
+  - signed-out reading at 320 and 1280 pixels;
+  - importing, editing, uploading and publishing at 1280 pixels, including a check that an EXIF marker never reaches Storage;
+  - removing a photo and the no-photo card at 320 pixels;
+  - replacing a person at 390 pixels;
+  - rejected uploads on a 390-pixel phone;
+  - access by other roles and with the control switched off.
+
 ## Integration points reserved for later phases
 
 Each is a seam the Phase A, B4, and B5a designs leave open.

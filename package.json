@@ -15,11 +15,11 @@
     "check": "astro check",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:rules": "firebase emulators:exec --only auth,firestore --project demo-1907-fyi \"vitest run --config vitest.rules.config.ts\"",
-    "test:browser": "firebase emulators:exec --only auth,firestore --project demo-1907-fyi \"node scripts/run-browser-tests.mjs\"",
+    "test:rules": "firebase emulators:exec --only auth,firestore,storage --project demo-1907-fyi \"vitest run --config vitest.rules.config.ts\"",
+    "test:browser": "firebase emulators:exec --only auth,firestore,storage --project demo-1907-fyi \"node scripts/run-browser-tests.mjs\"",
     "test:all": "npm test && npm run test:rules && npm run test:browser",
     "test:links": "node scripts/validate-links.mjs",
-    "emulators": "firebase emulators:start --only auth,firestore --project demo-1907-fyi",
+    "emulators": "firebase emulators:start --only auth,firestore,storage --project demo-1907-fyi",
     "icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {

@@ -155,6 +155,11 @@ export const learningTopics: Topic[] = [
     summary: 'An organization chart and directory showing who elects, who appoints and where reports go.',
   },
   {
+    slug: 'leadership-directory',
+    title: 'Lodge leadership',
+    summary: 'Meet the people who serve the lodge, what each role handles, and the official Moose University pathway for it.',
+  },
+  {
     slug: 'officer-responsibilities',
     title: 'Understanding Lodge Officers',
     summary: 'What each lodge officer is responsible for, taken from the General Laws.',
@@ -316,6 +321,7 @@ export const learningTopicGroups: TopicGroup[] = [
     title: 'Committee & officer guidance',
     slugs: [
       'organization',
+      'leadership-directory',
       'officer-responsibilities',
       'officer-training',
       'committee-leadership',

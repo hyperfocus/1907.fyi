@@ -43,6 +43,7 @@ sources:
     publisher: Moose International
     url: https://mooseu.mooseintl.org/course-map
 related:
+  - leadership-directory
   - officer-responsibilities
   - committee-leadership
   - membership-rights-and-responsibilities
@@ -56,6 +57,8 @@ Moose International provides training to help lodge officers understand their re
 This page summarizes dated Moose International training policy and one General Laws requirement. It does not say whether any individual officer has completed training.
 
 Related pages: [Understanding Lodge Officers](/learn/officer-responsibilities/), [What does a committee chair do?](/learn/committee-leadership/), [What can I do as a lodge member?](/learn/membership-rights-and-responsibilities/), and [What happens at a Board meeting?](/meetings/board-of-officers-meetings/).
+
+[Meet Lacey's lodge leadership](/learn/leadership-directory/) and find each role's official Moose University pathway.
 
 ## What if I'm interested in becoming an officer?
 

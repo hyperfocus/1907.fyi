@@ -1,0 +1,107 @@
+---
+import LeaderCard from './LeaderCard.astro';
+import { LEADERSHIP_ROSTER_AS_OF, leadershipRosterSource } from '../../lib/leadership/config';
+import { getLeadershipRoles, getStaticRoster, type LeadershipRole } from '../../lib/leadership/content';
+
+const roles = await getLeadershipRoles();
+const live = leadershipRosterSource === 'live';
+const roster = live ? new Map() : await getStaticRoster();
+const asOf = new Date(`${LEADERSHIP_ROSTER_AS_OF}T12:00:00Z`).toLocaleDateString('en-US', {
+  month: 'long',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
+const sections: { id: string; title: string; roles: LeadershipRole[] }[] = [
+  { id: 'board-of-officers', title: 'Board of Officers', roles: roles.filter((role) => role.section === 'board') },
+  { id: 'lodge-operations', title: 'Lodge operations', roles: roles.filter((role) => role.section === 'operations') },
+];
+
+const h2 = 'scroll-mt-28 font-sans text-2xl text-navy-900 dark:text-fog';
+const link = 'font-bold underline underline-offset-4';
+---
+
+<div class="max-w-3xl" data-leadership-directory data-source={leadershipRosterSource}>
+  <p>
+    Find the people who serve Lacey Moose Lodge #1907, what each role is responsible for, and the official learning pathway for
+    that position.
+  </p>
+  <p class="mt-3">
+    {!live && <strong>Roster current as of {asOf}.</strong>}
+    {!live && ' '}The leadership roles and names below are separate from website accounts and permissions.
+  </p>
+  {
+    live && (
+      <>
+        <p class="mt-3 rounded-xl border border-line p-3 text-base dark:border-line-dark" role="status" hidden data-leadership-status />
+        <noscript>
+          <p class="mt-3">Turn on JavaScript to see who serves in each role. The role descriptions below are complete without it.</p>
+        </noscript>
+      </>
+    )
+  }
+
+  {
+    sections.map((section) => (
+      <section class="mt-10" aria-labelledby={section.id} data-leadership-section={section.id}>
+        <h2 id={section.id} class={h2}>
+          {section.title}
+        </h2>
+        {section.roles.map((role) => (
+          <article
+            id={role.id}
+            class="mt-6 scroll-mt-28 border-t border-line pt-6 dark:border-line-dark"
+            aria-labelledby={`${role.id}-title`}
+            data-leadership-role={role.id}
+          >
+            <h3 id={`${role.id}-title`} class="font-sans text-xl font-bold text-navy-900 dark:text-fog">
+              {role.title}
+            </h3>
+            <div
+              class="mt-4 grid gap-4"
+              hidden={!role.seats.some((seat) => roster.has(seat))}
+              data-leader-people={role.seats.join(' ')}
+            >
+              {role.seats.flatMap((seat) => {
+                const leader = roster.get(seat);
+                return leader ? [<LeaderCard leader={{ ...leader, portraitUrl: null, portraitAlt: null }} />] : [];
+              })}
+            </div>
+            <p class="mt-4">{role.description}</p>
+            <p class="mt-2">
+              <strong>For members:</strong> {role.forMembers}
+            </p>
+            {role.citation && <p class="mt-2 text-sm text-muted dark:text-mist">{role.citation}</p>}
+            <p class="mt-2">
+              <a class={link} href={role.mooseUniversity.url} rel="noopener">
+                {role.mooseUniversity.label}
+              </a>
+              {role.links.map((item) => (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  <a class={link} href={item.href}>
+                    {item.label}
+                  </a>
+                </>
+              ))}
+            </p>
+          </article>
+        ))}
+        {section.id === 'board-of-officers' && (
+          <p class="mt-6">
+            For how the Board works collectively and reports to the membership, see{' '}
+            <a class={link} href="/meetings/board-of-officers-meetings/">
+              Board of Officers meetings
+            </a>
+            .
+          </p>
+        )}
+      </section>
+    ))
+  }
+</div>
+
+<script>
+  import '../../scripts/leadership-directory';
+</script>

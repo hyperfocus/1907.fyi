@@ -237,6 +237,12 @@ export const adminRoutes: readonly AdminRoute[] = [
       'Configure standing committee overlays, local groups, evidence, and Trustee settings. Private operational records only.',
     roles: ['administrator'],
   },
+  {
+    href: '/admin/leadership/',
+    label: 'Leadership directory',
+    description: 'Edit, preview, publish, and unpublish the public leadership directory, including portraits.',
+    roles: ['administrator'],
+  },
 ] as const;
 
 export function normalizeAdminPath(pathname: string): string {

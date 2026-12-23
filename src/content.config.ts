@@ -5,6 +5,8 @@ import {
   articleSchema,
   committeeSchema,
   eventSchema,
+  leadershipRoleSchema,
+  leadershipRosterSchema,
   organizationRelationshipSchema,
   organizationRoleSchema,
   resourceSchema,
@@ -54,6 +56,18 @@ const organizationRelationships = defineCollection({
   schema: organizationRelationshipSchema,
 });
 
+/** Roles on the leadership directory. Role text only; no names. */
+const leadershipRoles = defineCollection({
+  loader: file('./src/content/organization/leadership.yaml'),
+  schema: leadershipRoleSchema,
+});
+
+/** The reviewed static roster, used until the administrator-managed directory is released. */
+const leadershipRoster = defineCollection({
+  loader: file('./src/content/organization/leadership-roster.yaml'),
+  schema: leadershipRosterSchema,
+});
+
 export const collections = {
   articles,
   announcements,
@@ -63,4 +77,6 @@ export const collections = {
   committees,
   organizationRoles,
   organizationRelationships,
+  leadershipRoles,
+  leadershipRoster,
 };
