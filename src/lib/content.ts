@@ -239,7 +239,7 @@ export async function getSearchDocuments() {
       kind: 'Committee',
     })),
     { title: 'Calendar', description: 'Official lodge business, social events, volunteer opportunities, and committee activities.', href: '/calendar/', kind: 'Section' },
-    { title: 'Volunteer opportunities', description: 'Requests for help that do not require a committee seat. Demonstration sign-ups are not commitments.', href: '/volunteer/', kind: 'Section' },
+    { title: 'Volunteer opportunities', description: 'Requests for help that do not require a committee seat. Sign in to sign up or cancel.', href: '/volunteer/', kind: 'Section' },
     { title: ourLodge.label, description: ourLodge.description, href: ourLodge.href, kind: 'Section' },
     { title: 'Updates', description: 'Spotlight history, previously featured guides, announcements, educational posts and community news.', href: '/updates/', kind: 'Section' },
     { title: 'Resource Center', description: 'Official laws, Social Quarters rules, handbooks, and public references.', href: '/resources/', kind: 'Section' },

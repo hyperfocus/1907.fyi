@@ -5,7 +5,7 @@
    Authenticated shells (/account/, /admin/) and credentialed responses are never cached.
    Firebase Cloud Messaging reuses this worker — do not register a second service worker. */
 
-const CACHE_VERSION = 'v4';
+const CACHE_VERSION = 'v5';
 const PRECACHE = `1907-precache-${CACHE_VERSION}`;
 const PAGES = `1907-pages-${CACHE_VERSION}`;
 const ASSETS = `1907-assets-${CACHE_VERSION}`;

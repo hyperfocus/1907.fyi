@@ -69,8 +69,8 @@ describe('calendar model', () => {
       official: false,
     });
     expect(items).toHaveLength(3);
-    expect(listingsForFeed(items, 'lodge')).toHaveLength(0);
-    expect(listingsForFeed(items, 'demonstration')).toHaveLength(3);
+    expect(listingsForFeed(items)).toHaveLength(0);
+    expect(listingsForFeed([...items, sample({ id: 'lodge', demonstration: false })])).toHaveLength(1);
   });
 });
 

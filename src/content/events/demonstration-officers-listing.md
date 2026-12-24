@@ -9,7 +9,7 @@ pubDate: "2026-12-16"
 updatedDate: "2026-12-16"
 verifiedDate: "2026-12-16"
 author: 1907.fyi Editors
-draft: false
+draft: true
 demonstration: true
 startDate: "2026-12-28"
 startTime: "19:00"

@@ -191,7 +191,7 @@ export async function initVolunteerBoard(root: HTMLElement) {
   };
 
   if (!isFirebaseConfigured()) {
-    setStatus('Live opportunities load when Firebase is configured for this build. Demonstration listings below are samples.');
+    setStatus('Live opportunities load when Firebase is configured for this build.');
     setEmpty(false);
     setLoadMoreVisible(false);
     return;

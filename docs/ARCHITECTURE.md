@@ -13,7 +13,7 @@ Notification delivery is a separate worker. After Scott provisions the remaining
 - Pagefind indexes `dist/` after `astro build`. Search runs in the browser.
 - A hand-written service worker in `public/sw.js` provides the installable app shell and offline fallback.
 - Firebase JS SDK (client) for Google sign-in, Firestore profile reads/writes, optional web push, and leadership portrait uploads to Cloud Storage. Only the administrator screen loads the Storage module.
-- `public/sw.js` is the only service worker (`CACHE_VERSION` v4). Firebase Cloud Messaging is initialized inside that worker from a `1907:FCM_CONFIG` message. Document navigations stay network-first.
+- `public/sw.js` is the only service worker (`CACHE_VERSION` v5). Firebase Cloud Messaging is initialized inside that worker from a `1907:FCM_CONFIG` message. Document navigations stay network-first.
 - `services/notifications` is the Cloud Run processor for inbox rows and FCM. Browser clients cannot create `reminderWork`.
 - Version-controlled `firestore.rules` and `firestore.indexes.json`, exercised by the Firebase Emulator Suite.
 - Vitest covers rules that do not need a browser. `scripts/validate-links.mjs` checks the built HTML.
@@ -98,7 +98,7 @@ Hashed files under `/_astro/` are cache-first. The Pagefind index and `sw.js` ar
 
 **Authenticated shells are never cached.** Paths under `/account/` and `/admin/`, and any request with an `Authorization` header, use network-only handling. Credentials and private records must not enter the page cache.
 
-`CACHE_VERSION` namespaces those caches. The current value is `v4`, which added Firebase Cloud Messaging on this same worker. Activating a new worker deletes caches from older versions. The update banner appears when a new worker is installed and a previous one was already controlling the page. It asks the member to refresh. It does not reload the page by itself.
+`CACHE_VERSION` namespaces those caches. The current value is `v5`. `v4` added Firebase Cloud Messaging on this same worker; `v5` clears pages cached from the demonstration calendar and volunteer listings, which production no longer publishes. Activating a new worker deletes caches from older versions. The update banner appears when a new worker is installed and a previous one was already controlling the page. It asks the member to refresh. It does not reload the page by itself.
 
 Firebase compat scripts load during worker evaluation. Config comes from `/firebase-sw-config.json` on activate and from `1907:FCM_CONFIG` when a tab is open. The `push` listener always displays the payload (deduped if Messaging's background handler also runs), so a cold-started worker does not drop the first event while Messaging initializes. Click targets stay same-origin relative paths, or `/account/notifications/` when the payload has none. Foreground messages are handled site-wide. Do not register a second service worker for push. HTML stays network-first.
 
@@ -120,7 +120,7 @@ Pagefind is the production search engine. The dev server and a failed Pagefind l
 
 ## Calendar and volunteers
 
-The public calendar merges build-time Markdown demonstration listings with live Firestore calendar events and published volunteer opportunities when Firebase is configured. Categories remain official lodge business, social, volunteer, and committee. Event origin labels distinguish lodge-official, independent, and member-reported information. Markdown demonstration volunteer requests still join the board as labeled demonstrations and never write commitments.
+The public calendar merges published Markdown events with live Firestore calendar events and published volunteer opportunities when Firebase is configured. Categories remain official lodge business, social, volunteer, and committee. Event origin labels distinguish lodge-official, independent, and member-reported information. Markdown demonstration events and volunteer requests are development fixtures: the schema requires `draft: true`, so production builds omit their pages, search entries, sitemap entries and feeds, and `firebase.json` redirects their retired URLs to `/calendar/` and `/volunteer/`. In `npm run dev` they appear labeled as demonstrations and never write commitments. `/calendar/lodge.ics` contains only published Markdown events; members add live events from each event page's **Download ICS** and their commitments from My 1907.
 
 Firestore calendar events use `America/New_York`, support unknown times without inventing them, and expand weekly, monthly, and ordinal-weekday recurrence with bounded series and per-occurrence exceptions. Drafts and archives are manager-only. Anonymous clients may read published and cancelled records only. Public documents never include personal account fields; audits live in `calendarEventAudits` and are append-only for managers.
 
@@ -397,7 +397,7 @@ Members log hours in Moose International’s My Membership Record, not on this s
 
 Desktop and mobile menus share the lists in `src/lib/site.ts`. **Our Lodge** at `/our-lodge/` groups existing leadership and membership articles by slug. It resolves links from published guides so each topic keeps its original URL. **More → Updates** retains `/updates/`. The homepage and footer also link there.
 
-`src/lib/spotlight.ts` selects verified, published guides for the homepage and Updates at build time. Both lists use the same article links and sort by editorial selection date, newest first, then label. Earlier undated selections follow the dated ones. The history tracks featured guides, not snapshots of their contents. See [Rotating the homepage Spotlight](../CONTRIBUTING.md#rotate-the-homepage-spotlight). These links create no Firestore records or notification events.
+`src/lib/spotlight.ts` selects verified, published guides, and at most one reviewed Markdown website update, for the homepage and Updates at build time. Both lists use the same published links and sort by editorial selection date, newest first, then label. Earlier undated selections follow the dated ones. The history tracks featured guides, not snapshots of their contents. See [Rotating the homepage Spotlight](../CONTRIBUTING.md#rotate-the-homepage-spotlight). These links create no Firestore records or notification events.
 
 ## Announcements (Firestore)
 

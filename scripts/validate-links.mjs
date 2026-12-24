@@ -132,11 +132,21 @@ if (!precacheMatch) {
   }
 }
 
-const demonstrationPages = htmlFiles.filter((file) => /demonstration/i.test(path.relative(dist, file)));
-for (const file of demonstrationPages) {
-  const html = readFileSync(file, 'utf8');
-  if (!/demonstration/i.test(html)) {
-    failures.push(`${path.relative(dist, file)} is a demonstration route without demonstration labeling`);
+// Demonstration listings are draft-only development fixtures. A production build must not publish their routes,
+// the demonstration calendar feed, sitemap entries or links to them.
+for (const file of walk(dist)) {
+  if (/demonstration/i.test(path.relative(dist, file))) {
+    failures.push(`${path.relative(dist, file)} publishes a demonstration fixture in the production build`);
+  }
+}
+for (const file of htmlFiles) {
+  if (/href="\/(?:calendar|volunteer)\/demonstration[-.]/.test(readFileSync(file, 'utf8'))) {
+    failures.push(`${path.relative(dist, file)} links to a demonstration listing or feed`);
+  }
+}
+for (const sitemap of readdirSync(dist).filter((name) => /^sitemap.*\.xml$/.test(name))) {
+  if (/demonstration/i.test(readFileSync(path.join(dist, sitemap), 'utf8'))) {
+    failures.push(`${sitemap} lists a demonstration URL`);
   }
 }
 
@@ -198,7 +208,7 @@ await withHostingServer(async (origin) => {
     failures.push('Service worker must not be served with a long immutable cache');
   }
   const swText = await sw.text();
-  if (!swText.includes("CACHE_VERSION = 'v4'")) failures.push('Service worker CACHE_VERSION was not bumped with precache URL changes');
+  if (!swText.includes("CACHE_VERSION = 'v5'")) failures.push('Service worker CACHE_VERSION was not bumped with precache URL changes');
   if (!swText.includes('/apple-touch-icon.png')) failures.push('Service worker must precache /apple-touch-icon.png');
   if (!swText.includes("pathname.startsWith('/admin/')")) {
     failures.push('Service worker must exclude /admin/ from the page cache');

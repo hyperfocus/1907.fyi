@@ -13,6 +13,9 @@ updatedDate: "2026-12-24"
 verifiedDate: "2026-12-24"
 author: 1907.fyi Editors
 draft: false
+featured: true
+featuredOn: "2026-12-24"
+spotlightLabel: "Volunteer Skills Registry"
 related: []
 sources: []
 ---

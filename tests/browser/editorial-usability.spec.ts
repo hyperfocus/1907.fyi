@@ -60,7 +60,7 @@ test.describe('editorial and navigation improvements', () => {
   }
 
   test('inline links keep the spaces around them', async ({ page }) => {
-    for (const path of [...pages, '/', '/account/', '/calendar/', '/get-involved/committees/activities/', '/volunteer/dashboard/']) {
+    for (const path of [...pages, '/', '/account/', '/calendar/', '/updates/', '/get-involved/committees/activities/', '/volunteer/dashboard/']) {
       await page.goto(path);
       const glued = await page.evaluate(() => {
         const found: string[] = [];
