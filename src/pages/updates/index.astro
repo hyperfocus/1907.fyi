@@ -5,7 +5,7 @@ import { formatDate } from '../../lib/dates';
 import { selectSpotlights } from '../../lib/spotlight';
 
 const updates = await getAnnouncements();
-const { current, previous } = selectSpotlights(await getArticles());
+const { current, previous } = selectSpotlights(await getArticles(), updates);
 const spotlights = [
   { id: 'current', title: 'In the spotlight', guides: current },
   { id: 'previous', title: 'Previously featured', guides: previous },
@@ -19,7 +19,7 @@ const groups = [
 
 <SectionLayout
   title="Updates"
-  description="Find a guide you saw on the homepage or catch up on announcements and community news. Official lodge announcements are labeled separately."
+  description="Find a guide or update you saw on the homepage or catch up on announcements and community news. Official lodge announcements are labeled separately."
   crumbs={[
     { label: 'Home', href: '/' },
     { label: 'Updates' },

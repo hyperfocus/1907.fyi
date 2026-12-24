@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 const guides = [
   '/learn/officer-responsibilities/',
   '/learn/how-members-may-discuss-lodge-elections/',
-  '/learn/understanding-one-moose/',
+  '/updates/volunteer-skills-registry/',
 ];
 
 for (const width of [320, 390, 1280]) {
@@ -31,7 +31,9 @@ for (const width of [320, 390, 1280]) {
     const history = page.getByRole('region', { name: 'Previously featured' });
     await expect(history.getByRole('link', { name: 'How this site labels information' })).toBeVisible();
     await expect(history.locator('a[href="/learn/how-to-use-this-site/"]')).toBeVisible();
+    await expect(history.locator('a[href="/learn/understanding-one-moose/"]')).toBeVisible();
     await expect(history.locator('a[href*="officer-responsibilities"]')).toHaveCount(0);
+    await expect(history.locator('a[href*="volunteer-skills-registry"]')).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'In the spotlight' }).locator('li a')).toHaveCount(guides.length);
     await history.getByRole('link', { name: 'How to use this site' }).click();
     await expect(page).toHaveURL(/\/learn\/how-to-use-this-site\/$/);

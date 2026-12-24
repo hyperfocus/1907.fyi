@@ -50,7 +50,7 @@ Start from `content-templates/article.md`. Every file needs front matter validat
 - A published page that claims an outside authority needs a source URL.
 - An official lodge announcement needs a source URL.
 - A published event needs a source for its date. An official listing also needs a source URL.
-- A demonstration listing sets `demonstration: true`, says so in the title or description, and does not claim confirmed volunteers.
+- A demonstration listing sets `demonstration: true`, says so in the title or description, does not claim confirmed volunteers, and stays `draft: true`. Demonstrations are development fixtures and never appear in production.
 - A published resource needs `externalUrl`.
 
 Do not invent General Laws provisions, citations, page numbers, quorum numbers, or local lodge requirements. Do not publish election candidates, schedules, nominations, open positions, or results. Link to the official document instead of copying it. Read [CONTRIBUTING.md](CONTRIBUTING.md) before adding a page.

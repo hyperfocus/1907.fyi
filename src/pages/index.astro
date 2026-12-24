@@ -5,12 +5,12 @@ import MembershipMeetingSchedule from '../components/MembershipMeetingSchedule.a
 import MooseMark from '../components/MooseMark.astro';
 import NewMemberEntry from '../components/NewMemberEntry.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { getArticles, getEvents } from '../lib/content';
+import { getAnnouncements, getArticles, getEvents } from '../lib/content';
 import { formatDate, isUpcoming } from '../lib/dates';
 import { quickLinks, site, values } from '../lib/site';
 import { selectSpotlights } from '../lib/spotlight';
 
-const { current } = selectSpotlights(await getArticles());
+const { current } = selectSpotlights(await getArticles(), await getAnnouncements());
 const events = (await getEvents())
   .filter((event) => !event.entry.data.demonstration && isUpcoming(event.entry.data.startDate))
   .slice(0, 3);
@@ -159,7 +159,7 @@ const events = (await getEvents())
     {
       events.length === 0 ? (
         <p class="mt-4 rounded-2xl border border-dashed border-line px-4 py-5 text-muted dark:border-line-dark dark:text-mist">
-          No upcoming events are listed right now. Lodge business, social events, committee activities and volunteer opportunities appear here when they are posted. See the <a class="underline" href="/volunteer/">volunteer board</a> for ways to help.
+          Lodge business, social events and committee activities are posted on the <a class="underline" href="/calendar/">calendar</a>. The <a class="underline" href="/volunteer/">volunteer board</a> lists ways to help.
         </p>
       ) : (
         <ul class="mt-4 grid gap-3">
@@ -174,10 +174,6 @@ const events = (await getEvents())
         </ul>
       )
     }
-    <p class="mt-4">
-      <a class="font-bold text-navy-800 underline dark:text-sand" href="/calendar/">Open the calendar</a>{' '}
-      to try labeled demonstration listings. Those dates are not lodge events.
-    </p>
   </section>
 
   <section class="mt-10" aria-labelledby="values-title">

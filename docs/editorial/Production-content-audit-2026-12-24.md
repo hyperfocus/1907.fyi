@@ -24,6 +24,13 @@ The following files were explicitly marked published despite being demonstration
 - The current homepage Spotlight selects editorial guides; an independent static announcement appears in Updates history. The registry announcement is valuable now. Use the existing pinned-announcements mechanism or extend Spotlight to support a single reviewed website update without duplicating it. Keep the board roles and neutral election-communication guide easy to find. Do not send push notifications automatically.
 - A new independent update and revised website guidance explain the Volunteer Skills Registry and renewed opt-in consent. The corrections article now points to the existing support mailbox.
 
+## Resolution
+
+- The 11 demonstration records are `draft: true` development fixtures. The schema now rejects a published demonstration, the demonstration feed route is removed, `firebase.json` redirects retired demonstration URLs, service worker `CACHE_VERSION` v5 clears cached demonstration pages, and `scripts/validate-links.mjs` fails a build that publishes demonstration routes, links or sitemap entries.
+- The volunteer board, calendar and homepage show short empty states that point to the calendar, the volunteer board and Share Your Skills.
+- The calendar page explains per-event **Download ICS**, commitment downloads in My 1907, and reminder times becoming alarms in downloaded files. It no longer advertises a static feed as a subscription. `/calendar/lodge.ics` remains available with its scope stated in the file.
+- Spotlight accepts one reviewed website update. The Volunteer Skills Registry announcement is featured after Board roles and duties and Discussing lodge elections; Understanding One Moose moved to Previously featured. Featuring sends no notification.
+
 ## Real data rather than placeholders
 
 There is no need to invent or publish a lodge policy to close a gap. Continue using the established context in [Local-information-follow-up.md](Local-information-follow-up.md).

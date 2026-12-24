@@ -38,6 +38,21 @@
         "source": "/elections/**",
         "destination": "/learn/how-members-may-discuss-lodge-elections/",
         "type": 301
+      },
+      {
+        "source": "/calendar/demonstration.ics",
+        "destination": "/calendar/",
+        "type": 301
+      },
+      {
+        "regex": "^/calendar/demonstration-[a-z0-9-]+/?$",
+        "destination": "/calendar/",
+        "type": 301
+      },
+      {
+        "regex": "^/volunteer/demonstration-[a-z0-9-]+/?$",
+        "destination": "/volunteer/",
+        "type": 301
       }
     ],
     "headers": [

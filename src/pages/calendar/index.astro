@@ -17,33 +17,25 @@ const items = await getCalendarOccurrences();
 >
   <div class="prose mb-8 max-w-3xl">
     <p>
-      Official lodge business is labeled, cites its source, and is read-only for members. Authorized event publishers manage
-      live listings from <a href="/admin/calendar/">calendar administration</a>. Demonstration Markdown entries stay labeled
-      separately from published Firestore events.
+      Each listing is marked as official lodge, independent, or member-reported. Official lodge business cites its source.
+      Authorized event publishers post events from <a href="/admin/calendar/">calendar administration</a>.
     </p>
     <p>
-      Origins are marked as official lodge, independent, or member-reported. Volunteer opportunities on this calendar do not
-      require a committee seat. Open the <a href="/volunteer/">volunteer board</a> for the full request.
+      Volunteer opportunities on this calendar do not require a committee seat. Open the{' '}
+      <a href="/volunteer/">volunteer board</a> for the full request.
     </p>
   </div>
   <CalendarBoard items={items} />
   <section class="prose mt-10 max-w-3xl" aria-labelledby="subscribe-title">
-    <h2 id="subscribe-title">Calendar subscription</h2>
+    <h2 id="subscribe-title">Add events to your calendar</h2>
     <p>
-      Two files are generated with the site. The lodge file contains only verified dates. The demonstration file is sample
-      data for trying a subscription. Importing it does not sign anyone up.
+      Open an event and choose <strong>Download ICS</strong> to add it to your phone or computer calendar. Signed-in members
+      can download each volunteer commitment from <a href="/account/">My 1907</a>.
     </p>
-    <ul>
-      <li><a href="/calendar/lodge.ics">Lodge calendar (.ics)</a> — verified dates only. It is empty until a real date is published.</li>
-      <li>
-        <a href="/calendar/demonstration.ics">Demonstration calendar (.ics)</a> — sample dates, each marked as a demonstration
-        and not a volunteer commitment.
-      </li>
-    </ul>
     <p>
-      Reminders are not sent. A future version can remind people who have a real sign-up. The four roles — website administrator,
-      authorized event publisher, volunteer organizer, and participating member — are listed on the{' '}
-      <a href="/volunteer/dashboard/">organizer dashboard</a>.
+      If you are signed in, the reminder times in your{' '}
+      <a href="/account/notifications/settings/">notification settings</a> become alarms in the files you download. The website does not offer a calendar subscription that updates on its own,
+      so download an event again if it changes.
     </p>
   </section>
 </SectionLayout>

@@ -295,7 +295,7 @@ export async function enhanceCalendarWithLiveEvents(root: HTMLElement) {
           : '';
         status.textContent =
           total === 0
-            ? 'No published Firestore events or volunteer opportunities yet. Demonstration Markdown listings still appear when present.'
+            ? 'No lodge events or volunteer opportunities are posted right now.'
             : `Loaded ${total} live occurrence${total === 1 ? '' : 's'} from Firestore (${liveEvents.length} event${liveEvents.length === 1 ? '' : 's'}, ${liveVolunteers.length} volunteer). Drafts stay private.${moreNote}`;
       }
     }

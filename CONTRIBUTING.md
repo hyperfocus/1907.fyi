@@ -104,7 +104,9 @@ Short-lived operational notices are managed in Firestore at `/admin/announcement
 
 Choose up to three published guides. In the article front matter, set `featured: true` and record the editorial selection date in `featuredOn` (YYYY-MM-DD). Use `spotlightLabel` only when a shorter link helps readers. The article title is the default.
 
-When a guide leaves the homepage, change `featured` to `previous`. Keep its date and link label so readers can find it under **More → Updates → Previously featured**. Leave unknown historical dates blank. A guide with `featured: false` appears in neither list. Keep the guide at its original URL.
+One of the three may be a reviewed website update from `src/content/announcements/` that has a `verifiedDate`. It uses the same three fields, keeps its `/updates/` URL, and is listed after guides selected on the same date. Featuring it sends no notification. While the board roles guide and the neutral election communication guide are current, they keep the other two places.
+
+When a guide or update leaves the homepage, change `featured` to `previous`. Keep its date and link label so readers can find it under **More → Updates → Previously featured**. Leave unknown historical dates blank. A guide with `featured: false` appears in neither list. Keep the guide at its original URL.
 
 For a time-limited notice, use **Admin → Announcements**. Pin it for the homepage, then unpin to keep the published notice in Updates until it expires. Pinning may notify subscribers. The existing neutral election communication guide stays in the Learning Center. Link to that guide directly and keep election material out of announcements and notifications.
 

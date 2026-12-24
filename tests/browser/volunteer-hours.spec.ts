@@ -121,9 +121,18 @@ test.describe('volunteer hours guide and Log Volunteer Hours action', () => {
     }
   });
 
-  test('demonstration listings do not offer the action', async ({ page }) => {
-    await page.goto('/volunteer/demonstration-hall-cleanup/');
-    await expect(page.locator('[data-volunteer-hours-action]')).toHaveCount(0);
+  test('production builds omit demonstration listings and the demonstration feed', async ({ page }) => {
+    for (const path of [
+      '/volunteer/demonstration-hall-cleanup/',
+      '/calendar/demonstration-member-social/',
+      '/calendar/demonstration.ics',
+    ]) {
+      const response = await page.request.get(path);
+      expect(response.status(), path).toBe(404);
+    }
+    await page.goto('/volunteer/');
+    await expect(page.locator('#demo-title')).toHaveCount(0);
+    await expect(page.locator('[data-volunteer-hours-action]')).toHaveCount(1);
   });
 
   test('the guide stays in Learn and Heart of the Community and out of homepage shortcuts', async ({ page }) => {

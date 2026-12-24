@@ -296,6 +296,13 @@ export const organizationRelationshipSchema = z
     }
   });
 
+/** Homepage Spotlight selection. `previous` keeps the item in the Updates history. */
+const spotlightShape = {
+  featured: z.union([z.boolean(), z.literal('previous')]).default(false),
+  featuredOn: calendarDate.optional(),
+  spotlightLabel: z.string().trim().min(3).max(80).optional(),
+};
+
 export const articleSchema = z
   .object({
     ...sharedShape,
@@ -309,9 +316,7 @@ export const articleSchema = z
         }),
       )
       .default([]),
-    featured: z.union([z.boolean(), z.literal('previous')]).default(false),
-    featuredOn: calendarDate.optional(),
-    spotlightLabel: z.string().trim().min(3).max(80).optional(),
+    ...spotlightShape,
     officialAction: z.enum(['volunteer-hours']).optional(),
     /** Show the "How to read this guide" key for pages whose paragraphs carry source labels. */
     sourceKey: z.boolean().default(false),
@@ -340,6 +345,7 @@ export const announcementSchema = z
     ...sharedShape,
     category: z.enum(announcementCategories),
     origin: z.enum(announcementOrigins).default('independent'),
+    ...spotlightShape,
   })
   .superRefine((data, ctx) => {
     datesInOrder(data, ctx);
@@ -380,10 +386,17 @@ function scheduleInOrder(
 }
 
 function requireDemonstrationLabel(
-  data: { demonstration: boolean; title: string; description: string },
+  data: { demonstration: boolean; draft: boolean; title: string; description: string },
   ctx: { addIssue: (issue: { code: 'custom'; message: string; path: string[] }) => void },
 ) {
   if (!data.demonstration) return;
+  if (!data.draft) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'A demonstration listing is a development fixture and must stay draft: true so production builds omit it.',
+      path: ['draft'],
+    });
+  }
   const label = `${data.title} ${data.description}`.toLowerCase();
   if (!label.includes('demonstration')) {
     ctx.addIssue({

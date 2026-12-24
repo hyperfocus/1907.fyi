@@ -183,6 +183,6 @@ export function repeatSummary(
   return repeatUntil ? `${cadence} through ${formatDate(repeatUntil)}.` : `${cadence}.`;
 }
 
-export function listingsForFeed(items: CalendarOccurrence[], feed: 'lodge' | 'demonstration'): CalendarOccurrence[] {
-  return items.filter((item) => (feed === 'demonstration' ? item.demonstration : !item.demonstration));
+export function listingsForFeed(items: CalendarOccurrence[]): CalendarOccurrence[] {
+  return items.filter((item) => !item.demonstration);
 }

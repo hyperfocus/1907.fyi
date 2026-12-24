@@ -3,7 +3,7 @@ title: "Understanding One Moose"
 description: "Learn how One Moose gave women and men equal lodge rights and what separate Chapter and Legion memberships add."
 section: learning
 authority: moose-international
-featured: true
+featured: previous
 featuredOn: "2026-12-24"
 spotlightLabel: "Understanding One Moose"
 related: ["women-of-the-moose","moose-legion-membership","higher-degrees-and-recognition","new-member-orientation","membership-rights-and-responsibilities"]
