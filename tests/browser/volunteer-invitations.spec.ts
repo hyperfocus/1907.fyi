@@ -329,6 +329,50 @@ test.describe('authorized skills search and private invitations (3B)', () => {
     await seedKitchen();
   });
 
+  test('registry planning works on mobile before a date exists and respects consent and roles', async ({ browser }) => {
+    test.setTimeout(180_000);
+    const run = Date.now();
+    const p = await newPage(browser);
+    await p.setViewportSize({ width: 390, height: 844 });
+    const cook = await member(p, `registry-cook-${run}@example.com`, `Fictional Registry Cook ${run}`, { level: 'experienced', sharing: { lodge: true, community: false }, agree: true });
+    const hidden = await member(p, `registry-hidden-${run}@example.com`, `Fictional Old Consent ${run}`, { level: 'experienced', sharing: { lodge: true, community: false }, agree: true });
+    await mergeDocument(`volunteerDiscovery/${hidden}`, { consentVersion: 'discovery-2026-12-22' });
+    await p.goto('/account/skills/');
+    const intro = p.locator('p').filter({ hasText: 'Taking part is optional.' });
+    await expect(intro).toContainText('for volunteer opportunities or to join a committee');
+    await p.goto('/account/');
+    await waitForSession(p);
+    const admin = await signInHere(p, `registry-admin-${run}@example.com`, 'Fictional Registry Administrator');
+    await mergeDocument(`users/${admin}`, { role: 'administrator' });
+    await p.reload();
+    await expect(p.getByRole('link', { name: 'Volunteer Skills Registry', exact: true })).toBeVisible({ timeout: 20_000 });
+    await p.getByRole('link', { name: 'Volunteer Skills Registry', exact: true }).click();
+    await expect(p.getByRole('heading', { name: 'Volunteer Skills Registry' })).toBeVisible();
+    await expect(p.locator('[data-registry-ready]')).toBeVisible({ timeout: 20_000 });
+    await p.locator('select[name="skill"]').selectOption('cooking');
+    await p.locator('select[name="activity"]').selectOption('kitchen');
+    await p.getByRole('button', { name: 'Search registry' }).click();
+    const results = p.locator('[data-registry-results]');
+    await expect(results).toContainText(`Fictional Registry Cook ${run}`, { timeout: 20_000 });
+    await expect(results).not.toContainText(`Fictional Old Consent ${run}`);
+    await expect(results).not.toContainText('private notes');
+    await expect(results).not.toContainText('example.com');
+    await p.locator('select[name="serviceScope"]').selectOption('community');
+    await expect(results).toBeEmpty();
+    await p.getByRole('button', { name: 'Search registry' }).click();
+    await expect(p.locator('[data-registry-results-status]')).toContainText('Search complete', { timeout: 20_000 });
+    await expect(results).not.toContainText(`Fictional Registry Cook ${run}`);
+    await signOut(p);
+    await expect(results).toBeEmpty();
+    await signInHere(p, `registry-cook-${run}@example.com`, `Fictional Registry Cook ${run}`);
+    await expect(p.locator('[data-registry-status]')).toContainText('Registry access requires', { timeout: 20_000 });
+    await expect(p.locator('[data-registry-ready]')).toBeHidden();
+    await seedGrant(cook);
+    await p.getByRole('button', { name: 'Check access again' }).click();
+    await expect(p.locator('[data-registry-ready]')).toBeVisible({ timeout: 20_000 });
+    await p.close();
+  });
+
   test('a coordinator finds and invites two cooks; one signs up, one declines; withdrawal and revocation take effect', async ({ browser }) => {
     test.setTimeout(240_000);
     const run = Date.now();

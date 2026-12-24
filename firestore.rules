@@ -459,7 +459,7 @@ service cloud.firestore {
 
     // Milestone 3B organizer search: a separate, separately versioned agreement stored on the profile.
     function discoveryConsentVersion() {
-      return 'discovery-2026-12-22';
+      return 'discovery-2026-12-24';
     }
 
     function discoveryPath(userId) {
@@ -3478,8 +3478,8 @@ service cloud.firestore {
     }
 
     // --- Milestone 3B: authorized skills search and private volunteer invitations ------------------
-    // A 'find-volunteers' grant for the sponsoring group is the only way in. No site role, administrator
-    // status or other capability implies it, and it never reaches profiles, contact choices or accounts.
+    // Current administrators or active 'find-volunteers' grant holders may use scoped discovery.
+    // No other role or capability qualifies, and discovery never reaches private profiles or contact choices.
 
     function opportunityInvitable(opp) {
       return opp.status == 'open'
@@ -3495,7 +3495,18 @@ service cloud.firestore {
     function finderOpportunityOk(groupId, opp) {
       return opportunityInvitable(opp)
         && opp.groupId == groupId
-        && hasOrgCapability(groupId, 'find-volunteers');
+        && (hasOrgCapability(groupId, 'find-volunteers') || administratorVolunteerAccess());
+    }
+
+    function administratorVolunteerAccess() {
+      return isAdministrator() && orgOperationsEnabled();
+    }
+
+    function registryScopeUsable(scope) {
+      return scope.serviceScope in ['lodge', 'community']
+        && (scope.groupId == null
+          ? administratorVolunteerAccess()
+          : hasOrgCapability(scope.groupId, 'find-volunteers'));
     }
 
     function finderScopePath() {
@@ -3511,13 +3522,17 @@ service cloud.firestore {
     }
 
     function finderScopeUsable(scope) {
-      return exists(volunteerOpportunityPath(scope.opportunityId))
-        && finderOpportunityOk(scope.groupId, get(volunteerOpportunityPath(scope.opportunityId)).data);
+      return scope.opportunityId == null
+        ? registryScopeUsable(scope)
+        : (exists(volunteerOpportunityPath(scope.opportunityId))
+          && finderOpportunityOk(scope.groupId, get(volunteerOpportunityPath(scope.opportunityId)).data));
     }
 
     function finderScopeForCommunity() {
-      return opportunityForCommunity(
-        get(volunteerOpportunityPath(get(finderScopePath()).data.opportunityId)).data);
+      let scope = get(finderScopePath()).data;
+      return scope.opportunityId == null
+        ? scope.serviceScope == 'community'
+        : opportunityForCommunity(get(volunteerOpportunityPath(scope.opportunityId)).data);
     }
 
     // Only members who agreed to the current notice, for this kind of opportunity.
@@ -3573,28 +3588,33 @@ service cloud.firestore {
       allow get: if isSelf(userId);
       allow list: if false;
       allow create, update: if isSelf(userId)
-        && request.resource.data.keys().hasOnly(['uid', 'opportunityId', 'groupId', 'updatedAt'])
-        && request.resource.data.keys().size() == 4
         && request.resource.data.uid == userId
-        && request.resource.data.opportunityId is string
-        && request.resource.data.groupId is string
         && request.resource.data.updatedAt == request.time
-        && exists(volunteerOpportunityPath(request.resource.data.opportunityId))
-        && finderOpportunityOk(request.resource.data.groupId,
-          get(volunteerOpportunityPath(request.resource.data.opportunityId)).data);
+        && ((request.resource.data.keys().hasOnly(['uid', 'opportunityId', 'groupId', 'updatedAt', 'serviceScope'])
+            && request.resource.data.keys().size() == 5
+            && request.resource.data.opportunityId == null
+            && registryScopeUsable(request.resource.data))
+          || (request.resource.data.keys().hasOnly(['uid', 'opportunityId', 'groupId', 'updatedAt'])
+            && request.resource.data.keys().size() == 4
+            && request.resource.data.opportunityId is string
+            && request.resource.data.groupId is string
+            && exists(volunteerOpportunityPath(request.resource.data.opportunityId))
+            && finderOpportunityOk(request.resource.data.groupId,
+              get(volunteerOpportunityPath(request.resource.data.opportunityId)).data)));
       allow delete: if isSelf(userId);
     }
 
     function invitationKeys() {
       return [
         'opportunityId', 'recipientUid', 'recipientName', 'profileId', 'groupId', 'roleId', 'message',
-        'invitedByUid', 'status', 'version', 'attemptId', 'createdAt', 'updatedAt', 'respondedAt'
+        'invitedByUid', 'status', 'version', 'attemptId', 'createdAt', 'updatedAt', 'respondedAt', 'administratorSender'
       ];
     }
 
     function validInvitationShape(invitationId, d) {
       return d.keys().hasOnly(invitationKeys())
-        && d.keys().size() == 14
+        && ((d.keys().size() == 14 && !d.keys().hasAny(['administratorSender']))
+          || (d.keys().size() == 15 && d.administratorSender == true))
         && d.opportunityId is string
         && d.recipientUid is string
         && invitationId == d.opportunityId + '__' + d.recipientUid
@@ -3624,6 +3644,9 @@ service cloud.firestore {
       return signedIn()
         && d.status == 'pending'
         && d.invitedByUid == request.auth.uid
+        && (d.get('administratorSender', false) == true
+          ? administratorVolunteerAccess()
+          : hasOrgCapability(d.groupId, 'find-volunteers'))
         && d.recipientUid != request.auth.uid
         && d.createdAt == request.time
         && d.respondedAt == null
@@ -3644,7 +3667,10 @@ service cloud.firestore {
     // invitations and the new group's never gain them; recipients keep theirs. Queries must filter
     // on opportunityId and groupId.
     function invitationOrganizer(inv) {
-      return invitationReader(inv.groupId)
+      return (invitationReader(inv.groupId)
+          || (administratorVolunteerAccess()
+            && inv.get('administratorSender', false) == true
+            && inv.invitedByUid == request.auth.uid))
         && exists(volunteerOpportunityPath(inv.opportunityId))
         && get(volunteerOpportunityPath(inv.opportunityId)).data.get('groupId', '') == inv.groupId;
     }
@@ -3690,7 +3716,8 @@ service cloud.firestore {
           ? (invitationId.split('__').size() == 2
             && (invitationId.split('__')[1] == request.auth.uid
               || (exists(volunteerOpportunityPath(invitationId.split('__')[0]))
-                && invitationReader(get(volunteerOpportunityPath(invitationId.split('__')[0])).data.get('groupId', '')))))
+                && (invitationReader(get(volunteerOpportunityPath(invitationId.split('__')[0])).data.get('groupId', ''))
+                  || administratorVolunteerAccess()))))
           : (resource.data.recipientUid == request.auth.uid || invitationOrganizer(resource.data)));
       allow list: if signedIn()
         && (resource.data.recipientUid == request.auth.uid || invitationOrganizer(resource.data))
@@ -3717,7 +3744,8 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'version', 'updatedAt'])
             && invitationOrganizer(resource.data))
           // A searcher invites again after a withdrawal, under the same checks as a first invitation.
-          || (resource.data.status == 'withdrawn' && invitationIssued(request.resource.data))
+          || (resource.data.status == 'withdrawn' && invitationIssued(request.resource.data)
+            && (request.resource.data.get('administratorSender', false) != true || invitationOrganizer(resource.data)))
         );
 
       allow delete: if false;

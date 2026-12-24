@@ -8,6 +8,7 @@ export interface FinderContext {
   opportunityId: string;
   groupId: string;
   serviceScope: 'lodge' | 'community';
+  administratorUid?: string;
 }
 
 export type FinderLossReason = 'closed' | 'unsponsored' | 'no-grant';
@@ -48,18 +49,21 @@ export function checkFinderAccess(input: {
   grants: readonly OrganizationGrantRecord[];
   nowMs: number;
   previous: FinderContext | null;
+  administratorUid?: string;
 }): FinderAccessCheck {
-  const { opportunity, grants, nowMs, previous } = input;
+  const { opportunity, grants, nowMs, previous, administratorUid } = input;
   if (!opportunity || !opportunityStillInvitable(opportunity, nowMs)) return { kind: 'lost', reason: 'closed' };
   if (!opportunity.groupId) return { kind: 'lost', reason: 'unsponsored' };
   const context: FinderContext = {
     opportunityId: opportunity.id,
     groupId: opportunity.groupId,
     serviceScope: opportunity.serviceScope === 'community' ? 'community' : 'lodge',
+    ...(administratorUid ? { administratorUid } : {}),
   };
-  if (previous && (previous.opportunityId !== context.opportunityId || previous.groupId !== context.groupId || previous.serviceScope !== context.serviceScope)) {
+  if (previous && (previous.opportunityId !== context.opportunityId || previous.groupId !== context.groupId || previous.serviceScope !== context.serviceScope || previous.administratorUid !== context.administratorUid)) {
     return { kind: 'changed' };
   }
+  if (administratorUid) return { kind: 'ok', context, grantExpiresAtMs: null };
   const grant = grants.find(
     (candidate) =>
       candidate.groupId === context.groupId && candidate.capabilities.includes(FIND_VOLUNTEERS_CAPABILITY) && grantIsActive(candidate, nowMs),

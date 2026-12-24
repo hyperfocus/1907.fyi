@@ -5,6 +5,7 @@ import {
   volunteerInvitationsStore,
   type DiscoveryCursor,
   type FinderOpportunity,
+  type RegistrySearchScope,
   type InviteOutcome,
 } from './volunteer-invitations-store';
 import { assertOperationalMutationsAllowed } from './write-env';
@@ -15,6 +16,7 @@ export {
   volunteerInvitationPausedForTests,
   type DiscoveryCursor,
   type FinderOpportunity,
+  type RegistrySearchScope,
   type InviteOutcome,
 } from './volunteer-invitations-store';
 
@@ -28,12 +30,18 @@ function store() {
 /** A search names its opportunity in the searcher's scope record, which is a write. */
 export function searchVolunteers(
   uid: string,
-  opportunity: FinderOpportunity,
+  opportunity: FinderOpportunity | RegistrySearchScope,
   filters: DiscoveryFilters,
   cursor: DiscoveryCursor = null,
 ): Promise<{ rows: DiscoveryRow[]; checked: number; nextCursor: DiscoveryCursor }> {
   assertOperationalMutationsAllowed('Volunteer search');
   return store().search(uid, opportunity, filters, cursor);
+}
+
+/** Re-apply a planning scope so the server verifies current authorization, even with no matches. */
+export async function verifyRegistryScope(uid: string, scope: RegistrySearchScope): Promise<void> {
+  assertOperationalMutationsAllowed('Volunteer registry');
+  await store().setScope(uid, scope);
 }
 
 export function inviteVolunteer(

@@ -1,0 +1,94 @@
+---
+import SectionLayout from '../../../layouts/SectionLayout.astro';
+import { getCommittees } from '../../../lib/organization/model';
+import { isFirebaseConfigured } from '../../../lib/firebase/config';
+import {
+  availabilityLabels, availabilityOptions, commitmentLabels, commitmentOptions, skillCategories,
+  skillLevelLabels, skillLevels,
+} from '../../../lib/volunteers/skills';
+
+const groupNames = Object.fromEntries((await getCommittees()).map(({ id, data }) => [id, data.name]));
+const configured = isFirebaseConfigured();
+---
+<SectionLayout
+  title="Volunteer Skills Registry"
+  description="Find members who have chosen to share their skills for planning lodge and community service activities."
+  crumbs={[{ label: 'Home', href: '/' }, { label: 'My 1907', href: '/account/' }, { label: 'Volunteer Skills Registry' }]}
+  section="My 1907"
+  noindex
+>
+  <div class="max-w-3xl" data-skills-registry>
+    <script type="application/json" id="registry-group-names" set:html={JSON.stringify(groupNames)} />
+    {!configured && <p class="callout">Sign-in and skills search are unavailable in this build.</p>}
+    <p class="font-bold" data-registry-status role="status" aria-live="polite"></p>
+    <button type="button" class="btn btn-primary mt-3" data-registry-login hidden>Sign in with Google</button>
+    <button type="button" class="btn btn-secondary mt-3" data-registry-retry hidden>Check access again</button>
+    <div data-registry-ready hidden>
+      <p class="callout">Only members who agreed to the current registry sharing notice appear here. Skills and availability are self-reported. Contact details and private profile notes are never shown.</p>
+      <p class="mt-3"><a class="font-bold underline underline-offset-4" href="/account/skills/">Manage your own skills profile and sharing choices</a></p>
+      <form data-registry-form class="mt-6 grid gap-4">
+        <div class="grid gap-4 sm:grid-cols-2">
+          <label class="grid gap-1 font-bold">Search on behalf of
+            <select name="group" class="field-control" data-registry-group></select>
+          </label>
+          <label class="grid gap-1 font-bold">Type of activity
+            <select name="serviceScope" class="field-control">
+              <option value="lodge">Lodge</option>
+              <option value="community">Community service</option>
+            </select>
+          </label>
+          <label class="grid gap-1 font-bold">Skill
+            <select class="field-control" name="skill">
+              <option value="">Any skill</option>
+              {skillCategories.map(category => (
+                <optgroup label={category.label}>
+                  {category.skills.map(skill => <option value={skill.id}>{skill.label}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          <label class="grid gap-1 font-bold">Experience with that skill
+            <select class="field-control" name="level">
+              <option value="">Any level</option>
+              {skillLevels.filter(level => level !== 'unstated').map(level => <option value={level}>{skillLevelLabels[level]} or more</option>)}
+            </select>
+          </label>
+          <label class="grid gap-1 font-bold">Interest
+            <select class="field-control" name="activity">
+              <option value="">Any interest</option>
+              {skillCategories.map(category => <option value={category.id}>{category.label}</option>)}
+            </select>
+          </label>
+          <label class="grid gap-1 font-bold">Availability
+            <select class="field-control" name="availability">
+              <option value="">Any availability</option>
+              {availabilityOptions.map(option => <option value={option}>{availabilityLabels[option]}</option>)}
+            </select>
+          </label>
+          <label class="grid gap-1 font-bold">Commitment
+            <select class="field-control" name="commitment">
+              <option value="">Any commitment</option>
+              {commitmentOptions.map(option => <option value={option}>{commitmentLabels[option]}</option>)}
+            </select>
+          </label>
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit" data-registry-search>Search registry</button>
+        </div>
+      </form>
+      <p class="mt-4 font-bold" role="status" data-registry-results-status></p>
+      <ul class="mt-3 grid gap-3" data-registry-results></ul>
+      <button class="btn btn-secondary mt-3" type="button" data-registry-more hidden>Look further</button>
+      <section class="mt-8 border-t border-line pt-4 dark:border-line-dark">
+        <h2 class="font-sans text-2xl text-navy-900 dark:text-fog">Invite members to volunteer</h2>
+        <p class="mt-2 text-muted dark:text-mist">Use the registry to plan first. When a sponsored volunteer opportunity is published and open for sign-ups, use Find Volunteers on its page to send a private invitation to that date.</p>
+        <ul class="mt-3 grid gap-2" data-registry-dates></ul>
+        <a class="btn btn-secondary mt-3" href="/volunteer/">Browse volunteer opportunities</a>
+        <a class="btn btn-secondary mt-3" href="/admin/volunteers/" data-registry-manage hidden>Manage opportunities</a>
+      </section>
+    </div>
+  </div>
+</SectionLayout>
+<script>
+  import '../../../scripts/skills-registry';
+</script>

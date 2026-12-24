@@ -277,7 +277,7 @@ function initVolunteerDashboard(root: HTMLElement) {
       publicLink.href = opportunityDetailHref(item.id);
       wrap.appendChild(publicLink);
     }
-    if (item.status === 'open' && item.groupId && finderGroups.has(item.groupId)) {
+    if (item.status === 'open' && item.groupId && (loadedFor?.endsWith(':administrator') || finderGroups.has(item.groupId))) {
       const findLink = h('a', 'btn btn-secondary text-sm', 'Find Volunteers');
       findLink.href = `/account/find-volunteers/?id=${encodeURIComponent(item.id)}`;
       findLink.setAttribute('data-dash-find', item.id);

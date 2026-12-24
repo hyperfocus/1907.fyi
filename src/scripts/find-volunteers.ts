@@ -1,6 +1,6 @@
 import { organizationPersistenceAvailable } from '../lib/access';
 import { isFirebaseConfigured } from '../lib/firebase/config';
-import { signInWithGoogle, subscribeToAuthSession, type AuthSession } from '../lib/firebase/session';
+import { getAuthSession, signInWithGoogle, subscribeToAuthSession, type AuthSession } from '../lib/firebase/session';
 import { getVolunteerOpportunityFromServer, opportunityDetailHref } from '../lib/firebase/volunteer-opportunities';
 import {
   inviteVolunteer,
@@ -83,6 +83,7 @@ const finderFor = (context: FinderContext): FinderOpportunity => ({
   id: context.opportunityId,
   groupId: context.groupId,
   serviceScope: context.serviceScope,
+  ...(context.administratorUid ? { administratorUid: context.administratorUid } : {}),
 });
 
 let initialized = false;
@@ -322,7 +323,7 @@ export function initFindVolunteers(): void {
         const [fresh, grants] = await Promise.all([readOpportunity(before.opportunityId), loadGrants(uid)]);
         await interestTestPause('finder-check');
         if (!alive(mine, uid, gen)) return 'stale';
-        const check = checkFinderAccess({ opportunity: fresh, grants, nowMs: Date.now(), previous: before });
+        const check = checkFinderAccess({ opportunity: fresh, grants, nowMs: Date.now(), previous: before, administratorUid: getAuthSession().role === 'administrator' ? uid : undefined });
         if (check.kind === 'lost') {
           deny(finderLossMessages[check.reason]);
           return 'lost';
@@ -701,7 +702,7 @@ export function initFindVolunteers(): void {
     try {
       const [fresh, grants] = await Promise.all([readOpportunity(opportunityId), loadGrants(uid)]);
       if (!alive(mine, uid, gen)) return;
-      const check = checkFinderAccess({ opportunity: fresh, grants, nowMs: Date.now(), previous: null });
+      const check = checkFinderAccess({ opportunity: fresh, grants, nowMs: Date.now(), previous: null, administratorUid: getAuthSession().role === 'administrator' ? uid : undefined });
       if (check.kind !== 'ok' || !fresh) {
         deny(
           check.kind === 'lost' && check.reason === 'no-grant'
@@ -762,6 +763,10 @@ export function initFindVolunteers(): void {
   subscribeToAuthSession((session: AuthSession) => {
     if (!scope.update(session)) {
       if (!scope.uid) showWithoutAccount(session);
+      else if (context && context.administratorUid !== (session.role === 'administrator' ? scope.uid : undefined)) {
+        clearPrivate();
+        void load(scope.epoch, scope.uid);
+      }
       return;
     }
     // Sign-out or an account switch: nothing found, chosen or sent for the earlier account stays.
