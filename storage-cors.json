@@ -1,0 +1,8 @@
+[
+  {
+    "origin": ["https://1907.fyi", "https://fyi-7fa4a.web.app", "https://fyi-7fa4a.firebaseapp.com"],
+    "method": ["GET", "HEAD"],
+    "responseHeader": ["Content-Type", "Content-Length", "Content-Range", "Range"],
+    "maxAgeSeconds": 3600
+  }
+]

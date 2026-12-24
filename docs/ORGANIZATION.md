@@ -650,16 +650,23 @@ Publishing copies the staged portrait to its public path and then writes the dra
 - preview the public card.
 - publish or unpublish, each with a confirmation.
 
+Each control group has its own status line, which shows:
+
+- upload percentage, saving and publishing steps (checking, copying the photo, updating the directory);
+- the result.
+
+A failure is shown beside the control that caused it. For a Storage failure, the message names the step and the Firebase code (`src/lib/leadership/errors.ts`). The preview says when the saved photo cannot be loaded instead of silently showing a card without it. A failed photo copy publishes nothing.
+
 ### Initial publication
 
 With no drafts, **Import reviewed roster** creates unpublished drafts from `leadership-roster.yaml`. Seats that already have a draft are left alone. Nothing is seeded automatically or published by importing. The production sequence, after Scott approves each step:
 
-1. Enable Cloud Storage and deploy `storage.rules` ([DEPLOYMENT.md](DEPLOYMENT.md#leadership-portraits-cloud-storage-requires-approval)).
+1. Enable Cloud Storage, deploy `storage.rules` and apply the bucket CORS policy ([DEPLOYMENT.md](DEPLOYMENT.md#leadership-portraits-cloud-storage-requires-approval)).
 2. Set `organizationSettings/control.enabled` with the Admin SDK, and build with `PUBLIC_ORGANIZATION_OPERATIONS=true`.
 3. On `/admin/leadership/`, import the reviewed roster, add any approved photos, review each preview and publish each entry.
 4. Change `LEADERSHIP_ROSTER_RELEASE` to `live`, and remove the names and biographies from `leadership-roster.yaml`, in one pull request.
 
-Steps 1 and 2 were completed on 23 December 2026 ([DEPLOYMENT.md](DEPLOYMENT.md#leadership-portraits-cloud-storage-requires-approval)). `/admin/leadership/` works in production from the first release built with `PUBLIC_ORGANIZATION_OPERATIONS=true`.
+Steps 1 and 2 were completed on 23 December 2026, apart from the bucket CORS policy, which is waiting for approval ([DEPLOYMENT.md](DEPLOYMENT.md#portrait-storage-cors-requires-approval)). Until it is applied, photo previews and publishing an entry with a photo fail on the production site. Do step 4 only after every reviewed entry, and each approved photo, is published and checked on the public page.
 
 ### Tests
 
@@ -671,13 +678,17 @@ Steps 1 and 2 were completed on 23 December 2026 ([DEPLOYMENT.md](DEPLOYMENT.md#
   - replacing a person;
   - rejected types and sizes;
   - unlisted staging;
-  - portraits served only while published, and cleanup.
+  - portraits served only while published, and cleanup;
+  - adding a photo to a seat already published without one, and a failed photo copy that names the step and code and publishes nothing.
+- Unit: `tests/leadership-errors.test.ts` covers the photo error messages.
 - Browser: `tests/browser/leadership-directory.spec.ts` covers:
   - signed-out reading at 320 and 1280 pixels;
   - importing, editing, uploading and publishing at 1280 pixels, including a check that an EXIF marker never reaches Storage;
   - removing a photo and the no-photo card at 320 pixels;
   - replacing a person at 390 pixels;
   - rejected uploads on a 390-pixel phone;
+  - a blocked photo download, as a bucket without CORS causes, reported beside the preview and **Publish** with nothing published, then a successful retry;
+  - save feedback beside the form;
   - access by other roles and with the control switched off.
 
 ## Integration points reserved for later phases

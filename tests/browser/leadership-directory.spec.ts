@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page, type Route } from '@playwright/test';
 import { deleteApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth, GoogleAuthProvider, signInWithCredential, type Auth } from 'firebase/auth';
 import { BROWSER_EMULATOR_PROJECT_ID, browserEmulatorFirebaseEnv } from '../../scripts/emulator-browser-env.mjs';
@@ -334,6 +334,94 @@ test.describe('leadership directory', () => {
     await expect(reader.locator('main')).not.toContainText('Keller Williams');
     await expectNoHorizontalOverflow(reader);
     await close();
+  });
+
+  test('a blocked photo download shows the error beside the preview and Publish, publishes nothing, then succeeds', async ({ page, browser }) => {
+    test.setTimeout(240_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signInWithRole(page, `leader-blocked-${Date.now()}@example.com`, 'Leader Blocked', 'administrator');
+    await openAdmin(page);
+    await page.locator('#leadership-import-button').click();
+    await expectStatus(page, 'Imported 9 entries');
+    await selectSeat(page, 'administrator');
+
+    // A bucket without a CORS policy answers authorized downloads without Access-Control-Allow-Origin;
+    // the browser withholds the response and the SDK sees a network failure, as an aborted request gives.
+    const blocked = (url: URL) => url.pathname.includes('leadershipPortraits%2Fstaging') && url.searchParams.get('alt') === 'media';
+    const withoutCors = async (route: Route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      await route.abort('failed');
+    };
+    await page.route(blocked, withoutCors);
+
+    await choosePhoto(page, { name: 'portrait.jpg', mimeType: 'image/jpeg', buffer: await photoWithExif(page) });
+    await page.locator('#leadership-photo-permission').check();
+    await page.locator('#leadership-photo-confirm').click();
+    const photoFeedback = page.locator('[data-leadership-feedback="photo"]');
+    await expect(photoFeedback).toContainText('Photo saved', { timeout: 30_000 });
+    await expect(photoFeedback).toHaveAttribute('data-tone', 'success');
+
+    const previewFeedback = page.locator('[data-leadership-feedback="preview"]');
+    await expect(previewFeedback).toContainText('Loading the saved photo');
+    await expect(previewFeedback).toContainText('(storage/retry-limit-exceeded)', { timeout: 60_000 });
+    await expect(previewFeedback).toHaveAttribute('data-tone', 'error');
+    await expect(previewFeedback).toContainText('CORS');
+    await expect(page.locator('#leadership-preview [data-leader-portrait]')).toHaveCount(0);
+
+    const publishFeedback = page.locator('[data-leadership-feedback="publish"]');
+    await page.locator('#leadership-publish').click();
+    await page.locator('#leadership-confirm-yes').click();
+    await expect(publishFeedback).toContainText('copying the photo to the public page');
+    await expect(page.locator('#leadership-publish')).toBeDisabled();
+    await expect(publishFeedback).toContainText('(storage/retry-limit-exceeded)', { timeout: 60_000 });
+    await expect(publishFeedback).toContainText('Nothing was published');
+    await expect(publishFeedback).toHaveAttribute('data-tone', 'error');
+    await expect(publishFeedback).not.toContainText('Published with');
+    await expect(page.locator('#leadership-publish')).toBeEnabled();
+    expect(await publicPortraitPath('administrator')).toBeNull();
+    await expect(page.locator('[data-leadership-seat="administrator"]')).toContainText('Not published');
+    await expectNoHorizontalOverflow(page);
+
+    await page.unroute(blocked, withoutCors);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openAdmin(page);
+    await selectSeat(page, 'administrator');
+    await expect(page.locator('#leadership-preview [data-leader-portrait]')).toBeVisible({ timeout: 20_000 });
+    await expect(previewFeedback).toBeHidden();
+    await page.locator('#leadership-publish').click();
+    await page.locator('#leadership-confirm-yes').click();
+    await expect(publishFeedback).toContainText('Published with the photo', { timeout: 30_000 });
+    const path = await publicPortraitPath('administrator');
+    expect(path).toMatch(/^leadershipPortraits\/public\/administrator\//);
+    expect((await publicObject(path!)).status).toBe(200);
+
+    const { page: reader, close } = await visitor(browser, 390);
+    const img = reader.locator('[data-leader-card="administrator"] [data-leader-portrait]');
+    await expect.poll(() => img.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth)).toBe(480);
+    await expectNoHorizontalOverflow(reader);
+    await close();
+  });
+
+  test('saving reports progress and problems beside the form', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signInWithRole(page, `leader-feedback-${Date.now()}@example.com`, 'Leader Feedback', 'administrator');
+    await openAdmin(page);
+    await page.locator('#leadership-import-button').click();
+    await expectStatus(page, 'Imported 9 entries');
+    await selectSeat(page, 'chaplain');
+    const textFeedback = page.locator('[data-leadership-feedback="text"]');
+    await page.locator('#leadership-name').fill('');
+    await page.locator('#leadership-save').click();
+    await expect(textFeedback).toContainText('Nothing was saved');
+    await expect(textFeedback).toHaveAttribute('data-tone', 'error');
+    await page.locator('#leadership-name').fill('Robin Example');
+    await page.locator('#leadership-save').click();
+    await expect(textFeedback).toContainText('Changes saved');
+    await expect(textFeedback).toHaveAttribute('data-tone', 'success');
+    await selectSeat(page, 'treasurer');
+    await expect(textFeedback).toBeHidden();
+    await expectNoHorizontalOverflow(page);
   });
 
   test('photo uploads reject SVG, non-images, oversized files and tiny photos on a phone', async ({ page }) => {
