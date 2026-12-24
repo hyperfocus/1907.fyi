@@ -3,7 +3,7 @@ import { independenceDisclaimer, primaryNav, values } from '../lib/site';
 import Wordmark from './Wordmark.astro';
 ---
 
-<footer class="no-print border-t border-line bg-navy-950 text-fog dark:border-line-dark" data-pagefind-ignore>
+<footer class="no-print border-t border-line bg-navy-950 text-fog [--focus:var(--color-fog)] dark:border-line-dark" data-pagefind-ignore>
   <div class="shell grid gap-8 py-10 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
     <div>
       <Wordmark alt="1907.fyi — Your Lodge. Your Membership." />
@@ -22,6 +22,14 @@ import Wordmark from './Wordmark.astro';
       </ul>
     </div>
   </div>
+  <nav class="shell flex flex-wrap gap-x-5 border-t border-white/10 py-3 text-base font-bold" aria-label="Site sections">
+    {
+      primaryNav.map((item) => (
+        <a class="inline-flex min-h-11 items-center hover:underline" href={item.href}>{item.label}</a>
+      ))
+    }
+    <a class="inline-flex min-h-11 items-center hover:underline" href="/updates/">Updates</a>
+  </nav>
   <div class="shell flex flex-col gap-4 border-t border-white/10 py-5 text-sm lg:flex-row lg:items-center lg:justify-between">
     <nav aria-label="Policies" class="flex max-w-full flex-wrap gap-x-3 gap-y-2 sm:gap-x-4">
       <a class="inline-flex min-h-11 items-center underline decoration-white/30 underline-offset-4" href="/about/">About</a>
@@ -47,11 +55,4 @@ import Wordmark from './Wordmark.astro';
     </nav>
     <p class="text-mist">© {new Date().getFullYear()} 1907.fyi editors</p>
   </div>
-  <nav class="sr-only" aria-label="Site sections">
-    {
-      primaryNav.map((item) => (
-        <a href={item.href}>{item.label}</a>
-      ))
-    }
-  </nav>
 </footer>

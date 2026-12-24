@@ -3,7 +3,7 @@ import { occurrencesFor, sortOccurrences, type CalendarOccurrence, type Schedula
 import { getCommittees } from './organization/model';
 import { isVisible } from './publish';
 import type { AnnouncementData, ArticleData, ArticleSection, EventData, ResourceData, VolunteerData } from './schemas';
-import { sectionMeta } from './site';
+import { ourLodge, sectionMeta } from './site';
 
 interface ContentEntry<Data extends { title: string; description: string; draft: boolean }> {
   id: string;
@@ -240,7 +240,8 @@ export async function getSearchDocuments() {
     })),
     { title: 'Calendar', description: 'Official lodge business, social events, volunteer opportunities, and committee activities.', href: '/calendar/', kind: 'Section' },
     { title: 'Volunteer opportunities', description: 'Requests for help that do not require a committee seat. Demonstration sign-ups are not commitments.', href: '/volunteer/', kind: 'Section' },
-    { title: 'Announcements', description: 'Announcements, educational posts, and community news.', href: '/updates/', kind: 'Section' },
+    { title: ourLodge.label, description: ourLodge.description, href: ourLodge.href, kind: 'Section' },
+    { title: 'Updates', description: 'Spotlight history, previously featured guides, announcements, educational posts and community news.', href: '/updates/', kind: 'Section' },
     { title: 'Resource Center', description: 'Official laws, Social Quarters rules, handbooks, and public references.', href: '/resources/', kind: 'Section' },
     { title: 'Meetings', description: sectionMeta.meetings.lede, href: '/meetings/', kind: 'Section' },
     { title: 'Learning Center', description: sectionMeta.learning.lede, href: '/learn/', kind: 'Section' },

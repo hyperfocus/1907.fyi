@@ -82,9 +82,9 @@ describe('volunteer hours reporting destinations', () => {
     expect(board.match(/<VolunteerHoursAction/g)).toHaveLength(1);
   });
 
-  it('links the guide from the Learning Center, the homepage, and the Heart of the Community profile', () => {
+  it('keeps the guide in Learn and Heart of the Community and out of homepage shortcuts', () => {
     expect(learningTopics.some((topic) => topic.slug === 'volunteer-hours')).toBe(true);
-    expect(quickLinks.some((link) => link.href === reporting.guideHref)).toBe(true);
+    expect(quickLinks.map((link) => link.href)).not.toContain(reporting.guideHref);
     expect(read('src/content/committees/heart-of-the-community.md')).toMatch(/relatedArticles: \[volunteer-hours,/);
   });
 });

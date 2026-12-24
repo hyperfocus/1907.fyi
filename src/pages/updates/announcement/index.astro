@@ -11,13 +11,13 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
 <BaseLayout
   title="Announcement"
   description="A live, time-limited announcement from 1907.fyi. Official lodge announcements are labeled and tied to a source."
-  section="Announcements"
+  section="Updates"
   noindex
 >
   <script type="application/json" id="organization-standing-labels" set:html={JSON.stringify(standingLabels)} />
   <div class="mx-auto max-w-3xl px-4 py-10" data-announcement-detail>
     <p class="text-sm font-bold uppercase tracking-wide text-muted dark:text-mist">
-      <a href="/updates/">Announcements</a>
+      <a href="/updates/">Updates</a>
     </p>
     <div data-ann-loading class="mt-6">
       <p class="font-bold" role="status">Loading announcement…</p>
@@ -28,7 +28,7 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
         This announcement is missing, not yet published, expired, or archived. Public visitors only see announcements during
         their publication window.
       </p>
-      <p class="mt-4"><a href="/updates/">Back to announcements</a></p>
+      <p class="mt-4"><a href="/updates/">Back to Updates</a></p>
     </div>
 
     <article data-ann-ready hidden class="mt-6">
@@ -58,7 +58,7 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
         <span data-ann-save hidden>
           <SaveControl type="announcement" sourceId="pending" />
         </span>
-        <a class="btn btn-secondary" href="/updates/">All announcements</a>
+        <a class="btn btn-secondary" href="/updates/">All updates</a>
       </div>
       <SharePage note="An announcement from the 1907.fyi independent site." />
     </article>

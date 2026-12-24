@@ -126,14 +126,13 @@ test.describe('volunteer hours guide and Log Volunteer Hours action', () => {
     await expect(page.locator('[data-volunteer-hours-action]')).toHaveCount(0);
   });
 
-  test('the Learning Center, homepage, and Heart of the Community profile link to the internal guide', async ({ page }) => {
+  test('the guide stays in Learn and Heart of the Community and out of homepage shortcuts', async ({ page }) => {
     await page.goto('/learn/');
     await expect(page.locator(`main a[href="${GUIDE}"]`).first()).toBeVisible();
 
     await page.goto('/');
     const quick = page.locator('section[aria-labelledby="quick-title"]').locator(`a[href="${GUIDE}"]`);
-    await expect(quick).toHaveCount(1);
-    await expect(quick).not.toHaveAttribute('target', /.+/);
+    await expect(quick).toHaveCount(0);
     await expect(page.locator(`a[href="${PORTAL}"]`)).toHaveCount(0);
 
     await page.goto('/get-involved/committees/heart-of-the-community/');

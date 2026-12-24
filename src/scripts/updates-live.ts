@@ -10,7 +10,7 @@ type Section = {
   category: AnnouncementCategory;
   list: HTMLElement;
   loadMore: HTMLButtonElement | null;
-  staticEmpty: HTMLElement | null;
+  host: HTMLElement;
   items: AnnouncementDoc[];
   cursor: QueryDocumentSnapshot<DocumentData> | null;
 };
@@ -38,12 +38,11 @@ export async function initUpdatesLive(root: HTMLElement) {
     const list = host.querySelector('[data-live-list]');
     if (!(list instanceof HTMLElement)) continue;
     const loadMore = host.querySelector('[data-live-load-more]');
-    const staticEmpty = host.querySelector('[data-static-empty]');
     sections.push({
       category,
       list,
       loadMore: loadMore instanceof HTMLButtonElement ? loadMore : null,
-      staticEmpty: staticEmpty instanceof HTMLElement ? staticEmpty : null,
+      host,
       items: [],
       cursor: null,
     });
@@ -62,7 +61,7 @@ export async function initUpdatesLive(root: HTMLElement) {
       section.list.appendChild(li);
     }
     section.list.hidden = section.items.length === 0;
-    if (section.staticEmpty) section.staticEmpty.hidden = section.items.length > 0;
+    if (section.items.length > 0 || section.cursor) section.host.hidden = false;
     if (section.loadMore) {
       section.loadMore.hidden = !section.cursor;
       section.loadMore.disabled = false;
@@ -81,7 +80,7 @@ export async function initUpdatesLive(root: HTMLElement) {
   const results = await Promise.allSettled(sections.map((section) => load(section, false)));
   const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
   if (failed) {
-    setStatus(`Some live announcements could not load (${humanizeError(failed.reason)}). Source-controlled updates are shown below.`);
+    setStatus(`Some live announcements could not load (${humanizeError(failed.reason)}).`);
   } else {
     setStatus('');
   }

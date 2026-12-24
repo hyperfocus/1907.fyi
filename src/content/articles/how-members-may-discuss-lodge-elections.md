@@ -20,7 +20,9 @@ authorityNotes:
     summary: 1907.fyi permanently does not publish candidate information, campaign materials, nominations, election schedules, open positions, or election results.
   - level: recommended-practice
     summary: The note that private electronic messages should not be assumed exempt is independent editorial caution based on the breadth of the written and electronic prohibition.
-featured: false
+featured: true
+featuredOn: "2026-12-24"
+spotlightLabel: "Discussing lodge elections"
 sources:
   - title: The General Laws, effective August 1, 2025
     publisher: Moose International

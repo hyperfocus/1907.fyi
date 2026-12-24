@@ -100,6 +100,14 @@ Short-lived operational notices are managed in Firestore at `/admin/announcement
 
 `related` is a list of slugs in the same folder. A related draft is stored in the file but is not linked on the public site.
 
+## Rotate the homepage Spotlight
+
+Choose up to three published guides. In the article front matter, set `featured: true` and record the editorial selection date in `featuredOn` (YYYY-MM-DD). Use `spotlightLabel` only when a shorter link helps readers. The article title is the default.
+
+When a guide leaves the homepage, change `featured` to `previous`. Keep its date and link label so readers can find it under **More → Updates → Previously featured**. Leave unknown historical dates blank. A guide with `featured: false` appears in neither list. Keep the guide at its original URL.
+
+For a time-limited notice, use **Admin → Announcements**. Pin it for the homepage, then unpin to keep the published notice in Updates until it expires. Pinning may notify subscribers. The existing neutral election communication guide stays in the Learning Center. Link to that guide directly and keep election material out of announcements and notifications.
+
 ## Checks before you open a pull request
 
 ```bash

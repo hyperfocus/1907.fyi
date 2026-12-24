@@ -5,12 +5,12 @@ import MembershipMeetingSchedule from '../components/MembershipMeetingSchedule.a
 import MooseMark from '../components/MooseMark.astro';
 import NewMemberEntry from '../components/NewMemberEntry.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { getAnnouncements, getArticles, getEvents } from '../lib/content';
+import { getArticles, getEvents } from '../lib/content';
 import { formatDate, isUpcoming } from '../lib/dates';
 import { quickLinks, site, values } from '../lib/site';
+import { selectSpotlights } from '../lib/spotlight';
 
-const articles = (await getArticles()).filter((article) => article.entry.data.featured && !article.entry.data.draft);
-const updates = (await getAnnouncements()).slice(0, 3);
+const { current } = selectSpotlights(await getArticles());
 const events = (await getEvents())
   .filter((event) => !event.entry.data.demonstration && isUpcoming(event.entry.data.startDate))
   .slice(0, 3);
@@ -49,13 +49,48 @@ const events = (await getEvents())
     </svg>
   </section>
 
-  <div class="mt-6 max-w-3xl">
-    <MembershipMeetingSchedule emphasizeGuideLink />
+  <div class="mt-3 grid items-start gap-4 md:mt-5 md:grid-cols-2 md:gap-6">
+    <MembershipMeetingSchedule emphasizeGuideLink class="home-schedule" />
+    <div class="grid gap-4">
+      {
+        current.length > 0 && (
+          <section aria-labelledby="spotlight-title" class="rounded-2xl bg-navy-900 px-4 py-2 md:py-3 text-fog [--focus:var(--color-fog)] dark:border dark:border-line-dark sm:px-5">
+            <div class="flex flex-wrap items-center justify-between gap-x-3">
+              <h2 id="spotlight-title" class="font-sans text-2xl">In the spotlight</h2>
+              <a class="inline-flex min-h-11 items-center text-sm font-bold text-sand underline underline-offset-4" href="/updates/">
+                All updates
+              </a>
+            </div>
+            <ul class="divide-y divide-mist/30 border-t border-mist/30">
+              {current.map(({ href, label }) => (
+                <li>
+                  <a href={href} class="flex min-h-11 items-center justify-between gap-2 py-1.5 font-bold text-fog no-underline hover:underline md:min-h-14">
+                    {label}
+                    <svg aria-hidden="true" class="size-5 shrink-0 text-sand" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="m7 4 6 6-6 6" />
+                    </svg>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      }
+      <NewMemberEntry />
+    </div>
   </div>
 
-  <div class="mt-5 max-w-3xl">
-    <NewMemberEntry />
-  </div>
+  <section class="mt-5" aria-labelledby="pinned-title" data-home-announcements hidden>
+    <div class="flex flex-wrap items-end justify-between gap-x-3">
+      <h2 id="pinned-title" class="font-sans text-3xl text-navy-900 dark:text-fog">Pinned announcements</h2>
+      <a class="inline-flex min-h-12 items-center font-bold text-navy-800 underline dark:text-sand" href="/updates/">All updates</a>
+    </div>
+    <ul class="mt-4 grid gap-3 lg:grid-cols-2" data-home-pinned-list></ul>
+    <p class="mt-3 font-bold" role="status" data-home-pinned-status hidden></p>
+    <button type="button" class="btn btn-secondary mt-3 text-sm" data-home-pinned-load-more hidden>
+      Load more pinned announcements
+    </button>
+  </section>
 
   <div class="mt-5 flex max-w-3xl flex-col gap-3 sm:flex-row">
     <a class="inline-flex min-h-12 items-center justify-center rounded-xl border border-line bg-cream px-5 font-bold text-navy-900 no-underline dark:border-line-dark dark:bg-night-2 dark:text-fog" href="/learn/">
@@ -116,92 +151,33 @@ const events = (await getEvents())
     </ul>
   </section>
 
-  <section class="mt-10" aria-labelledby="pinned-title" data-home-announcements hidden>
-    <div class="flex flex-wrap items-end justify-between gap-x-3">
-      <h2 id="pinned-title" class="font-sans text-3xl text-navy-900 dark:text-fog">Pinned announcements</h2>
-      <a class="inline-flex min-h-12 items-center font-bold text-navy-800 underline dark:text-sand" href="/updates/">All announcements</a>
+  <section class="mt-10" aria-labelledby="events-title">
+    <div class="flex items-end justify-between gap-3">
+      <h2 id="events-title" class="font-sans text-3xl text-navy-900 dark:text-fog">Upcoming</h2>
+      <a class="inline-flex min-h-12 items-center font-bold text-navy-800 underline dark:text-sand" href="/calendar/">Calendar</a>
     </div>
-    <ul class="mt-4 grid gap-3 lg:grid-cols-2" data-home-pinned-list></ul>
-    <p class="mt-3 font-bold" role="status" data-home-pinned-status hidden></p>
-    <button type="button" class="btn btn-secondary mt-3 text-sm" data-home-pinned-load-more hidden>
-      Load more pinned announcements
-    </button>
-  </section>
-
-  <div class="mt-10 grid gap-10 lg:grid-cols-2">
-    <section aria-labelledby="events-title">
-      <div class="flex items-end justify-between gap-3">
-        <h2 id="events-title" class="font-sans text-3xl text-navy-900 dark:text-fog">Upcoming</h2>
-        <a class="inline-flex min-h-12 items-center font-bold text-navy-800 underline dark:text-sand" href="/calendar/">Calendar</a>
-      </div>
-      {
-        events.length === 0 ? (
-          <p class="mt-4 rounded-2xl border border-dashed border-line px-4 py-5 text-muted dark:border-line-dark dark:text-mist">
-            No upcoming events are listed right now. Lodge business, social events, committee activities and volunteer opportunities appear here when they are posted. See the <a class="underline" href="/volunteer/">volunteer board</a> for ways to help.
-          </p>
-        ) : (
-          <ul class="mt-4 grid gap-3">
-            {events.map((event) => (
-              <li>
-                <a class="block rounded-2xl border border-line bg-cream p-4 no-underline dark:border-line-dark dark:bg-night-2" href={event.href}>
-                  <span class="text-sm font-bold text-copper">{formatDate(event.entry.data.startDate)}</span>
-                  <span class="mt-1 block font-sans text-2xl text-navy-900 dark:text-fog">{event.entry.data.title}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-        )
-      }
-      <p class="mt-4">
-        <a class="font-bold text-navy-800 underline dark:text-sand" href="/calendar/">Open the calendar</a>{' '}
-        to try labeled demonstration listings. Those dates are not lodge events.
-      </p>
-    </section>
-
-    <section aria-labelledby="updates-title">
-      <div class="flex flex-wrap items-end justify-between gap-x-3">
-        <h2 id="updates-title" class="font-sans text-3xl text-navy-900 dark:text-fog">Latest announcements</h2>
-        <a class="inline-flex min-h-12 items-center font-bold text-navy-800 underline dark:text-sand" href="/updates/">All announcements</a>
-      </div>
-      {
-        updates.length === 0 ? (
-          <p class="mt-4 rounded-2xl border border-dashed border-line px-4 py-5 text-muted dark:border-line-dark dark:text-mist">
-            No announcements are published yet.
-          </p>
-        ) : (
-          <ul class="mt-4 grid gap-3">
-            {updates.map((update) => (
-              <li>
-                <a class="block rounded-2xl border border-line bg-cream p-4 no-underline dark:border-line-dark dark:bg-night-2" href={update.href}>
-                  <span class="text-sm font-bold tracking-wide text-copper uppercase">
-                    {update.entry.data.origin === 'lodge-official' ? 'Official lodge announcement' : 'Independent'}
-                  </span>
-                  <span class="mt-1 block font-sans text-2xl text-navy-900 dark:text-fog">{update.entry.data.title}</span>
-                  <span class="mt-1 block text-muted dark:text-mist">{update.entry.data.description}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-        )
-      }
-    </section>
-  </div>
-
-  <section class="mt-10" aria-labelledby="featured-title">
-    <h2 id="featured-title" class="font-sans text-3xl text-navy-900 dark:text-fog">Featured articles</h2>
-    <ul class="mt-4 grid gap-3 lg:grid-cols-2">
-      {
-        articles.map((article) => (
-          <li>
-            <a class="block h-full rounded-2xl border border-line bg-cream p-5 no-underline dark:border-line-dark dark:bg-night-2" href={article.href}>
-              <span class="text-sm font-bold tracking-wide text-copper uppercase">Learning Center</span>
-              <span class="mt-2 block font-sans text-3xl text-navy-900 dark:text-fog">{article.entry.data.title}</span>
-              <span class="mt-2 block text-muted dark:text-mist">{article.entry.data.description}</span>
-            </a>
-          </li>
-        ))
-      }
-    </ul>
+    {
+      events.length === 0 ? (
+        <p class="mt-4 rounded-2xl border border-dashed border-line px-4 py-5 text-muted dark:border-line-dark dark:text-mist">
+          No upcoming events are listed right now. Lodge business, social events, committee activities and volunteer opportunities appear here when they are posted. See the <a class="underline" href="/volunteer/">volunteer board</a> for ways to help.
+        </p>
+      ) : (
+        <ul class="mt-4 grid gap-3">
+          {events.map((event) => (
+            <li>
+              <a class="block rounded-2xl border border-line bg-cream p-4 no-underline dark:border-line-dark dark:bg-night-2" href={event.href}>
+                <span class="text-sm font-bold text-copper">{formatDate(event.entry.data.startDate)}</span>
+                <span class="mt-1 block font-sans text-2xl text-navy-900 dark:text-fog">{event.entry.data.title}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )
+    }
+    <p class="mt-4">
+      <a class="font-bold text-navy-800 underline dark:text-sand" href="/calendar/">Open the calendar</a>{' '}
+      to try labeled demonstration listings. Those dates are not lodge events.
+    </p>
   </section>
 
   <section class="mt-10" aria-labelledby="values-title">

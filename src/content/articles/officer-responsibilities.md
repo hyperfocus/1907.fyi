@@ -20,7 +20,9 @@ authorityNotes:
     summary: Some duties depend on whether a lodge has three Trustees or one. Lacey Moose Lodge #1907 has three, and this page leads with that arrangement.
   - level: recommended-practice
     summary: The suggestions about where to direct questions are independent editorial guidance.
-featured: false
+featured: true
+featuredOn: "2026-12-24"
+spotlightLabel: "Board roles and duties"
 sources:
   - title: The General Laws, effective August 1, 2025
     publisher: Moose International
