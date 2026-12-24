@@ -53,11 +53,9 @@ const control = 'field-control';
         <p class="font-bold">You cannot find volunteers for this opportunity.</p>
         <p class="mt-1 text-sm" data-finder-denied-reason></p>
         <p class="mt-3 text-sm text-muted dark:text-mist">
-          Searching needs current find volunteers access, given by a website administrator, for the committee or group
-          that sponsors an open opportunity. A website role, coordinator access or committee chair title does not
-          include it.
+          Website administrators and people with current find volunteers access for the sponsoring group can search from an open opportunity. Other website roles or committee chair titles do not include it.
         </p>
-        <p class="mt-4"><a class="btn btn-secondary" href="/volunteer/">Volunteer board</a></p>
+        <p class="mt-4 flex flex-wrap gap-2"><a class="btn btn-secondary" href="/volunteer/">Volunteer board</a><a class="btn btn-secondary" href="/account/skills-registry/">Volunteer Skills Registry</a></p>
       </div>
 
       <div data-finder-step="ready" hidden>
@@ -69,7 +67,7 @@ const control = 'field-control';
           <p class="mt-1" data-finder-opportunity-when></p>
           <h3 class="mt-4 font-sans text-lg font-bold text-navy-900 dark:text-fog">Staffing</h3>
           <p class="text-sm text-muted dark:text-mist">
-            Remaining positions count confirmed sign-ups only. Pending invitations do not hold places.
+            Remaining positions count confirmed sign-ups only. Pending invitations do not hold places. Administrators see only invitations they sent as administrators.
           </p>
           <div class="mt-2 overflow-x-auto">
             <table class="w-full text-left text-sm" data-finder-staffing>
@@ -197,7 +195,7 @@ const control = 'field-control';
         <section class="mt-8" aria-labelledby="finder-sent-title">
           <h2 id="finder-sent-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Invitations for this opportunity</h2>
           <p class="mt-1 text-sm text-muted dark:text-mist">
-            Members may sign up, decline or not answer; no answer is required. Withdrawing an invitation does not affect a
+            Members may sign up, decline or not answer; no answer is required. Administrators see only their own invitations. Withdrawing an invitation does not affect a
             sign-up.
           </p>
           <p class="mt-1 text-sm text-muted dark:text-mist" data-finder-outcome-note>{invitationOutcomeNote}</p>

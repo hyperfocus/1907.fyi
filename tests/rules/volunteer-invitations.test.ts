@@ -422,9 +422,9 @@ describe('milestone 3B: authorized skills search and private invitations', () =>
   });
 
   describe('who may search, and how', () => {
-    it('only a find-volunteers grant for the sponsoring group may search, from one of its open opportunities', async () => {
+    it('administrators and find-volunteers grant holders may search from eligible opportunities', async () => {
       expect(await searchUids(FINDER, finderOpp(FRIDAY))).toEqual([COOK_A, COOK_B, COOK_C].sort());
-      for (const uid of [REVIEWER, ORGANIZER, ADMIN, STRANGER, COOK_A]) {
+      for (const uid of [REVIEWER, ORGANIZER, STRANGER, COOK_A]) {
         await expect(invites(uid).search(uid, finderOpp(FRIDAY), cooking)).rejects.toMatchObject({ code: 'permission-denied' });
       }
       // A grant for another group does not reach this one.
@@ -433,6 +433,39 @@ describe('milestone 3B: authorized skills search and private invitations', () =>
       // A forged group on the scope does not help either.
       await expect(invites(GROUNDS_FINDER).search(GROUNDS_FINDER, finderOpp(FRIDAY, GROUNDS), cooking)).rejects.toMatchObject({ code: 'permission-denied' });
       await assertFails(getDocs(query(collection(anonymous(), VOLUNTEER_DISCOVERY_COLLECTION), limit(5))));
+    });
+
+    it('permits registry planning only to administrators and active find-volunteers grant holders, within renewed sharing consent', async () => {
+      const scope = { id: null, groupId: null, serviceScope: 'lodge' } as const;
+      const groupScope = { ...scope, groupId: KITCHEN };
+      expect(names((await invites(ADMIN).search(ADMIN, scope, cooking)).rows)).toEqual([COOK_A, COOK_B, COOK_C].sort());
+      expect(names((await invites(FINDER).search(FINDER, groupScope, cooking)).rows)).toEqual([COOK_A, COOK_B, COOK_C].sort());
+      expect(names((await invites(ADMIN).search(ADMIN, { ...scope, serviceScope: 'community' }, cooking)).rows)).toEqual([COMMUNITY_ONLY, COOK_C].sort());
+      for (const uid of [REVIEWER, ORGANIZER, STRANGER, GROUNDS_FINDER, COOK_A]) {
+        await expect(invites(uid).search(uid, groupScope, cooking)).rejects.toMatchObject({ code: 'permission-denied' });
+      }
+      await expect(invites(FINDER).search(FINDER, scope, cooking)).rejects.toMatchObject({ code: 'permission-denied' });
+      const disc = (await discovery(COOK_A))!;
+      await seed(`${VOLUNTEER_DISCOVERY_COLLECTION}/${COOK_A}`, { ...disc, consentVersion: 'discovery-2026-12-22' });
+      expect(names((await invites(ADMIN).search(ADMIN, scope, cooking)).rows)).toEqual([COOK_B, COOK_C].sort());
+      await assertFails(getDoc(doc(as(ADMIN), VOLUNTEER_DISCOVERY_COLLECTION, COOK_A)));
+      await assertFails(getDoc(doc(as(ADMIN), `users/${COOK_B}/volunteerSkills/profile`)));
+      await assertFails(getDoc(doc(as(ADMIN), `users/${COOK_B}/volunteerSkills/contact`)));
+      await grant(FINDER, KITCHEN, ['find-volunteers'], { status: 'revoked', revokedAt: Timestamp.now(), version: 2 });
+      await expect(invites(FINDER).search(FINDER, groupScope, cooking)).rejects.toMatchObject({ code: 'permission-denied' });
+      await seed('organizationSettings/control', { enabled: false });
+      await expect(invites(ADMIN).search(ADMIN, scope, cooking)).rejects.toMatchObject({ code: 'permission-denied' });
+    });
+
+    it('administrators can privately invite renewed sharers without gaining access to coordinator invitation history', async () => {
+      expect((await invite(FINDER, COOK_A)).kind).toBe('invited');
+      const opp = { ...finderOpp(FRIDAY), administratorUid: ADMIN };
+      expect((await invite(ADMIN, COOK_B, opp)).kind).toBe('invited');
+      const id = invitationIdFor(FRIDAY, COOK_B);
+      expect((await invites(ADMIN).listForOpportunity(opp)).map(row => row.id)).toEqual([id]);
+      await assertFails(getDoc(doc(as(ADMIN), 'volunteerInvitations', invitationIdFor(FRIDAY, COOK_A))));
+      await assertSucceeds(getDoc(doc(as(COOK_B), 'volunteerInvitations', id)));
+      await assertSucceeds(getDoc(doc(as(FINDER), 'volunteerInvitations', id)));
     });
 
     it('a community opportunity finds only community sharers; lodge-only members stay hidden', async () => {

@@ -121,6 +121,16 @@
       ]
     },
     {
+      "collectionGroup": "volunteerInvitations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "groupId", "order": "ASCENDING" },
+        { "fieldPath": "opportunityId", "order": "ASCENDING" },
+        { "fieldPath": "administratorSender", "order": "ASCENDING" },
+        { "fieldPath": "invitedByUid", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "volunteerAudits",
       "queryScope": "COLLECTION",
       "fields": [

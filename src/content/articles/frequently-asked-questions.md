@@ -7,8 +7,8 @@ tags:
   - faq
   - independence
 pubDate: "2026-12-16"
-updatedDate: "2026-12-22"
-verifiedDate: "2026-12-22"
+updatedDate: "2026-12-24"
+verifiedDate: "2026-12-24"
 author: 1907.fyi Editors
 draft: false
 authority: site-editorial
@@ -30,7 +30,7 @@ No. 1907.fyi is an independent resource for members. It is not an official websi
 
 ## Do I need an account?
 
-Not to read. Articles, search, the calendar and the volunteer board are open to everyone. Signing in with Google is optional. It lets you save pages, sign up for volunteer opportunities and choose notifications on [My 1907](/account/). A website account does not verify Moose membership, and there is no membership directory. The [privacy page](/about/privacy/) explains what is stored.
+Not to read. Articles, search, the calendar and the volunteer board are open to everyone. Signing in with Google is optional. It lets you save pages, sign up for volunteer opportunities, share your skills and choose notifications on [My 1907](/account/). A website account does not verify Moose membership, and there is no public membership directory. The [privacy page](/about/privacy/) explains what is stored.
 
 ## Can I renew my Moose membership here?
 
@@ -40,13 +40,17 @@ Not to read. Articles, search, the calendar and the volunteer board are open to 
 
 Open [Get Involved](/get-involved/) to choose a committee, find [volunteer opportunities](/volunteer/) or share your skills. If you want to report the hours you actually worked, use [Moose International’s volunteer time instructions](/learn/volunteer-hours/). Website sign-ups and attendance do not submit official hours.
 
+## Who can view the Volunteer Skills Registry?
+
+You can create or update your own optional profile under [Share Your Skills](/account/skills/). Website administrators and members with current Find Volunteers access for an assigned group can use the [Volunteer Skills Registry](/account/skills-registry/) from My 1907 to search for members who have agreed to be found. It can help with planning projects before a volunteer opportunity is scheduled. Contact details and private notes are not shown. You can change your choices at any time.
+
 ## Does adding it to my home screen change that?
 
 No. Installing the site stores pages on your device so you can open them more like an app. It does not create an account. Instructions are on the [install page](/install/).
 
 ## Where do calendar dates come from?
 
-A lodge date appears on the calendar when it comes from a lodge notice or another checked source. The calendar never guesses a meeting night. Listings marked as demonstrations are examples, not lodge dates.
+A lodge date appears on the calendar when it comes from a lodge notice or another checked source. The calendar never guesses a meeting night. Check the source and origin of a listing before making plans.
 
 ## Why doesn’t this site cover lodge elections?
 

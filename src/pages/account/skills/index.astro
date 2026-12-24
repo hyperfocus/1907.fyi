@@ -36,8 +36,8 @@ const control = 'field-control';
   <div class="max-w-3xl" data-volunteer-skills>
     <p class="text-lg">{shareSkillsInvitation}</p>
     <p class="mt-3 text-muted dark:text-mist">
-      Taking part is optional. You never need a skills profile to browse or sign up for
-      <a class="font-bold underline underline-offset-4" href="/volunteer/">volunteer opportunities</a> or to join a
+      Taking part is optional. You never need a skills profile to browse or sign up for{' '}
+      <a class="font-bold underline underline-offset-4" href="/volunteer/">volunteer opportunities</a> or to join a{' '}
       <a class="font-bold underline underline-offset-4" href="/get-involved/committees/">committee</a>.
     </p>
 
@@ -248,7 +248,7 @@ const control = 'field-control';
             <p class="field-hint" id="skills-contact-hint">
               These choices only record how you would be comfortable hearing about volunteer help. Nothing is sent from
               this page, and nothing here turns on email, push or other notices. Your Google account is used only to sign
-              in, and website reminders stay under your
+              in, and website reminders stay under your{' '}
               <a class="font-bold underline underline-offset-4" href="/account/notifications/settings/">notification preferences</a>.
             </p>
             <label class="flex min-h-11 cursor-pointer items-center gap-3">
@@ -287,10 +287,9 @@ const control = 'field-control';
           </fieldset>
 
           <fieldset class="grid gap-3" aria-describedby="skills-share-hint" data-skills-sharing>
-            <legend class="font-sans text-xl font-bold text-navy-900 dark:text-fog">Let authorized organizers find you <span class="text-base font-normal text-muted dark:text-mist">(optional)</span></legend>
+            <legend class="font-sans text-xl font-bold text-navy-900 dark:text-fog">Appear in the Volunteer Skills Registry <span class="text-base font-normal text-muted dark:text-mist">(optional)</span></legend>
             <p class="field-hint" id="skills-share-hint">
-              Off unless you turn it on. When it is on, a person with “find volunteers” access for a committee or group can
-              find you from one of that group’s open opportunities and send you a private invitation in My 1907. Leave both
+              Off unless you turn it on. Website administrators and authorized committee or group coordinators can find you in the private Volunteer Skills Registry for planning and send invitations to open volunteer opportunities in My 1907. Leave both
               boxes unchecked to keep your profile completely private.
             </p>
             <p class="text-sm font-bold" data-skills-share-state role="status"></p>

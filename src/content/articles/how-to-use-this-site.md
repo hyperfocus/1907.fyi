@@ -23,14 +23,14 @@ related:
   - membership-rights-and-responsibilities
 ---
 
-1907.fyi is a reading site for members of Lacey Moose Lodge #1907. You do not need an account to read it; signing in is optional and is described on the [privacy page](/about/privacy/). You do not need to install anything. Installing it on your phone is optional and is explained on the [install page](/install/).
+1907.fyi is an independent information and participation resource for members of Lacey Moose Lodge #1907. You do not need an account to read it; signing in is optional and is described on the [privacy page](/about/privacy/). You do not need to install anything. Installing it on your phone is optional and is explained on the [install page](/install/).
 
 ## Find what you need
 
 - **I'm new to the Moose:** [New Member Orientation](/learn/new-member-orientation/) and [membership rights and responsibilities](/learn/membership-rights-and-responsibilities/).
 - **I need to renew or manage my membership:** [Moose membership services](/learn/managing-your-moose-membership/), [membership changes](/learn/membership-changes/) and [benefits and rewards](/learn/moose-member-benefits/). These link to Moose International, not your My 1907 website account.
 - **I want to attend or participate in a meeting:** [Meetings](/meetings/), the [first-meeting guide](/meetings/general-membership-meetings/), [Written New Business](/meetings/written-new-business/) and [viewing financial records and minutes](/meetings/meeting-minutes/).
-- **I want to help:** [Get Involved](/get-involved/) leads to [committees](/get-involved/committees/), [volunteer opportunities](/volunteer/) and [Share Your Skills](/account/skills/). A committee seat is not required to volunteer. Use [logging volunteer hours](/learn/volunteer-hours/) to report eligible actual hours to Moose International.
+- **I want to help:** [Get Involved](/get-involved/) leads to [committees](/get-involved/committees/), [volunteer opportunities](/volunteer/) and [Share Your Skills](/account/skills/). A committee seat is not required to volunteer. Website administrators and authorized coordinators can use the [Volunteer Skills Registry](/account/skills-registry/) from My 1907 to plan activities. Use [logging volunteer hours](/learn/volunteer-hours/) to report eligible actual hours to Moose International.
 - **I need an official rule or form:** [Resource Center](/resources/) links to governing documents, manuals, training and forms. [Social Quarters rules](/learn/social-quarters/) explains the official rules in plain language.
 - **I want a short reference to keep:** [Printable reference guides](/learn/printable-reference-guides/) provides individual references for common membership tasks.
 
@@ -38,7 +38,7 @@ related:
 
 The mobile navigation includes **Home**, **Calendar**, **Learn**, **Get Involved** and **More**. Open **More** for Our Lodge, Meetings, Resources, Updates, About and app installation. Search, My 1907 and Notifications are available from the header. The same sections are available on desktop.
 
-- [Calendar](/calendar/) includes official lodge business, social events, volunteer opportunities and committee activities. Demonstration listings are examples, not lodge dates.
+- [Calendar](/calendar/) includes official lodge business, social events, volunteer opportunities and committee activities. Look for the event source and origin before making plans.
 - [Our Lodge](/our-lodge/) brings together the leadership directory, board responsibilities and guides to the Lodge, Chapter and Moose Legion.
 - [Updates](/updates/) lists current and past homepage spotlights, announcements, educational posts and community news. To find an earlier guide from the homepage, select **All updates**, then look under **Previously featured**.
 - [Learning Center](/learn/) holds educational guides and member references.

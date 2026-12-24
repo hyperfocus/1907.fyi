@@ -64,6 +64,8 @@ export interface VolunteerInvitationRecord {
   roleId: string | null;
   message: string | null;
   invitedByUid: string;
+  /** Present only on invitations sent by a website administrator under expanded consent. */
+  administratorSender?: true;
   status: InvitationStatus;
   version: number;
   attemptId: string;
@@ -198,6 +200,7 @@ export interface DiscoveryFilters {
   minLevel: SkillLevel | null;
   availability: AvailabilityOption[];
   commitments: CommitmentOption[];
+  activities?: string[];
 }
 
 const levelRank = (level: SkillLevel): number => (level === 'unstated' ? -1 : skillLevels.indexOf(level));
@@ -217,6 +220,7 @@ export function matchesDiscoveryFilters(row: DiscoveryRow, filters: DiscoveryFil
     if (!flexible && !filters.availability.some((option) => row.availability.includes(option))) return false;
   }
   if (filters.commitments.length && !filters.commitments.some((option) => row.commitments.includes(option))) return false;
+  if (filters.activities?.length && !filters.activities.some((option) => row.activities.includes(option))) return false;
   return true;
 }
 

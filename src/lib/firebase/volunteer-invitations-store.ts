@@ -44,6 +44,14 @@ export interface FinderOpportunity {
   id: string;
   groupId: string;
   serviceScope?: string | null;
+  administratorUid?: string;
+}
+
+/** A planning search only. Null group denotes the administrator's lodge-wide access. */
+export interface RegistrySearchScope {
+  id: null;
+  groupId: string | null;
+  serviceScope: 'lodge' | 'community';
 }
 
 export type InviteOutcome =
@@ -124,8 +132,14 @@ export function volunteerInvitationsStore(db: Firestore) {
   const scopeRef = (uid: string) => doc(db, VOLUNTEER_FINDER_SCOPES_COLLECTION, uid);
 
   /** Names the opportunity this searcher is working on; the rules check it again on every query. */
-  const setScope = (uid: string, opportunity: FinderOpportunity) =>
-    setDoc(scopeRef(uid), { uid, opportunityId: opportunity.id, groupId: opportunity.groupId, updatedAt: serverTimestamp() });
+  const setScope = (uid: string, opportunity: FinderOpportunity | RegistrySearchScope) =>
+    setDoc(scopeRef(uid), {
+      uid,
+      opportunityId: opportunity.id,
+      groupId: opportunity.groupId,
+      ...(opportunity.id === null ? { serviceScope: opportunity.serviceScope } : {}),
+      updatedAt: serverTimestamp(),
+    });
 
   return {
     setScope,
@@ -137,7 +151,7 @@ export function volunteerInvitationsStore(db: Firestore) {
      */
     async search(
       uid: string,
-      opportunity: FinderOpportunity,
+      opportunity: FinderOpportunity | RegistrySearchScope,
       filters: DiscoveryFilters,
       cursor: DiscoveryCursor = null,
     ): Promise<{ rows: DiscoveryRow[]; checked: number; nextCursor: DiscoveryCursor }> {
@@ -163,7 +177,7 @@ export function volunteerInvitationsStore(db: Firestore) {
         });
         const rows = snap.docs
           .map((row) => rowFrom(row.data()))
-          .filter((row) => row.uid !== uid && matchesDiscoveryFilters(row, filters));
+          .filter((row) => (opportunity.id === null || row.uid !== uid) && matchesDiscoveryFilters(row, filters));
         return {
           rows,
           checked: snap.docs.length,
@@ -217,6 +231,7 @@ export function volunteerInvitationsStore(db: Firestore) {
               roleId: options.roleId,
               message: options.message,
               invitedByUid: uid,
+              ...(opportunity.administratorUid === uid ? { administratorSender: true } : {}),
               status: 'pending',
               version: current ? current.version + 1 : 1,
               attemptId,
@@ -264,6 +279,10 @@ export function volunteerInvitationsStore(db: Firestore) {
           collection(db, VOLUNTEER_INVITATIONS_COLLECTION),
           where('groupId', '==', opportunity.groupId),
           where('opportunityId', '==', opportunity.id),
+          ...(opportunity.administratorUid ? [
+            where('administratorSender', '==', true),
+            where('invitedByUid', '==', opportunity.administratorUid),
+          ] : []),
           limit(INVITATION_LIMITS.listPage),
         ),
       );

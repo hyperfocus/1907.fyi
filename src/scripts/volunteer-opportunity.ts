@@ -476,6 +476,11 @@ export async function initVolunteerOpportunityPage(root: HTMLElement) {
     const token = ++finderToken;
     setHidden(findBlock, true);
     if (!uid || !current.groupId || current.status !== 'open' || !organizationPersistenceAvailable()) return;
+    if (latestSession?.role === 'administrator') {
+      if (findLink) findLink.href = `/account/find-volunteers/?id=${encodeURIComponent(id)}`;
+      setHidden(findBlock, false);
+      return;
+    }
     try {
       const [{ listOwnGrants, organizationClientDb }, { findVolunteersGroupIds }] = await Promise.all([
         import('../lib/firebase/organization'),

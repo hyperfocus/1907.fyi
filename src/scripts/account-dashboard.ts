@@ -1,5 +1,6 @@
 import {
   canAccessAdminPortal,
+  organizationPersistenceAvailable,
   canManageAnnouncements,
   canManageCalendarEvents,
   canManageUserRoles,
@@ -209,7 +210,9 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
     }
   };
 
+  let actionsGeneration = 0;
   const paintActions = (role: SiteRole | null) => {
+    const generation = ++actionsGeneration;
     const list = el<HTMLUListElement>(root, '[data-my1907-member-actions]');
     const tools = el<HTMLUListElement>(root, '[data-my1907-role-actions]');
     if (!list || !tools) return;
@@ -241,6 +244,22 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
     }
     if (canAccessAdminPortal(role)) {
       tools.append(actionLink('/admin/', 'Administration portal'));
+    }
+    const showRegistry = () => {
+      tools.append(actionLink('/account/skills-registry/', 'Volunteer Skills Registry'));
+      setHidden(el(root, '[data-my1907-role-tools]'), false);
+    };
+    if (role === 'administrator') showRegistry();
+    else if (scope.uid && organizationPersistenceAvailable()) {
+      const uid = scope.uid;
+      const epoch = scope.epoch;
+      void Promise.all([
+        import('../lib/firebase/organization'),
+        import('../lib/organization/operations/admin-access'),
+      ]).then(async ([{ organizationClientDb, listOwnGrantsFromServer }, { findVolunteersGroupIds }]) => {
+        const grants = await listOwnGrantsFromServer(organizationClientDb(), uid);
+        if (scope.current(epoch, uid) && generation === actionsGeneration && findVolunteersGroupIds(grants.items, Date.now()).length) showRegistry();
+      }).catch(() => { /* The registry checks access independently. */ });
     }
     setHidden(el(root, '[data-my1907-role-tools]'), tools.childElementCount === 0);
   };

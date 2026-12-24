@@ -385,7 +385,7 @@ export const skillsPrivacyPoints: Array<{ heading: string; text: string }> = [
  * see, who may search or what may be sent needs a new version, and earlier agreements then stop
  * counting (the rules compare the version on every search).
  */
-export const DISCOVERY_CONSENT_VERSION = 'discovery-2026-12-22';
+export const DISCOVERY_CONSENT_VERSION = 'discovery-2026-12-24';
 
 export const discoveryPrivacyPoints: Array<{ heading: string; text: string }> = [
   {
@@ -394,11 +394,11 @@ export const discoveryPrivacyPoints: Array<{ heading: string; text: string }> = 
   },
   {
     heading: 'Who can search',
-    text: 'Only a person a website administrator has given “find volunteers” access for one committee or group, while that access is current, and only for a published, open volunteer opportunity that group sponsors. Being a website administrator, volunteer organizer or committee chair does not by itself allow it. This is a website permission, not lodge or Moose International authority.',
+    text: 'Website administrators and people with current “find volunteers” access for a committee or group may search the registry to plan lodge or community service activities. Authorized coordinators search on behalf of their group. A volunteer organizer or committee chair title alone does not allow access. This is a website permission, not lodge or Moose International authority.',
   },
   {
     heading: 'What may be sent',
-    text: 'A private invitation to one specific date and, if any, a suggested role of a volunteer opportunity, with an optional short note. Nothing else: no general messages, no email, text message or push notification, and no repeated reminders.',
+    text: 'A private invitation to one specific date of an open, sponsored volunteer opportunity, with an optional suggested role and short note. Website administrators may send invitations and see the invitations they sent under this agreement. The sponsoring group’s authorized coordinators may see those invitations as well. Nothing else: no general messages, no email, text message or push notification, and no repeated reminders.',
   },
   {
     heading: 'How your choices are respected',
@@ -411,7 +411,7 @@ export const discoveryPrivacyPoints: Array<{ heading: string; text: string }> = 
 ];
 
 export const discoveryConsentLabel =
-  'I have read this, and I agree that authorized organizers may find my skills profile for the kinds of opportunity I checked and send me invitations on this website. I can turn this off at any time.';
+  'I have read this, and I agree that website administrators and authorized coordinators may find my shared skills for planning the kinds of activity I checked and send me invitations to volunteer opportunities on this website. I can turn this off at any time.';
 
 export const skillsConsentLabel =
   'I have read this, and I want to share my skills profile on these terms. I can pause or withdraw at any time.';

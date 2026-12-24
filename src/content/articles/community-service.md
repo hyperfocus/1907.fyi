@@ -8,7 +8,7 @@ tags:
   - local history
   - lacey
 pubDate: "2026-12-16"
-updatedDate: "2026-12-22"
+updatedDate: "2026-12-24"
 verifiedDate: "2026-12-17"
 author: 1907.fyi Editors
 draft: false
@@ -34,4 +34,4 @@ At a 2021 barbecue, Lacey Moose Lodge #1907 presented $22,000 in checks to local
 
 Members took turns at the grill. Guests also brought food for the Lacey Food Bank, with a truck on hand to collect donations.
 
-Want to lend a hand? [Check the volunteer board](/volunteer/) for current requests. Listings marked as demonstrations are examples.
+Want to lend a hand? [Check the volunteer board](/volunteer/) for current requests.
