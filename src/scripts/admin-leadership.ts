@@ -17,6 +17,8 @@ import {
   type LeaderDraftRecord,
   type LeaderSlot,
 } from '../lib/leadership/model';
+import { leadershipAdminText } from '../lib/leadership/admin-messages';
+import { leadershipRosterSource } from '../lib/leadership/config';
 import { leadershipErrorMessage } from '../lib/leadership/errors';
 import { defaultFraming, drawPortrait, encodePortrait, readPortraitSource, type PortraitFraming, type PortraitSource } from '../lib/leadership/portrait-processing';
 import { humanizeError } from '../lib/ui/errors';
@@ -81,6 +83,7 @@ const photoSaveAlt = $<HTMLButtonElement>('leadership-photo-save-alt');
 const photoCancel = $<HTMLButtonElement>('leadership-photo-cancel');
 const photoError = $('leadership-photo-error');
 const preview = $('leadership-preview');
+const previewRetry = $<HTMLButtonElement>('leadership-preview-retry');
 const publishNote = $('leadership-publish-note');
 const publishButton = $<HTMLButtonElement>('leadership-publish');
 const unpublishButton = $<HTMLButtonElement>('leadership-unpublish');
@@ -140,9 +143,11 @@ function feedback(area: FeedbackArea, message: string, tone: FeedbackTone = 'pro
   if (message) node.classList.add(...feedbackTones[tone].split(' '));
 }
 
+const text = leadershipAdminText(leadershipRosterSource);
+
 const publishStepText = {
   checking: 'Publishing: checking the latest version…',
-  'copying-photo': 'Publishing: copying the photo to the public page…',
+  'copying-photo': 'Publishing: copying the photo to public storage…',
   publishing: 'Publishing: updating the public directory…',
 } as const;
 
@@ -295,6 +300,7 @@ function renderSeats(): void {
         if (busy || selected === seat.slot) return;
         selected = seat.slot;
         discardPendingPhoto();
+        previewFailure = null;
         clearFeedback();
         renderAll();
         editorTitle?.focus();
@@ -369,7 +375,7 @@ function renderPhoto(): void {
     photoCurrent.textContent = !draft
       ? 'Create the entry before adding a photo.'
       : draft.portraitId
-        ? 'A photo is attached. The public page shows it after you publish.'
+        ? text.photoAttached
         : 'No photo. The entry shows the name and role without one.';
   }
   if (photoFile) photoFile.disabled = !draft || !writable || busy;
@@ -428,14 +434,21 @@ function renderPreview(): void {
   const path = draft.portraitId ? `${draft.personRef}/${draft.portraitId}` : null;
   const url = path && previewImage?.path === path ? previewImage.url : null;
   preview.replaceChildren(renderLeaderCard(document, { ...data, portraitUrl: url }));
+  const failed = Boolean(path && !url && previewFailure?.path === path);
+  if (previewRetry) previewRetry.hidden = !failed;
   if (!path || url) {
     feedback('preview', '');
-  } else if (previewFailure?.path === path) {
-    feedback('preview', previewFailure.message, 'error');
+  } else if (failed) {
+    feedback('preview', previewFailure!.message, 'error');
   } else if (previewLoading !== path) {
     void loadPreviewImage(draft, path);
   }
 }
+
+previewRetry?.addEventListener('click', () => {
+  previewFailure = null;
+  renderPreview();
+});
 function previewIsCurrent(draft: LeaderDraftRecord): boolean {
   return Boolean(selected) && drafts.get(selected!)?.portraitId === draft.portraitId;
 }
@@ -452,7 +465,7 @@ async function loadPreviewImage(draft: LeaderDraftRecord, path: string): Promise
     releasePreviewImage();
     previewImage = { path, url: URL.createObjectURL(blob) };
   } catch (error) {
-    previewFailure = { path, message: `${leadershipErrorMessage(error)} The card below is shown without the photo.` };
+    previewFailure = { path, message: `${leadershipErrorMessage(error)} The card below is shown without the photo; choose Try again to reload it.` };
   } finally {
     if (previewLoading === path) previewLoading = null;
   }
@@ -467,10 +480,10 @@ function renderPublishing(): void {
     publishNote.textContent = !draft
       ? 'Create the entry first.'
       : state === 'published'
-        ? 'This entry is on the public page.'
+        ? text.notePublished
         : state === 'changes-pending'
-          ? 'The public page shows an earlier version. Publish to show these changes.'
-          : 'This entry is not on the public page.';
+          ? text.notePending
+          : text.noteUnpublished;
   }
   if (publishButton) publishButton.disabled = !draft || !writable || busy || state === 'published';
   if (unpublishButton) unpublishButton.disabled = !draft || !writable || busy || state === 'unpublished';
@@ -564,7 +577,7 @@ textForm?.addEventListener('submit', (event) => {
         ? await leadership.saveLeaderText(writeDb(), actor, slot, current.version, input)
         : await leadership.createLeader(writeDb(), actor, slot, input),
     );
-    return current ? 'Changes saved. Publish to update the public page.' : 'Entry created. It is not published yet.';
+    return current ? text.saved : text.created;
   });
 });
 
@@ -603,7 +616,7 @@ replaceConfirm?.addEventListener('click', () => {
     store(result.draft);
     releasePreviewImage();
     await cleanup(result.orphanedPaths);
-    return 'Person replaced. The previous biography and photo were cleared; publish when the new entry is ready.';
+    return text.replaced;
   });
 });
 
@@ -722,7 +735,7 @@ photoConfirm?.addEventListener('click', () => {
       await cleanup([`leadershipPortraits/staging/${slot}/${draft.personRef}/${portraitId}.${format === 'webp' ? 'webp' : 'jpg'}`]);
       throw error;
     }
-    return 'Photo saved. Publish to show it on the public page.';
+    return text.photoSaved;
   });
 });
 
@@ -739,7 +752,7 @@ photoSaveAlt?.addEventListener('click', () => {
   void run('photo', 'Saving the description…', async () => {
     const { leadership, writeDb } = await modules();
     store(await leadership.saveLeaderPortraitAlt(writeDb(), { uid: runtime!.uid }, slot, draft.version, alt.value!));
-    return 'Photo description saved. Publish to update the public page.';
+    return text.altSaved;
   });
 });
 
@@ -756,7 +769,7 @@ photoRemove?.addEventListener('click', () => {
     await cleanup(result.orphanedPaths);
     return leaderPublicationState(result.draft) === 'unpublished'
       ? 'Photo removed.'
-      : 'Photo removed from this entry. Publish to remove it from the public page.';
+      : text.photoRemovedPublished;
   });
 });
 
@@ -776,7 +789,7 @@ publishButton?.addEventListener('click', () => {
   const slot = selected;
   const draft = drafts.get(slot);
   if (!draft) return;
-  askToConfirm(`Publish ${draft.displayName} as ${seatInfo(slot).roleTitle} on the public leadership directory?`, () =>
+  askToConfirm(text.confirmPublish(draft.displayName, seatInfo(slot).roleTitle), () =>
     run('publish', 'Publishing…', async () => {
       const { leadership, writeDb, storage } = await modules();
       const result = await leadership.publishLeader(writeDb(), storage, { uid: runtime!.uid }, slot, draft.version, (step) =>
@@ -784,9 +797,7 @@ publishButton?.addEventListener('click', () => {
       );
       store(result.draft);
       await cleanup(result.orphanedPaths);
-      return result.draft.portraitId
-        ? 'Published with the photo. The public leadership directory now shows this entry.'
-        : 'Published. The public leadership directory now shows this entry.';
+      return text.published(Boolean(result.draft.portraitId));
     }),
   );
 });
@@ -796,13 +807,13 @@ unpublishButton?.addEventListener('click', () => {
   const slot = selected;
   const draft = drafts.get(slot);
   if (!draft) return;
-  askToConfirm(`Remove ${draft.displayName} from the public leadership directory? The entry stays here for later.`, () =>
-    run('publish', 'Removing the entry from the public page…', async () => {
+  askToConfirm(text.confirmUnpublish(draft.displayName), () =>
+    run('publish', 'Unpublishing…', async () => {
       const { leadership, writeDb } = await modules();
       const result = await leadership.unpublishLeader(writeDb(), { uid: runtime!.uid }, slot, draft.version);
       store(result.draft);
       await cleanup(result.orphanedPaths);
-      return 'Unpublished. The entry is no longer on the public page.';
+      return text.unpublished;
     }),
   );
 });

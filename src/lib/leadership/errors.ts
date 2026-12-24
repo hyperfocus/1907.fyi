@@ -9,7 +9,7 @@ export type PortraitStep = 'staging-upload' | 'staging-read' | 'public-upload' |
 const stepLabels: Record<PortraitStep, string> = {
   'staging-upload': 'The photo could not be uploaded',
   'staging-read': 'Publishing stopped because the saved photo could not be read from storage',
-  'public-upload': 'Publishing stopped because the photo could not be copied to the public page',
+  'public-upload': 'Publishing stopped because the photo could not be copied to public storage',
   preview: 'The saved photo could not be loaded for the preview',
 };
 

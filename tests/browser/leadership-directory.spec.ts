@@ -367,11 +367,12 @@ test.describe('leadership directory', () => {
     await expect(previewFeedback).toHaveAttribute('data-tone', 'error');
     await expect(previewFeedback).toContainText('CORS');
     await expect(page.locator('#leadership-preview [data-leader-portrait]')).toHaveCount(0);
+    await expect(page.locator('#leadership-preview-retry')).toBeVisible();
 
     const publishFeedback = page.locator('[data-leadership-feedback="publish"]');
     await page.locator('#leadership-publish').click();
     await page.locator('#leadership-confirm-yes').click();
-    await expect(publishFeedback).toContainText('copying the photo to the public page');
+    await expect(publishFeedback).toContainText('copying the photo to public storage');
     await expect(page.locator('#leadership-publish')).toBeDisabled();
     await expect(publishFeedback).toContainText('(storage/retry-limit-exceeded)', { timeout: 60_000 });
     await expect(publishFeedback).toContainText('Nothing was published');
@@ -382,12 +383,19 @@ test.describe('leadership directory', () => {
     await expect(page.locator('[data-leadership-seat="administrator"]')).toContainText('Not published');
     await expectNoHorizontalOverflow(page);
 
+    // Once downloads work again, Try again reloads the preview without reloading the page.
     await page.unroute(blocked, withoutCors);
     await page.setViewportSize({ width: 1280, height: 900 });
-    await openAdmin(page);
-    await selectSeat(page, 'administrator');
+    const navigations: string[] = [];
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) navigations.push(frame.url());
+    });
+    await page.locator('#leadership-preview-retry').click();
     await expect(page.locator('#leadership-preview [data-leader-portrait]')).toBeVisible({ timeout: 20_000 });
     await expect(previewFeedback).toBeHidden();
+    await expect(page.locator('#leadership-preview-retry')).toBeHidden();
+    expect(navigations).toEqual([]);
+    await expect(page.locator('[data-leadership-release]')).toHaveCount(0);
     await page.locator('#leadership-publish').click();
     await page.locator('#leadership-confirm-yes').click();
     await expect(publishFeedback).toContainText('Published with the photo', { timeout: 30_000 });

@@ -655,7 +655,9 @@ Each control group has its own status line, which shows:
 - upload percentage, saving and publishing steps (checking, copying the photo, updating the directory);
 - the result.
 
-A failure is shown beside the control that caused it. For a Storage failure, the message names the step and the Firebase code (`src/lib/leadership/errors.ts`). The preview says when the saved photo cannot be loaded instead of silently showing a card without it. A failed photo copy publishes nothing.
+A failure is shown beside the control that caused it. For a Storage failure, the message names the step and the Firebase code (`src/lib/leadership/errors.ts`). The preview says when the saved photo cannot be loaded instead of silently showing a card without it, and **Try again** reloads it without reloading the page. A failed photo copy publishes nothing.
+
+Wording follows the roster release (`src/lib/leadership/admin-messages.ts`). With `static`, a note at the top explains that publishing prepares entries for the live directory and that the public page keeps the reviewed roster, without photos. No message claims the public page shows a published entry or photo. With `live`, messages say the public directory shows the entry.
 
 ### Initial publication
 
@@ -666,7 +668,7 @@ With no drafts, **Import reviewed roster** creates unpublished drafts from `lead
 3. On `/admin/leadership/`, import the reviewed roster, add any approved photos, review each preview and publish each entry.
 4. Change `LEADERSHIP_ROSTER_RELEASE` to `live`, and remove the names and biographies from `leadership-roster.yaml`, in one pull request.
 
-Steps 1 and 2 were completed on 23 December 2026, apart from the bucket CORS policy, which is waiting for approval ([DEPLOYMENT.md](DEPLOYMENT.md#portrait-storage-cors-requires-approval)). Until it is applied, photo previews and publishing an entry with a photo fail on the production site. Do step 4 only after every reviewed entry, and each approved photo, is published and checked on the public page.
+Steps 1 and 2 were completed on 23 December 2026, and the bucket CORS policy was applied on 24 December 2026 ([DEPLOYMENT.md](DEPLOYMENT.md#portrait-storage-cors-requires-approval)). Do step 4 only after every reviewed entry, and each approved photo, is published and its public record and portrait are checked.
 
 ### Tests
 
@@ -680,14 +682,14 @@ Steps 1 and 2 were completed on 23 December 2026, apart from the bucket CORS pol
   - unlisted staging;
   - portraits served only while published, and cleanup;
   - adding a photo to a seat already published without one, and a failed photo copy that names the step and code and publishes nothing.
-- Unit: `tests/leadership-errors.test.ts` covers the photo error messages.
+- Unit: `tests/leadership-errors.test.ts` covers the photo error messages, and `tests/leadership-admin-messages.test.ts` covers the static and live wording.
 - Browser: `tests/browser/leadership-directory.spec.ts` covers:
   - signed-out reading at 320 and 1280 pixels;
   - importing, editing, uploading and publishing at 1280 pixels, including a check that an EXIF marker never reaches Storage;
   - removing a photo and the no-photo card at 320 pixels;
   - replacing a person at 390 pixels;
   - rejected uploads on a 390-pixel phone;
-  - a blocked photo download, as a bucket without CORS causes, reported beside the preview and **Publish** with nothing published, then a successful retry;
+  - a blocked photo download, as a bucket without CORS causes, reported beside the preview and **Publish** with nothing published, then **Try again** loading the preview without a page reload and a successful publish;
   - save feedback beside the form;
   - access by other roles and with the control switched off.
 
