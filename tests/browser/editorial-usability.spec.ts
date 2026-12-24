@@ -159,7 +159,10 @@ test.describe('editorial and navigation improvements', () => {
     await expect(nav.getByRole('link', { name: 'My commitments' })).toHaveAttribute('href', '/volunteer/mine/');
     await expect(nav.getByRole('link', { name: 'Committees' })).toHaveAttribute('href', '/get-involved/committees/');
     await expect(nav.getByRole('link', { name: 'Ways to help' })).toHaveAttribute('href', '/get-involved/local-volunteer-initiatives/');
-    await expect(page.locator('[data-board-empty] a[href="/get-involved/local-volunteer-initiatives/"]')).toHaveCount(1);
+    await expect(page.locator('[data-board-status]')).not.toHaveText('Loading live opportunities…');
+    const empty = page.locator('[data-board-empty]');
+    await expect(empty.locator('a[href="/get-involved/local-volunteer-initiatives/"]')).toHaveCount(1);
+    await expect(empty.locator('a[href="/account/skills/"]')).toHaveCount(1);
     await expect(page.locator('[data-organizer-note]')).toContainText('requires organizer access');
     await expect(page.locator('[data-participation-ways]')).toContainText('not an appointment');
     for (const link of await nav.getByRole('link').all()) {
