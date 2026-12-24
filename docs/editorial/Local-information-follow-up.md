@@ -43,3 +43,11 @@ Updated on the editorial feature branch, December 22, 2026. `draft: false` here 
 - **Final audit:** 47 articles, 19 resource documents and 11 committee profiles were reviewed for publication status and internal references. 74 are marked publication-ready; the three redundant draft articles listed above have been retired. The only published-ready article reference to a draft was corrected. No missing local policy information blocks any of these documents.
 
 The editorial integration notes record the small navigation changes needed to make the new content visible.
+
+## One Moose · 2026-12-23
+
+Moose Charities lists Lacey Chapter #2230 separately from Lodge #1907 in its 2025–26 giving report. The December 21, 2026 meeting at 6:30 PM is a single historical observation. Do not generate recurring events from it.
+
+- Add the Chapter schedule and authorized leadership roster when supplied.
+- Confirm the Legion jurisdiction, officers, dues and meeting details separately from the lodge committee schedule.
+- Check for reconciliation of the international overview’s six-month or sponsorship language with the 2026 Legion Code §6.1. The article follows the Code.

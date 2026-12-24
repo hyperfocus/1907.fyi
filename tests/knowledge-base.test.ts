@@ -74,6 +74,17 @@ describe('knowledge base integration', () => {
     }
   });
 
+  it('adds the One Moose guides under Membership, with Understanding One Moose beside orientation', () => {
+    const membership = learningTopicGroups.find((group) => group.id === 'membership')!;
+    for (const slug of ['understanding-one-moose', 'women-of-the-moose', 'moose-legion-membership', 'higher-degrees-and-recognition']) {
+      expect(membership.slugs, slug).toContain(slug);
+      const article = articles.find((item) => item.slug === slug)!;
+      expect(article.data.draft, slug).toBe(false);
+      expect(article.data.section, slug).toBe('learning');
+    }
+    expect(membership.slugs.indexOf('understanding-one-moose')).toBe(membership.slugs.indexOf('new-member-orientation') + 1);
+  });
+
   it('lists special meetings and the renamed records topic under Meetings', () => {
     const special = meetingTopics.find((topic) => topic.slug === 'special-meetings');
     expect(special).toMatchObject({
@@ -105,10 +116,19 @@ describe('knowledge base integration', () => {
 
   it('places every resource in a group and marks the three directories', () => {
     const groupIds = new Set(resourceGroups.map((group) => group.id));
-    expect(resources).toHaveLength(19);
+    expect(resources).toHaveLength(23);
     for (const resource of resources) {
       expect(resource.data.draft, resource.slug).toBe(false);
       expect(groupIds.has(resource.data.category), resource.slug).toBe(true);
+    }
+    const oneMoose = {
+      'women-of-the-moose-general-laws': 'general-laws',
+      'moose-legion-code': 'handbooks',
+      'one-moose-faq': 'training',
+      'moose-legion-and-higher-degrees': 'training',
+    };
+    for (const [slug, category] of Object.entries(oneMoose)) {
+      expect(resources.find((resource) => resource.slug === slug)?.data.category, slug).toBe(category);
     }
     for (const slug of resourceDirectorySlugs) {
       expect(resources.some((resource) => resource.slug === slug), slug).toBe(true);

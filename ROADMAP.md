@@ -347,6 +347,13 @@ Until then, no speculative adapters, stubs, schemas or collections are added.
 
 ### Still ahead
 
+#### One Moose follow-ups (evaluated, not built)
+
+Evaluated with the One Moose editorial batch. Neither change is scheduled; each needs confirmed local information and Scott's approval of its scope.
+
+- **Chapter and Legion leadership in the leadership directory.** The directory supports lodge seats only. Its ten seat keys are fixed in `src/lib/leadership/model.ts`, `leadership.yaml` and the `leaderSlot` rule in `firestore.rules`, and seats render under **Board of Officers** or **Lodge operations**. Separate Women of the Moose (Senior Regent, Secretary, Treasurer, Junior Past Regent) and Moose Legion groups would need new seat keys, a new section key per unit, rules and emulator tests for the new seats, and a section that stays hidden until it has a published entry. Chapter and Legion officers would remain directory entries only: no lodge authority, no website access, and administrator-only editing as today. Wait for an authorized Chapter roster and confirmed Legion officers ([Local information follow-up](docs/editorial/Local-information-follow-up.md)).
+- **Lodge, Chapter and Legion meetings on the calendar.** Events can already be linked to the standing Moose Legion Committee (`groupId: moose-legion`), and each event is created individually with its own date. There is no field for the organizing unit, so a Chapter #2230 meeting or a Legion jurisdiction event can be distinguished only by its title and description; it must not use the **Official lodge business** category or be linked to a lodge committee. A small `organizingUnit` field (`lodge`, `chapter`, `legion`) with a calendar label and filter would distinguish them without recurrence. No schedules are inferred: the December 21, 2026 Chapter meeting is a single observation.
+
 #### Database-backed operational data
 
 Operational records live in Firestore, not git. Do not seed production announcements from this repository.

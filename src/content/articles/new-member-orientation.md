@@ -9,7 +9,7 @@ tags:
   - mooseheart
   - moosehaven
 pubDate: "2026-12-16"
-updatedDate: "2026-12-22"
+updatedDate: "2026-12-23"
 verifiedDate: "2026-12-22"
 author: 1907.fyi Editors
 draft: false
@@ -119,6 +119,7 @@ If you hear a term you don’t understand, make a note of it and explore the rel
 
 Explore the resources already available for lodge life:
 
+- [Understanding One Moose](/learn/understanding-one-moose/) — lodge, Chapter and Legion membership.
 - [Calendar](/calendar/) — upcoming meetings, activities and opportunities.
 - [Social Quarters rules](/learn/social-quarters/) — guests, access and conduct under Moose International's rules.
 - [Manage your Moose membership](/learn/managing-your-moose-membership/) — dues, your membership card and official account.
