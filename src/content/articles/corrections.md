@@ -7,8 +7,8 @@ tags:
   - corrections
   - editorial
 pubDate: "2026-12-16"
-updatedDate: "2026-12-22"
-verifiedDate: "2026-12-16"
+updatedDate: "2026-12-24"
+verifiedDate: "2026-12-24"
 author: 1907.fyi Editors
 draft: false
 authority: site-editorial
@@ -32,7 +32,7 @@ You can open an issue on the project repository:
 
 Name the page, say what is wrong, and point to the official source if you have one. A link is more useful than a photograph of a page from a copyrighted book.
 
-If that issue tracker is not available to you, there is not yet a second public address. Do not send personal information to the website, because the website cannot receive it.
+You can also email [support@1907.fyi](mailto:support@1907.fyi). For corrections or deletion requests about your own website account, follow the instructions on the [privacy page](/about/privacy/). Do not include confidential lodge or member records in a correction request.
 
 ## What to leave out
 
