@@ -81,7 +81,7 @@ test.describe('homepage moose cleanup and member participation guide', () => {
         }
 
         // Editorial metadata stays collapsed by default.
-        const details = page.locator('details').first();
+        const details = page.locator('main details').first();
         if ((await details.count()) > 0) {
           await expect(details).not.toHaveAttribute('open', '');
         }

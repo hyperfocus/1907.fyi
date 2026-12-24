@@ -216,6 +216,18 @@ test.describe('operational announcements', () => {
       visitor.locator('[data-live-section="announcement"] [data-live-announcement]', { hasText: title }),
     ).toBeVisible({ timeout: 15_000 });
 
+    // Unpinning removes the homepage promotion while retaining the public notice.
+    await page.uncheck('#an-pinned');
+    await page.locator('#an-save').click();
+    await expect(page.locator('#announcement-admin-status')).toContainText('Saved changes');
+    await visitor.reload();
+    await expect(
+      visitor.locator('[data-live-section="announcement"] [data-live-announcement]', { hasText: title }),
+    ).toBeVisible();
+    await visitor.goto('/');
+    await expect(visitor.locator('[data-home-announcements]')).toHaveAttribute('aria-busy', 'false');
+    await expect(visitor.locator('[data-home-announcements] [data-live-announcement]', { hasText: title })).toHaveCount(0);
+
     page.once('dialog', (dialog) => dialog.accept());
     await page.locator('#an-unpublish').click();
     await expect(page.locator('#announcement-admin-status')).toContainText('Unpublished', { timeout: 15_000 });
@@ -229,7 +241,7 @@ test.describe('operational announcements', () => {
     await expect(page.locator('#an-archive')).toBeHidden();
     await expectPublicMissing(visitor, id);
 
-    await expect(page.locator('#announcement-audit-list li')).toHaveCount(4, { timeout: 15_000 });
+    await expect(page.locator('#announcement-audit-list li')).toHaveCount(5, { timeout: 15_000 });
 
     await visitor.context().close();
   });

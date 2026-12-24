@@ -13,7 +13,7 @@ verifiedDate: "2026-12-16"
 author: 1907.fyi Editors
 draft: false
 authority: site-editorial
-featured: true
+featured: previous
 related:
   - how-to-use-this-site
   - editorial-standards

@@ -5,7 +5,7 @@ import { isFirebaseConfigured } from '../lib/firebase/config';
 import { humanizeError } from '../lib/ui/errors';
 import { buildAnnouncementCard, h } from './announcement-ui';
 
-/** Pinned live announcements above “Latest announcements”. Hidden when there are none. */
+/** Pinned live announcements below the homepage guides. Hidden when there are none. */
 export async function initHomeAnnouncements(root: HTMLElement) {
   if (!isFirebaseConfigured()) return;
   const list = root.querySelector('[data-home-pinned-list]');
@@ -40,12 +40,15 @@ export async function initHomeAnnouncements(root: HTMLElement) {
     paint();
   };
 
+  root.setAttribute('aria-busy', 'true');
   try {
     await load(false);
   } catch {
     // The homepage stays usable; pinned notices are also listed on /updates/.
     root.hidden = true;
     return;
+  } finally {
+    root.setAttribute('aria-busy', 'false');
   }
 
   if (loadMore instanceof HTMLButtonElement) {

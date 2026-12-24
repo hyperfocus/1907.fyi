@@ -141,7 +141,13 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
             </p>
             <label class="flex min-h-12 items-center gap-3 sm:col-span-2">
               <input id="an-pinned" name="pinned" type="checkbox" class="h-5 w-5" />
-              <span class="font-bold">Pinned <span class="font-normal text-muted dark:text-mist">(listed first and shown on the homepage)</span></span>
+              <span>
+                <span class="block font-bold">Pinned</span>
+                <span class="block text-muted dark:text-mist">
+                  Pin to show this notice on the homepage and list it first. Pinned notices may notify subscribers.
+                  Unpin to keep it in Updates until it expires.
+                </span>
+              </span>
             </label>
             <label class="field">
               <span class="field-label field-optional">Publish at</span>

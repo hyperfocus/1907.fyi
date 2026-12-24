@@ -1,6 +1,5 @@
 import { mission } from './brand';
 import type { AnnouncementCategory, ArticleSection, EventCategory, ResourceCategory } from './schemas';
-import { volunteerHoursReporting } from './volunteer-hours';
 
 export const site = {
   name: '1907.fyi',
@@ -37,14 +36,25 @@ export interface NavItem {
   description: string;
 }
 
+export const ourLodge = {
+  href: '/our-lodge/',
+  label: 'Our Lodge',
+  description: 'Meet Lacey’s leadership, explore board responsibilities and see how the Lodge, Chapter and Moose Legion work together.',
+};
+
 /** Desktop header and footer navigation. Labels match the mobile bottom bar and More menu. */
 export const primaryNav: NavItem[] = [
   { href: '/calendar/', label: 'Calendar', description: 'Official lodge business, social events, volunteer opportunities, and committee activities.' },
+  ourLodge,
   { href: '/learn/', label: 'Learn', description: 'Orientation, responsibilities, training, and frequently asked questions.' },
-  { href: '/get-involved/', label: 'Get Involved', description: 'Committees, volunteer opportunities, and sharing your skills.' },
-  { href: '/updates/', label: 'Announcements', description: 'Announcements, educational posts, and community news.' },
   { href: '/meetings/', label: 'Meetings', description: 'Agendas, motions, minutes, quorum, and meeting conduct.' },
+  { href: '/get-involved/', label: 'Get Involved', description: 'Committees, volunteer opportunities, and sharing your skills.' },
   { href: '/resources/', label: 'Resources', description: 'General Laws, Social Quarters rules, handbooks, and New Jersey references.' },
+];
+
+/** Shared by the desktop disclosure and mobile More menu. */
+export const secondaryNav: NavItem[] = [
+  { href: '/updates/', label: 'Updates', description: 'Current and past spotlights, announcements and community news.' },
   { href: '/about/', label: 'About', description: 'Purpose, independence, editorial standards, privacy, and terms.' },
 ];
 
@@ -60,11 +70,10 @@ export const bottomNav = [
  * (Search, My 1907 and Notifications icons) are left out.
  */
 export const moreNav: Pick<NavItem, 'href' | 'label'>[] = [
-  ...primaryNav
-    .filter((item) => !bottomNav.some((bottom) => bottom.href === item.href))
-    .map(({ href, label }) => ({ href, label })),
+  ...primaryNav.filter((item) => !bottomNav.some((bottom) => bottom.href === item.href)),
+  ...secondaryNav,
   { href: '/install/', label: 'Install the app' },
-];
+].map(({ href, label }) => ({ href, label }));
 
 export interface Topic {
   slug: string;
@@ -448,7 +457,36 @@ export const newMemberEntry = {
   href: '/learn/new-member-orientation/',
 } as const;
 
+/** Curated links to existing guides, in reading order on the Our Lodge page. */
+export const lodgeGuides = [
+  {
+    title: 'Leadership and the board',
+    links: [
+      { slug: 'leadership-directory', label: 'Leadership directory' },
+      { slug: 'officer-responsibilities', label: 'Board roles and responsibilities' },
+      { slug: 'organization', label: 'Organization chart' },
+      { slug: 'board-of-officers-meetings', label: 'Board of Officers meetings' },
+      { slug: 'officer-training', label: 'Officer training' },
+    ],
+  },
+  {
+    title: 'Lodge, Chapter and Legion',
+    links: [
+      { slug: 'understanding-one-moose', label: 'Understanding One Moose' },
+      { slug: 'women-of-the-moose', label: 'Women of the Moose and Lacey Chapter #2230' },
+      { slug: 'moose-legion-membership', label: 'Moose Legion' },
+      { slug: 'higher-degrees-and-recognition', label: 'Higher degrees and recognition' },
+    ],
+  },
+] as const;
+
 export const quickLinks = [
+  {
+    href: '/learn/leadership-directory/',
+    title: 'Leadership directory',
+    text: 'Meet Lacey’s officers and see who handles what.',
+    icon: 'account',
+  },
   {
     href: '/meetings/',
     title: 'Meetings',
@@ -462,22 +500,10 @@ export const quickLinks = [
     icon: 'book',
   },
   {
-    href: '/learn/how-members-may-discuss-lodge-elections/',
-    title: 'Election communication',
-    text: 'What members may discuss about lodge elections, from Moose International sources.',
-    icon: 'ballot',
-  },
-  {
     href: '/get-involved/',
     title: 'Get Involved',
     text: 'Committees, service, and ways to take part.',
     icon: 'people',
-  },
-  {
-    href: volunteerHoursReporting.guideHref,
-    title: 'Volunteer hours',
-    text: 'How to log the hours you volunteer with Moose International.',
-    icon: 'clock',
   },
 ] as const;
 

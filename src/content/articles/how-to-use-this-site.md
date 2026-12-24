@@ -8,12 +8,12 @@ tags:
   - search
   - navigation
 pubDate: "2026-12-16"
-updatedDate: "2026-12-22"
-verifiedDate: "2026-12-22"
+updatedDate: "2026-12-24"
+verifiedDate: "2026-12-24"
 author: 1907.fyi Editors
 draft: false
 authority: site-editorial
-featured: true
+featured: previous
 related:
   - how-we-label-information
   - frequently-asked-questions
@@ -36,10 +36,11 @@ related:
 
 ## Find your way around on a phone
 
-The mobile navigation includes **Home**, **Calendar**, **Learn**, **Get Involved** and **More**. Select **More** for links to Announcements, Meetings, Resources, About and app installation. Search, My 1907 and Notifications are available from the header. The same sections are available on desktop.
+The mobile navigation includes **Home**, **Calendar**, **Learn**, **Get Involved** and **More**. Open **More** for Our Lodge, Meetings, Resources, Updates, About and app installation. Search, My 1907 and Notifications are available from the header. The same sections are available on desktop.
 
 - [Calendar](/calendar/) includes official lodge business, social events, volunteer opportunities and committee activities. Demonstration listings are examples, not lodge dates.
-- [Announcements](/updates/) contains notices, educational posts and community news. Each identifies official lodge information or independent writing.
+- [Our Lodge](/our-lodge/) brings together the leadership directory, board responsibilities and guides to the Lodge, Chapter and Moose Legion.
+- [Updates](/updates/) lists current and past homepage spotlights, announcements, educational posts and community news. To find an earlier guide from the homepage, select **All updates**, then look under **Previously featured**.
 - [Learning Center](/learn/) holds educational guides and member references.
 - [About](/about/) explains the site's purpose, independence, corrections, privacy and terms.
 

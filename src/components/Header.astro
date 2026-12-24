@@ -1,5 +1,5 @@
 ---
-import { isCurrent, primaryNav, site } from '../lib/site';
+import { isCurrent, primaryNav, secondaryNav, site } from '../lib/site';
 import AccountControls from './AccountControls.astro';
 import Icon from './Icon.astro';
 import NotificationBell from './NotificationBell.astro';
@@ -7,6 +7,9 @@ import ThemeToggle from './ThemeToggle.astro';
 import Wordmark from './Wordmark.astro';
 
 const pathname = Astro.url.pathname;
+const moreCurrent = secondaryNav.some((item) => isCurrent(pathname, item.href));
+const linkClass = (current: boolean) =>
+  current ? 'bg-white/15 text-fog' : 'text-mist hover:bg-white/10 hover:text-fog';
 ---
 
 <header class="no-print sticky top-0 z-40 bg-navy-900 text-fog" style="padding-top: env(safe-area-inset-top)" data-pagefind-ignore>
@@ -29,7 +32,7 @@ const pathname = Astro.url.pathname;
       <ThemeToggle />
     </div>
   </div>
-  <nav aria-label="Primary" class="shell hidden flex-wrap gap-1 pb-3 lg:flex">
+  <nav aria-label="Primary" class="shell hidden flex-wrap gap-1 pb-3 [--focus:var(--color-fog)] lg:flex">
     {
       primaryNav.map((item) => {
         const current = isCurrent(pathname, item.href);
@@ -39,7 +42,7 @@ const pathname = Astro.url.pathname;
             aria-current={current ? 'page' : undefined}
             class:list={[
               'inline-flex min-h-11 items-center rounded-xl px-3 text-[0.95rem] font-bold',
-              current ? 'bg-white/15 text-fog' : 'text-mist hover:bg-white/10 hover:text-fog',
+              linkClass(current),
             ]}
           >
             {item.label}
@@ -47,5 +50,51 @@ const pathname = Astro.url.pathname;
         );
       })
     }
+    <details class="group relative" id="desktop-more">
+      <summary
+        class:list={[
+          'inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl px-3 text-[0.95rem] font-bold [&::-webkit-details-marker]:hidden',
+          linkClass(moreCurrent),
+        ]}
+      >
+        More
+        <span aria-hidden="true" class="mb-1 size-2 rotate-45 border-r-2 border-b-2 group-open:mt-2 group-open:rotate-225"></span>
+      </summary>
+      <ul class="absolute right-0 top-full mt-1 min-w-44 rounded-xl border border-white/20 bg-navy-900 p-1.5 shadow-lg">
+        {
+          secondaryNav.map((item) => {
+            const current = isCurrent(pathname, item.href);
+            return (
+              <li>
+                <a
+                  href={item.href}
+                  aria-current={current ? 'page' : undefined}
+                  class:list={['flex min-h-11 items-center rounded-lg px-3 text-base font-bold', linkClass(current)]}
+                >
+                  {item.label}
+                </a>
+              </li>
+            );
+          })
+        }
+      </ul>
+    </details>
   </nav>
 </header>
+
+<script>
+  const more = document.querySelector<HTMLDetailsElement>('#desktop-more');
+  if (more) {
+    more.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && more.open) {
+        more.open = false;
+        more.querySelector('summary')?.focus();
+      }
+    });
+    const closeOutside = (event: Event) => {
+      if (more.open && event.target instanceof Node && !more.contains(event.target)) more.open = false;
+    };
+    document.addEventListener('focusin', closeOutside);
+    document.addEventListener('pointerdown', closeOutside);
+  }
+</script>

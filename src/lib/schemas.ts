@@ -309,7 +309,9 @@ export const articleSchema = z
         }),
       )
       .default([]),
-    featured: z.boolean().default(false),
+    featured: z.union([z.boolean(), z.literal('previous')]).default(false),
+    featuredOn: calendarDate.optional(),
+    spotlightLabel: z.string().trim().min(3).max(80).optional(),
     officialAction: z.enum(['volunteer-hours']).optional(),
     /** Show the "How to read this guide" key for pages whose paragraphs carry source labels. */
     sourceKey: z.boolean().default(false),

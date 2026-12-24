@@ -182,6 +182,24 @@
     max-width: 34rem;
   }
 
+  /* Keep both the meeting times and the featured guides within easy reach on phones. */
+  @media (width < 768px) {
+    .home-hero-moose {
+      height: 3.875rem;
+    }
+
+    .home-title {
+      margin-top: 0.25rem;
+      font-size: clamp(2.1rem, 11.8vw, 3rem);
+    }
+
+    .home-intro {
+      margin-top: 0.5rem;
+      font-size: 1.0625rem;
+      line-height: 1.35;
+    }
+  }
+
   /* Landscape band is tablet and desktop only so phones keep the meeting schedule high. */
   .home-landscape {
     display: none;
