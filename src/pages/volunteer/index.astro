@@ -34,6 +34,7 @@ const standingLabels = (await getCommittees()).map((item) => ({ id: item.id, nam
       <li><a class="btn btn-secondary" href="/volunteer/mine/">My commitments</a></li>
       <li><a class="btn btn-secondary" href="/calendar/?view=agenda&show=volunteer">Calendar view</a></li>
       <li><a class="btn btn-secondary" href="/get-involved/committees/">Committees</a></li>
+      <li><a class="btn btn-secondary" href="/get-involved/local-volunteer-initiatives/">Ways to help</a></li>
       <li><a class="btn btn-secondary" href="/account/skills/">{shareSkillsLabel}</a></li>
     </ul>
     <p class="mt-2 text-sm text-muted dark:text-mist" data-share-skills-entry>
@@ -56,8 +57,9 @@ const standingLabels = (await getCommittees()).map((item) => ({ id: item.id, nam
     </label>
     <ul class="mt-4 grid gap-4" data-board-list></ul>
     <p class="mt-4 rounded-2xl border border-line p-4 dark:border-line-dark" data-board-empty hidden>
-      No volunteer opportunities are posted right now. <a href="/account/skills/">Share your skills</a> so organizers
-      know where you can help when a request comes up.
+      No volunteer opportunities are posted right now. See{' '}
+      <a href="/get-involved/local-volunteer-initiatives/">ways to help at Lacey</a>, or{' '}
+      <a href="/account/skills/">share your skills</a> so organizers know where you can help when a request comes up.
     </p>
     <button type="button" class="btn btn-secondary mt-4" data-board-load-more hidden>Load more opportunities</button>
     <noscript><p class="mt-4">Live opportunities need JavaScript. The calendar lists the same items.</p></noscript>

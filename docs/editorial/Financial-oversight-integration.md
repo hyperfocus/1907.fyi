@@ -28,6 +28,10 @@ Do not seed volunteer commitments, calendar listings, names, dates or policy. Wh
 - Run repository checks, lint, tests, build, and link validation; include existing CI requirements for a PR into main. Do not merge or deploy.
 - Continue on the editorial feature branch so editorial and integration changes are reviewed together in one ready-for-review PR.
 
+## Integration status
+
+The three financial guides form the **Lodge finances & oversight** Learning Center group, between Committee & officer guidance and Site help. **Ways to Help at Lacey Moose Lodge 1907** leads the Get Involved topics and is linked from the volunteer board's sub-navigation and its empty state. Browser tests cover the new group, the volunteer board links, table width at 320px, light and dark themes at four widths, and inline link spacing. No opportunity records, calendar listings or financial records were added.
+
 ## Subsequent editorial priorities
 
 1. Event planning and fundraising — approvals, planning, spending and results, practical use of the existing templates.

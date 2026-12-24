@@ -26,8 +26,11 @@ test.describe('practical member education and committee participation', () => {
     }
 
     await expect(page.locator('main')).not.toContainText('Not yet published');
-    for (const group of ['membership', 'meetings', 'committees-officers', 'site-help']) {
+    for (const group of ['membership', 'meetings', 'committees-officers', 'finances', 'site-help']) {
       await expect(page.locator(`main [data-topic-group="${group}"]`)).toBeVisible();
+    }
+    for (const slug of ['lodge-finances', 'understanding-financial-reports', 'financial-review-guide']) {
+      await expect(page.locator(`main [data-topic-group="finances"] a[href="/learn/${slug}/"]`)).toBeVisible();
     }
     await expect(page.locator('main a[href$="-quick-reference/"]')).toHaveCount(0);
   });

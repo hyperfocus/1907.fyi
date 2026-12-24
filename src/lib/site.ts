@@ -224,6 +224,21 @@ export const learningTopics: Topic[] = [
     summary: 'Eleven recommended templates, from a charter to a leadership handoff, to print or download.',
   },
   {
+    slug: 'lodge-finances',
+    title: 'Understanding Lodge Finances',
+    summary: 'How lodge funds are received, recorded and spent, and how members and officers share responsibility.',
+  },
+  {
+    slug: 'understanding-financial-reports',
+    title: 'How to Read Lodge Financial Reports',
+    summary: 'Understand the balance sheet, profit and loss, budget and supporting records.',
+  },
+  {
+    slug: 'financial-review-guide',
+    title: 'Understanding the Monthly Financial Review',
+    summary: 'Learn who performs the review, what they examine and when they report the findings.',
+  },
+  {
     slug: 'frequently-asked-questions',
     title: 'Frequently asked questions',
     summary: 'Answers about this website: accounts, the calendar, elections, drafts and corrections.',
@@ -295,6 +310,11 @@ export const meetingTopics: Topic[] = [
 
 export const involvementTopics: Topic[] = [
   {
+    slug: 'local-volunteer-initiatives',
+    title: 'Ways to Help at Lacey Moose Lodge 1907',
+    summary: 'Local initiatives and practical ways to share skills, participate and suggest projects.',
+  },
+  {
     slug: 'committees',
     title: 'Committees',
     summary: 'Search the eleven standing committees by interest and read a sourced profile of each.',
@@ -362,6 +382,11 @@ export const learningTopicGroups: TopicGroup[] = [
       'committee-authority',
       'committee-templates',
     ],
+  },
+  {
+    id: 'finances',
+    title: 'Lodge finances & oversight',
+    slugs: ['lodge-finances', 'understanding-financial-reports', 'financial-review-guide'],
   },
   {
     id: 'site-help',
