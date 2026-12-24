@@ -28,6 +28,7 @@ related:
   - volunteer-hours
   - membership-rights-and-responsibilities
   - committees
+  - local-volunteer-initiatives
 ---
 
 At a 2021 barbecue, Lacey Moose Lodge #1907 presented $22,000 in checks to local organizations, according to [Jersey Shore Online](https://www.jerseyshoreonline.com/southern-ocean/moose-lodge-gives-back-to-community/). Recipients included the Lacey Food Bank, three township fire departments and two EMS units.
@@ -35,3 +36,5 @@ At a 2021 barbecue, Lacey Moose Lodge #1907 presented $22,000 in checks to local
 Members took turns at the grill. Guests also brought food for the Lacey Food Bank, with a truck on hand to collect donations.
 
 Want to lend a hand? [Check the volunteer board](/volunteer/) for current requests.
+
+Explore [ways to help at Lacey today](/get-involved/local-volunteer-initiatives/), including community service and sharing your skills.

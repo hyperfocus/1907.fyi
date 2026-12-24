@@ -8,7 +8,7 @@ tags:
   - governance
   - understanding lodge officers
 pubDate: "2026-12-16"
-updatedDate: "2026-12-22"
+updatedDate: "2026-12-24"
 verifiedDate: "2026-12-21"
 author: 1907.fyi Editors
 draft: false
@@ -34,6 +34,7 @@ related:
   - board-of-officers-meetings
   - committees
   - general-membership-meetings
+  - lodge-finances
 ---
 
 Every lodge officer has duties set by the General Laws. Knowing them helps you see how decisions are made and who handles what. This page describes the offices. [Meet Lacey's current lodge leadership](/learn/leadership-directory/) for the current officeholders and role-specific Moose University links.
@@ -91,6 +92,8 @@ The Junior Past President is the lodge’s installing officer. They preside if t
 - **A member who is sick or in distress:** the Chaplain.
 - **A committee you want to help with:** the committee’s chair, or the President, who appoints the standing committee chairs.
 - **A new proposal for the lodge:** put it in writing as [written New Business](/meetings/written-new-business/), which goes to the Board of Officers first.
+
+For how these duties work together when money is received, spent and reviewed, see [Understanding Lodge Finances](/learn/lodge-finances/).
 
 ## Primary source
 
