@@ -69,7 +69,9 @@ const idempotencyKey = z
 export const draftFieldShape = {
   title: z.string().min(3).max(160).describe('Event title as the organizer wrote it.'),
   description: z.string().min(8).max(4000).describe('What the event is, from the source. Do not embellish.'),
-  category: z.enum(eventCategories).describe('official, social, volunteer or committee.'),
+  category: z
+    .enum(eventCategories)
+    .describe('official, social, volunteer, committee, or other for an event that fits none of those.'),
   origin: z
     .enum(eventOrigins)
     .describe('lodge-official only for information from the lodge itself; member-reported for something a member passed on; otherwise independent.'),
@@ -117,7 +119,7 @@ export const searchInputShape = {
   from: isoDate.describe('Start of the date range (YYYY-MM-DD).'),
   to: isoDate.describe('End of the date range (YYYY-MM-DD), at most 400 days after from.'),
   query: z.string().max(120).optional().describe('Words to look for in the title, description or location.'),
-  categories: z.array(z.enum(eventCategories)).max(4).optional(),
+  categories: z.array(z.enum(eventCategories)).max(eventCategories.length).optional(),
   includeDrafts: z.boolean().optional().describe('Include unpublished drafts. Requires the draft permission.'),
 };
 

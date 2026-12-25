@@ -279,6 +279,16 @@ In the ChatGPT Business, Enterprise or Edu workspace, on the web:
 
 After reads look right, set `writesEnabled: true` in `mcpSettings/control` and `MCP_WRITES_ENABLED=true`, deploy, and try one draft end to end, including the review link and the publication request.
 
+### 12. Refresh the tools after a schema change
+
+ChatGPT keeps a copy of each tool's input schema from when the plugin was created or last refreshed. When a release changes a tool schema, ChatGPT keeps offering the old choices until the plugin is refreshed. For example, the `other` category was added to `create_event_draft`, `update_event_draft` and the `search_calendar` category filter.
+
+1. Deploy `firestore.rules` first (the Hosting release's Firestore step), then the MCP service. Deploying in that order means the rules never refuse a value the tools already offer.
+2. In the ChatGPT workspace, open **Plugins**, open `1907.fyi calendar`, and refresh its tools. If no refresh option is shown, remove the plugin and add it again as in step 11. Workspace owners may need to approve the updated plugin before members see it.
+3. Confirm with an MCP Inspector `tools/list` (see [Local development and validation](#local-development-and-validation)) or in ChatGPT that `category` lists `other`.
+
+Members' existing grants keep working; they don't need to sign in again.
+
 ## Emergency stop
 
 Any one of these stops the connector. Use them in this order:

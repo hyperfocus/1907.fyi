@@ -2,7 +2,8 @@
 import CalendarCard from './CalendarCard.astro';
 import CategoryMark from './CategoryMark.astro';
 import { groupByMonth, type CalendarOccurrence } from '../lib/calendar';
-import { formatWhen, isUpcoming } from '../lib/dates';
+import { formatDateWithWeekday, formatWhen, isUpcoming } from '../lib/dates';
+import { FEDERAL_HOLIDAY_SOURCE_URL, federalHolidaysInMonth } from '../lib/events/holidays';
 import { eventCategories } from '../lib/schemas';
 import { eventCategoryLabels } from '../lib/site';
 
@@ -66,6 +67,12 @@ const views = [
     </div>
   </fieldset>
   <p class="no-print mt-3 font-bold" data-filter-empty hidden>No categories are selected.</p>
+  <p class="mt-3 max-w-3xl text-sm text-muted dark:text-mist" data-holiday-note>
+    <span class="holiday-label-sample" aria-hidden="true">Holiday</span>
+    The month view labels U.S. federal holidays for reference, with the observed Friday or Monday when a holiday falls on a
+    weekend. They are not lodge events and say nothing about lodge hours or closures.
+    <a href={FEDERAL_HOLIDAY_SOURCE_URL} rel="noopener noreferrer">OPM federal holiday schedule</a>
+  </p>
 
   <div class="mt-8" data-view-panel="month">
     <div class="no-print flex flex-wrap items-center justify-between gap-3">
@@ -81,7 +88,9 @@ const views = [
       months.length === 0 ? (
         <p class="mt-4 text-muted dark:text-mist">The month view is empty.</p>
       ) : (
-        months.map((month, index) => (
+        months.map((month, index) => {
+          const holidays = federalHolidaysInMonth(month.key);
+          return (
           <div class="mt-4" data-month-panel data-month-key={month.key} data-label={month.label} hidden={index > 0}>
             <h2 class="sr-only">{month.label}</h2>
             <div class="month-grid text-center text-sm font-bold text-muted dark:text-mist" aria-hidden="true">
@@ -94,6 +103,14 @@ const views = [
                 cell ? (
                   <div class="month-day" role="gridcell" data-day-cell={cell.iso}>
                     <p class="text-sm font-bold">{Number(cell.iso.slice(-2))}</p>
+                    {holidays
+                      .filter((holiday) => holiday.date === cell.iso)
+                      .map((holiday) => (
+                        <p class="holiday-label" data-holiday={holiday.date}>
+                          <span class="sr-only">Federal holiday: </span>
+                          {holiday.label}
+                        </p>
+                      ))}
                     <div class="mt-1 flex flex-wrap gap-1" data-day-items>
                       {month.items
                         .filter((item) => item.occurrenceDate === cell.iso)
@@ -116,8 +133,21 @@ const views = [
                 ),
               )}
             </div>
+            {holidays.length > 0 && (
+              <div class="holiday-list" data-month-holidays>
+                <h3 class="font-bold">Federal holidays (for reference)</h3>
+                <ul>
+                  {holidays.map((holiday) => (
+                    <li>
+                      {formatDateWithWeekday(holiday.date)}: {holiday.label}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
-        ))
+          );
+        })
       )
     }
   </div>

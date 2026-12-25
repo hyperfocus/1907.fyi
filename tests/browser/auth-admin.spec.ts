@@ -319,6 +319,15 @@ test.describe('auth, profiles, and admin gates', () => {
     await expect(page.locator('[data-month-label]')).toContainText('February');
     await expect(page.locator('[data-month-panel][data-month-key="2027-02"]:not([hidden]) a[data-date="2027-02-02"]')).toBeVisible();
 
+    // Federal holidays are computed annotations: labelled on the date, listed for reference, never events.
+    const february = page.locator('[data-month-panel][data-month-key="2027-02"]:not([hidden])');
+    const holiday = february.locator('[data-day-cell="2027-02-15"] .holiday-label');
+    await expect(holiday).toHaveText('Federal holiday: Washington’s Birthday');
+    await expect(february.locator('[data-day-cell="2027-02-15"] [data-calendar-item]')).toHaveCount(0);
+    await expect(february.locator('[data-month-holidays]')).toContainText('Monday, February 15, 2027: Washington’s Birthday');
+    await expect(page.locator('[data-holiday-note]')).toContainText('not lodge events');
+    await expect(page.locator('[data-category-filter][value="other"]')).toBeChecked();
+
     await page.goto(`/calendar/event/?id=${eventId}&date=2027-02-09`);
     await expect(page.locator('[data-live-event-ready]')).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('[data-live-event-title]')).toHaveText('Emulator lodge social');

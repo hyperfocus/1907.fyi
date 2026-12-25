@@ -496,6 +496,10 @@
     --cat: var(--color-plum);
   }
 
+  .cat-other {
+    --cat: var(--text-muted);
+  }
+
   .dark .cat-official {
     --cat: #91b4c8;
   }
@@ -536,6 +540,13 @@
     clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
   }
 
+  /* A hollow square, so Other is distinguishable by shape as well as color. */
+  .cat-shape-other {
+    border: 2px solid var(--cat);
+    border-radius: 2px;
+    background: transparent;
+  }
+
   .month-grid {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -563,6 +574,45 @@
     justify-content: center;
     border-radius: 999px;
     background: color-mix(in srgb, var(--cat) 18%, transparent);
+  }
+
+  /* Federal holidays are reference annotations: muted italic text, never a category color or shape. */
+  .holiday-label,
+  .holiday-label-sample {
+    border-left: 2px dotted var(--border);
+    padding-left: 0.25rem;
+    font-size: 0.6875rem;
+    font-style: italic;
+    line-height: 1.15;
+    color: var(--text-muted);
+  }
+
+  .holiday-label {
+    display: -webkit-box;
+    margin-top: 0.15rem;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    hyphens: auto;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+
+  .holiday-label-sample {
+    display: inline-block;
+    margin-right: 0.35rem;
+  }
+
+  .holiday-list {
+    margin-top: 0.75rem;
+    font-size: 0.875rem;
+    color: var(--text-muted);
+  }
+
+  .holiday-list ul {
+    margin-top: 0.25rem;
+    display: grid;
+    gap: 0.15rem;
   }
 
   #search {

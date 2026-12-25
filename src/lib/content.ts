@@ -238,7 +238,7 @@ export async function getSearchDocuments() {
       href: item.href,
       kind: 'Committee',
     })),
-    { title: 'Calendar', description: 'Official lodge business, social events, volunteer opportunities, and committee activities.', href: '/calendar/', kind: 'Section' },
+    { title: 'Calendar', description: 'Official lodge business, social events, volunteer opportunities, committee activities, and other events.', href: '/calendar/', kind: 'Section' },
     { title: 'Volunteer opportunities', description: 'Requests for help that do not require a committee seat. Sign in to sign up or cancel.', href: '/volunteer/', kind: 'Section' },
     { title: ourLodge.label, description: ourLodge.description, href: ourLodge.href, kind: 'Section' },
     { title: 'Updates', description: 'Spotlight history, previously featured guides, announcements, educational posts and community news.', href: '/updates/', kind: 'Section' },

@@ -11,7 +11,7 @@ Timezone for all dates and times: **America/New_York**. Dates are ISO `YYYY-MM-D
 | `eventId` | No | Empty = create. Set to an exported id to update that event. Unknown ids are rejected (no client-chosen create ids). |
 | `title` | Yes | 3–160 characters |
 | `description` | Yes | 8–4000 characters. May contain commas and newlines when quoted. |
-| `category` | Yes | `official` \| `social` \| `volunteer` \| `committee` |
+| `category` | Yes | `official` \| `social` \| `volunteer` \| `committee` \| `other` (an event that fits none of the others) |
 | `origin` | Yes | `lodge-official` \| `independent` \| `member-reported` |
 | `startDate` | Yes | `YYYY-MM-DD` |
 | `endDate` | No | `YYYY-MM-DD` or empty |
