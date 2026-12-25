@@ -357,6 +357,18 @@ test.describe('authorized skills search and private invitations (3B)', () => {
     await expect(results).not.toContainText(`Fictional Old Consent ${run}`);
     await expect(results).not.toContainText('private notes');
     await expect(results).not.toContainText('example.com');
+    // Each shared skill is its own row with a compact level badge; the searched skill comes first.
+    const card = results.locator('[data-registry-row]').filter({ hasText: `Fictional Registry Cook ${run}` });
+    const skillRows = card.locator('[data-registry-skill]');
+    await expect(skillRows).toHaveCount(2);
+    await expect(skillRows.nth(0)).toHaveText(/^Cooking\s*Experienced$/);
+    await expect(skillRows.nth(1)).toHaveText(/^Food preparation\s*Some experience$/);
+    await expect(card.locator('dt')).toHaveText(['Interests', 'Availability', 'Commitment']);
+    await expect(results).not.toContainText('Not stated');
+    await expect(p.locator('[data-registry-results-status]')).toHaveText(
+      /^(\d+ members? match(es)?\. Search complete\.|(\d+ members? match(es)? so far|No matches yet)\. More profiles may match\. Choose Look further to keep searching\.)$/,
+    );
+    expect(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     await p.locator('select[name="serviceScope"]').selectOption('community');
     await expect(results).toBeEmpty();
     await p.getByRole('button', { name: 'Search registry' }).click();

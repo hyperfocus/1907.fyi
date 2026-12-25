@@ -34,7 +34,6 @@ function init(root: HTMLElement) {
   });
   let generation = 0;
   let cursor: DiscoveryCursor = null;
-  let checked = 0;
   let accessRole: string | null | undefined;
   let verifying = false;
   let searching = false;
@@ -42,7 +41,6 @@ function init(root: HTMLElement) {
   const clear = () => {
     generation += 1;
     cursor = null;
-    checked = 0;
     results.replaceChildren();
     dates.replaceChildren();
     resultStatus.textContent = '';
@@ -135,16 +133,54 @@ function init(root: HTMLElement) {
       if (stillCurrent(epoch, uid, gen)) reject(`Registry access could not be confirmed (${humanizeError(error)}). If you are authorized, check that organization operations are enabled.`);
     }
   }
-  function resultCard(row: DiscoveryRow) {
-    const li = h('li', 'rounded-xl border border-line bg-cream p-4 dark:border-line-dark dark:bg-night-2');
-    li.append(h('h3', 'font-bold text-lg', row.displayName + (row.uid === account.uid ? ' (you)' : '')));
-    const skills = Object.entries(row.skills).map(([id, level]) => (skillById(id)?.label ?? id) + ' · ' + (skillLevelLabels[level] ?? 'Not stated'));
-    li.append(h('p', 'mt-2 text-sm', 'Skills: ' + (skills.join('; ') || 'No listed skills')));
-    const interests = row.activities.map(id => categoryById(id)?.label ?? id);
-    li.append(h('p', 'mt-1 text-sm', 'Interests: ' + (interests.join(', ') || 'Not stated')));
-    li.append(h('p', 'mt-1 text-sm', 'Availability: ' + (row.availability.map(id => availabilityLabels[id]).filter(Boolean).join(', ') || 'Not stated')));
-    li.append(h('p', 'mt-1 text-sm', 'Commitment: ' + (row.commitments.map(id => commitmentLabels[id]).filter(Boolean).join(', ') || 'Not stated')));
+  function resultCard(row: DiscoveryRow, searchedSkill: string | null) {
+    const li = h('li', 'min-w-0 rounded-xl border border-line bg-cream p-4 sm:p-5 dark:border-line-dark dark:bg-night-2');
+    li.dataset.registryRow = '';
+    const heading = h('h3', 'flex flex-wrap items-center gap-2 font-sans text-lg font-bold leading-snug text-navy-900 dark:text-fog', row.displayName);
+    if (row.uid === account.uid) {
+      heading.append(h('span', 'rounded-full bg-paper-2 px-2.5 py-0.5 text-xs font-bold text-navy-900 dark:bg-night-3 dark:text-fog', 'You'));
+    }
+    li.append(heading);
+
+    const skills = Object.entries(row.skills)
+      .map(([id, level]) => ({ id, label: skillById(id)?.label ?? id, level }))
+      .sort((a, b) => Number(b.id === searchedSkill) - Number(a.id === searchedSkill) || a.label.localeCompare(b.label));
+    if (skills.length) {
+      const list = h('ul', 'mt-3 divide-y divide-line border-y border-line dark:divide-line-dark dark:border-line-dark');
+      list.setAttribute('aria-label', `Skills shared by ${row.displayName}`);
+      list.append(...skills.map(({ label, level }) => {
+        const item = h('li', 'flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2');
+        item.dataset.registrySkill = '';
+        item.append(h('span', 'min-w-0 font-bold', label));
+        if (level !== 'unstated' && skillLevelLabels[level]) {
+          item.append(h('span', 'shrink-0 rounded-full border border-line bg-paper-2 px-2.5 py-0.5 text-xs font-bold text-navy-900 dark:border-line-dark dark:bg-night-3 dark:text-fog', skillLevelLabels[level]));
+        }
+        return item;
+      }));
+      li.append(list);
+    }
+
+    const details = ([
+      ['Interests', row.activities.map(id => categoryById(id)?.label ?? id)],
+      ['Availability', row.availability.map(id => availabilityLabels[id]).filter(Boolean)],
+      ['Commitment', row.commitments.map(id => commitmentLabels[id]).filter(Boolean)],
+    ] as const).filter(([, values]) => values.length);
+    if (details.length) {
+      const dl = h('dl', 'mt-3 grid gap-x-4 gap-y-1 text-sm leading-relaxed sm:grid-cols-[max-content_1fr]');
+      for (const [term, values] of details) {
+        dl.append(h('dt', 'font-bold text-navy-900 dark:text-fog', term), h('dd', 'mb-2 text-ink sm:mb-0 dark:text-mist', values.join(', ')));
+      }
+      li.append(dl);
+    }
     return li;
+  }
+  const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+  function describeResults(found: number, more: boolean) {
+    if (more) {
+      return (found ? `${plural(found, 'member matches', 'members match')} so far.` : 'No matches yet.')
+        + ' More profiles may match. Choose Look further to keep searching.';
+    }
+    return found ? `${plural(found, 'member matches', 'members match')}. Search complete.` : 'No members match. Search complete.';
   }
   async function runSearch(append: boolean) {
     const uid = account.uid;
@@ -158,15 +194,14 @@ function init(root: HTMLElement) {
     resultStatus.textContent = 'Searching…';
     try {
       const requested = currentScope();
-      const page = await searchVolunteers(uid, requested, readFilters(), append ? cursor : null);
+      const filters = readFilters();
+      const page = await searchVolunteers(uid, requested, filters, append ? cursor : null);
       if (!stillCurrent(epoch, uid, gen)) return;
       await verifyRegistryScope(uid, requested);
       if (!stillCurrent(epoch, uid, gen)) return;
-      checked += page.checked;
       cursor = page.nextCursor;
-      results.append(...page.rows.map(resultCard));
-      resultStatus.textContent = `${results.childElementCount} matching member(s) from ${checked} profiles checked.` +
-        (cursor ? ' More profiles may match. Choose Look further to continue.' : ' Search complete.');
+      results.append(...page.rows.map(row => resultCard(row, filters.skill)));
+      resultStatus.textContent = describeResults(results.childElementCount, Boolean(cursor));
       more.hidden = !cursor;
       if (!append) {
         const { listPublicVolunteerOpportunities, listGroupVolunteerOpportunities } = await import('../lib/firebase/volunteer-opportunities');
