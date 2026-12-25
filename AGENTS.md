@@ -46,9 +46,15 @@ The site uses two editorial modes. **Scott must explicitly declare when the webs
 
 ## Workflow
 
-- Do the work on the `develop` branch.
-- Open pull requests into `main`. Do not merge those pull requests.
-- Before starting later work, fetch `origin/main` and update `develop` so it includes what has landed on `main`.
+- Create feature branches from the latest `main`. Do not use the old `develop` workflow.
+- Maintain one active implementation pull request at a time unless Scott authorizes otherwise.
+- Open pull requests into `main`. Set the title and description when creating the pull request. Do not merge those pull requests.
+- Use pull request comments for later progress reports and validation results. Do not routinely edit pull request metadata.
+- Before starting later work, fetch `origin/main` and update the feature branch so it includes what has landed on `main`.
+- Run targeted local validation appropriate to the changes. Let GitHub Actions perform the authoritative regression validation.
+- Investigate failed jobs immediately rather than waiting for unrelated jobs.
+- Preserve all security, publication and deployment safeguards.
+- Scott retains final merge and deployment approval.
 - Do not create Firebase projects, deploy the site, change DNS, run `scripts/setup-firebase-hosting-wif.ps1` or `scripts/setup-notifications-wif.ps1`, or commit credentials without explicit approval. The Firebase project and Hosting site are `fyi-7fa4a`. Blaze is approved for the documented notification services; Scott still has to run provisioning. Hosting CI is prepared in `firebase.json` and `.github/workflows/firebase-hosting.yml` with Workload Identity Federation and the Firebase CLI. Pull request verification into `main` is authoritative; a merge promotes that verified artifact and never rebuilds. Do not weaken the provenance checks in `scripts/release-provenance.mjs`, the archive validation in `scripts/release-archive.mjs`, the attempt-specific artifact selection, the `queue: max` production queues, or the in-lock freshness checks, and do not run the `rebuild-and-verify` recovery without Scott's approval. Notification CI is gated in `.github/workflows/firebase-notifications.yml` and must not deploy from a pull request. Remaining steps are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).
 
 ## Where things go
@@ -64,6 +70,8 @@ The site uses two editorial modes. **Scott must explicitly declare when the webs
 
 ## Verify
 
+Run the targeted local checks that match the change. The commands below are the available suites:
+
 ```bash
 npm run check
 npm run lint
@@ -76,6 +84,8 @@ npm ci --prefix services/notifications && npm test --prefix services/notificatio
 ```
 
 `npm run test:rules` and `npm run test:browser` need the Firebase Emulator Suite (and Java for Firestore). Browser tests also need Playwright Chromium.
+
+GitHub Actions is the authoritative regression. If a job fails, investigate that job immediately rather than waiting for unrelated jobs.
 
 Draft pages are expected in `npm run dev`. They must not appear in `dist/`.
 

@@ -153,11 +153,47 @@ service cloud.firestore {
       return !exists(mcpRequestPath(requestId)) && existsAfter(mcpRequestPath(requestId));
     }
 
-    // A volunteer mutation must create its own request record in this batch. An existing record,
-    // including a calendar record that happens to share the id, cannot stand in for that write.
-    // Field matching stays on the mcpRequests create rule, which runs only when that record is new.
-    function mcpVolunteerUpdateRecorded(opportunityId) {
-      return newlyCreatedMcpRequest(getAfter(volunteerPrivatePath(opportunityId)).data.lastAuditId);
+    function mcpRequestOwnedByCaller(data) {
+      return data.memberUid == mcpMemberUid()
+        && data.grantId == request.auth.token.mcp.grant;
+    }
+
+    // A volunteer mutation must create a volunteer request in this batch that names this
+    // opportunity, member and grant. A calendar request created alongside it cannot stand in.
+    function matchingVolunteerCreateRequest(opportunityId) {
+      let data = getAfter(mcpRequestPath(opportunityId)).data;
+      return newlyCreatedMcpRequest(opportunityId)
+        && data.kind == 'volunteer-create'
+        && data.opportunityId == opportunityId
+        && data.get('eventId', null) == null
+        && mcpRequestOwnedByCaller(data);
+    }
+
+    function matchingVolunteerUpdateRequest(opportunityId) {
+      let requestId = getAfter(volunteerPrivatePath(opportunityId)).data.lastAuditId;
+      let data = getAfter(mcpRequestPath(requestId)).data;
+      return newlyCreatedMcpRequest(requestId)
+        && data.kind == 'volunteer-update'
+        && data.opportunityId == opportunityId
+        && data.get('eventId', null) == null
+        && mcpRequestOwnedByCaller(data);
+    }
+
+    function matchingCalendarCreateRequest(eventId) {
+      let data = getAfter(mcpRequestPath(eventId)).data;
+      return existsAfter(mcpRequestPath(eventId))
+        && data.get('opportunityId', null) == null
+        && data.eventId == eventId
+        && mcpRequestOwnedByCaller(data);
+    }
+
+    function matchingCalendarUpdateRequest(eventId) {
+      let requestId = getAfter(privatePath(eventId)).data.lastAuditId;
+      let data = getAfter(mcpRequestPath(requestId)).data;
+      return existsAfter(mcpRequestPath(requestId))
+        && data.kind == 'update'
+        && data.eventId == eventId
+        && mcpRequestOwnedByCaller(data);
     }
 
     // The member a calendar change is attributed to: the signed-in member, or the member an MCP
@@ -271,6 +307,7 @@ service cloud.firestore {
     }
 
     // Every MCP edit commits its idempotency record, keyed by the new audit id, in the same batch.
+    // Field matching stays on the calendar audit channel, which has the remaining expression budget.
     function mcpUpdateRecorded(eventId) {
       return existsAfter(mcpRequestPath(getAfter(privatePath(eventId)).data.lastAuditId));
     }
@@ -580,7 +617,10 @@ service cloud.firestore {
       return mcpToken()
         ? (data.keys().hasAll(['via', 'previousAuditId'])
           && data.via == 'mcp'
-          && (data.previousAuditId == null || data.previousAuditId is string))
+          && (data.previousAuditId == null || data.previousAuditId is string)
+          && (data.action == 'create'
+            ? matchingCalendarCreateRequest(data.eventId)
+            : matchingCalendarUpdateRequest(data.eventId)))
         : !data.keys().hasAny(['via', 'previousAuditId']);
     }
 
@@ -1745,9 +1785,9 @@ service cloud.firestore {
           && data.via == 'mcp'
           && data.afterStatus == 'draft'
           && (data.action == 'create'
-            ? (data.previousAuditId == null && newlyCreatedMcpRequest(data.opportunityId))
+            ? (data.previousAuditId == null && matchingVolunteerCreateRequest(data.opportunityId))
             : (data.previousAuditId == get(volunteerPrivatePath(data.opportunityId)).data.lastAuditId
-              && mcpVolunteerUpdateRecorded(data.opportunityId))))
+              && matchingVolunteerUpdateRequest(data.opportunityId))))
         : (!data.keys().hasAny(['via', 'previousAuditId']) && volunteerRestrictedSourceHeldAfter(data));
     }
 

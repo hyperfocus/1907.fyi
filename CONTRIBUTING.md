@@ -110,7 +110,19 @@ When a guide or update leaves the homepage, change `featured` to `previous`. Kee
 
 For a time-limited notice, use **Admin → Announcements**. Pin it for the homepage, then unpin to keep the published notice in Updates until it expires. Pinning may notify subscribers. The existing neutral election communication guide stays in the Learning Center. Link to that guide directly and keep election material out of announcements and notifications.
 
+## Pull requests
+
+- Create a feature branch from the latest `main`. Do not use the old `develop` workflow.
+- Keep one active implementation pull request at a time unless Scott authorizes otherwise.
+- Open the pull request into `main`. Set the title and description when you create it.
+- After that, report later progress and validation results in pull request comments. Do not routinely edit the pull request title or description.
+- If `main` changes, update the feature branch so it includes what has landed.
+- Preserve the security, publication and deployment safeguards in [AGENTS.md](AGENTS.md).
+- Scott retains final merge and deployment approval.
+
 ## Checks before you open a pull request
+
+Run the targeted local checks that match the change. The commands below are the available suites:
 
 ```bash
 npm run check
@@ -125,9 +137,7 @@ npm ci --prefix services/notifications && npm test --prefix services/notificatio
 
 `npm run test:rules` and `npm run test:browser` need Java for the Firestore emulator. Browser tests also need Playwright Chromium (`npx playwright install chromium`).
 
-While you work, run the targeted tests for what you changed. Run the full list above before the final push.
-
-GitHub Actions runs the full suite once for each update of a pull request into `main`. That run is authoritative: its build is the one the preview shows and the one production deploys after the merge, without rebuilding. Pushing to `develop` while its pull request is open does not start a second verification. If `main` changes after your pull request was verified, update the pull request (merge `main` into `develop`) before merging. Otherwise production refuses the stale build. Pull request verification always runs the static checks, builds and link validation. Rules, browser, notification and MCP suites run when the changed files can affect them, and full regression runs for security-sensitive or unclassified changes. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#change-based-validation). To request a full regression, use **Actions → Full validation**.
+GitHub Actions is the authoritative regression for each update of a pull request into `main`. That run's build is the one the preview shows and the one production deploys after the merge, without rebuilding. If `main` changes after verification, update the feature branch before merging. Otherwise production refuses the stale build. Pull request verification always runs the static checks, builds and link validation. Rules, browser, notification and MCP suites run when the changed files can affect them, and full regression runs for security-sensitive or unclassified changes. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#change-based-validation). To request a full regression, use **Actions → Full validation**. If a job fails, investigate that job immediately rather than waiting for unrelated jobs.
 
 ## Service worker
 

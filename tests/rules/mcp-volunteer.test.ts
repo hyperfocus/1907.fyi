@@ -19,6 +19,8 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { commitCalendarMutation } from '../../src/lib/events/calendar-store';
+import { parseCalendarEventInput, toFirestorePayload } from '../../src/lib/events/validate';
 import { registrationClosesAtDate } from '../../src/lib/volunteers/schedule';
 import { commitVolunteerMutation } from '../../src/lib/volunteers/volunteer-store';
 import { VOLUNTEER_TIMEZONE } from '../../src/lib/volunteers/types';
@@ -78,6 +80,38 @@ function opportunity(overrides: Record<string, unknown> = {}) {
     updatedAt: serverTimestamp(),
     ...overrides,
   };
+}
+
+function calendarPayload() {
+  return toFirestorePayload(
+    parseCalendarEventInput({
+      title: 'Pancake breakfast',
+      description: 'Breakfast in the social quarters for members and guests.',
+      category: 'social',
+      origin: 'independent',
+      startDate: '2027-03-06',
+      endDate: null,
+      timeKnown: true,
+      startTime: '08:00',
+      endTime: '11:00',
+      location: 'Social quarters',
+      timezone: 'America/New_York',
+      repeats: 'none',
+      repeatUntil: null,
+      weekday: null,
+      ordinalWeek: null,
+      exceptionDates: [],
+      status: 'draft',
+      cancellationNotice: null,
+      demonstration: false,
+      sourceUrl: null,
+      sourceType: null,
+      verificationStatus: 'unverified',
+      verifiedDate: null,
+      groupId: null,
+    }),
+    { createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+  );
 }
 
 describe('MCP volunteer principal rules', () => {
@@ -508,6 +542,282 @@ describe('MCP volunteer principal rules', () => {
     await assertFails(update('mcpv-audit-verified', { verificationStatus: 'verified', verifiedDate: '2027-03-01' }));
     await assertFails(update('mcpv-audit-election', { title: 'Candidate breakfast' }));
     await assertSucceeds(update('mcpv-audit-ok', { title: 'Kitchen cleanup updated' }));
+  });
+
+  it('refuses cross-resource request substitution even when the connection has both permissions', async () => {
+    await seed('administrator');
+    const db = mcp(['calendar.read', 'calendar.draft', 'volunteer.read', 'volunteer.draft']);
+    const grantId = 'grant-v';
+
+    await assertSucceeds(createDraft(db, 'mcpv-both-ok'));
+    await assertSucceeds(
+      commitCalendarMutation(db, {
+        eventId: 'mcp-both-ok',
+        payload: calendarPayload(),
+        actorUid: ORGANIZER,
+        action: 'create',
+        summary: 'Created a draft through ChatGPT.',
+        afterStatus: 'draft',
+        channel: { via: 'mcp', previousAuditId: null },
+        extend: (batch) =>
+          batch.set(doc(db, 'mcpRequests/mcp-both-ok'), {
+            eventId: 'mcp-both-ok',
+            memberUid: ORGANIZER,
+            grantId,
+            requestHash: HASH,
+            createdAt: serverTimestamp(),
+          }),
+      }),
+    );
+
+    await assertFails(
+      commitVolunteerMutation(db, {
+        opportunityId: 'mcpv-cal-sub',
+        payload: opportunity(),
+        actorUid: ORGANIZER,
+        action: 'create',
+        summary: 'Volunteer draft created through ChatGPT.',
+        afterStatus: 'draft',
+        channel: { via: 'mcp', previousAuditId: null },
+        extend: (batch) => {
+          batch.set(doc(db, 'calendarEventAudits/mcpv-cal-sub'), {
+            eventId: 'mcpv-cal-sub',
+            action: 'create',
+            at: serverTimestamp(),
+            byUid: ORGANIZER,
+            summary: 'Created a draft through ChatGPT.',
+            beforeStatus: null,
+            afterStatus: 'draft',
+            via: 'mcp',
+            previousAuditId: null,
+          });
+          batch.set(doc(db, 'calendarEventPrivate/mcpv-cal-sub'), {
+            eventId: 'mcpv-cal-sub',
+            createdByUid: ORGANIZER,
+            updatedByUid: ORGANIZER,
+            lastAuditId: 'mcpv-cal-sub',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          batch.set(doc(db, 'calendarEvents/mcpv-cal-sub'), calendarPayload());
+          batch.set(doc(db, 'mcpRequests/mcpv-cal-sub'), {
+            eventId: 'mcpv-cal-sub',
+            memberUid: ORGANIZER,
+            grantId,
+            requestHash: HASH,
+            createdAt: serverTimestamp(),
+          });
+        },
+      }),
+    );
+
+    await assertFails(
+      commitCalendarMutation(db, {
+        eventId: 'mcp-vol-sub',
+        payload: calendarPayload(),
+        actorUid: ORGANIZER,
+        action: 'create',
+        summary: 'Created a draft through ChatGPT.',
+        afterStatus: 'draft',
+        channel: { via: 'mcp', previousAuditId: null },
+        extend: (batch) => {
+          batch.set(doc(db, 'volunteerAudits/mcp-vol-sub'), {
+            opportunityId: 'mcp-vol-sub',
+            action: 'create',
+            at: serverTimestamp(),
+            byUid: ORGANIZER,
+            summary: 'Volunteer draft created through ChatGPT.',
+            beforeStatus: null,
+            afterStatus: 'draft',
+            registrationUid: null,
+            registrationStatus: null,
+            via: 'mcp',
+            previousAuditId: null,
+          });
+          batch.set(doc(db, 'volunteerOpportunityPrivate/mcp-vol-sub'), {
+            opportunityId: 'mcp-vol-sub',
+            createdByUid: ORGANIZER,
+            updatedByUid: ORGANIZER,
+            lastAuditId: 'mcp-vol-sub',
+            organizerContactLabel: null,
+            restrictedSourceUrl: null,
+            restrictedSourceNote: null,
+            sourceNote: null,
+            sourceReleaseConfirmed: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          batch.set(doc(db, 'volunteerOpportunities/mcp-vol-sub'), opportunity());
+          batch.set(doc(db, 'mcpRequests/mcp-vol-sub'), {
+            opportunityId: 'mcp-vol-sub',
+            memberUid: ORGANIZER,
+            grantId,
+            requestHash: HASH,
+            kind: 'volunteer-create',
+            createdAt: serverTimestamp(),
+          });
+        },
+      }),
+    );
+
+    await assertSucceeds(createDraft(db, 'mcpv-upd-base'));
+    await assertSucceeds(
+      commitCalendarMutation(db, {
+        eventId: 'mcp-upd-base',
+        payload: calendarPayload(),
+        actorUid: ORGANIZER,
+        action: 'create',
+        summary: 'Created a draft through ChatGPT.',
+        afterStatus: 'draft',
+        channel: { via: 'mcp', previousAuditId: null },
+        extend: (batch) =>
+          batch.set(doc(db, 'mcpRequests/mcp-upd-base'), {
+            eventId: 'mcp-upd-base',
+            memberUid: ORGANIZER,
+            grantId,
+            requestHash: HASH,
+            createdAt: serverTimestamp(),
+          }),
+      }),
+    );
+
+    const volunteer = (await getDoc(doc(db, 'volunteerOpportunities/mcpv-upd-base'))).data()!;
+    const volunteerPrivate = (await getDoc(doc(db, 'volunteerOpportunityPrivate/mcpv-upd-base'))).data() as never;
+    const event = (await getDoc(doc(db, 'calendarEvents/mcp-upd-base'))).data()!;
+    const eventPrivate = (await getDoc(doc(db, 'calendarEventPrivate/mcp-upd-base'))).data() as never;
+
+    await assertFails(
+      commitVolunteerMutation(db, {
+        opportunityId: 'mcpv-upd-base',
+        payload: { ...volunteer, title: 'Kitchen cleanup updated', updatedAt: serverTimestamp() },
+        actorUid: ORGANIZER,
+        action: 'update',
+        summary: 'Volunteer draft updated through ChatGPT.',
+        beforeStatus: 'draft',
+        afterStatus: 'draft',
+        existingPrivate: volunteerPrivate,
+        auditId: 'mcpv-cal-upd-sub',
+        channel: { via: 'mcp', previousAuditId: 'mcpv-upd-base' },
+        extend: (batch) => {
+          batch.set(doc(db, 'calendarEventAudits/mcpv-cal-upd-sub'), {
+            eventId: 'mcp-upd-base',
+            action: 'update',
+            at: serverTimestamp(),
+            byUid: ORGANIZER,
+            summary: 'Updated a draft through ChatGPT.',
+            beforeStatus: 'draft',
+            afterStatus: 'draft',
+            via: 'mcp',
+            previousAuditId: 'mcp-upd-base',
+          });
+          batch.set(doc(db, 'calendarEventPrivate/mcp-upd-base'), {
+            ...eventPrivate,
+            updatedByUid: ORGANIZER,
+            lastAuditId: 'mcpv-cal-upd-sub',
+            updatedAt: serverTimestamp(),
+          });
+          batch.set(doc(db, 'calendarEvents/mcp-upd-base'), { ...event, title: 'Pancake breakfast updated', updatedAt: serverTimestamp() });
+          batch.set(doc(db, 'mcpRequests/mcpv-cal-upd-sub'), {
+            eventId: 'mcp-upd-base',
+            memberUid: ORGANIZER,
+            grantId,
+            requestHash: HASH,
+            kind: 'update',
+            createdAt: serverTimestamp(),
+          });
+        },
+      }),
+    );
+
+    await assertFails(
+      commitCalendarMutation(db, {
+        eventId: 'mcp-upd-base',
+        payload: { ...event, title: 'Pancake breakfast updated', createdAt: event.createdAt, updatedAt: serverTimestamp() },
+        actorUid: ORGANIZER,
+        action: 'update',
+        summary: 'Updated a draft through ChatGPT.',
+        beforeStatus: 'draft',
+        afterStatus: 'draft',
+        existingPrivate: eventPrivate,
+        auditId: 'mcp-vol-upd-sub',
+        channel: { via: 'mcp', previousAuditId: 'mcp-upd-base' },
+        extend: (batch) => {
+          batch.set(doc(db, 'volunteerAudits/mcp-vol-upd-sub'), {
+            opportunityId: 'mcpv-upd-base',
+            action: 'update',
+            at: serverTimestamp(),
+            byUid: ORGANIZER,
+            summary: 'Volunteer draft updated through ChatGPT.',
+            beforeStatus: 'draft',
+            afterStatus: 'draft',
+            registrationUid: null,
+            registrationStatus: null,
+            via: 'mcp',
+            previousAuditId: 'mcpv-upd-base',
+          });
+          batch.set(doc(db, 'volunteerOpportunityPrivate/mcpv-upd-base'), {
+            ...volunteerPrivate,
+            updatedByUid: ORGANIZER,
+            lastAuditId: 'mcp-vol-upd-sub',
+            updatedAt: serverTimestamp(),
+          });
+          batch.set(doc(db, 'volunteerOpportunities/mcpv-upd-base'), {
+            ...volunteer,
+            title: 'Kitchen cleanup updated',
+            updatedAt: serverTimestamp(),
+          });
+          batch.set(doc(db, 'mcpRequests/mcp-vol-upd-sub'), {
+            opportunityId: 'mcpv-upd-base',
+            memberUid: ORGANIZER,
+            grantId,
+            requestHash: HASH,
+            kind: 'volunteer-update',
+            createdAt: serverTimestamp(),
+          });
+        },
+      }),
+    );
+
+    await assertFails(
+      commitVolunteerMutation(db, {
+        opportunityId: 'mcpv-wrong-grant',
+        payload: opportunity(),
+        actorUid: ORGANIZER,
+        action: 'create',
+        summary: 'Volunteer draft created through ChatGPT.',
+        afterStatus: 'draft',
+        channel: { via: 'mcp', previousAuditId: null },
+        extend: (batch) =>
+          batch.set(doc(db, 'mcpRequests/mcpv-wrong-grant'), {
+            opportunityId: 'mcpv-wrong-grant',
+            memberUid: ORGANIZER,
+            grantId: 'grant-other',
+            requestHash: HASH,
+            kind: 'volunteer-create',
+            createdAt: serverTimestamp(),
+          }),
+      }),
+    );
+    await assertFails(
+      commitVolunteerMutation(db, {
+        opportunityId: 'mcpv-wrong-member',
+        payload: opportunity(),
+        actorUid: ORGANIZER,
+        action: 'create',
+        summary: 'Volunteer draft created through ChatGPT.',
+        afterStatus: 'draft',
+        channel: { via: 'mcp', previousAuditId: null },
+        extend: (batch) =>
+          batch.set(doc(db, 'mcpRequests/mcpv-wrong-member'), {
+            opportunityId: 'mcpv-wrong-member',
+            memberUid: 'someone-else',
+            grantId,
+            requestHash: HASH,
+            kind: 'volunteer-create',
+            createdAt: serverTimestamp(),
+          }),
+      }),
+    );
   });
 
   it('refuses election material at the rules boundary', async () => {
