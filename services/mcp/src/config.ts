@@ -136,7 +136,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): McpConfig {
 export const SCOPES = {
   read: 'calendar.read',
   draft: 'calendar.draft',
+  volunteerRead: 'volunteer.read',
+  volunteerDraft: 'volunteer.draft',
   offline: 'offline_access',
 } as const;
 
-export const supportedScopes = [SCOPES.read, SCOPES.draft, SCOPES.offline] as const;
+export const supportedScopes = [
+  SCOPES.read,
+  SCOPES.draft,
+  SCOPES.volunteerRead,
+  SCOPES.volunteerDraft,
+  SCOPES.offline,
+] as const;

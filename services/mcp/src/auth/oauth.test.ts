@@ -24,7 +24,13 @@ describe('authorization server metadata', () => {
     expect(metadata.token_endpoint_auth_methods_supported).toEqual(['none']);
     expect(metadata.client_id_metadata_document_supported).toBe(true);
     expect(metadata.authorization_response_iss_parameter_supported).toBe(true);
-    expect(metadata.scopes_supported).toEqual(['calendar.read', 'calendar.draft', 'offline_access']);
+    expect(metadata.scopes_supported).toEqual([
+      'calendar.read',
+      'calendar.draft',
+      'volunteer.read',
+      'volunteer.draft',
+      'offline_access',
+    ]);
     expect(metadata).not.toHaveProperty('registration_endpoint');
   });
 
@@ -32,6 +38,7 @@ describe('authorization server metadata', () => {
     expect(normalizeScopes('openid email profile')).toEqual(['calendar.read', 'calendar.draft', 'offline_access']);
     expect(normalizeScopes('calendar.read openid')).toEqual(['calendar.read']);
     expect(normalizeScopes(undefined)).toEqual(['calendar.read', 'calendar.draft', 'offline_access']);
+    expect(normalizeScopes('volunteer.read volunteer.draft openid')).toEqual(['volunteer.read', 'volunteer.draft']);
   });
 });
 
@@ -125,6 +132,47 @@ describe('consent', () => {
     const redirect = await harness.oauth.decide(requestId, 'member-token', { approve: true });
     expect(new URL(redirect).searchParams.get('error')).toBe('access_denied');
     expect(await harness.store.listGrants({})).toEqual([]);
+  });
+
+  it('keeps calendar and volunteer permissions separate', async () => {
+    const harness = oauthHarness();
+    harness.members.add('organizer-token', {
+      uid: 'user-organizer',
+      role: 'volunteer-organizer',
+      authTime: Math.floor(harness.clock.value / 1000),
+    });
+
+    const calendarOnly = await harness.oauth.authorize(authorizeQuery(pkcePair().challenge));
+    const calendarId = calendarOnly.kind === 'redirect' ? requestIdFrom(calendarOnly.location) : '';
+    expect(await harness.oauth.describeRequest(calendarId, 'organizer-token')).toMatchObject({ eligible: true, role: 'volunteer-organizer' });
+    const refused = await harness.oauth.decide(calendarId, 'organizer-token', { approve: true });
+    expect(new URL(refused).searchParams.get('error')).toBe('invalid_scope');
+
+    const { verifier, challenge } = pkcePair();
+    const volunteer = await harness.oauth.authorize(
+      authorizeQuery(challenge, { scope: 'volunteer.read volunteer.draft calendar.draft offline_access' }),
+    );
+    const volunteerId = volunteer.kind === 'redirect' ? requestIdFrom(volunteer.location) : '';
+    const redirect = await harness.oauth.decide(volunteerId, 'organizer-token', { approve: true });
+    const code = new URL(redirect).searchParams.get('code')!;
+    const tokens = await harness.oauth.token({
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: CHATGPT_REDIRECT,
+      client_id: CHATGPT_CLIENT,
+      code_verifier: verifier,
+      resource: 'https://mcp.example.test/mcp',
+    });
+    expect(tokens.scope).toBe('volunteer.read volunteer.draft offline_access');
+
+    const publisherVolunteer = await harness.oauth.authorize(
+      authorizeQuery(pkcePair().challenge, { scope: 'calendar.read volunteer.draft offline_access' }),
+    );
+    const publisherId = publisherVolunteer.kind === 'redirect' ? requestIdFrom(publisherVolunteer.location) : '';
+    const publisherRedirect = await harness.oauth.decide(publisherId, 'publisher-token', { approve: true });
+    expect(new URL(publisherRedirect).searchParams.get('code')).toBeTruthy();
+    const [grant] = (await harness.store.listGrants({ memberUid: 'user-publisher' })).filter((item) => item.revokedAt === null);
+    expect(grant?.scopes).toEqual(['calendar.read', 'offline_access']);
   });
 
   it('requires a recent sign-in to approve', async () => {

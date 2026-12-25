@@ -230,6 +230,38 @@ interface EditorState {
   /** updatedAt of the record as loaded into the form. */
   loadedUpdatedAt: number;
   loadedConfirmed: number;
+  restrictedSourceUrl: string | null;
+}
+
+function sourceReleaseConfirmed(): boolean {
+  const box = document.getElementById('vo-source-release');
+  return box instanceof HTMLInputElement && box.checked;
+}
+
+function paintRestrictedSource(meta: {
+  restrictedSourceUrl?: string | null;
+  restrictedSourceNote?: string | null;
+  sourceNote?: string | null;
+  sourceReleaseConfirmed?: boolean;
+} | null) {
+  const panel = document.getElementById('vo-restricted-source');
+  if (!(panel instanceof HTMLElement)) return;
+  const url = meta?.restrictedSourceUrl?.trim() || '';
+  panel.hidden = !url && !meta?.sourceNote;
+  el<HTMLElement>('vo-restricted-url').textContent = url;
+  el<HTMLElement>('vo-restricted-note').textContent = meta?.restrictedSourceNote?.trim() || '';
+  el<HTMLElement>('vo-source-note').textContent = meta?.sourceNote?.trim() ? `Source note: ${meta.sourceNote.trim()}` : '';
+  el<HTMLInputElement>('vo-source-release').checked = meta?.sourceReleaseConfirmed === true;
+  el<HTMLInputElement>('vo-source-release').disabled = !url;
+}
+
+function requireRestrictedSourceRelease(): boolean {
+  const panel = document.getElementById('vo-restricted-source');
+  if (!(panel instanceof HTMLElement) || panel.hidden || !el<HTMLElement>('vo-restricted-url').textContent) return true;
+  if (sourceReleaseConfirmed()) return true;
+  setStatus('Confirm the restricted Facebook source before publishing.', true);
+  notify('Confirm the restricted Facebook source before publishing.', 'error');
+  return false;
 }
 
 function setStatus(message: string, isError = false) {
@@ -744,7 +776,7 @@ export function initAdminVolunteersPage() {
     started = true;
 
     const uid = session.user.uid;
-    const state: EditorState = { selectedId: null, loadedDoc: null, loadedUpdatedAt: 0, loadedConfirmed: 0 };
+    const state: EditorState = { selectedId: null, loadedDoc: null, loadedUpdatedAt: 0, loadedConfirmed: 0, restrictedSourceUrl: null };
     let managedItems: VolunteerOpportunityDoc[] = [];
     let managedCursor: QueryDocumentSnapshot<DocumentData> | null = null;
     let managedHasMore = false;
@@ -836,10 +868,14 @@ export function initAdminVolunteersPage() {
       state.loadedConfirmed = doc?.confirmedCount ?? 0;
       fillForm(doc);
       paintStaffing(doc);
-      if (doc?.id && doc.contactVisibility === 'organizers-only') {
+      state.restrictedSourceUrl = null;
+      paintRestrictedSource(null);
+      if (doc?.id) {
         try {
           const privateMeta = await getVolunteerOpportunityPrivate(doc.id);
-          if (privateMeta?.organizerContactLabel) {
+          state.restrictedSourceUrl = privateMeta?.restrictedSourceUrl ?? null;
+          paintRestrictedSource(privateMeta);
+          if (doc.contactVisibility === 'organizers-only' && privateMeta?.organizerContactLabel) {
             el<HTMLInputElement>('vo-contactLabel').value = privateMeta.organizerContactLabel;
           }
         } catch {
@@ -1469,7 +1505,9 @@ export function initAdminVolunteersPage() {
         try {
           if (!(await ensureFresh())) return;
           const saved = state.selectedId
-            ? await updateVolunteerOpportunity(state.selectedId, checked.data, uid)
+            ? await updateVolunteerOpportunity(state.selectedId, checked.data, uid, {
+                sourceReleaseConfirmed: sourceReleaseConfirmed(),
+              })
             : await createVolunteerOpportunity(checked.data, uid);
           const reloaded = await getVolunteerOpportunity(saved.id).catch(() => null);
           await loadIntoEditor(reloaded ?? saved);
@@ -1548,10 +1586,13 @@ export function initAdminVolunteersPage() {
           notify('Please fix the highlighted fields before publishing.', 'error');
           return;
         }
+        if (!requireRestrictedSourceRelease()) return;
         try {
           if (!(await ensureFresh())) return;
           const saved = state.selectedId
-            ? await updateVolunteerOpportunity(state.selectedId, checked.data, uid)
+            ? await updateVolunteerOpportunity(state.selectedId, checked.data, uid, {
+                sourceReleaseConfirmed: sourceReleaseConfirmed(),
+              })
             : await createVolunteerOpportunity(checked.data, uid);
           const reloaded = await getVolunteerOpportunity(saved.id).catch(() => null);
           await loadIntoEditor(reloaded ?? saved);

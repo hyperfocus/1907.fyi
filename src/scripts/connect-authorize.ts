@@ -44,7 +44,9 @@ function renderScopes(request: ConnectionRequest) {
       return item;
     }),
   );
-  const canNarrow = request.scopes.includes('calendar.draft') && request.scopes.includes('calendar.read');
+  const canNarrow =
+    (request.scopes.includes('calendar.draft') && request.scopes.includes('calendar.read')) ||
+    (request.scopes.includes('volunteer.draft') && request.scopes.includes('volunteer.read'));
   root!.querySelector<HTMLElement>('[data-connect-read-only-option]')?.toggleAttribute('hidden', !canNarrow);
 }
 
@@ -69,7 +71,10 @@ if (root && connectedAppsAvailable()) {
     setStatus(approve ? 'Connecting…' : 'Declining…');
     try {
       const readOnly = root.querySelector<HTMLInputElement>('[data-connect-read-only]')?.checked;
-      const scopes = approve && readOnly && described ? described.scopes.filter((scope) => scope !== 'calendar.draft') : undefined;
+      const scopes =
+        approve && readOnly && described
+          ? described.scopes.filter((scope) => scope !== 'calendar.draft' && scope !== 'volunteer.draft')
+          : undefined;
       const { redirect } = await decideConnectionRequest(await user.getIdToken(), request, approve, scopes);
       const target = safeClientRedirect(redirect);
       if (!target) throw new ConnectedAppsError('error', 'The app returned an unexpected address. Close this window and try again.');

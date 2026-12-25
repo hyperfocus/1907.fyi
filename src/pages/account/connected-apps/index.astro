@@ -8,7 +8,7 @@ const available = connectedAppsAvailable();
 
 <SectionLayout
   title="Connected apps"
-  description="See and disconnect assistant apps that can work with the 1907.fyi calendar in your name."
+  description="See and disconnect assistant apps that can work with the 1907.fyi calendar or volunteer opportunities in your name."
   crumbs={[
     { label: 'Home', href: '/' },
     { label: 'My 1907', href: '/account/' },
@@ -19,9 +19,12 @@ const available = connectedAppsAvailable();
 >
   <div class="max-w-3xl" data-connected-apps>
     <p class="text-muted dark:text-mist">
-      Administrators and event publishers can connect ChatGPT to search the calendar and prepare event drafts in their
-      name. A connected app cannot publish, cancel, or delete events, and a website editor reviews every draft. Disconnect
-      an app here at any time; it loses access immediately.
+      Administrators and event publishers can connect ChatGPT to search the calendar and prepare event drafts. Administrators
+      and volunteer organizers can connect it to search volunteer opportunities and prepare volunteer drafts. Calendar
+      permission does not include volunteer management, and volunteer permission does not include calendar management. A
+      connected app cannot publish, register volunteers, cancel, or delete records, and it cannot see rosters, contact
+      details, attendance or hours. An editor or volunteer organizer reviews every draft. Disconnect an app here at any
+      time; it loses access immediately.
     </p>
 
     <div class="mt-6 rounded-xl border border-line bg-cream p-5 dark:border-line-dark dark:bg-night-2" hidden={available}>

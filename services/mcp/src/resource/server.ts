@@ -8,7 +8,7 @@ import {
   type AuthInfo,
 } from '@modelcontextprotocol/server';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { SCOPES, type McpConfig } from '../config.js';
+import { supportedScopes, type McpConfig } from '../config.js';
 import { clientIp, hostGuard, securityHeaders } from '../shared/http.js';
 import { RateLimiter } from '../shared/rate-limit.js';
 import type { ToolContext } from './calendar.js';
@@ -58,9 +58,9 @@ export function createResourceApp({ config, introspect, sessions, allowedOrigins
     res.json({
       resource: config.resource,
       authorization_servers: [config.issuer],
-      scopes_supported: [SCOPES.read, SCOPES.draft, SCOPES.offline],
+      scopes_supported: [...supportedScopes],
       bearer_methods_supported: ['header'],
-      resource_name: '1907.fyi calendar',
+      resource_name: '1907.fyi calendar and volunteers',
       resource_documentation: `${config.siteOrigin}/account/connected-apps/`,
     });
   };

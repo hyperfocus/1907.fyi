@@ -20,6 +20,14 @@ export const scopeLabels: Record<string, { title: string; detail: string }> = {
     title: 'Create and edit calendar drafts',
     detail: 'Save new drafts and change existing drafts in your name. Drafts stay private until a website editor publishes them.',
   },
+  'volunteer.read': {
+    title: 'Read volunteer opportunities',
+    detail: 'See published volunteer opportunities and, with draft permission, private drafts. Rosters, contact details, attendance and hours stay hidden.',
+  },
+  'volunteer.draft': {
+    title: 'Create and edit volunteer drafts',
+    detail: 'Save new volunteer drafts and change existing drafts in your name. Drafts stay private until a volunteer organizer publishes them.',
+  },
   offline_access: {
     title: 'Stay connected',
     detail: 'Keep working without asking you to approve again each time, until you disconnect or the connection expires.',

@@ -23,6 +23,12 @@ describe('connected apps (website side)', () => {
   });
 
   it('explains every scope the authorization service can request', () => {
-    expect(Object.keys(scopeLabels).sort()).toEqual(['calendar.draft', 'calendar.read', 'offline_access']);
+    expect(Object.keys(scopeLabels).sort()).toEqual([
+      'calendar.draft',
+      'calendar.read',
+      'offline_access',
+      'volunteer.draft',
+      'volunteer.read',
+    ]);
   });
 });
