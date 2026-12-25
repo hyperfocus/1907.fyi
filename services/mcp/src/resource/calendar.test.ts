@@ -8,6 +8,7 @@ import {
   publicationChecklist,
   reviewUrl,
   searchInputShape,
+  settleDeniedUpdate,
   ToolFailure,
   updateAuditId,
 } from './calendar.js';
@@ -95,6 +96,50 @@ describe('draft validation', () => {
 });
 
 describe('duplicates and idempotency', () => {
+  it('replays a denied edit when the winning record appears after the version has already moved', async () => {
+    let recordVisible = false;
+    let versionReads = 0;
+    const settled = await settleDeniedUpdate({
+      replay: async () => (recordVisible ? { replayed: true } : null),
+      versionChanged: async () => {
+        versionReads += 1;
+        // The winning batch becomes visible between the first record read and the version read.
+        recordVisible = true;
+        return true;
+      },
+    });
+    expect(settled).toEqual({ outcome: 'replayed', value: { replayed: true } });
+    expect(versionReads).toBe(1);
+  });
+
+  it('replays a denied edit when the winning record appears after the version still looked unchanged', async () => {
+    let reads = 0;
+    const settled = await settleDeniedUpdate({
+      replay: async () => {
+        reads += 1;
+        return reads >= 2 ? { replayed: true } : null;
+      },
+      versionChanged: async () => false,
+    });
+    expect(settled).toEqual({ outcome: 'replayed', value: { replayed: true } });
+  });
+
+  it('reports a conflict only when the version moved and this key still has no record', async () => {
+    const settled = await settleDeniedUpdate({
+      replay: async () => null,
+      versionChanged: async () => true,
+    });
+    expect(settled).toEqual({ outcome: 'conflict' });
+  });
+
+  it('leaves a denial in place when the version never moved and no record appears', async () => {
+    const settled = await settleDeniedUpdate({
+      replay: async () => null,
+      versionChanged: async () => false,
+    });
+    expect(settled).toEqual({ outcome: 'denied' });
+  });
+
   it('derives stable ids that depend on the member and key', () => {
     expect(createEventId('member-a', 'key-12345')).toBe(createEventId('member-a', 'key-12345'));
     expect(createEventId('member-a', 'key-12345')).not.toBe(createEventId('member-b', 'key-12345'));

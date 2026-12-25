@@ -438,7 +438,7 @@ describe('change-based verification', () => {
     const full = simulate(verify, event, {
       plan: { outputs: { rules: 'true', browser: 'true', notifications: 'true', mcp: 'true', full: 'true' } },
     });
-    expect(full).toEqual({ plan: 'success', static: 'success', rules: 'success', browser: 'success', verify: 'success' });
+    expect(full).toEqual({ plan: 'success', static: 'success', rules: 'success', 'mcp-e2e': 'success', browser: 'success', verify: 'success' });
 
     const selected = simulate(verify, event, {
       plan: { outputs: { rules: 'false', browser: 'true', notifications: 'false', mcp: 'false', full: 'false' } },
@@ -446,14 +446,18 @@ describe('change-based verification', () => {
     expect(selected.plan).toBe('success');
     expect(selected.static).toBe('success');
     expect(selected.rules).toBe('skipped');
+    expect(selected['mcp-e2e']).toBe('skipped');
     expect(selected.browser).toBe('success');
     expect(selected.verify).toBe('success');
 
     const jobs = (parse(verify) as { jobs: Record<string, Job> }).jobs;
     expect(needsOf(jobs.static)).toEqual(['plan']);
     expect(String(jobs.rules.if)).toContain("needs.plan.outputs.rules == 'true'");
+    expect(String(jobs['mcp-e2e'].if)).toContain("needs.plan.outputs.rules == 'true'");
     expect(String(jobs.browser.if)).toContain("needs.plan.outputs.browser == 'true'");
-    expect(needsOf(jobs.verify)).toEqual(['plan', 'static', 'rules', 'browser']);
+    expect(needsOf(jobs.verify)).toEqual(['plan', 'static', 'rules', 'mcp-e2e', 'browser']);
+    expect(jobSlice(verify, 'rules')).not.toContain('npm run test:mcp');
+    expect(jobSlice(verify, 'mcp-e2e')).toContain('npm run test:mcp');
   });
 
   it('classifies changes with the tested planner and forces full regression on demand', () => {
@@ -477,6 +481,9 @@ describe('change-based verification', () => {
           GITHUB_STEP_SUMMARY: path.join(root, 'tmp-validation-summary.md'),
           PLAN_RESULT: 'success',
           STATIC_RESULT: 'success',
+          RULES_RESULT: 'success',
+          MCP_E2E_RESULT: 'success',
+          BROWSER_RESULT: 'success',
           RULES_REQUIRED: 'true',
           BROWSER_REQUIRED: 'true',
           NOTIFICATIONS_REQUIRED: 'true',
@@ -492,15 +499,16 @@ describe('change-based verification', () => {
   };
 
   it.skipIf(!existsSync(bash))('aggregate passes a required suite only when it succeeded, and never calls a skip a pass', () => {
-    expect(aggregate({ RULES_RESULT: 'success', BROWSER_RESULT: 'success' })).toBe('pass');
-    expect(aggregate({ RULES_RESULT: 'skipped', BROWSER_RESULT: 'success', RULES_REQUIRED: 'false' })).toBe('pass');
-    expect(aggregate({ RULES_RESULT: 'skipped', BROWSER_RESULT: 'skipped', RULES_REQUIRED: 'false', BROWSER_REQUIRED: 'false' })).toBe('pass');
+    expect(aggregate({ RULES_RESULT: 'success', MCP_E2E_RESULT: 'success', BROWSER_RESULT: 'success' })).toBe('pass');
+    expect(aggregate({ RULES_RESULT: 'skipped', MCP_E2E_RESULT: 'skipped', BROWSER_RESULT: 'success', RULES_REQUIRED: 'false' })).toBe('pass');
+    expect(aggregate({ RULES_RESULT: 'skipped', MCP_E2E_RESULT: 'skipped', BROWSER_RESULT: 'skipped', RULES_REQUIRED: 'false', BROWSER_REQUIRED: 'false' })).toBe('pass');
     for (const other of ['skipped', 'failure', 'cancelled', '']) {
-      expect(aggregate({ STATIC_RESULT: other, RULES_RESULT: 'success', BROWSER_RESULT: 'success' })).toBe('fail');
-      expect(aggregate({ RULES_RESULT: other, BROWSER_RESULT: 'success' })).toBe('fail');
-      expect(aggregate({ RULES_RESULT: 'success', BROWSER_RESULT: other })).toBe('fail');
+      expect(aggregate({ STATIC_RESULT: other, RULES_RESULT: 'success', MCP_E2E_RESULT: 'success', BROWSER_RESULT: 'success' })).toBe('fail');
+      expect(aggregate({ RULES_RESULT: other, MCP_E2E_RESULT: 'success', BROWSER_RESULT: 'success' })).toBe('fail');
+      expect(aggregate({ RULES_RESULT: 'success', MCP_E2E_RESULT: other, BROWSER_RESULT: 'success' })).toBe('fail');
+      expect(aggregate({ RULES_RESULT: 'success', MCP_E2E_RESULT: 'success', BROWSER_RESULT: other })).toBe('fail');
     }
-    expect(aggregate({ PLAN_RESULT: 'failure', RULES_RESULT: 'success', BROWSER_RESULT: 'success' })).toBe('fail');
+    expect(aggregate({ PLAN_RESULT: 'failure', RULES_RESULT: 'success', MCP_E2E_RESULT: 'success', BROWSER_RESULT: 'success' })).toBe('fail');
   });
 
   it('records provenance from the deploy build after every static check', () => {
@@ -535,7 +543,7 @@ describe('change-based verification', () => {
   });
 
   it('keeps every quality gate in verify.yml', () => {
-    for (const gate of ['npm run check', 'npm run lint', 'npm test', 'npm run test:rules', 'npm run test:browser', 'npm run test:links', 'docker build', '--mode unconfigured', '--mode configured', '--mode deploy']) {
+    for (const gate of ['npm run check', 'npm run lint', 'npm test', 'npm run test:rules', 'npm run test:mcp', 'npm run test:browser', 'npm run test:links', 'docker build', '--mode unconfigured', '--mode configured', '--mode deploy']) {
       expect(verify).toContain(gate);
     }
   });
@@ -638,8 +646,25 @@ describe('verification concurrency', () => {
   });
 
   it('keeps develop and non-main PR verification cancellable in ci.yml', () => {
-    expect(ci).toContain('group: ci-${{ github.event.pull_request.number || github.ref }}');
-    expect(ci).toMatch(/group: ci-[^\n]+\n\s+cancel-in-progress: true/);
+    expect(ci).toContain("format('ci-{0}', github.event.pull_request.number || github.ref)");
+    expect(ci).toContain('cancel-in-progress: ${{ !(github.event_name == \'pull_request\' && github.event.action == \'edited\' && !github.event.changes.base) }}');
+  });
+
+  it('verifies a non-main pull request when it is retargeted, and not when only the title or description changes', () => {
+    const types = (parse(ci) as { on: { pull_request: { types: string[] } } }).on.pull_request.types;
+    expect(types).toEqual(['opened', 'synchronize', 'reopened', 'edited']);
+    const pr = (action: string, changes: Record<string, unknown> = {}): Context => ({
+      github: {
+        event_name: 'pull_request',
+        ref: 'refs/pull/8/merge',
+        repository,
+        event: { action, changes, pull_request: { number: 8 } },
+      },
+    });
+    expect(simulate(ci, pr('synchronize'), { route: { outputs: { verify: 'true' } } }).verify).toBe('success');
+    expect(simulate(ci, pr('edited', { base: { ref: { from: 'main' } } }), { route: { outputs: { verify: 'true' } } }).verify).toBe('success');
+    expect(simulate(ci, pr('edited', { title: { from: 'Old title' } }), { route: { outputs: { verify: 'true' } } }).verify).toBe('skipped');
+    expect(simulate(ci, pr('edited', { body: { from: 'Old description' } }), { route: { outputs: { verify: 'true' } } }).verify).toBe('skipped');
   });
 
   it('never cancels a pull request’s promoted evidence: the preview group is separate from verification', () => {

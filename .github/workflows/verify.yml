@@ -24,6 +24,8 @@ name: Verify
 #            carries the run attempt because a rerun can keep earlier attempts' artifacts on the same run; promotion
 #            takes only the attempt of the latest successful static job (output artifact_name).
 #   rules    Firebase Emulator Suite rules tests, when the plan requires them.
+#   mcp-e2e  MCP calendar end-to-end tests against the emulators, in parallel with the rules tests, when the
+#            plan requires the rules suite (that suite includes these tests).
 #   browser  Playwright browser suite against Auth/Firestore emulators (the long pole), when required.
 #   verify   aggregate. Fails unless static succeeded and every required suite succeeded. A suite the plan
 #            skipped may be skipped; a required suite that was skipped fails. It keeps the check name
@@ -281,6 +283,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -296,13 +299,53 @@ jobs:
         with:
           path: ~/.cache/firebase/emulators
           key: firebase-emulators-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            firebase-emulators-${{ runner.os }}-
 
       - name: Emulator rules tests
         run: npm run test:rules
 
+  mcp-e2e:
+    name: MCP emulator tests
+    needs: plan
+    # The rules suite includes the MCP end-to-end tests. Run them beside the rules tests, not after them.
+    if: needs.plan.outputs.rules == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            services/mcp/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci && npm ci --prefix services/mcp
+
+      - name: Set up Java for Firestore emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Firebase emulator binaries
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            firebase-emulators-${{ runner.os }}-
+
       - name: MCP end-to-end tests against the emulators
         # OAuth, scoped sign-in and every calendar tool against the real firestore.rules. Emulators only.
-        run: npm ci --prefix services/mcp && npm run test:mcp
+        run: npm run test:mcp
 
   browser:
     name: Browser integration tests
@@ -328,6 +371,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -343,6 +387,8 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-chromium-${{ runner.os }}-
 
       - name: Install Playwright system dependencies
         # Always runs: OS packages are not restored from the browser cache.
@@ -357,6 +403,8 @@ jobs:
         with:
           path: ~/.cache/firebase/emulators
           key: firebase-emulators-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            firebase-emulators-${{ runner.os }}-
 
       - name: Browser integration tests (Auth/Firestore emulators)
         # run-browser-tests.mjs forces demo-1907-fyi and ignores repository production vars.
@@ -375,7 +423,7 @@ jobs:
   verify:
     # Keeps the check name "verify / verify" for callers. See the header comment.
     name: verify
-    needs: [plan, static, rules, browser]
+    needs: [plan, static, rules, mcp-e2e, browser]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
@@ -383,6 +431,7 @@ jobs:
       PLAN_RESULT: ${{ needs.plan.result }}
       STATIC_RESULT: ${{ needs.static.result }}
       RULES_RESULT: ${{ needs.rules.result }}
+      MCP_E2E_RESULT: ${{ needs['mcp-e2e'].result }}
       BROWSER_RESULT: ${{ needs.browser.result }}
       RULES_REQUIRED: ${{ needs.plan.outputs.rules }}
       BROWSER_REQUIRED: ${{ needs.plan.outputs.browser }}
@@ -391,7 +440,7 @@ jobs:
     steps:
       - name: Require every required verification job to pass
         run: |
-          echo "plan=${PLAN_RESULT} static=${STATIC_RESULT} rules=${RULES_RESULT} browser=${BROWSER_RESULT}"
+          echo "plan=${PLAN_RESULT} static=${STATIC_RESULT} rules=${RULES_RESULT} mcp-e2e=${MCP_E2E_RESULT} browser=${BROWSER_RESULT}"
           echo "required: rules=${RULES_REQUIRED} browser=${BROWSER_REQUIRED} notifications=${NOTIFICATIONS_REQUIRED} mcp=${MCP_REQUIRED}"
           failed=0
           if [ "${PLAN_RESULT}" != "success" ] || [ "${STATIC_RESULT}" != "success" ]; then
@@ -419,6 +468,8 @@ jobs:
             fi
           }
           check_suite rules "${RULES_RESULT}" "${RULES_REQUIRED}"
+          # MCP end-to-end tests are part of the rules suite, and run in their own job.
+          check_suite mcp-e2e "${MCP_E2E_RESULT}" "${RULES_REQUIRED}"
           check_suite browser "${BROWSER_RESULT}" "${BROWSER_REQUIRED}"
           {
             echo "### Verification result"
@@ -427,9 +478,10 @@ jobs:
             echo "| --- | --- |"
             echo "| static | ${STATIC_RESULT} |"
             echo "| rules | ${RULES_RESULT}$([ "${RULES_REQUIRED}" = "true" ] || echo ' (not required)') |"
+            echo "| mcp e2e | ${MCP_E2E_RESULT}$([ "${RULES_REQUIRED}" = "true" ] || echo ' (not required)') |"
             echo "| browser | ${BROWSER_RESULT}$([ "${BROWSER_REQUIRED}" = "true" ] || echo ' (not required)') |"
             echo "| notifications | $([ "${NOTIFICATIONS_REQUIRED}" = "true" ] && echo "ran inside static (${STATIC_RESULT})" || echo 'skipped (not required)') |"
-            echo "| mcp | $([ "${MCP_REQUIRED}" = "true" ] && echo "ran inside static and rules" || echo 'skipped (not required)') |"
+            echo "| mcp | $([ "${MCP_REQUIRED}" = "true" ] && echo "ran inside static (${STATIC_RESULT})" || echo 'skipped (not required)') |"
           } >> "${GITHUB_STEP_SUMMARY}"
           if [ "${failed}" -ne 0 ]; then
             echo "Verification failed or was cancelled."

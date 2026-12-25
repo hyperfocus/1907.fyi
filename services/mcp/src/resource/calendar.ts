@@ -172,6 +172,32 @@ function isPermissionDenied(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' && 'code' in error && (error as { code: string }).code === 'permission-denied');
 }
 
+export type DeniedUpdateSettlement<T> =
+  | { outcome: 'replayed'; value: T }
+  | { outcome: 'conflict' }
+  | { outcome: 'denied' };
+
+/**
+ * A denied edit may be a concurrent request that already committed. The idempotency record and the
+ * new version are written in one batch, but the two reads are not one snapshot: the record can still
+ * be missing when the version has already moved. Read the record again after the version moves, and
+ * once more if the version has not moved yet, before treating the denial as a conflict or a refusal.
+ */
+export async function settleDeniedUpdate<T>(options: {
+  replay: () => Promise<T | null>;
+  versionChanged: () => Promise<boolean>;
+}): Promise<DeniedUpdateSettlement<T>> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const replayed = await options.replay();
+    if (replayed) return { outcome: 'replayed', value: replayed };
+    if (await options.versionChanged()) {
+      const settled = await options.replay();
+      return settled ? { outcome: 'replayed', value: settled } : { outcome: 'conflict' };
+    }
+  }
+  return { outcome: 'denied' };
+}
+
 async function guarded<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work();
@@ -430,7 +456,9 @@ export async function createEventDraft(ctx: ToolContext, input: z.infer<z.ZodObj
     } catch (error) {
       // A concurrent retry with the same key may have won; report its result instead of failing.
       if (isPermissionDenied(error)) {
-        const raced = await replay();
+        // The winning create commits the event and its idempotency record together. A first read can
+        // land before that batch is visible, so read once more before treating the denial as final.
+        const raced = (await replay()) ?? (await replay());
         if (raced) return raced;
       }
       throw error;
@@ -528,12 +556,18 @@ async function applyDraftUpdate(
     } catch (error) {
       if (isPermissionDenied(error)) {
         // A concurrent request with the same key may have won: the same change replays, a different one is refused.
-        const raced = await replay();
-        if (raced) return raced;
-        const latest = await readCalendarEventPrivate(ctx.db, event.id);
-        if (latest && latest.lastAuditId !== input.expectedVersion) {
+        const settled = await settleDeniedUpdate({
+          replay,
+          versionChanged: async () => {
+            const latest = await readCalendarEventPrivate(ctx.db, event.id);
+            return Boolean(latest && latest.lastAuditId !== input.expectedVersion);
+          },
+        });
+        if (settled.outcome === 'replayed') return settled.value;
+        if (settled.outcome === 'conflict') {
+          const latest = await readCalendarEventPrivate(ctx.db, event.id);
           throw new ToolFailure('conflict', 'Someone else changed the draft at the same time. Search again and reapply the change.', {
-            currentVersion: latest.lastAuditId,
+            currentVersion: latest?.lastAuditId,
           });
         }
       }
