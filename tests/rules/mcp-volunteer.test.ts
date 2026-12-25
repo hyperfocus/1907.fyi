@@ -682,9 +682,9 @@ describe('MCP volunteer principal rules', () => {
     );
 
     const volunteer = (await getDoc(doc(db, 'volunteerOpportunities/mcpv-upd-base'))).data()!;
-    const volunteerPrivate = (await getDoc(doc(db, 'volunteerOpportunityPrivate/mcpv-upd-base'))).data() as never;
+    const volunteerPrivate = (await getDoc(doc(db, 'volunteerOpportunityPrivate/mcpv-upd-base'))).data()!;
     const event = (await getDoc(doc(db, 'calendarEvents/mcp-upd-base'))).data()!;
-    const eventPrivate = (await getDoc(doc(db, 'calendarEventPrivate/mcp-upd-base'))).data() as never;
+    const eventPrivate = (await getDoc(doc(db, 'calendarEventPrivate/mcp-upd-base'))).data()!;
 
     await assertFails(
       commitVolunteerMutation(db, {
@@ -695,7 +695,7 @@ describe('MCP volunteer principal rules', () => {
         summary: 'Volunteer draft updated through ChatGPT.',
         beforeStatus: 'draft',
         afterStatus: 'draft',
-        existingPrivate: volunteerPrivate,
+        existingPrivate: volunteerPrivate as never,
         auditId: 'mcpv-cal-upd-sub',
         channel: { via: 'mcp', previousAuditId: 'mcpv-upd-base' },
         extend: (batch) => {
@@ -738,7 +738,7 @@ describe('MCP volunteer principal rules', () => {
         summary: 'Updated a draft through ChatGPT.',
         beforeStatus: 'draft',
         afterStatus: 'draft',
-        existingPrivate: eventPrivate,
+        existingPrivate: eventPrivate as never,
         auditId: 'mcp-vol-upd-sub',
         channel: { via: 'mcp', previousAuditId: 'mcp-upd-base' },
         extend: (batch) => {
