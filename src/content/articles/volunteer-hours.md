@@ -9,8 +9,8 @@ tags:
   - fraternal recognition
   - heart of the community
 pubDate: "2026-12-20"
-updatedDate: "2026-12-22"
-verifiedDate: "2026-12-21"
+updatedDate: "2026-12-24"
+verifiedDate: "2026-12-24"
 author: 1907.fyi Editors
 draft: false
 authority: moose-international
@@ -42,10 +42,14 @@ sources:
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2023/04/Administrator-Manual-for-Moose-Lodges.pdf
     note: February 2023, page 69 of 92 — Heart of the Community Committee responsibilities and program diagram, quarter end dates, report due dates, midnight Central Time.
-  - title: Official Communication — Guidelines for Completing Quarterly Heart of the Community Reports
+  - title: Heart of the Community Grade Tip Sheet, December 2026
     publisher: Moose International
-    url: https://www.mooseintl.org/portal/pdf/BulkMail/20140204.pdf
-    note: February 4, 2014. PDF p. 2 — only efforts by the lodge or a lodge committee are credited, individual assistance is not; PDF pp. 4–6 — examples by program area. Older guidance; program areas may have changed.
+    url: https://www.mooseintl.org/wp-content/uploads/2026/12/2026-HOC-Grade-Tip-Sheet.pdf
+    note: One page. Reportable lodge efforts; recipient, work, date and benefit; correct categories and distinction from members' independent activities.
+  - title: Official Communication, August 6, 2025
+    publisher: Moose International
+    url: https://www.mooseintl.org/wp-content/uploads/2025/08/OC-August-6.pdf
+    note: Dispensation documentation for community service and fundraising event report credit; monetary donation exception.
   - title: Heart of the Community
     publisher: Moose International
     url: https://www.mooseintl.org/community-service-2/
@@ -62,6 +66,7 @@ related:
   - membership-rights-and-responsibilities
   - committee-leadership
   - community-service
+  - organizing-community-service
 ---
 
 **Printable version:** [Read and print the quick reference](/learn/volunteer-hours-quick-reference/).
@@ -86,6 +91,8 @@ The other Preferred criteria are sponsoring a new member, attending a lodge orie
 Hours add up over months or even years (p. 13). Volunteer hours are the only criterion you track yourself; Moose International's member database tracks the rest (p. 9).
 
 **For the lodge.** The hours you log appear on your lodge's volunteer reports: Heart of the Community hours on the Quarterly Volunteer Report and lodge volunteer hours on the Monthly Volunteer Report (instructions, p. 2). Moose International's [Heart of the Community](https://www.mooseintl.org/community-service-2/) page counts the value of hours served in the fraternity's annual community service totals.
+
+The [Fraternal Recognition Program resource](/resources/fraternal-recognition-program/) links directly to the official program information and illustrated volunteer-time instructions. The [Heart of the Community reporting resource](/resources/heart-of-the-community-reporting/) is for the separate lodge reporting process.
 
 ## What you need
 
@@ -147,15 +154,15 @@ Community service through the Heart of the Community program. These hours appear
 The instructions don't define this type further. Two official sources describe the program the lodge reports on:
 
 - The February 2023 Administrator's Manual (p. 69) asks the committee to support Moose Youth Awareness, Youth Sports, Safe Surfin', Tommy Moose, Mooseheart and Moosehaven, other national Moose International projects, and local community efforts. Its program diagram also shows Special Olympics, Veterans' Programs, Make-A-Wish Foundation, Big Brothers Big Sisters, Emergency Services, Scouting, Salvation Army, and D.A.R.E. and Red Ribbon, all surrounded by Local Volunteer Services.
-- Guidance from February 2014 says the lodge's quarterly report should include only efforts by the lodge or a lodge committee. Help an individual member gives on their own is not credited (PDF p. 2). Its examples include volunteering at Special Olympics competitions, ringing bells for Salvation Army holiday kettles, helping with food or clothing drives, supporting local police, fire, and emergency services, volunteering with Habitat for Humanity, and visiting nursing home residents (PDF pp. 4–6).
+- The December 2026 grade tip sheet clarifies that the quarterly lodge report covers work performed on behalf of the lodge, not members' independent efforts. It asks for the beneficiary, actual work, date and benefit in the quarter in which the activity took place. The August 6, 2025 official communication requires applicable dispensations on file for event report credit, with a specified exception for monetary donations up to $10,000.
 
-The 2014 guidance is more than ten years old, and program areas may have changed. Current materials are listed under Heart of the Community on Moose International's [Forms & Documents](https://www.mooseintl.org/forms/) page.
+These requirements describe the lodge's quarterly Heart of the Community report, not the individual recognition program's complete time-entry eligibility rules. For a guide to organizing and documenting service, read [Organizing a community service project](/learn/organizing-community-service/).
 
 ### An example
 
 Suppose the lodge organizes a group of members to help at a local food pantry or shelter.
 
-Because the lodge organized the effort as community service, it matches the kind of lodge effort the Heart of the Community guidance describes. If you helped there on your own, not as part of a lodge effort, the 2014 guidance says individual assistance is not credited on the lodge's report. When you are unsure, ask before you log.
+Because the lodge organized the effort as community service, it matches the kind of lodge effort the Heart of the Community guidance describes. If you helped there on your own, not on behalf of the lodge, the December 2026 grade tip sheet distinguishes that work from reportable lodge service. For questions about your own individual volunteer-time eligibility, contact the Membership Department before logging.
 
 ## What does not count
 

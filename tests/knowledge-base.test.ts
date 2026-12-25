@@ -65,9 +65,9 @@ describe('knowledge base integration', () => {
     ]);
   });
 
-  it('groups the three financial guides and lists Ways to Help under Get Involved', () => {
+  it('groups the four financial guides and lists Ways to Help under Get Involved', () => {
     const finances = learningTopicGroups.find((group) => group.id === 'finances')!;
-    expect(finances.slugs).toEqual(['lodge-finances', 'understanding-financial-reports', 'financial-review-guide']);
+    expect(finances.slugs).toEqual(['lodge-finances', 'understanding-financial-reports', 'financial-review-guide', 'lodge-fundraising']);
     for (const slug of finances.slugs) {
       const article = articles.find((item) => item.slug === slug)!;
       expect(article.data.draft, slug).toBe(false);
@@ -80,6 +80,23 @@ describe('knowledge base integration', () => {
     });
     const ways = articles.find((item) => item.slug === 'local-volunteer-initiatives')!;
     expect(ways.data).toMatchObject({ draft: false, section: 'get-involved' });
+  });
+
+  it('places the six event, fundraising, service, charities, concerns and glossary guides', () => {
+    const group = (id: string) => learningTopicGroups.find((item) => item.id === id)!.slugs;
+    const after = (slugs: string[], slug: string, anchor: string) => expect(slugs.indexOf(slug), slug).toBe(slugs.indexOf(anchor) + 1);
+    after(group('membership'), 'moose-glossary', 'understanding-one-moose');
+    after(group('membership'), 'moose-charities-and-mission', 'moose-member-benefits');
+    after(group('meetings'), 'raising-member-concerns', 'written-new-business');
+    after(group('committees-officers'), 'planning-lodge-events', 'committee-templates');
+    after(group('committees-officers'), 'organizing-community-service', 'planning-lodge-events');
+    after(group('finances'), 'lodge-fundraising', 'financial-review-guide');
+    for (const slug of ['moose-glossary', 'moose-charities-and-mission', 'raising-member-concerns', 'planning-lodge-events', 'organizing-community-service', 'lodge-fundraising']) {
+      const article = articles.find((item) => item.slug === slug)!;
+      expect(article.data, slug).toMatchObject({ draft: false, section: 'learning' });
+      expect(article.data.verifiedDate, slug).toBeTruthy();
+      expect(learningTopicGroups.filter((item) => item.slugs.includes(slug)), slug).toHaveLength(1);
+    }
   });
 
   it('adds the four membership guides as published Learning Center topics', () => {
@@ -134,7 +151,7 @@ describe('knowledge base integration', () => {
 
   it('places every resource in a group and marks the three directories', () => {
     const groupIds = new Set(resourceGroups.map((group) => group.id));
-    expect(resources).toHaveLength(23);
+    expect(resources).toHaveLength(25);
     for (const resource of resources) {
       expect(resource.data.draft, resource.slug).toBe(false);
       expect(groupIds.has(resource.data.category), resource.slug).toBe(true);
@@ -144,6 +161,8 @@ describe('knowledge base integration', () => {
       'moose-legion-code': 'handbooks',
       'one-moose-faq': 'training',
       'moose-legion-and-higher-degrees': 'training',
+      'heart-of-the-community-reporting': 'forms',
+      'fraternal-recognition-program': 'training',
     };
     for (const [slug, category] of Object.entries(oneMoose)) {
       expect(resources.find((resource) => resource.slug === slug)?.data.category, slug).toBe(category);

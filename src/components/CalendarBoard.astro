@@ -14,7 +14,6 @@ const { items } = Astro.props;
 const months = groupByMonth(items);
 const upcoming = items.filter((item) => isUpcoming(item.occurrenceDate));
 const hasDemonstration = items.some((item) => item.demonstration);
-const hasVerified = items.some((item) => !item.demonstration);
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const views = [
   ['month', 'Month'],
@@ -41,13 +40,6 @@ const views = [
   <p class="mt-2 text-sm text-muted dark:text-mist" data-month-empty hidden>
     No events in this month for the selected categories.
   </p>
-  {
-    !hasVerified && (
-      <p class="mt-4 text-muted dark:text-mist">
-        Lodge dates appear here when they are posted.
-      </p>
-    )
-  }
 
   <div class="no-print mt-6 flex flex-wrap gap-2" role="group" aria-label="Calendar view">
     {

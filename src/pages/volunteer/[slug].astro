@@ -1,6 +1,5 @@
 ---
 import { render } from 'astro:content';
-import DemoForm from '../../components/DemoForm.astro';
 import SharePage from '../../components/SharePage.astro';
 import Sources from '../../components/Sources.astro';
 import DocumentLayout from '../../layouts/DocumentLayout.astro';
@@ -117,8 +116,6 @@ const shareNote = data.demonstration
   </p>
   <Content />
   <Fragment slot="after">
-    {data.demonstration && data.status === 'open' && <DemoForm intent="signup" />}
-    {data.demonstration && data.status === 'open' && <DemoForm intent="cancel" />}
     <SharePage note={shareNote} />
     <Sources sources={data.sources} />
   </Fragment>

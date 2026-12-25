@@ -38,6 +38,9 @@ related:
   - committee-authority
   - written-new-business
   - volunteer-hours
+  - planning-lodge-events
+  - lodge-fundraising
+  - organizing-community-service
 ---
 
 There are many ways to help Lacey Moose Lodge #1907, even if you cannot commit to a regular committee meeting. Members can offer practical skills, help with an activity or propose a new project.
@@ -76,3 +79,7 @@ These are ways to offer help, not currently scheduled volunteer assignments. The
 The skills registry lets website administrators and members with current Find Volunteers access for an assigned committee or group identify volunteers for planning. Sharing your skills or expressing interest does not commit you to a shift, appoint you to a committee or approve a project.
 
 When you volunteer, record the hours you actually worked through [Moose International's volunteer hours process](/learn/volunteer-hours/).
+
+For a new lodge activity, read [Planning a lodge event](/learn/planning-lodge-events/). If the activity is intended to raise funds, the [fundraising guide](/learn/lodge-fundraising/) explains approvals, budgeting and reporting.
+
+To turn an idea into a coordinated project, use [Organizing a community service project](/learn/organizing-community-service/).

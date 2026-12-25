@@ -8,7 +8,7 @@ tags:
 - membership rights and responsibilities
 - participation
 pubDate: '2026-12-16'
-updatedDate: "2026-12-23"
+updatedDate: "2026-12-24"
 verifiedDate: '2026-12-22'
 author: 1907.fyi Editors
 draft: false
@@ -48,6 +48,8 @@ related:
 - managing-your-moose-membership
 - membership-changes
 - moose-member-benefits
+- raising-member-concerns
+- moose-glossary
 ---
 
 Being a Moose member gives you opportunities to participate in the decisions, activities and charitable work of your lodge. You can start with something as simple as attending a meeting, asking a question or offering an hour of your time.

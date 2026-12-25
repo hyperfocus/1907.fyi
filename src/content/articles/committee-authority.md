@@ -36,6 +36,8 @@ related:
   - board-of-officers-meetings
   - meeting-minutes
   - lodge-finances
+  - planning-lodge-events
+  - lodge-fundraising
 ---
 
 Committees are working groups. They plan the lodge’s work, get the plan approved, and then carry it out. Bringing ideas forward as written New Business is one part of that, not the whole job.

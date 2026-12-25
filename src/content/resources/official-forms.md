@@ -9,7 +9,7 @@ tags:
 - membership
 - financial-review
 pubDate: '2026-12-16'
-updatedDate: '2026-12-22'
+updatedDate: '2026-12-24'
 verifiedDate: '2026-12-22'
 author: 1907.fyi Editors
 draft: false
@@ -60,6 +60,11 @@ The [Meetings](/meetings/) guides explain how members participate and bring forw
 - [Financial Review Form](/resources/financial-review-form/) — for the Financial Review Committee’s review work.
 - [Event Planning Guide](/resources/event-planning-guide/) — helps identify applicable approvals, insurance and event restrictions.
 - The [official forms directory](https://www.mooseintl.org/forms/) also lists dispensation forms under Compliance Office and risk-management resources under Lodge Operations.
+
+## Community service reporting
+
+- [Heart of the Community quarterly reporting](/resources/heart-of-the-community-reporting/) — the official reporting tips and grade tip sheet for completed lodge projects.
+- [Fraternal Recognition Program and volunteer-time instructions](/resources/fraternal-recognition-program/) — official individual member recognition and hour-entry documents. These are separate from the lodge's quarterly reporting.
 
 ## Committee templates for everyday work
 

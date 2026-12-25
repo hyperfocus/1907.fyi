@@ -62,10 +62,10 @@ startup:
   - Ask the President for the current Heart of the Community reporting instructions and deadlines.
   - Choose a balance of Moose International initiatives and local volunteer projects for the year.
   - Remind volunteers to log their own hours with Moose International after each project.
-relatedArticles: [volunteer-hours, community-service, committee-leadership]
+relatedArticles: [volunteer-hours, community-service, committee-leadership, "organizing-community-service", "moose-charities-and-mission"]
 relatedCommittees: [moose-charities, activities]
 pubDate: '2026-12-18'
-updatedDate: '2026-12-22'
+updatedDate: "2026-12-24"
 verifiedDate: '2026-12-18'
 draft: false
 ---

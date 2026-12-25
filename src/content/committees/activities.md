@@ -64,10 +64,10 @@ startup:
   - Draft a tentative calendar for the year with something for each age group, and check dates with other committees and the Women of the Moose.
   - Write a detailed plan and budget for the first event and bring it to the Board of Officers and the lodge for approval.
   - Form a small sub-committee for each approved event.
-relatedArticles: [written-new-business, committee-leadership]
+relatedArticles: [written-new-business, committee-leadership, planning-lodge-events, lodge-fundraising]
 relatedCommittees: [communications, moose-charities]
 pubDate: '2026-12-18'
-updatedDate: '2026-12-18'
+updatedDate: '2026-12-24'
 verifiedDate: '2026-12-18'
 draft: false
 ---

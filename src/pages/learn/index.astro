@@ -110,7 +110,7 @@ const practicalQuestions = [
           <h3 id={`topics-${group.id}`} class="mb-4 scroll-mt-24 font-sans text-2xl text-navy-900 dark:text-fog">
             {group.title}
           </h3>
-          <TopicList topics={group.topics} articles={articles} hideUnpublished />
+          <TopicList topics={group.topics} articles={articles} />
           {group.more && (
             <p class="mt-3">
               <a class="inline-flex min-h-11 items-center font-bold text-navy-800 underline dark:text-sand" href={group.more.href}>

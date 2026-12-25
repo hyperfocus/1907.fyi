@@ -9,7 +9,7 @@ tags:
 - insurance
 - social-quarters
 pubDate: '2026-12-22'
-updatedDate: '2026-12-22'
+updatedDate: '2026-12-24'
 verifiedDate: '2026-12-22'
 author: 1907.fyi Editors
 draft: false
@@ -35,3 +35,5 @@ Use this one-page official guide when planning a lodge activity, fundraiser, pub
 The table compares different event types and helps organizers identify applicable approval procedures, insurance, oversight and Social Quarters restrictions. Check the appropriate row for your proposed event with the lodge before commitments are made. Any applicable Moose International approval and legal requirements still apply; the table itself does not authorize an event.
 
 For the process of developing and bringing a proposal forward, see [Committee authority](/learn/committee-authority/) and [Written New Business](/meetings/written-new-business/). The [official forms directory](/resources/official-forms/) helps locate related event documentation.
+
+Use [Planning a lodge event](/learn/planning-lodge-events/) to work through the proposal, staffing and closeout, and [Planning and accounting for a lodge fundraiser](/learn/lodge-fundraising/) to distinguish lodge fundraising from charitable activities. The fundraising guide links directly to the official dispensation forms.
