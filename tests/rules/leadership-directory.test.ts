@@ -29,6 +29,7 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   createLeader,
+  fetchStagingPortrait,
   importLeaderRoster,
   listLeaderDrafts,
   listPublicLeaders,
@@ -41,6 +42,7 @@ import {
   unpublishLeader,
 } from '../../src/lib/firebase/leadership';
 import { isStaleOrganizationRecordError, newOrganizationId } from '../../src/lib/firebase/organization';
+import { LeaderPortraitTransferError, leadershipErrorMessage } from '../../src/lib/leadership/errors';
 import {
   publicPortraitPath,
   stagingPortraitPath,
@@ -452,6 +454,66 @@ describe('leadership directory rules', () => {
       expect(result.orphanedPaths).toEqual([path]);
       await assertFails(getBytes(storageRef(anonStorage(), path)));
       expect(await removeOrphanedPortraits(storageAs(ADMIN), result.orphanedPaths)).toBe(1);
+    });
+  });
+
+  describe('publishing a portrait for a seat already published without one', () => {
+    beforeEach(async () => {
+      await enable();
+      await createLeader(as(ADMIN), A, 'administrator', { displayName: 'Sam Example', bio: { service: 'First version.' } });
+      await publishLeader(as(ADMIN), null, A, 'administrator', 1);
+      let draft = await draftOf('administrator');
+      await saveLeaderText(as(ADMIN), A, 'administrator', draft.version, { displayName: 'Sam Example', bio: { service: 'Second version.' } });
+      draft = await draftOf('administrator');
+      await upload(storageAs(ADMIN), stagingPortraitPath('administrator', draft.personRef, 'adminphoto001', 'webp'));
+      await setLeaderPortrait(as(ADMIN), A, 'administrator', draft.version, {
+        personRef: draft.personRef,
+        portraitId: 'adminphoto001',
+        format: 'webp',
+        alt: 'Portrait of the Administrator',
+        permission: true,
+      });
+    });
+
+    it('previews the staged photo, copies it, then publishes the text and photo together', async () => {
+      const draft = await draftOf('administrator');
+      const preview = await fetchStagingPortrait(storageAs(ADMIN), draft);
+      expect(preview?.size).toBe(WEBP.byteLength);
+      const steps: string[] = [];
+      await publishLeader(as(ADMIN), storageAs(ADMIN), A, 'administrator', draft.version, (step) => steps.push(step));
+      expect(steps).toEqual(['checking', 'copying-photo', 'publishing']);
+      const path = publicPortraitPath('administrator', draft.personRef, 'adminphoto001', 'webp');
+      expect((await listPublicLeaders(anon()))[0]).toMatchObject({
+        slot: 'administrator',
+        service: 'Second version.',
+        portraitPath: path,
+        portraitAlt: 'Portrait of the Administrator',
+      });
+      expect((await getBytes(storageRef(anonStorage(), path))).byteLength).toBe(WEBP.byteLength);
+      expect((await draftOf('administrator')).publishedVersion).toBe(draft.version + 1);
+    });
+
+    it('reports which photo step failed, with the Firebase code, and leaves the public page unchanged', async () => {
+      const draft = await draftOf('administrator');
+      await env.withSecurityRulesDisabled(async (context) => {
+        const storage = context.storage() as unknown as FirebaseStorage;
+        await deleteObject(storageRef(storage, stagingPortraitPath('administrator', draft.personRef, 'adminphoto001', 'webp')));
+      });
+      const failure = await publishLeader(as(ADMIN), storageAs(ADMIN), A, 'administrator', draft.version).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(LeaderPortraitTransferError);
+      expect(failure).toMatchObject({ step: 'staging-read', storageCode: 'storage/object-not-found' });
+      expect(leadershipErrorMessage(failure)).toContain('Nothing was published');
+      expect((await listPublicLeaders(anon()))[0]).toMatchObject({ service: 'First version.', portraitPath: null });
+      expect(await draftOf('administrator')).toMatchObject({ version: draft.version, publishedVersion: draft.publishedVersion });
+      await expect(fetchStagingPortrait(storageAs(ADMIN), draft)).rejects.toMatchObject({ step: 'preview', storageCode: 'storage/object-not-found' });
+    });
+
+    it('keeps unpublished seats off the public page while others publish with photos', async () => {
+      await createLeader(as(ADMIN), A, 'social-quarters-manager', { displayName: 'Lee Example', bio: {} });
+      const draft = await draftOf('administrator');
+      await publishLeader(as(ADMIN), storageAs(ADMIN), A, 'administrator', draft.version);
+      expect((await listPublicLeaders(anon())).map((leader) => leader.slot)).toEqual(['administrator']);
+      expect((await draftOf('social-quarters-manager')).publishedVersion).toBeNull();
     });
   });
 });

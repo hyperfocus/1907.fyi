@@ -413,10 +413,42 @@ Leadership directory portraits ([ORGANIZATION.md](ORGANIZATION.md#leadership-dir
    ```
 
    `storage.rules` uses Firestore lookups (`firestore.get`). On the first deploy, the Firebase CLI asks to grant the Storage service agent the **Firebase Rules Firestore Service Agent** role. Approve that one IAM grant; nothing else changes.
-4. Enable the organization release control and build flag as in [ORGANIZATION.md](ORGANIZATION.md#initial-publication). Then import, review and publish entries on `/admin/leadership/`.
-5. In a reviewed pull request, switch `LEADERSHIP_ROSTER_RELEASE` to `live` and remove the names from `leadership-roster.yaml`.
+4. Apply the bucket CORS policy ([Portrait storage CORS](#portrait-storage-cors-requires-approval)).
+5. Enable the organization release control and build flag as in [ORGANIZATION.md](ORGANIZATION.md#initial-publication). Then import, review and publish entries on `/admin/leadership/`.
+6. In a reviewed pull request, switch `LEADERSHIP_ROSTER_RELEASE` to `live` and remove the names from `leadership-roster.yaml`.
 
-The Hosting CSP already allows `https://firebasestorage.googleapis.com` and `blob:` (for the administrator preview) in `img-src`. Locally, `npm run emulators`, `npm run test:rules` and `npm run test:browser` start the Storage emulator on port 9199.
+The Hosting CSP already allows `https://*.googleapis.com` in `connect-src`, and `https://firebasestorage.googleapis.com` and `blob:` (for the administrator preview) in `img-src`. Locally, `npm run emulators`, `npm run test:rules` and `npm run test:browser` start the Storage emulator on port 9199.
+
+#### Portrait storage CORS (requires approval)
+
+The administrator preview and **Publish** both download the staged portrait in the browser with the Storage SDK (`getBytes`). Browsers only hand that response to the page when the bucket answers with `Access-Control-Allow-Origin`, and a Cloud Storage bucket sends it only when it has a CORS policy. New buckets have none, and the emulator always allows every origin, so tests cannot catch a missing policy.
+
+**Status (24 December 2026).** Scott approved `storage-cors.json`, and it is applied to `fyi-7fa4a.firebasestorage.app`. Before that the bucket had no CORS policy, so on `https://1907.fyi` every staged-portrait download was blocked:
+
+- the preview showed no photo;
+- publishing an entry with a photo stopped before anything public changed.
+
+After the change, an authorized staged-portrait download sent with `Origin: https://1907.fyi` returns `Access-Control-Allow-Origin: https://1907.fyi`, and the browser's preflight succeeds. An unlisted origin gets no `Access-Control-Allow-Origin`.
+
+Uploads, entries without photos and the public `<img>` portraits never needed CORS. If a download fails, the administrator screen names the failed step and the Firebase code (usually `storage/retry-limit-exceeded`) beside the preview and **Publish**. **Try again** reloads the preview without reloading the page.
+
+**Change.** `storage-cors.json` allows `GET` and `HEAD` from the production origins only. It grants no access by itself: every download still needs a Firebase Authentication token, and Storage rules decide it. To re-apply or inspect it:
+
+```bash
+gcloud storage buckets update gs://fyi-7fa4a.firebasestorage.app --cors-file=storage-cors.json --project=fyi-7fa4a
+gcloud storage buckets describe gs://fyi-7fa4a.firebasestorage.app --format="default(cors_config)" --project=fyi-7fa4a
+```
+
+The policy can take a few minutes to apply. Hosting preview channels (`fyi-7fa4a--*.web.app`) are not listed, so the administrator photo preview works only on production origins. Bucket CORS cannot match a wildcard subdomain, and allowing every origin is not needed.
+
+**Verify.** Open `/admin/leadership/` on `https://1907.fyi`, select an entry with a photo and confirm the preview shows it with no error beside it. Publish it: the message beside **Publish** should start with “Published with the photo”.
+
+What happens next depends on `LEADERSHIP_ROSTER_RELEASE`:
+
+- **`static`** (the current release): the public page keeps showing the reviewed roster without photos. The administrator screen says so in a note at the top and in every publishing message. The check is that `organizationPublicLeaders/{slot}.portraitPath` names the portrait and that the portrait URL loads signed out.
+- **`live`**: the public directory shows the portrait.
+
+To undo the change, run `gcloud storage buckets update gs://fyi-7fa4a.firebasestorage.app --clear-cors`.
 
 ### Administrator bootstrap and recovery (no self-service elevation)
 

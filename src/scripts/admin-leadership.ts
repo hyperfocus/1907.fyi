@@ -17,6 +17,9 @@ import {
   type LeaderDraftRecord,
   type LeaderSlot,
 } from '../lib/leadership/model';
+import { leadershipAdminText } from '../lib/leadership/admin-messages';
+import { leadershipRosterSource } from '../lib/leadership/config';
+import { leadershipErrorMessage } from '../lib/leadership/errors';
 import { defaultFraming, drawPortrait, encodePortrait, readPortraitSource, type PortraitFraming, type PortraitSource } from '../lib/leadership/portrait-processing';
 import { humanizeError } from '../lib/ui/errors';
 import { notify } from '../lib/ui/notify';
@@ -80,6 +83,7 @@ const photoSaveAlt = $<HTMLButtonElement>('leadership-photo-save-alt');
 const photoCancel = $<HTMLButtonElement>('leadership-photo-cancel');
 const photoError = $('leadership-photo-error');
 const preview = $('leadership-preview');
+const previewRetry = $<HTMLButtonElement>('leadership-preview-retry');
 const publishNote = $('leadership-publish-note');
 const publishButton = $<HTMLButtonElement>('leadership-publish');
 const unpublishButton = $<HTMLButtonElement>('leadership-unpublish');
@@ -94,6 +98,9 @@ let drafts = new Map<LeaderSlot, LeaderDraftRecord>();
 let selected: LeaderSlot | null = null;
 let pendingPhoto: { source: PortraitSource; framing: PortraitFraming } | null = null;
 let previewImage: { path: string; url: string } | null = null;
+/** The photo whose preview is downloading, and the last one that could not be shown. */
+let previewLoading: string | null = null;
+let previewFailure: { path: string; message: string } | null = null;
 let pendingConfirm: (() => Promise<void>) | null = null;
 let busy = false;
 let loadToken = 0;
@@ -113,6 +120,39 @@ const seatInfo = (slot: LeaderSlot) => seed.seats.find((seat) => seat.slot === s
 
 function setStatus(message: string, tone: 'info' | 'success' | 'error' | 'warning' = 'info'): void {
   setOrganizationStatus(status, message, tone);
+}
+
+/** The control group a message belongs beside. */
+type FeedbackArea = 'import' | 'text' | 'replace' | 'photo' | 'preview' | 'publish';
+type FeedbackTone = 'progress' | 'success' | 'error' | 'warning';
+
+const feedbackTones: Record<FeedbackTone, string> = {
+  progress: 'text-navy-800 dark:text-sand',
+  success: 'text-green-800 dark:text-green-200',
+  error: 'text-red-800 dark:text-red-200',
+  warning: 'text-amber-900 dark:text-amber-200',
+};
+
+function feedback(area: FeedbackArea, message: string, tone: FeedbackTone = 'progress'): void {
+  const node = document.querySelector<HTMLElement>(`[data-leadership-feedback="${area}"]`);
+  if (!node) return;
+  node.textContent = message;
+  node.hidden = !message;
+  node.dataset.tone = tone;
+  node.classList.remove(...Object.values(feedbackTones).flatMap((value) => value.split(' ')));
+  if (message) node.classList.add(...feedbackTones[tone].split(' '));
+}
+
+const text = leadershipAdminText(leadershipRosterSource);
+
+const publishStepText = {
+  checking: 'Publishing: checking the latest version…',
+  'copying-photo': 'Publishing: copying the photo to public storage…',
+  publishing: 'Publishing: updating the public directory…',
+} as const;
+
+function clearFeedback(): void {
+  for (const area of ['import', 'text', 'replace', 'photo', 'preview', 'publish'] as const) feedback(area, '');
 }
 
 function canWrite(): boolean {
@@ -152,6 +192,8 @@ function clearPrivate(): void {
   selected = null;
   discardPendingPhoto();
   releasePreviewImage();
+  previewFailure = null;
+  clearFeedback();
   seatList?.replaceChildren();
   preview?.replaceChildren();
   textForm?.reset();
@@ -258,6 +300,8 @@ function renderSeats(): void {
         if (busy || selected === seat.slot) return;
         selected = seat.slot;
         discardPendingPhoto();
+        previewFailure = null;
+        clearFeedback();
         renderAll();
         editorTitle?.focus();
       });
@@ -331,7 +375,7 @@ function renderPhoto(): void {
     photoCurrent.textContent = !draft
       ? 'Create the entry before adding a photo.'
       : draft.portraitId
-        ? 'A photo is attached. The public page shows it after you publish.'
+        ? text.photoAttached
         : 'No photo. The entry shows the name and role without one.';
   }
   if (photoFile) photoFile.disabled = !draft || !writable || busy;
@@ -390,21 +434,42 @@ function renderPreview(): void {
   const path = draft.portraitId ? `${draft.personRef}/${draft.portraitId}` : null;
   const url = path && previewImage?.path === path ? previewImage.url : null;
   preview.replaceChildren(renderLeaderCard(document, { ...data, portraitUrl: url }));
-  if (path && !url) void loadPreviewImage(draft, path);
+  const failed = Boolean(path && !url && previewFailure?.path === path);
+  if (previewRetry) previewRetry.hidden = !failed;
+  if (!path || url) {
+    feedback('preview', '');
+  } else if (failed) {
+    feedback('preview', previewFailure!.message, 'error');
+  } else if (previewLoading !== path) {
+    void loadPreviewImage(draft, path);
+  }
+}
+
+previewRetry?.addEventListener('click', () => {
+  previewFailure = null;
+  renderPreview();
+});
+function previewIsCurrent(draft: LeaderDraftRecord): boolean {
+  return Boolean(selected) && drafts.get(selected!)?.portraitId === draft.portraitId;
 }
 
 async function loadPreviewImage(draft: LeaderDraftRecord, path: string): Promise<void> {
+  previewLoading = path;
+  feedback('preview', 'Loading the saved photo…');
   try {
     const { leadership, storage } = await modules();
-    if (!storage) return;
+    if (!storage) throw new Error('Photo storage is not configured in this build, so the photo cannot be previewed.');
     const blob = await leadership.fetchStagingPortrait(storage, draft);
-    if (!blob || !selected || drafts.get(selected)?.portraitId !== draft.portraitId) return;
+    if (!previewIsCurrent(draft)) return;
+    if (!blob) throw new Error('The saved photo could not be found. Choose the photo again.');
     releasePreviewImage();
     previewImage = { path, url: URL.createObjectURL(blob) };
-    renderPreview();
-  } catch {
-    // The preview shows the entry without a photo when the photo cannot load.
+  } catch (error) {
+    previewFailure = { path, message: `${leadershipErrorMessage(error)} The card below is shown without the photo; choose Try again to reload it.` };
+  } finally {
+    if (previewLoading === path) previewLoading = null;
   }
+  if (previewIsCurrent(draft)) renderPreview();
 }
 
 function renderPublishing(): void {
@@ -415,10 +480,10 @@ function renderPublishing(): void {
     publishNote.textContent = !draft
       ? 'Create the entry first.'
       : state === 'published'
-        ? 'This entry is on the public page.'
+        ? text.notePublished
         : state === 'changes-pending'
-          ? 'The public page shows an earlier version. Publish to show these changes.'
-          : 'This entry is not on the public page.';
+          ? text.notePending
+          : text.noteUnpublished;
   }
   if (publishButton) publishButton.disabled = !draft || !writable || busy || state === 'published';
   if (unpublishButton) unpublishButton.disabled = !draft || !writable || busy || state === 'unpublished';
@@ -429,16 +494,29 @@ function renderPublishing(): void {
 // ---------------------------------------------------------------------------------------------
 // Writes
 
-async function run(work: () => Promise<string>): Promise<void> {
-  if (busy || !runtime || !canWrite()) return;
+/**
+ * Runs one write. Progress, the result and any error appear beside the control that started it, as
+ * well as in the page status, so nothing fails silently.
+ */
+async function run(area: FeedbackArea, pending: string, work: () => Promise<string>): Promise<void> {
+  if (busy) {
+    feedback(area, 'Another change is still being saved. Wait for it to finish, then try again.', 'warning');
+    return;
+  }
+  if (!runtime || !canWrite()) {
+    feedback(area, runtime ? controlBannerText(runtime) || 'Saving is not available right now.' : 'Sign in as an administrator to save.', 'warning');
+    return;
+  }
   busy = true;
   renderPhoto();
   renderPublishing();
+  feedback(area, pending);
   try {
     const message = await work();
     busy = false;
     showWorkspace();
     renderAll();
+    feedback(area, message, 'success');
     setStatus(message, 'success');
     notify(message, 'success');
   } catch (error) {
@@ -446,14 +524,18 @@ async function run(work: () => Promise<string>): Promise<void> {
     const code = error && typeof error === 'object' ? (error as { code?: string }).code : undefined;
     if (code === 'organization-stale') {
       await load();
-      setStatus('This entry changed since you opened it. The latest version is now shown.', 'warning');
+      const stale = 'This entry changed since you opened it. The latest version is now shown; review it and try again.';
+      feedback(area, stale, 'warning');
+      setStatus(stale, 'warning');
       return;
     }
     // Keep what the administrator typed; only refresh the controls.
     renderSeats();
     renderPhoto();
     renderPublishing();
-    setStatus(humanizeError(error), 'error');
+    const message = leadershipErrorMessage(error);
+    feedback(area, message, 'error');
+    setStatus(message, 'error');
   }
 }
 
@@ -482,10 +564,11 @@ textForm?.addEventListener('submit', (event) => {
   const checked = validateLeaderText(input);
   if (!checked.value) {
     showFieldErrors(checked.errors);
+    feedback('text', 'Nothing was saved. Check the highlighted fields.', 'error');
     setStatus('Check the highlighted fields.', 'error');
     return;
   }
-  void run(async () => {
+  void run('text', drafts.get(slot) ? 'Saving changes…' : 'Creating the entry…', async () => {
     const { leadership, writeDb } = await modules();
     const actor = { uid: runtime!.uid };
     const current = drafts.get(slot);
@@ -494,7 +577,7 @@ textForm?.addEventListener('submit', (event) => {
         ? await leadership.saveLeaderText(writeDb(), actor, slot, current.version, input)
         : await leadership.createLeader(writeDb(), actor, slot, input),
     );
-    return current ? 'Changes saved. Publish to update the public page.' : 'Entry created. It is not published yet.';
+    return current ? text.saved : text.created;
   });
 });
 
@@ -527,13 +610,13 @@ replaceConfirm?.addEventListener('click', () => {
     }
     return;
   }
-  void run(async () => {
+  void run('replace', 'Replacing the person…', async () => {
     const { leadership, writeDb } = await modules();
     const result = await leadership.replaceLeaderPerson(writeDb(), { uid: runtime!.uid }, slot, current.version, input);
     store(result.draft);
     releasePreviewImage();
     await cleanup(result.orphanedPaths);
-    return 'Person replaced. The previous biography and photo were cleared; publish when the new entry is ready.';
+    return text.replaced;
   });
 });
 
@@ -591,7 +674,7 @@ photoFile?.addEventListener('change', () => {
     })
     .catch((error: unknown) => {
       if (photoFile) photoFile.value = '';
-      showPhotoError(humanizeError(error));
+      showPhotoError(leadershipErrorMessage(error));
     });
 });
 
@@ -619,7 +702,7 @@ photoConfirm?.addEventListener('click', () => {
     return;
   }
   const canvas = photoCanvas;
-  void run(async () => {
+  void run('photo', 'Preparing the photo…', async () => {
     const { leadership, writeDb, storage } = await modules();
     if (!storage) throw new Error('Photo storage is not configured in this build.');
     const { blob, format } = await encodePortrait(canvas);
@@ -628,10 +711,14 @@ photoConfirm?.addEventListener('click', () => {
       photoProgress.value = 0;
       photoProgress.hidden = false;
     }
+    feedback('photo', 'Uploading the photo… 0%');
     const upload = leadership.uploadStagingPortrait(storage, slot, draft.personRef, portraitId, format, blob, (fraction) => {
-      if (photoProgress) photoProgress.value = Math.round(fraction * 100);
+      const percent = Math.round(fraction * 100);
+      if (photoProgress) photoProgress.value = percent;
+      feedback('photo', `Uploading the photo… ${percent}%`);
     });
     await upload.done;
+    feedback('photo', 'Saving the photo to this entry…');
     try {
       const result = await leadership.setLeaderPortrait(writeDb(), { uid: runtime!.uid }, slot, draft.version, {
         personRef: draft.personRef,
@@ -648,7 +735,7 @@ photoConfirm?.addEventListener('click', () => {
       await cleanup([`leadershipPortraits/staging/${slot}/${draft.personRef}/${portraitId}.${format === 'webp' ? 'webp' : 'jpg'}`]);
       throw error;
     }
-    return 'Photo saved. Publish to show it on the public page.';
+    return text.photoSaved;
   });
 });
 
@@ -662,10 +749,10 @@ photoSaveAlt?.addEventListener('click', () => {
     showPhotoError(alt.error);
     return;
   }
-  void run(async () => {
+  void run('photo', 'Saving the description…', async () => {
     const { leadership, writeDb } = await modules();
     store(await leadership.saveLeaderPortraitAlt(writeDb(), { uid: runtime!.uid }, slot, draft.version, alt.value!));
-    return 'Photo description saved. Publish to update the public page.';
+    return text.altSaved;
   });
 });
 
@@ -674,7 +761,7 @@ photoRemove?.addEventListener('click', () => {
   const slot = selected;
   const draft = drafts.get(slot);
   if (!draft?.portraitId) return;
-  void run(async () => {
+  void run('photo', 'Removing the photo…', async () => {
     const { leadership, writeDb } = await modules();
     const result = await leadership.removeLeaderPortrait(writeDb(), { uid: runtime!.uid }, slot, draft.version);
     store(result.draft);
@@ -682,7 +769,7 @@ photoRemove?.addEventListener('click', () => {
     await cleanup(result.orphanedPaths);
     return leaderPublicationState(result.draft) === 'unpublished'
       ? 'Photo removed.'
-      : 'Photo removed from this entry. Publish to remove it from the public page.';
+      : text.photoRemovedPublished;
   });
 });
 
@@ -702,13 +789,15 @@ publishButton?.addEventListener('click', () => {
   const slot = selected;
   const draft = drafts.get(slot);
   if (!draft) return;
-  askToConfirm(`Publish ${draft.displayName} as ${seatInfo(slot).roleTitle} on the public leadership directory?`, () =>
-    run(async () => {
+  askToConfirm(text.confirmPublish(draft.displayName, seatInfo(slot).roleTitle), () =>
+    run('publish', 'Publishing…', async () => {
       const { leadership, writeDb, storage } = await modules();
-      const result = await leadership.publishLeader(writeDb(), storage, { uid: runtime!.uid }, slot, draft.version);
+      const result = await leadership.publishLeader(writeDb(), storage, { uid: runtime!.uid }, slot, draft.version, (step) =>
+        feedback('publish', publishStepText[step]),
+      );
       store(result.draft);
       await cleanup(result.orphanedPaths);
-      return 'Published. The public leadership directory now shows this entry.';
+      return text.published(Boolean(result.draft.portraitId));
     }),
   );
 });
@@ -718,13 +807,13 @@ unpublishButton?.addEventListener('click', () => {
   const slot = selected;
   const draft = drafts.get(slot);
   if (!draft) return;
-  askToConfirm(`Remove ${draft.displayName} from the public leadership directory? The entry stays here for later.`, () =>
-    run(async () => {
+  askToConfirm(text.confirmUnpublish(draft.displayName), () =>
+    run('publish', 'Unpublishing…', async () => {
       const { leadership, writeDb } = await modules();
       const result = await leadership.unpublishLeader(writeDb(), { uid: runtime!.uid }, slot, draft.version);
       store(result.draft);
       await cleanup(result.orphanedPaths);
-      return 'Unpublished. The entry is no longer on the public page.';
+      return text.unpublished;
     }),
   );
 });
@@ -746,7 +835,7 @@ confirmNo?.addEventListener('click', () => {
 
 importButton?.addEventListener('click', () => {
   if (!seed.roster.length) return;
-  void run(async () => {
+  void run('import', 'Importing the reviewed roster…', async () => {
     const { leadership, writeDb } = await modules();
     const created = await leadership.importLeaderRoster(
       writeDb(),

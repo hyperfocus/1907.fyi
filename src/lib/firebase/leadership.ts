@@ -35,6 +35,7 @@ import {
   type LeaderTextInput,
   type PortraitFormat,
 } from '../leadership/model';
+import { LeaderPortraitTransferError, portraitStep } from '../leadership/errors';
 import { changedFields } from '../organization/operations/lifecycle';
 import { ORGANIZATION_COLLECTIONS as C, type AuditReasonCode } from '../organization/operations/types';
 import {
@@ -331,9 +332,12 @@ export async function removeLeaderPortrait(
   });
 }
 
+export type PublishStep = 'checking' | 'copying-photo' | 'publishing';
+
 /**
  * Publishes the draft: copies its portrait to the public path, then writes the public copy and the
- * draft together. The previously published portrait, if different, is returned for removal.
+ * draft together. The previously published portrait, if different, is returned for removal. A failed
+ * photo copy throws a `LeaderPortraitTransferError` before anything public changes.
  */
 export async function publishLeader(
   db: Firestore,
@@ -341,8 +345,10 @@ export async function publishLeader(
   actor: OrganizationActor,
   slot: LeaderSlot,
   expectedVersion: number,
+  onStep: (step: PublishStep) => void = () => {},
 ): Promise<LeaderChangeResult> {
   assertSlot(slot);
+  onStep('checking');
   const { pending, livePath } = await runTransaction(db, async (tx) => {
     const draft = await readCurrent(tx, db, slot, expectedVersion);
     const published = await tx.get(publicRef(db, slot));
@@ -350,8 +356,10 @@ export async function publishLeader(
   });
   if (pending.portraitId && pending.portraitFormat && livePath !== projectPublicLeader(pending).portraitPath) {
     if (!storage) fail(['Photo storage is not configured in this build.']);
+    onStep('copying-photo');
     await copyPortraitToPublic(storage, pending);
   }
+  onStep('publishing');
   return runTransaction(db, async (tx) => {
     const current = await readCurrent(tx, db, slot, expectedVersion);
     if (current.portraitId !== pending.portraitId || current.personRef !== pending.personRef) {
@@ -399,11 +407,13 @@ async function copyPortraitToPublic(storage: FirebaseStorage, draft: LeaderDraft
   const format = draft.portraitFormat!;
   const source = stagingPortraitPath(draft.slot, draft.personRef, draft.portraitId!, format);
   const target = publicPortraitPath(draft.slot, draft.personRef, draft.portraitId!, format);
-  const bytes = await getBytes(storageRef(storage, source), PORTRAIT.maxStoredBytes);
-  await uploadBytes(storageRef(storage, target), bytes, {
-    contentType: portraitContentType(format),
-    cacheControl: 'public, max-age=86400',
-  });
+  const bytes = await portraitStep('staging-read', () => getBytes(storageRef(storage, source), PORTRAIT.maxStoredBytes));
+  await portraitStep('public-upload', () =>
+    uploadBytes(storageRef(storage, target), bytes, {
+      contentType: portraitContentType(format),
+      cacheControl: 'public, max-age=86400',
+    }),
+  );
 }
 
 /** Uploads a processed portrait to private staging, reporting progress from 0 to 1. */
@@ -424,7 +434,7 @@ export function uploadStagingPortrait(
     task.on(
       'state_changed',
       (snapshot) => onProgress(snapshot.totalBytes ? snapshot.bytesTransferred / snapshot.totalBytes : 0),
-      reject,
+      (error) => reject(new LeaderPortraitTransferError('staging-upload', error)),
       () => resolve(),
     );
   });
@@ -434,10 +444,8 @@ export function uploadStagingPortrait(
 /** The draft's portrait as a Blob, for an administrator preview. */
 export async function fetchStagingPortrait(storage: FirebaseStorage, draft: LeaderDraftRecord): Promise<Blob | null> {
   if (!draft.portraitId || !draft.portraitFormat) return null;
-  const bytes = await getBytes(
-    storageRef(storage, stagingPortraitPath(draft.slot, draft.personRef, draft.portraitId, draft.portraitFormat)),
-    PORTRAIT.maxStoredBytes,
-  );
+  const path = stagingPortraitPath(draft.slot, draft.personRef, draft.portraitId, draft.portraitFormat);
+  const bytes = await portraitStep('preview', () => getBytes(storageRef(storage, path), PORTRAIT.maxStoredBytes));
   return new Blob([bytes], { type: portraitContentType(draft.portraitFormat) });
 }
 
