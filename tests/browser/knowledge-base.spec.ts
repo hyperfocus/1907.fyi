@@ -58,6 +58,7 @@ test.describe('knowledge base navigation', () => {
       'Membership',
       'Meetings & participation',
       'Committee & officer guidance',
+      'Lodge finances & oversight',
       'Site help & printable references',
     ]);
     await expect(page.locator('main a[href$="-quick-reference/"]')).toHaveCount(0);

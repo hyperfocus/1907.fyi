@@ -8,7 +8,7 @@ tags:
   - leadership
   - participation
 pubDate: '2026-12-20'
-updatedDate: '2026-12-22'
+updatedDate: '2026-12-24'
 verifiedDate: '2026-12-21'
 author: 1907.fyi Editors
 draft: false
@@ -46,6 +46,7 @@ related:
   - organization
   - written-new-business
   - volunteer-hours
+  - local-volunteer-initiatives
 ---
 
 ## 1. Understand the purpose and responsibilities
@@ -201,6 +202,8 @@ Members who want to help with food service now can sign up for posted opportunit
 - **Community volunteer coordination:** organizing members for local service projects, alongside the [Heart of the Community Committee](/get-involved/committees/heart-of-the-community/), which leads the lodge’s community service.
 
 This website already supports organized volunteering. The [volunteer board](/volunteer/) lists organized volunteer opportunities to sign up for. The [volunteer skills profile](/account/skills/) lets members share skills they would offer. A committee’s profile can show an I’m Interested button for members who would like to help. These are website tools. Using them does not appoint anyone or give an initiative lodge authority.
+
+See [Ways to Help at Lacey Moose Lodge 1907](/get-involved/local-volunteer-initiatives/) for practical ways to participate in these initiatives, share skills and find actual volunteer opportunities.
 
 ## Where the sources differ
 

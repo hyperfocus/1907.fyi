@@ -8,7 +8,7 @@ tags:
   - leadership
   - procedure
 pubDate: '2026-12-20'
-updatedDate: '2026-12-22'
+updatedDate: '2026-12-24'
 verifiedDate: '2026-12-20'
 author: 1907.fyi Editors
 draft: false
@@ -35,6 +35,7 @@ related:
   - motions-and-voting
   - board-of-officers-meetings
   - meeting-minutes
+  - lodge-finances
 ---
 
 Committees are working groups. They plan the lodge’s work, get the plan approved, and then carry it out. Bringing ideas forward as written New Business is one part of that, not the whole job.
@@ -137,3 +138,5 @@ Activity groups also follow rules adopted by the Moose International Board of Di
 ## Keep a record of approvals
 
 **Suggested practice.** For each approval, note what was approved, by which body, on what date, and any limits such as a budget. The committee charter and the annual operating plan both have a place for this. The lodge’s minutes remain the official record.
+
+For the broader financial responsibilities of the Board, Administrator, Treasurer, Trustees and membership, see [Understanding Lodge Finances](/learn/lodge-finances/).
