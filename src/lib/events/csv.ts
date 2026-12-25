@@ -9,6 +9,7 @@ import {
 import {
   EVENT_TIMEZONE,
   eventOrigins,
+  eventSourceMedia,
   eventSourceTypes,
   eventVerificationStatuses,
   firestoreRepeatIntervals,
@@ -40,9 +41,14 @@ export const CALENDAR_CSV_COLUMNS = [
   'sourceType',
   'verificationStatus',
   'verifiedDate',
+  'sourceMedium',
+  'sourceAttribution',
 ] as const;
 
 export type CalendarCsvColumn = (typeof CALENDAR_CSV_COLUMNS)[number];
+
+/** Added after the first export format. A file without them still imports, and an update keeps the event's values. */
+export const CALENDAR_CSV_OPTIONAL_COLUMNS: readonly CalendarCsvColumn[] = ['sourceMedium', 'sourceAttribution'];
 
 export const CALENDAR_CSV_IMPORT_BATCH_SIZE = 5;
 /** Pause between batches to stay within Spark read/write comfort. */
@@ -67,6 +73,8 @@ export const VERIFICATION_MATERIAL_FIELDS = [
   'exceptionDates',
   'sourceUrl',
   'sourceType',
+  'sourceMedium',
+  'sourceAttribution',
 ] as const;
 
 export interface CalendarCsvRowInput {
@@ -88,6 +96,9 @@ export interface CalendarCsvRowInput {
   exceptionDates: string[];
   sourceUrl?: string | null;
   sourceType?: string | null;
+  /** undefined when the column is absent from the file. */
+  sourceMedium?: string | null;
+  sourceAttribution?: string | null;
   verificationStatus: string;
   verifiedDate?: string | null;
 }
@@ -211,6 +222,8 @@ export function coerceCalendarCsvRecord(record: Record<string, string>): {
     exceptionDates: parseExceptionDates(record.exceptionDates),
     sourceUrl: blankToNull(record.sourceUrl),
     sourceType: blankToNull(record.sourceType),
+    sourceMedium: 'sourceMedium' in record ? blankToNull(record.sourceMedium) : undefined,
+    sourceAttribution: 'sourceAttribution' in record ? blankToNull(record.sourceAttribution) : undefined,
     verificationStatus: (record.verificationStatus ?? '').trim() || 'unverified',
     verifiedDate: blankToNull(record.verifiedDate),
   };
@@ -261,6 +274,8 @@ export function calendarCsvTemplateRows(): string[][] {
     'independent-editor',
     'unverified',
     '',
+    'online',
+    '',
   ];
   const exampleUpdate = [
     'EXISTING_EVENT_ID',
@@ -279,10 +294,12 @@ export function calendarCsvTemplateRows(): string[][] {
     '2',
     '-1',
     '2027-09-07',
-    'https://example.com/official-notice',
+    '',
     'lodge-notice',
     'unverified',
     '',
+    'offline',
+    'Notice posted in the lodge (template only)',
   ];
   return [header, exampleCreate, exampleUpdate];
 }
@@ -315,6 +332,8 @@ export function eventsToCsv(events: CalendarEventDoc[]): string {
       exportTextCell(event.sourceType),
       exportTextCell(event.verificationStatus),
       exportTextCell(event.verifiedDate),
+      exportTextCell(event.sourceMedium),
+      exportTextCell(event.sourceAttribution),
     ]);
   }
   return stringifyCsv(rows);
@@ -346,6 +365,8 @@ function materialSnapshot(input: {
   exceptionDates?: string[];
   sourceUrl?: string | null;
   sourceType?: string | null;
+  sourceMedium?: string | null;
+  sourceAttribution?: string | null;
 }): string {
   return JSON.stringify({
     title: input.title.trim(),
@@ -365,7 +386,18 @@ function materialSnapshot(input: {
     exceptionDates: normalizeExceptions(input.exceptionDates),
     sourceUrl: normalizeNullable(input.sourceUrl),
     sourceType: normalizeNullable(input.sourceType),
+    sourceMedium: normalizeNullable(input.sourceMedium),
+    sourceAttribution: normalizeNullable(input.sourceAttribution),
   });
+}
+
+/** A column absent from the file keeps the existing event's value (or none, for a new event). */
+function withSourceColumns(row: CalendarCsvRowInput, existing: CalendarEventDoc | undefined): CalendarCsvRowInput {
+  return {
+    ...row,
+    sourceMedium: row.sourceMedium === undefined ? (existing?.sourceMedium ?? null) : row.sourceMedium,
+    sourceAttribution: row.sourceAttribution === undefined ? (existing?.sourceAttribution ?? null) : row.sourceAttribution,
+  };
 }
 
 /** True when CSV content differs from the existing event in verification-material fields. */
@@ -373,7 +405,7 @@ export function hasMaterialVerificationChange(
   row: CalendarCsvRowInput,
   existing: CalendarEventDoc,
 ): boolean {
-  return materialSnapshot(row) !== materialSnapshot(existing);
+  return materialSnapshot(withSourceColumns(row, existing)) !== materialSnapshot(existing);
 }
 
 /**
@@ -382,9 +414,10 @@ export function hasMaterialVerificationChange(
  * Verified status is kept only for unchanged round-trips; material changes require re-verification.
  */
 export function buildImportPayload(
-  row: CalendarCsvRowInput,
+  csvRow: CalendarCsvRowInput,
   existing: CalendarEventDoc | undefined,
 ): { payload?: CalendarEventInput; fieldErrors: FieldError[]; warnings: string[] } {
+  const row = withSourceColumns(csvRow, existing);
   const warnings: string[] = [];
   const fieldErrors: FieldError[] = [];
   const status: EventPublicationStatus = existing?.status ?? 'draft';
@@ -465,6 +498,8 @@ export function buildImportPayload(
     demonstration: false as const,
     sourceUrl: row.sourceUrl ?? null,
     sourceType: row.sourceType ?? null,
+    sourceMedium: row.sourceMedium ?? null,
+    sourceAttribution: row.sourceAttribution ?? null,
     verificationStatus,
     verifiedDate,
     // The related committee is chosen in the editor; a CSV update keeps it.
@@ -518,7 +553,9 @@ export function previewCalendarCsv(
     headerErrors.push(`Duplicate headers: ${[...new Set(duplicates)].join(', ')}.`);
   }
 
-  const missing = CALENDAR_CSV_COLUMNS.filter((column) => !normalizedHeaders.includes(column));
+  const missing = CALENDAR_CSV_COLUMNS.filter(
+    (column) => !CALENDAR_CSV_OPTIONAL_COLUMNS.includes(column) && !normalizedHeaders.includes(column),
+  );
   if (missing.length) {
     headerErrors.push(`Missing required columns: ${missing.join(', ')}.`);
   }
@@ -659,6 +696,7 @@ export function calendarCsvEnumerations() {
     origin: [...eventOrigins],
     repeats: [...firestoreRepeatIntervals],
     sourceType: [...eventSourceTypes],
+    sourceMedium: [...eventSourceMedia],
     verificationStatus: [...eventVerificationStatuses],
     timeKnown: ['true', 'false'],
     weekday: '0 (Sunday) through 6 (Saturday)',

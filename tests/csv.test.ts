@@ -9,9 +9,13 @@ import {
   previewCalendarCsv,
   runBoundedImport,
   CALENDAR_CSV_COLUMNS,
+  CALENDAR_CSV_OPTIONAL_COLUMNS,
 } from '../src/lib/events/csv';
 import { EVENT_TIMEZONE, type CalendarEventDoc } from '../src/lib/events/types';
 import type { CalendarEventInput } from '../src/lib/events/validate';
+
+/** The header files exported before sourceMedium and sourceAttribution existed. */
+const LEGACY_HEADER = CALENDAR_CSV_COLUMNS.filter((column) => !CALENDAR_CSV_OPTIONAL_COLUMNS.includes(column)).join(',');
 
 function sampleEvent(overrides: Partial<CalendarEventDoc> = {}): CalendarEventDoc {
   return {
@@ -108,7 +112,7 @@ describe('calendar csv contract', () => {
       sourceUrl: 'https://example.com/notice',
       sourceType: 'lodge-notice',
       verificationStatus: 'verified',
-      verifiedDate: '2027-01-01',
+      verifiedDate: '2026-10-01',
       status: 'draft',
     });
     const exported = eventsToCsv([existing]);
@@ -138,7 +142,7 @@ describe('calendar csv contract', () => {
   });
 
   it('rejects malformed row column counts in preview', () => {
-    const header = CALENDAR_CSV_COLUMNS.join(',');
+    const header = LEGACY_HEADER;
     const short =
       ',Short row only';
     const preview = previewCalendarCsv(`${header}\n${short}\n`, []);
@@ -148,7 +152,7 @@ describe('calendar csv contract', () => {
   });
 
   it('validates rows, flags duplicates, and defaults creates to draft/unverified', () => {
-    const header = CALENDAR_CSV_COLUMNS.join(',');
+    const header = LEGACY_HEADER;
     const good =
       ',Coffee social,A friendly lodge social gathering.,social,independent,2027-05-01,,true,10:00,11:00,Hall,none,,,,,,independent-editor,unverified,';
     const dup =
@@ -166,7 +170,7 @@ describe('calendar csv contract', () => {
     const existing = sampleEvent({
       status: 'draft',
       verificationStatus: 'verified',
-      verifiedDate: '2027-04-01',
+      verifiedDate: '2026-11-01',
       category: 'social',
       origin: 'independent',
       sourceUrl: 'https://example.com/notice',
@@ -193,14 +197,14 @@ describe('calendar csv contract', () => {
       sourceUrl: 'https://example.com/notice',
       sourceType: 'independent-editor',
       verificationStatus: 'verified',
-      verifiedDate: '2027-04-01',
+      verifiedDate: '2026-11-01',
     }).row;
     expect(hasMaterialVerificationChange(unchanged, existing)).toBe(false);
     const preserved = buildImportPayload(unchanged, existing);
     expect(preserved.payload?.groupId).toBeNull();
     expect(buildImportPayload(unchanged, { ...existing, groupId: 'activities' }).payload?.groupId).toBe('activities');
     expect(preserved.payload?.verificationStatus).toBe('verified');
-    expect(preserved.payload?.verifiedDate).toBe('2027-04-01');
+    expect(preserved.payload?.verifiedDate).toBe('2026-11-01');
     expect(preserved.warnings.some((item) => /preserved/i.test(item))).toBe(true);
 
     const changed = { ...unchanged, title: 'Lodge coffee updated title' };
@@ -215,7 +219,7 @@ describe('calendar csv contract', () => {
     const existing = sampleEvent({
       status: 'published',
       verificationStatus: 'verified',
-      verifiedDate: '2027-04-01',
+      verifiedDate: '2026-11-01',
       category: 'official',
       origin: 'lodge-official',
       sourceUrl: 'https://example.com/official',
@@ -243,7 +247,7 @@ describe('calendar csv contract', () => {
       sourceUrl: 'https://example.com/official',
       sourceType: 'lodge-notice',
       verificationStatus: 'verified',
-      verifiedDate: '2027-04-01',
+      verifiedDate: '2026-11-01',
     });
     const built = buildImportPayload(row, existing);
     expect(built.payload).toBeUndefined();
@@ -279,7 +283,7 @@ describe('calendar csv contract', () => {
       sourceUrl: 'https://example.com/notice',
       sourceType: 'independent-editor',
       verificationStatus: 'verified',
-      verifiedDate: '2027-04-01',
+      verifiedDate: '2026-11-01',
     });
     const built = buildImportPayload(row, existing);
     expect(built.fieldErrors).toEqual([]);
@@ -298,8 +302,42 @@ describe('calendar csv contract', () => {
     expect(preview.rows[0]?.included).toBe(true);
   });
 
+  it('round-trips an offline source and keeps it when an older file omits the source columns', () => {
+    const existing = sampleEvent({
+      id: 'offline_1',
+      category: 'official',
+      origin: 'lodge-official',
+      status: 'published',
+      sourceUrl: null,
+      sourceType: 'lodge-notice',
+      sourceMedium: 'offline',
+      sourceAttribution: 'Notice posted in the lodge, December 20, 2026',
+      verificationStatus: 'verified',
+      verifiedDate: '2026-12-20',
+    });
+    const exported = eventsToCsv([existing]);
+    expect(parseCsv(exported)[1]?.slice(-2)).toEqual(['offline', 'Notice posted in the lodge, December 20, 2026']);
+    const roundTrip = previewCalendarCsv(exported, [existing]).rows[0];
+    expect(roundTrip?.fieldErrors).toEqual([]);
+    expect(roundTrip?.payload).toMatchObject({ sourceMedium: 'offline', sourceAttribution: existing.sourceAttribution, verificationStatus: 'verified' });
+
+    const legacy = parseCsv(exported).map((row) => row.slice(0, -2));
+    const fromOlderFile = previewCalendarCsv(stringifyCsv(legacy), [existing]);
+    expect(fromOlderFile.headerErrors).toEqual([]);
+    expect(fromOlderFile.rows[0]?.payload).toMatchObject({
+      sourceMedium: 'offline',
+      sourceAttribution: existing.sourceAttribution,
+      verificationStatus: 'verified',
+    });
+
+    // Clearing the description in the file is a material change, so verification does not carry over.
+    const cleared = parseCsv(exported);
+    cleared[1]![cleared[1]!.length - 1] = '';
+    expect(previewCalendarCsv(stringifyCsv(cleared), [existing]).rows[0]?.fieldErrors[0]?.message).toMatch(/re-verification/);
+  });
+
   it('records partial failures without treating successes as failures', async () => {
-    const header = CALENDAR_CSV_COLUMNS.join(',');
+    const header = LEGACY_HEADER;
     const rowA =
       ',Alpha social night,Description long enough for schema.,social,independent,2027-08-01,,false,,,,none,,,,,,independent-editor,unverified,';
     const rowB =

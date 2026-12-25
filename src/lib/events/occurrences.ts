@@ -1,5 +1,6 @@
 import { occurrencesFor, type Schedulable } from '../calendar';
 import type { CalendarEventDoc } from './types';
+import { publicSourceText } from './validate';
 
 export function eventDetailHref(eventId: string, occurrenceDate?: string): string {
   const params = new URLSearchParams({ id: eventId });
@@ -26,7 +27,7 @@ export function eventToSchedulable(event: CalendarEventDoc): Schedulable {
     exceptionDates: event.exceptionDates ?? [],
     official: event.origin === 'lodge-official' || event.category === 'official',
     origin: event.origin,
-    sourceTitle: event.sourceType ?? undefined,
+    sourceTitle: publicSourceText(event) ?? event.sourceType ?? undefined,
     sourceUrl: event.sourceUrl ?? undefined,
     status: event.status === 'cancelled' ? 'cancelled' : event.status,
     cancellationNotice: event.cancellationNotice ?? undefined,

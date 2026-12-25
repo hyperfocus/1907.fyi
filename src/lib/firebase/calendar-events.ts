@@ -21,7 +21,7 @@ import type {
   CalendarEventRecord,
   EventPublicationStatus,
 } from '../events/types';
-import { parseCalendarEventInput, toFirestorePayload } from '../events/validate';
+import { parseCalendarEventInput, toFirestorePayload, verificationAuditNote } from '../events/validate';
 import { assertCalendarMutationsAllowed } from './calendar-env';
 import { getFirestoreDb } from './client';
 
@@ -93,7 +93,7 @@ export async function createCalendarEvent(raw: unknown, uid: string): Promise<Ca
     payload: { ...payload },
     uid,
     action: 'create',
-    summary: `Created “${payload.title}” as ${payload.status}.`,
+    summary: `Created “${payload.title}” as ${payload.status}.${verificationAuditNote(null, payload)}`,
     afterStatus: payload.status,
   });
   return asDoc(ref.id, payload as CalendarEventRecord);
@@ -113,7 +113,7 @@ export async function updateCalendarEvent(id: string, raw: unknown, uid: string)
     payload: { ...payload },
     uid,
     action: 'update',
-    summary: `Updated “${payload.title}” (${existing.status} → ${payload.status}).`,
+    summary: `Updated “${payload.title}” (${existing.status} → ${payload.status}).${verificationAuditNote(existing, payload)}`,
     beforeStatus: existing.status,
     afterStatus: payload.status,
     existingPrivate: privateMeta,
@@ -157,6 +157,8 @@ export async function setCalendarEventStatus(
     demonstration: false,
     sourceUrl: existing.sourceUrl ?? null,
     sourceType: existing.sourceType ?? null,
+    sourceMedium: existing.sourceMedium ?? null,
+    sourceAttribution: existing.sourceAttribution ?? null,
     verificationStatus: existing.verificationStatus,
     verifiedDate: existing.verifiedDate ?? null,
     groupId: existing.groupId ?? null,

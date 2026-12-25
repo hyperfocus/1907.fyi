@@ -296,6 +296,52 @@ describe('MCP calendar principal rules', () => {
     await assertFails(getDoc(doc(mcp(undefined, 'someone-else'), 'mcpRequests/audit-ok')));
   });
 
+  it('leaves verification and direct confirmation to website editors', async () => {
+    await seed();
+    const db = mcp();
+    const offline = { sourceMedium: 'offline', sourceAttribution: 'Flyer posted in the lodge, February 2027' };
+
+    // ChatGPT may record an offline source on an unverified draft.
+    await assertSucceeds(createDraft(db, 'mcp-offline', payload(offline)));
+    // It cannot verify, date a verification or claim an editor's direct confirmation, even with a valid shape.
+    await assertFails(createDraft(db, 'mcp-verified', rawPayload({ ...offline, verificationStatus: 'verified', verifiedDate: '2026-12-01' })));
+    await assertFails(createDraft(db, 'mcp-dated', rawPayload({ ...offline, verificationStatus: 'needs-review', verifiedDate: '2026-12-01' })));
+    await assertFails(
+      createDraft(db, 'mcp-direct', rawPayload({ sourceMedium: 'direct-confirmation', sourceAttribution: 'Confirmed with the lodge Secretary' })),
+    );
+    await assertFails(createDraft(db, 'mcp-election', rawPayload({ ...offline, sourceAttribution: 'Nominations notice posted in the lodge' })));
+
+    // A website editor records a direct confirmation and verifies the draft.
+    const direct = { sourceMedium: 'direct-confirmation', sourceAttribution: 'Confirmed with the lodge Secretary, February 3, 2027' };
+    const editor = testEnv.authenticatedContext(MEMBER, { email: `${MEMBER}@example.com` }).firestore() as unknown as Firestore;
+    let createdAt: unknown;
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      createdAt = (await getDoc(doc(context.firestore(), 'calendarEvents/mcp-offline'))).data()?.createdAt;
+    });
+    await assertSucceeds(
+      commitCalendarMutation(editor, {
+        eventId: 'mcp-offline',
+        payload: payload({ ...direct, verificationStatus: 'verified', verifiedDate: '2026-12-03' }, createdAt),
+        actorUid: MEMBER,
+        action: 'update',
+        summary: 'Verified by direct confirmation.',
+        beforeStatus: 'draft',
+        afterStatus: 'draft',
+        existingPrivate: (await privateRecord('mcp-offline')) as never,
+        auditId: 'web-verify',
+      }),
+    );
+
+    // An MCP edit cannot keep the verification; it can carry the confirmation forward unchanged, never reword it.
+    await assertFails(updateDraft(db, 'mcp-offline', 'web-verify', payload({ ...direct, title: 'Pancake brunch', verificationStatus: 'verified', verifiedDate: '2026-12-03' })));
+    await assertFails(
+      updateDraft(db, 'mcp-offline', 'web-verify', payload({ ...direct, sourceAttribution: 'Confirmed with the lodge Governor', title: 'Pancake brunch' })),
+    );
+    await assertSucceeds(updateDraft(db, 'mcp-offline', 'web-verify', payload({ ...direct, title: 'Pancake brunch', verificationStatus: 'needs-review' }), 'mcp-carry'));
+    // Replacing it with ChatGPT's own offline source is allowed.
+    await assertSucceeds(updateDraft(db, 'mcp-offline', 'mcp-carry', payload({ ...offline, title: 'Pancake brunch' })));
+  });
+
   it('cannot modify, cancel or touch the history of a published event', async () => {
     await seed();
     const publisher = testEnv.authenticatedContext(MEMBER, { email: `${MEMBER}@example.com` }).firestore() as unknown as Firestore;

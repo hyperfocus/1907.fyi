@@ -24,10 +24,14 @@ Timezone for all dates and times: **America/New_York**. Dates are ISO `YYYY-MM-D
 | `weekday` | When `monthly-weekday` | `0` (Sunday) … `6` (Saturday) |
 | `ordinalWeek` | When `monthly-weekday` | `1`, `2`, `3`, `4`, or `-1` (last). Exported as a bare integer so `-1` round-trips. |
 | `exceptionDates` | No | Comma-separated `YYYY-MM-DD` values |
-| `sourceUrl` | Conditional | `http://` or `https://` when schema rules require it (official publish/cancel, or verified lodge-official drafts) |
+| `sourceUrl` | Conditional | `http://` or `https://`. Required for an online source when attribution is required (verified events, and official events that are published or cancelled). Leave blank for an offline source or direct confirmation; never make one up. |
 | `sourceType` | No | `lodge-notice` \| `moose-international` \| `member-report` \| `independent-editor` \| `other` |
 | `verificationStatus` | Yes on export | `unverified` \| `verified` \| `needs-review` — see import rules below |
-| `verifiedDate` | Conditional | `YYYY-MM-DD` when verification is `verified` in the editor |
+| `verifiedDate` | Conditional | `YYYY-MM-DD` when verification is `verified` in the editor; never later than today in America/New_York |
+| `sourceMedium` | Optional column | `online` (default) \| `offline` \| `direct-confirmation` |
+| `sourceAttribution` | Optional column | 3–240 characters describing an offline source or direct confirmation, for example "Notice posted in the lodge". No email addresses or phone numbers. Required instead of a link when the medium is `offline` or `direct-confirmation` and attribution is required. |
+
+`sourceMedium` and `sourceAttribution` may be omitted from older files. When either column is missing, an update keeps the event's existing value.
 
 Publication `status` is **not** a CSV column. Creates always import as **draft**. Updates **preserve** the existing publication status. Use Publish (or bulk publish) as the authorized publication action.
 
@@ -44,7 +48,7 @@ Publication `status` is **not** a CSV column. Creates always import as **draft**
 - New rows default to **draft** and **unverified**. CSV cannot auto-mark information verified.
 - **Verification on updates:**
   - Unchanged round-trip of a verified event **preserves** `verified` / `verifiedDate`.
-  - Material changes to verified content or its source (title, description, schedule, location, recurrence, source URL/type, origin, category, etc.) clear verification to **needs-review** and explain that in the preview.
+  - Material changes to verified content or its source (title, description, schedule, location, recurrence, source URL/type/medium/attribution, origin, category, etc.) clear verification to **needs-review** and explain that in the preview.
   - Material changes to a **verified public official** event are **blocked** — re-verify in the editor; CSV cannot keep or grant verified status after those changes.
 - Updates never silently overwrite: preview shows create vs update, duplicates, field errors, and verification resolution; users exclude rows before import.
 - Updating **published** or **cancelled** public events requires an explicit confirmation checkbox. That checkbox resets whenever a new file is loaded or the set of included public rows changes.
@@ -68,7 +72,7 @@ Use **Download CSV template** on Calendar Administration. Example rows are label
 
 When asking a model to produce a compatible file:
 
-> Produce a UTF-8 CSV with a header row exactly matching: eventId,title,description,category,origin,startDate,endDate,timeKnown,startTime,endTime,location,repeats,repeatUntil,weekday,ordinalWeek,exceptionDates,sourceUrl,sourceType,verificationStatus,verifiedDate. Every data row must have the same number of columns as the header. Use America/New_York, ISO dates, 24-hour times. Leave eventId blank for creates. Set verificationStatus to unverified for new rows. For monthly-weekday last-week patterns use ordinalWeek -1. Do not include election schedules, nominations, open positions, candidates, or results. Quote fields that contain commas or newlines.
+> Produce a UTF-8 CSV with a header row exactly matching: eventId,title,description,category,origin,startDate,endDate,timeKnown,startTime,endTime,location,repeats,repeatUntil,weekday,ordinalWeek,exceptionDates,sourceUrl,sourceType,verificationStatus,verifiedDate,sourceMedium,sourceAttribution. Every data row must have the same number of columns as the header. Use America/New_York, ISO dates, 24-hour times. Leave eventId blank for creates. Set verificationStatus to unverified for new rows. Use sourceMedium online with a real sourceUrl, or offline with sourceUrl blank and a short sourceAttribution describing where the information came from; never invent a URL. For monthly-weekday last-week patterns use ordinalWeek -1. Do not include election schedules, nominations, open positions, candidates, or results. Quote fields that contain commas or newlines.
 
 ## Related code
 
