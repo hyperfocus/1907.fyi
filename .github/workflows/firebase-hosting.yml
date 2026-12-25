@@ -6,8 +6,13 @@ name: Firebase Hosting
 # No permanent service-account JSON key.
 #
 # Execution per event (see docs/DEPLOYMENT.md, "Workflow execution matrix"):
-#   verify            pull requests into main: the one authoritative full verification, via verify.yml. Produces the
+#   classify          pull requests into main; names metadata-only runs ("Pull request metadata edit") so promotion and
+#                     hosting-verification look past them to the verification they did not replace
+#   verify            pull requests into main: the one authoritative full verification, via verify.yml, on opening,
+#                     each new head, reopening and retargeting to main; not on title or body edits. Produces the
 #                     site-release artifact (deploy build + provenance manifest). Not run on pushes to main.
+#   hosting-verification  pull requests into main; the merge check ("Hosting verification"). Never skipped. Passes
+#                     only when a successful verification of the current head against main has a promotable artifact.
 #   preview           pull requests into main from this repository only; deploys that artifact to a preview channel
 #   release-gate      main only; skips the release if this commit is no longer the main tip (before any deploy queue)
 #   promote           main only; proves the merged pull request's artifact was verified for exactly this source tree,
@@ -37,6 +42,10 @@ name: Firebase Hosting
 on:
   pull_request:
     branches: [main]
+    # GitHub's default types omit edited, and retargeting a pull request to main is an edited event (changes.base).
+    # Title and body edits are edited events too: they run only classify and hosting-verification, never the suites.
+    # Label changes (labeled / unlabeled) are not listed, so they start nothing.
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
   workflow_dispatch:
@@ -87,20 +96,41 @@ jobs:
           fi
           echo "Rebuild recovery confirmed. Full verification runs on this main commit before anything deploys."
 
+  # Marks each pull request run by what changed. The name is read back through the jobs API
+  # (scripts/release-provenance.mjs, METADATA_EDIT_JOB_NAME): a run named "Pull request metadata edit" changed only
+  # the title or body, verified nothing, and is skipped when looking for a pull request head's verification.
+  classify:
+    name: >-
+      ${{ github.event.action == 'edited' && !github.event.changes.base
+        && 'Pull request metadata edit' || 'Pull request update' }}
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Record the event
+        env:
+          ACTION: ${{ github.event.action }}
+          BASE_CHANGED: ${{ github.event.changes.base && 'true' || 'false' }}
+        run: echo "pull_request ${ACTION}; base changed ${BASE_CHANGED}"
+
   verify:
     needs: recovery-request
+    # A title or body edit (edited without changes.base) verifies nothing; every other pull request event does.
     if: >
       !cancelled() && (
-        (github.event_name == 'pull_request' && github.base_ref == 'main') ||
+        (github.event_name == 'pull_request' && github.base_ref == 'main' &&
+          (github.event.action != 'edited' || github.event.changes.base)) ||
         (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
           needs.recovery-request.result == 'success')
       )
-    # Pull requests: superseded verification for the same PR is cancelled.
+    # Pull requests: superseded verification for the same PR is cancelled. A title or body edit gets a group of its
+    # own, so it can never cancel the pull request's running verification.
     # Rebuild recovery: one group per run and never cancelled, so it cannot cancel another release's verification.
     concurrency:
       group: >-
-        ${{ github.event_name == 'pull_request'
+        ${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base)
           && format('hosting-verify-pr-{0}', github.event.pull_request.number)
+          || github.event_name == 'pull_request' && format('hosting-metadata-{0}', github.run_id)
           || format('hosting-verify-release-{0}', github.run_id) }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     permissions:
@@ -275,6 +305,61 @@ jobs:
                 body,
               });
             }
+
+  # The merge check for pull requests into main: require "Hosting verification" in branch protection
+  # (docs/DEPLOYMENT.md). ci.yml cannot produce it, so standalone CI never satisfies it.
+  # always(): it is never skipped for a pull request into main (GitHub counts a skipped required check as passing),
+  # and it fails when this run's verification failed or was cancelled.
+  # It passes only when the live pull request head has a successful verification against main whose artifact
+  # promotion would accept: the same provenance, digest and build configuration checks, with the tree compared to
+  # GitHub's current merge candidate. On a title or body edit it re-checks the head's existing verification
+  # (waiting for it if it is still running) instead of verifying again.
+  hosting-verification:
+    name: Hosting verification
+    needs: verify
+    if: ${{ always() && github.event_name == 'pull_request' && github.base_ref == 'main' }}
+    # A newer title or body edit replaces an older edit's re-check; a verifying run's check is never cancelled.
+    concurrency:
+      group: >-
+        ${{ (github.event.action != 'edited' || github.event.changes.base)
+          && format('hosting-verification-run-{0}', github.run_id)
+          || format('hosting-verification-metadata-{0}', github.event.pull_request.number) }}
+      cancel-in-progress: ${{ github.event.action == 'edited' && !github.event.changes.base }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    env:
+      # The production build configuration the artifact must have been built with.
+      PUBLIC_FIREBASE_API_KEY: ${{ vars.PUBLIC_FIREBASE_API_KEY }}
+      PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.PUBLIC_FIREBASE_AUTH_DOMAIN }}
+      PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.PUBLIC_FIREBASE_PROJECT_ID }}
+      PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ vars.PUBLIC_FIREBASE_STORAGE_BUCKET }}
+      PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.PUBLIC_FIREBASE_MESSAGING_SENDER_ID }}
+      PUBLIC_FIREBASE_APP_ID: ${{ vars.PUBLIC_FIREBASE_APP_ID }}
+      PUBLIC_FIREBASE_VAPID_KEY: ${{ vars.PUBLIC_FIREBASE_VAPID_KEY }}
+      PUBLIC_ORGANIZATION_OPERATIONS: ${{ vars.PUBLIC_ORGANIZATION_OPERATIONS }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check the verified artifact for the current pull request head
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SOURCE: ${{ (github.event.action != 'edited' || github.event.changes.base) && 'this-run' || 'latest' }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: >-
+          node scripts/release-provenance.mjs gate --source "${SOURCE}" --pr "${PR_NUMBER}"
+          --run-head "${RUN_HEAD}" --verify-result "${VERIFY_RESULT}"
 
   # Skips a stale release before it promotes or queues anything (the deploy jobs still re-check inside their locks).
   # Pushes and promotion retries have no verify job (skipped); a rebuild recovery requires its verification to pass.

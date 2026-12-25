@@ -207,6 +207,94 @@ describe('one authoritative verification per change', () => {
   });
 });
 
+describe('pull request events into main: verification and the Hosting verification check', () => {
+  const event = (action: string, changes: Record<string, unknown> = {}): Context => {
+    const context = pullRequest();
+    context.github.event = { ...(context.github.event as object), action, changes };
+    return context;
+  };
+  const retarget = () => event('edited', { base: { ref: { from: 'develop' }, sha: { from: sha('c') } } });
+  const titleEdit = () => event('edited', { title: { from: 'Old title' } });
+  const bodyEdit = () => event('edited', { body: { from: 'Old description' } });
+  const sha = (c: string) => c.repeat(40);
+  const hostingJobs = parse(hosting) as { jobs: Record<string, { name?: string; steps?: Array<{ env?: Record<string, string> }> }> };
+  const status = { success: () => true, failure: () => false, cancelled: () => false, always: () => true };
+  const expression = (text: string, context: Context) => evaluate(text, { ...context, needs: {} }, status);
+
+  it('triggers on opening, new commits, reopening and edits, and not on label changes', () => {
+    const types = (parse(hosting) as { on: { pull_request: { types: string[] } } }).on.pull_request.types;
+    expect(types).toEqual(['opened', 'synchronize', 'reopened', 'edited']);
+    expect(types).not.toContain('labeled');
+    expect(types).not.toContain('unlabeled');
+  });
+
+  it.each([
+    ['creation targeting main', () => event('opened')],
+    ['retargeting an existing pull request to main', retarget],
+    ['a new commit after retargeting', () => event('synchronize')],
+    ['reopening', () => event('reopened')],
+  ])('%s: fully verifies, deploys the preview and reports Hosting verification', (_name, context) => {
+    const run = simulate(hosting, context(), releaseOutcomes());
+    expect(run.classify).toBe('success');
+    expect(run.verify).toBe('success');
+    expect(run.preview).toBe('success');
+    expect(run['hosting-verification']).toBe('success');
+    for (const job of ['release-gate', ...deployJobs]) expect(run[job]).toBe('skipped');
+  });
+
+  it.each([
+    ['title', titleEdit],
+    ['description', bodyEdit],
+  ])('a %s edit runs no suite and no preview, but still reports Hosting verification', (_name, context) => {
+    const run = simulate(hosting, context(), releaseOutcomes());
+    expect(run.verify).toBe('skipped');
+    expect(run.preview).toBe('skipped');
+    expect(run['hosting-verification']).toBe('success');
+  });
+
+  it('names title and body edit runs so promotion can identify them, and only those', () => {
+    const name = hostingJobs.jobs.classify.name!;
+    expect(expression(name, titleEdit())).toBe('Pull request metadata edit');
+    expect(expression(name, bodyEdit())).toBe('Pull request metadata edit');
+    for (const context of [retarget(), event('opened'), event('synchronize'), event('reopened')]) {
+      expect(expression(name, context)).toBe('Pull request update');
+    }
+  });
+
+  it('checks this run’s verification on verifying events, and the existing verification on edits', () => {
+    const step = hostingJobs.jobs['hosting-verification'].steps!.find((item) => item.env?.SOURCE)!;
+    expect(expression(step.env!.SOURCE, retarget())).toBe('this-run');
+    expect(expression(step.env!.SOURCE, event('synchronize'))).toBe('this-run');
+    expect(expression(step.env!.SOURCE, titleEdit())).toBe('latest');
+    expect(jobSlice(hosting, 'hosting-verification')).toContain('node scripts/release-provenance.mjs gate --source "${SOURCE}"');
+  });
+
+  it.each(['failure', 'cancelled'] as const)('is never skipped for a pull request into main: reports even when verification is %s', (result) => {
+    const run = simulate(hosting, event('synchronize'), releaseOutcomes({ verify: { result } }));
+    expect(run['hosting-verification']).toBe('success');
+    expect(jobSlice(hosting, 'hosting-verification')).toContain('--verify-result "${VERIFY_RESULT}"');
+  });
+
+  it('is skipped only outside pull requests into main, where no merge check applies', () => {
+    expect(simulate(hosting, mainPush, releaseOutcomes())['hosting-verification']).toBe('skipped');
+    expect(simulate(hosting, dispatch('retry-promotion'), releaseOutcomes())['hosting-verification']).toBe('skipped');
+  });
+
+  it('cannot be satisfied by standalone CI: only the Hosting workflow has a "Hosting verification" job', () => {
+    expect(hostingJobs.jobs['hosting-verification'].name).toBe('Hosting verification');
+    for (const text of [ci, verify]) {
+      const jobs = (parse(text) as { jobs: Record<string, { name?: string }> }).jobs;
+      expect(Object.values(jobs).map((job) => job.name)).not.toContain('Hosting verification');
+    }
+  });
+
+  it('reads the pull request and run metadata only, with no deploy credentials', () => {
+    const job = (parse(hosting) as { jobs: Record<string, { permissions?: Record<string, string> }> }).jobs['hosting-verification'];
+    expect(job.permissions).toEqual({ contents: 'read', actions: 'read', 'pull-requests': 'read' });
+    expect((parse(hosting) as { jobs: Record<string, { permissions?: unknown }> }).jobs.classify.permissions).toEqual({});
+  });
+});
+
 describe('merge into main promotes the verified artifact', () => {
   it('runs no verification and no build, then promotes, deploys Firestore, then Hosting', () => {
     const run = simulate(hosting, mainPush, releaseOutcomes());
@@ -418,11 +506,11 @@ describe('verification concurrency', () => {
     run_id: number;
     run_attempt?: number;
     ref: string;
-    event: { pull_request?: { number: number } };
+    event: { pull_request?: { number: number }; action?: string; changes?: Record<string, unknown> };
   };
 
-  function verifyConcurrency(github: Github) {
-    const job = (parse(hosting) as { jobs: { verify: { concurrency: { group: string; 'cancel-in-progress': string } } } }).jobs.verify;
+  function verifyConcurrency(github: Github, jobName = 'verify') {
+    const job = (parse(hosting) as { jobs: Record<string, { concurrency: { group: string; 'cancel-in-progress': string } }> }).jobs[jobName];
     const status = { success: () => true, failure: () => false, cancelled: () => false, always: () => true };
     const group = String(evaluate(job.concurrency.group, { github, needs: {} }, status));
     const cancel = evaluate(job.concurrency['cancel-in-progress'], { github, needs: {} }, status) === true;
@@ -435,8 +523,8 @@ describe('verification concurrency', () => {
    * GitHub concurrency for runs that are already in progress: a run entering a group with
    * cancel-in-progress true cancels the in-progress run in that same group. Other groups are untouched.
    */
-  function start(runs: Run[], name: string, github: Github): Run[] {
-    const { group, cancel } = verifyConcurrency(github);
+  function start(runs: Run[], name: string, github: Github, jobName = 'verify'): Run[] {
+    const { group, cancel } = verifyConcurrency(github, jobName);
     const next = runs.map((run) =>
       cancel && run.state === 'running' && run.group === group ? { ...run, state: 'cancelled' as const } : run,
     );
@@ -465,6 +553,39 @@ describe('verification concurrency', () => {
       ['PR 20 push 1', 'cancelled'],
       ['PR 21 push 1', 'running'],
       ['PR 20 push 2', 'running'],
+    ]);
+  });
+
+  const edit = (number: number, run_id: number, changes: Record<string, unknown>): Github => ({
+    ...mainPr(number, run_id),
+    event: { pull_request: { number }, action: 'edited', changes },
+  });
+
+  it('never lets a title, description or label change cancel a running verification', () => {
+    let runs = start([], 'PR 20 opened', mainPr(20, 400));
+    runs = start(runs, 'PR 20 title edit', edit(20, 401, { title: { from: 'Old' } }));
+    runs = start(runs, 'PR 20 body edit', edit(20, 402, { body: { from: 'Old' } }));
+    expect(runs[0]).toMatchObject({ name: 'PR 20 opened', state: 'running' });
+    // Label changes are not in the trigger types, so they start no run at all.
+  });
+
+  it('lets a retarget to main supersede the same pull request’s earlier verification', () => {
+    let runs = start([], 'PR 20 opened', mainPr(20, 400));
+    runs = start(runs, 'PR 20 retargeted', edit(20, 401, { base: { ref: { from: 'develop' } } }));
+    expect(runs.map((run) => [run.name, run.state])).toEqual([
+      ['PR 20 opened', 'cancelled'],
+      ['PR 20 retargeted', 'running'],
+    ]);
+  });
+
+  it('never cancels a verifying run’s Hosting verification check; a newer edit replaces only an older edit’s re-check', () => {
+    let runs = start([], 'PR 20 new commit', mainPr(20, 400), 'hosting-verification');
+    runs = start(runs, 'PR 20 title edit', edit(20, 401, { title: { from: 'Old' } }), 'hosting-verification');
+    runs = start(runs, 'PR 20 body edit', edit(20, 402, { body: { from: 'Old' } }), 'hosting-verification');
+    expect(runs.map((run) => [run.name, run.state])).toEqual([
+      ['PR 20 new commit', 'running'],
+      ['PR 20 title edit', 'cancelled'],
+      ['PR 20 body edit', 'running'],
     ]);
   });
 
