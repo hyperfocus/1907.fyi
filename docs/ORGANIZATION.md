@@ -595,12 +595,18 @@ A directory entry is presentation only. It never appoints anyone, never verifies
 | What | Where |
 | --- | --- |
 | Role text: title, description, “For members”, citation, Moose University link, related links | `src/content/organization/leadership.yaml` (`leadershipRoles` collection). No names. |
-| The reviewed roster (names and supplied biography) | `src/content/organization/leadership-roster.yaml` (`leadershipRoster`), until the live directory is released |
-| The live roster | `organizationPublicLeaders/{slot}`, published from administrator drafts |
+| The roster (names, biographies, portraits) | `organizationPublicLeaders/{slot}`, published from administrator drafts |
+| The retired static roster | `src/content/organization/leadership-roster.yaml` (`leadershipRoster`), kept empty; used only to roll back to `static` |
 | Which roster the page shows | `leadershipRosterSource` in `src/lib/leadership/config.ts` |
 | Article text that applies to every roster (appointed roles, committee leadership, sources, labels) | `src/content/articles/leadership-directory.md` |
 
-There is one roster at a time. With the `static` release (the default), the page renders names from `leadership-roster.yaml`, without portraits. With `live`, the page HTML and the search index carry role text only, and `src/scripts/leadership-directory.ts` fills names, biographies and portraits from the published records. Emulator builds always use `live`. Once the live directory is released, remove the names and biographies from `leadership-roster.yaml`; nothing else holds them.
+There is one roster at a time. The directory uses the `live` release:
+
+- The page HTML and the search index carry role text only.
+- `src/scripts/leadership-directory.ts` fills names, biographies and portraits from the published records.
+- Emulator builds always use `live`.
+
+The `static` release, which rendered names from `leadership-roster.yaml` without portraits, is retired, and that file is empty. Rolling back to it needs a reviewed roster restored there in the same pull request.
 
 Seats are stable presentation keys: `president`, `vice-president`, `administrator`, `treasurer`, `chaplain`, `junior-past-president`, `trustee-a`, `trustee-b`, `trustee-c` and `social-quarters-manager`. Trustee letters only order the cards; they carry no one-, two- or three-year meaning, and no named Trustee is given a term. A seat with no published entry shows the role text alone: no vacancy notice, total or badge. Sergeant-at-Arms and the optional Inner and Outer Guard are described in the article as appointed roles without names. Committee chairs are not part of the directory. Social Quarters Manager is listed under **Lodge operations**, not the Board.
 
@@ -655,20 +661,22 @@ Each control group has its own status line, which shows:
 - upload percentage, saving and publishing steps (checking, copying the photo, updating the directory);
 - the result.
 
+Access is rechecked when the tab becomes visible again, for example on returning from the phone photo picker, and every 15 seconds. While a recheck is pending, the workspace is invisible and inert but keeps its layout, so the page keeps its scroll position and focus returns to the field in use. Losing access still removes the workspace. After a photo is chosen, saved or fails, the Photo section is scrolled back into view if it moved.
+
 A failure is shown beside the control that caused it. For a Storage failure, the message names the step and the Firebase code (`src/lib/leadership/errors.ts`). The preview says when the saved photo cannot be loaded instead of silently showing a card without it, and **Try again** reloads it without reloading the page. A failed photo copy publishes nothing.
 
-Wording follows the roster release (`src/lib/leadership/admin-messages.ts`). With `static`, a note at the top explains that publishing prepares entries for the live directory and that the public page keeps the reviewed roster, without photos. No message claims the public page shows a published entry or photo. With `live`, messages say the public directory shows the entry.
+Wording follows the roster release (`src/lib/leadership/admin-messages.ts`). With `live`, messages say the public directory shows the entry. If the release is ever rolled back to `static`, a note at the top explains that publishing prepares entries for the live directory and that the public page keeps the reviewed roster, without photos. No message then claims the public page shows a published entry or photo.
 
 ### Initial publication
 
-With no drafts, **Import reviewed roster** creates unpublished drafts from `leadership-roster.yaml`. Seats that already have a draft are left alone. Nothing is seeded automatically or published by importing. The production sequence, after Scott approves each step:
+With no drafts and a non-empty `leadership-roster.yaml`, **Import reviewed roster** creates unpublished drafts from it. Seats that already have a draft are left alone. Nothing is seeded automatically or published by importing. With the roster retired, the import is not offered; new seats start with **Create entry**. The production sequence, after Scott approves each step:
 
 1. Enable Cloud Storage, deploy `storage.rules` and apply the bucket CORS policy ([DEPLOYMENT.md](DEPLOYMENT.md#leadership-portraits-cloud-storage-requires-approval)).
 2. Set `organizationSettings/control.enabled` with the Admin SDK, and build with `PUBLIC_ORGANIZATION_OPERATIONS=true`.
 3. On `/admin/leadership/`, import the reviewed roster, add any approved photos, review each preview and publish each entry.
 4. Change `LEADERSHIP_ROSTER_RELEASE` to `live`, and remove the names and biographies from `leadership-roster.yaml`, in one pull request.
 
-Steps 1 and 2 were completed on 23 December 2026, and the bucket CORS policy was applied on 24 December 2026 ([DEPLOYMENT.md](DEPLOYMENT.md#portrait-storage-cors-requires-approval)). Do step 4 only after every reviewed entry, and each approved photo, is published and its public record and portrait are checked.
+Steps 1 and 2 were completed on 23 December 2026, and the bucket CORS policy was applied on 24 December 2026 ([DEPLOYMENT.md](DEPLOYMENT.md#portrait-storage-cors-requires-approval)). Step 4 releases the live directory and retires the static roster. It is merged only after every reviewed entry, and each approved photo, is published and its public record and portrait are checked.
 
 ### Tests
 
@@ -691,6 +699,7 @@ Steps 1 and 2 were completed on 23 December 2026, and the bucket CORS policy was
   - rejected uploads on a 390-pixel phone;
   - a blocked photo download, as a bucket without CORS causes, reported beside the preview and **Publish** with nothing published, then **Try again** loading the preview without a page reload and a successful publish;
   - save feedback beside the form;
+  - on a 390-pixel phone, choosing, replacing and saving a photo, and an access recheck on returning from the picker, keep the Photo section in view without dropping to the footer;
   - access by other roles and with the control switched off.
 
 ## Integration points reserved for later phases
