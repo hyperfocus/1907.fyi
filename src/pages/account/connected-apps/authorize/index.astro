@@ -8,7 +8,7 @@ const available = connectedAppsAvailable();
 
 <SectionLayout
   title="Connect an app"
-  description="Approve or decline a request from an assistant app to work with the 1907.fyi calendar in your name."
+  description="Approve or decline a request from an assistant app to work with the 1907.fyi calendar or volunteer opportunities in your name."
   crumbs={[
     { label: 'Home', href: '/' },
     { label: 'My 1907', href: '/account/' },
@@ -27,8 +27,8 @@ const available = connectedAppsAvailable();
     <div hidden={!available} data-connect-signed-out>
       <h2 class="font-sans text-3xl text-navy-900 dark:text-fog">Sign in to continue</h2>
       <p class="mt-3 text-muted dark:text-mist">
-        An app is asking to work with the 1907.fyi calendar in your name. Sign in with the Google account you use on this
-        website to review the request. Nothing is shared until you approve.
+        An app is asking to work with the 1907.fyi calendar or volunteer opportunities in your name. Sign in with the Google
+        account you use on this website to review the request. Nothing is shared until you approve.
       </p>
       <button type="button" class="btn btn-primary mt-6" data-connect-sign-in>Sign in with Google</button>
       <GoogleSignInNotice />
@@ -48,18 +48,20 @@ const available = connectedAppsAvailable();
 
       <h3 class="mt-6 font-sans text-xl font-bold text-navy-900 dark:text-fog">It cannot</h3>
       <ul class="mt-3 list-disc space-y-1 pl-5 text-muted dark:text-mist">
-        <li>Publish, cancel, or delete events, or change a published event</li>
-        <li>See member records, rosters, or anything outside the calendar</li>
+        <li>Publish, cancel, or delete events or volunteer opportunities, or change a published record</li>
+        <li>Register or cancel volunteers, or see rosters, contact details, attendance or volunteer hours</li>
+        <li>See member records or anything outside the calendar and volunteer opportunities</li>
         <li>Receive your Google or website sign-in</li>
       </ul>
       <p class="mt-4 text-sm text-muted dark:text-mist">
-        A website editor reviews every draft before anything is published. You can disconnect at any time from
+        A website editor or volunteer organizer reviews every draft before anything is published. Calendar permission and
+        volunteer permission stay separate. You can disconnect at any time from
         <a class="font-bold underline underline-offset-4" href="/account/connected-apps/">Connected apps</a>.
       </p>
 
       <label class="mt-5 flex items-start gap-3" hidden data-connect-read-only-option>
         <input type="checkbox" class="mt-1 h-5 w-5" data-connect-read-only />
-        <span>Allow reading only. The app can search the calendar but cannot create or edit drafts.</span>
+        <span>Allow reading only. The app can search, but cannot create or edit drafts.</span>
       </label>
 
       <div class="mt-6 flex flex-wrap gap-3">
@@ -69,10 +71,10 @@ const available = connectedAppsAvailable();
     </div>
 
     <div hidden data-connect-ineligible class="rounded-xl border border-line bg-cream p-5 dark:border-line-dark dark:bg-night-2">
-      <p class="font-bold">Your account cannot connect apps to the calendar</p>
+      <p class="font-bold">Your account cannot connect apps</p>
       <p class="mt-2 text-muted dark:text-mist">
-        Connecting an assistant to the calendar is limited to website administrators and event publishers. Decline to
-        return to the app.
+        Connecting an assistant is limited to website administrators, event publishers and volunteer organizers. Calendar
+        access and volunteer access stay separate. Decline to return to the app.
       </p>
       <button type="button" class="btn btn-secondary mt-4" data-connect-deny>Decline and return</button>
     </div>

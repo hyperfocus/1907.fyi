@@ -282,6 +282,19 @@ const contactLabels: Record<(typeof contactVisibilities)[number], string> = {
               <span class="field-label" id="vo-sourceUrl-label">Source URL</span>
               <input id="vo-sourceUrl" name="sourceUrl" type="url" class="field-control" inputmode="url" />
             </label>
+            <div id="vo-restricted-source" class="sm:col-span-2 rounded-xl border border-line p-4 dark:border-line-dark" hidden>
+              <p class="font-bold">Restricted source (organizers only)</p>
+              <p class="mt-2 text-sm text-muted dark:text-mist">
+                A restricted Facebook group link stays off the public opportunity until you confirm it. Publishing is blocked until then.
+              </p>
+              <p class="mt-2 break-all" id="vo-restricted-url"></p>
+              <p class="mt-1 text-sm" id="vo-restricted-note"></p>
+              <p class="mt-1 text-sm" id="vo-source-note"></p>
+              <label class="mt-3 flex items-start gap-3">
+                <input id="vo-source-release" type="checkbox" class="mt-1 h-5 w-5" />
+                <span>I confirmed this restricted source. The link itself stays private.</span>
+              </label>
+            </div>
 
             <div id="volunteer-form-summary" class="form-summary sm:col-span-2" hidden data-form-summary></div>
 

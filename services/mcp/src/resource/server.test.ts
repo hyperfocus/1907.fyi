@@ -47,7 +47,7 @@ describe('MCP resource service HTTP', () => {
       expect(response.json()).toMatchObject({
         resource,
         authorization_servers: ['https://auth.example.test'],
-        scopes_supported: ['calendar.read', 'calendar.draft', 'offline_access'],
+        scopes_supported: ['calendar.read', 'calendar.draft', 'volunteer.read', 'volunteer.draft', 'offline_access'],
       });
     }
   });
@@ -98,12 +98,25 @@ describe('MCP resource service HTTP', () => {
     expect(response.status).toBe(503);
   });
 
-  it('lists the four calendar tools with per-tool OAuth requirements', async () => {
+  it('lists the calendar and volunteer tools with per-tool OAuth requirements', async () => {
     const { harness, resource } = await start();
     const { tokens } = await connect(harness);
     const client = await mcpClient(resource, tokens.access_token);
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name).sort()).toEqual(['create_event_draft', 'request_publication', 'search_calendar', 'update_event_draft']);
+    expect(tools.map((tool) => tool.name).sort()).toEqual([
+      'create_event_draft',
+      'create_volunteer_draft',
+      'request_publication',
+      'request_volunteer_review',
+      'search_calendar',
+      'search_volunteer_opportunities',
+      'update_event_draft',
+      'update_volunteer_draft',
+    ]);
+    const volunteerSearch = tools.find((tool) => tool.name === 'search_volunteer_opportunities')!;
+    expect(volunteerSearch._meta?.securitySchemes).toEqual([{ type: 'oauth2', scopes: ['volunteer.read'] }]);
+    const volunteerCreate = tools.find((tool) => tool.name === 'create_volunteer_draft')!;
+    expect(volunteerCreate._meta?.securitySchemes).toEqual([{ type: 'oauth2', scopes: ['volunteer.draft'] }]);
     const search = tools.find((tool) => tool.name === 'search_calendar')!;
     expect(search.annotations?.readOnlyHint).toBe(true);
     expect(search._meta?.securitySchemes).toEqual([{ type: 'oauth2', scopes: ['calendar.read'] }]);

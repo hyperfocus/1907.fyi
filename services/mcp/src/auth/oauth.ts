@@ -1,7 +1,13 @@
 import { SCOPES, supportedScopes, type McpConfig } from '../config.js';
 import { newId, newSecret, sha256Hex, verifyPkceS256 } from '../shared/crypto.js';
 import { ClientResolutionError, type ClientResolver } from './cimd.js';
-import { canUseCalendarConnector, MemberVerificationError, type MemberVerifier, type VerifiedMember } from './member.js';
+import {
+  canUseConnector,
+  MemberVerificationError,
+  scopesAllowedForRole,
+  type MemberVerifier,
+  type VerifiedMember,
+} from './member.js';
 import type { AuthStore, GrantRecord, TokenRecord } from './store.js';
 
 const REQUEST_TTL_MS = 10 * 60 * 1000;
@@ -12,6 +18,7 @@ const TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 const CONTROL_CACHE_MS = 15 * 1000;
 
 const calendarScopes: readonly string[] = [SCOPES.read, SCOPES.draft];
+const volunteerScopes: readonly string[] = [SCOPES.volunteerRead, SCOPES.volunteerDraft];
 const defaultScopes = [SCOPES.read, SCOPES.draft, SCOPES.offline];
 
 export type AuthorizeOutcome =
@@ -70,7 +77,7 @@ function sameResource(a: string, b: string): boolean {
 export function normalizeScopes(raw: string | null | undefined): string[] {
   const requested = (raw ?? '').split(/\s+/).filter(Boolean);
   const known = supportedScopes.filter((scope) => requested.includes(scope));
-  return known.some((scope) => calendarScopes.includes(scope)) ? known : [...defaultScopes];
+  return known.some((scope) => calendarScopes.includes(scope) || volunteerScopes.includes(scope)) ? known : [...defaultScopes];
 }
 
 export class OAuthService {
@@ -191,7 +198,7 @@ export class OAuthService {
       clientName: record.clientName,
       clientId: record.clientId,
       scopes: record.scopes,
-      eligible: canUseCalendarConnector(member.role),
+      eligible: canUseConnector(member.role),
       role: member.role,
       signInFresh: this.now() / 1000 - member.authTime <= CONSENT_MAX_AUTH_AGE_SECONDS,
     };
@@ -211,14 +218,18 @@ export class OAuthService {
     const back = (params: Record<string, string>) => this.redirectWith(record.redirectUri, { ...params, state: record.state });
 
     if (!decision.approve) return back({ error: 'access_denied', error_description: 'The member declined the connection.' });
-    if (!canUseCalendarConnector(member.role)) {
-      return back({ error: 'access_denied', error_description: 'Only administrators and event publishers can connect ChatGPT.' });
+    if (!canUseConnector(member.role)) {
+      return back({
+        error: 'access_denied',
+        error_description: 'Only administrators, event publishers and volunteer organizers can connect ChatGPT.',
+      });
     }
     if (!(await this.available())) return back({ error: 'temporarily_unavailable', error_description: 'The connector is turned off.' });
 
-    const scopes = decision.scopes ? record.scopes.filter((scope) => decision.scopes!.includes(scope)) : record.scopes;
-    if (!scopes.some((scope) => calendarScopes.includes(scope))) {
-      return back({ error: 'invalid_scope', error_description: 'Choose at least one calendar permission.' });
+    const requested = decision.scopes ? record.scopes.filter((scope) => decision.scopes!.includes(scope)) : record.scopes;
+    const scopes = scopesAllowedForRole(member.role, requested);
+    if (!scopes.some((scope) => calendarScopes.includes(scope) || volunteerScopes.includes(scope))) {
+      return back({ error: 'invalid_scope', error_description: 'Choose at least one permission your website role can use.' });
     }
 
     for (const existing of await this.store.listGrants({ memberUid: member.uid })) {

@@ -1,6 +1,6 @@
-# ChatGPT calendar connector (MCP)
+# ChatGPT connector (MCP)
 
-`services/mcp` lets a website administrator or event publisher work with the 1907.fyi calendar from ChatGPT: search it, prepare drafts, edit drafts and ask for publication. Publication, cancellation and deletion stay on the website, where an editor reviews every draft in `/admin/calendar/`.
+`services/mcp` lets authorized website members work with the 1907.fyi calendar and volunteer opportunities from ChatGPT: search, prepare drafts, edit drafts and ask for review. Publication, registration, cancellation and deletion stay on the website. An editor reviews calendar drafts in `/admin/calendar/`. A volunteer organizer reviews volunteer drafts in `/admin/volunteers/`.
 
 **Status:** implemented and tested; not provisioned or deployed. Nothing in this document has been run against project `fyi-7fa4a`. Every step under [Setup](#setup-scott-only) needs Scott's explicit approval: it creates billable Cloud Run services and a Firestore database, grants IAM, and exposes a public endpoint. The design and the decisions behind it are in [proposals/chatgpt-mcp-calendar.md](proposals/chatgpt-mcp-calendar.md).
 
@@ -12,10 +12,18 @@
 | `create_event_draft` | `calendar.draft` | Creates a private draft from the dates and times the member supplied. Requires an `idempotencyKey`. Refuses near-duplicates unless `confirmDistinct` is true. |
 | `update_event_draft` | `calendar.draft` | Changes a draft. Requires the `expectedVersion` last seen and an `idempotencyKey`. Refuses published, cancelled and archived events. |
 | `request_publication` | `calendar.draft` | Marks a draft as needing review, runs the publication checklist and returns the editor link. Does not publish. |
+| `search_volunteer_opportunities` | `volunteer.read` | Lists open, filled, cancelled and completed opportunities in a date range (at most 400 days). With `includeDrafts` (which needs `volunteer.draft`) it also lists drafts, each with the `version` needed to edit it. Never returns rosters, contact details, attendance or hours. |
+| `create_volunteer_draft` | `volunteer.draft` | Creates a private volunteer draft. Requires an `idempotencyKey`, a stated date, a stated volunteer capacity, and lodge or community service. Refuses near-duplicates unless `confirmDistinct` is true. |
+| `update_volunteer_draft` | `volunteer.draft` | Changes a volunteer draft. Requires `expectedVersion` and an `idempotencyKey`. Refuses published, cancelled, completed and archived opportunities. |
+| `request_volunteer_review` | `volunteer.draft` | Marks a volunteer draft as needing review, returns the organizer link and checklist. Does not publish, register volunteers, or release a restricted source. |
 
-Every tool result includes a review link, `https://1907.fyi/admin/calendar/?edit=<eventId>`, which opens the event in the existing editor.
+Calendar results include `https://1907.fyi/admin/calendar/?edit=<eventId>`. Volunteer results include `https://1907.fyi/admin/volunteers/?edit=<opportunityId>`.
 
-The connector never infers dates or times. A missing start date is an input error, an event without `startTime` is saved as "time not announced", and the server instructions tell ChatGPT to ask rather than guess. It cannot publish, cancel, archive or delete; read member records, rosters, announcements, volunteer data or anything outside the calendar; or receive a member's Google or Firebase credentials.
+The connector never infers dates, times or volunteer capacities. A missing start date, volunteer count or service scope is an input error, and the server instructions tell ChatGPT to ask rather than guess. It cannot publish, register or cancel volunteers, change a published opportunity, or create a separate calendar event for a volunteer opportunity. Published volunteer opportunities already appear on the calendar. It cannot read member records, rosters, skills profiles, contact information, attendance, individual hours, announcements, or anything outside the scopes granted. It never receives a member's Google or Firebase credentials.
+
+Calendar access and volunteer access are independent. An event publisher can receive `calendar.read` and `calendar.draft` only. A volunteer organizer can receive `volunteer.read` and `volunteer.draft` only. An administrator can receive both. A request with no recognized scope still defaults to the calendar scopes, so an existing calendar connection does not gain volunteer access until the member reconnects and approves the volunteer scopes.
+
+Volunteer drafts keep lodge service and community service separate. A named committee or group sponsor is stored only when the source names a listed group. Tasks, skills, named roles and participation details are saved only as stated. A public announcement uses `sourceUrl`. A member-reported or offline description is stored privately as `sourceNote`. A restricted Facebook group link is stored privately as `restrictedSourceUrl` and cannot be placed in the public `sourceUrl`. ChatGPT cannot set `sourceReleaseConfirmed`. The opportunity cannot leave draft until a volunteer organizer confirms that source in `/admin/volunteers/`.
 
 Drafts record where the information came from. An `online` source uses `sourceUrl`. An `offline` source, such as a notice posted in the lodge, leaves `sourceUrl` empty and describes the source in `sourceAttribution`. The tool descriptions tell ChatGPT never to make up a link. Verification stays with website editors: `firestore.rules` refuses any MCP write that marks an event verified, sets a `verifiedDate`, or adds or rewords a `direct-confirmation` source. A draft can carry an editor's direct confirmation forward unchanged, and the service refuses to reword it. Each audit summary notes verification changes and their source. The publication checklist tells the member that an editor marks the event verified in the website editor, where the verification date fills in with today's date in America/New_York and can be set earlier.
 
@@ -47,7 +55,7 @@ ChatGPT ──OAuth 2.1 + PKCE──▶ mcp-auth (mcp-auth-runtime)
 1. ChatGPT reads the protected-resource metadata from the MCP endpoint, then the authorization-server metadata.
 2. ChatGPT identifies itself with its Client ID Metadata Document, `https://chatgpt.com/oauth/client.json`. The authorization server fetches only allowlisted client ids (redirects refused, 5-second timeout, 64 KB cap), accepts the document only if it lists public-client token exchange (`none`), and keeps only allowlisted redirect URIs (`https://chatgpt.com/connector_platform_oauth_redirect`).
 3. `/authorize` stores a 10-minute request and sends the browser to `https://1907.fyi/account/connected-apps/authorize/#request=…`. The request id is in the fragment, so it never reaches server logs.
-4. The member signs in with Google on 1907.fyi. The page sends the member's Firebase ID token to `mcp-auth`, which verifies it, reads the member's role from `users/{uid}` with that same token, and shows who is asking and what each scope allows. Only administrators and event publishers can approve. Approval needs a sign-in from the last 24 hours. The member can narrow the request to read-only.
+4. The member signs in with Google on 1907.fyi. The page sends the member's Firebase ID token to `mcp-auth`, which verifies it, reads the member's role from `users/{uid}` with that same token, and shows who is asking and what each scope allows. Administrators, event publishers and volunteer organizers can approve the scopes their role can use. Approval needs a sign-in from the last 24 hours. The member can narrow the request to read-only.
 5. `mcp-auth` issues a one-time code bound to the PKCE S256 challenge, client and redirect URI, and ChatGPT exchanges it for tokens.
 
 ### Tokens and revocation
@@ -61,22 +69,22 @@ ChatGPT ──OAuth 2.1 + PKCE──▶ mcp-auth (mcp-auth-runtime)
 
 ### Acting as the member
 
-The MCP service never uses the Admin SDK for calendar data. For each connection it signs a short-lived Firebase custom token for the synthetic uid `mcp_<memberUid>` with the claim `mcp: { uid, grant, scopes }`, signs in with the Firebase client SDK, and reads and writes as that principal. `firestore.rules` gives that principal nothing except through the `mcp*` helpers, and those require:
+The MCP service never uses the Admin SDK for calendar or volunteer data. For each connection it signs a short-lived Firebase custom token for the synthetic uid `mcp_<memberUid>` with the claim `mcp: { uid, grant, scopes }`, signs in with the Firebase client SDK, and reads and writes as that principal. `firestore.rules` gives that principal nothing except through the `mcp*` helpers, and those require:
 
 - the scope for the operation;
 - `mcpSettings/control.enabled` (and `writesEnabled` for drafts) in the default database;
-- that `users/{memberUid}.role` is still `administrator` or `event-publisher`, checked on every read and write;
-- for writes, `status == 'draft'` before and after, and election-free text.
+- that `users/{memberUid}.role` still matches the permission: `administrator` or `event-publisher` for calendar scopes, and `administrator` or `volunteer-organizer` for volunteer scopes, checked on every read and write;
+- for writes, `status == 'draft'` before and after, and election-free text on calendar writes.
 
-A read-only connection (`calendar.read` alone) can read only published and cancelled events in the rules, matching what `search_calendar` returns. Drafts, private records and audits need `calendar.draft`.
+A read-only calendar connection (`calendar.read` alone) can read only published and cancelled events. A read-only volunteer connection (`volunteer.read` alone) can read only open, filled, cancelled and completed opportunities. Drafts, private records and audits need the matching draft scope. Volunteer rules refuse MCP verification, a public Facebook `sourceUrl`, and any write that sets `sourceReleaseConfirmed`.
 
-The principal is isolated from ordinary member permissions. `signedIn()` and `isSelf()` in `firestore.rules` exclude any token with an `mcp` claim and any `mcp_…` uid, so the principal has no profile, personal subcollections, role inheritance or organization grants, even if a document is created at its uid. It also cannot use the public reads other visitors get (volunteer opportunities, announcements, public groups and leaders), and `storage.rules` gives it no Storage access, including public portraits. Emulator tests in `tests/rules/mcp-calendar.test.ts` and `tests/rules/leadership-directory.test.ts` check each denial alongside an ordinary account that is allowed.
+The principal is isolated from ordinary member permissions. `signedIn()` and `isSelf()` in `firestore.rules` exclude any token with an `mcp` claim and any `mcp_…` uid, so the principal has no profile, personal subcollections, role inheritance or organization grants, even if a document is created at its uid. A calendar-only connection cannot use the public volunteer reads other visitors get. A volunteer connection cannot read registrations, attendance, skills profiles or discovery records. `storage.rules` gives the principal no Storage access, including public portraits. Emulator tests in `tests/rules/mcp-calendar.test.ts`, `tests/rules/mcp-volunteer.test.ts` and `tests/rules/leadership-directory.test.ts` check each denial alongside an ordinary account that is allowed.
 
 So a removed role, a disabled switch or a revoked scope fails the next call in the rules themselves, not only in service code. These synthetic `mcp_…` users appear in Firebase Authentication after first use. They have no profile, no password and no provider other than custom tokens, and deleting one is harmless (it is recreated on the next call).
 
 ## Reliability and atomicity
 
-- **What is atomic.** Each draft change commits one Firestore batch under the rules: the event, its private record, the audit entry (with `via: 'mcp'` and `previousAuditId`) and the `mcpRequests` idempotency record (keyed by the event id for a create, the audit id for an edit). Either all of them are written or none are. This is the same audit path the website uses, so history in `/admin/calendar/` shows MCP changes with the channel.
+- **What is atomic.** Each draft change commits one Firestore batch under the rules: the record, its private companion, the audit entry (with `via: 'mcp'` and `previousAuditId`) and the `mcpRequests` idempotency record. Calendar creates use the event id; volunteer creates use the opportunity id (`mcpv-…`). Edits use the new audit id. Either all of the writes land or none do. History in `/admin/calendar/` and `/admin/volunteers/` shows MCP changes with the channel.
 - **What is not atomic.** The OAuth database (`mcp-auth`) and the calendar are separate databases written by separate identities. Token issuance, introspection, `lastUsedAt` updates and revocation are not in the same transaction as calendar writes. A revocation that lands while a write is in flight can let that one write finish. The next call fails.
 - **Idempotency.** A create's event id is derived from the member and the `idempotencyKey`. A retry with the same key and the same draft returns the original event; the same key with a different draft is refused; the rules refuse a second create of the same id. An edit's audit id is derived from the member, event and key, and the edit's `mcpRequests/{auditId}` record stores a hash of the action, event, expected version and requested change. The rules refuse any MCP edit without that record and never let it be rewritten. A retry with the same key and the same change returns the applied result (`replayed: true`); the same key with a different change, or used for `request_publication` after an edit, is refused as a conflict. Of several concurrent calls sharing a key, exactly one is applied.
 - **Concurrency.** An edit must name the version (the last audit id) it was based on, and the rules check that the new audit follows it. If someone else changed the draft first, the call is refused with the current version.
@@ -122,8 +130,8 @@ Revisit the tunnel if the lodge ever wants the connector usable only from one Ch
 - A ChatGPT **Business, Enterprise or Edu** workspace. These are paid OpenAI plans, outside this project's billing. This setup uses a workspace plugin so access can be managed in one place; confirm current plan availability with OpenAI before subscribing.
 - **ChatGPT on the web.** The plugin is created there.
 - The person creating the plugin must be a workspace owner or admin, or have the workspace permission to create plugins with MCPs. Workspace security settings (including Lockdown) can block custom MCP servers.
-- Each lodge member who uses it needs a 1907.fyi website account with the `administrator` or `event-publisher` role, and access to the workspace plugin.
-- ChatGPT treats tools without `readOnlyHint` as write actions and asks the member to confirm them. `search_calendar` is read-only. The three draft tools ask for confirmation.
+- Each lodge member who uses it needs a 1907.fyi website account with the `administrator`, `event-publisher` or `volunteer-organizer` role, and access to the workspace plugin.
+- ChatGPT treats tools without `readOnlyHint` as write actions and asks the member to confirm them. `search_calendar` and `search_volunteer_opportunities` are read-only. The draft tools ask for confirmation.
 
 ## Cost estimate
 
@@ -270,10 +278,10 @@ Then set `MCP_KILL_SWITCH` to `false` and run the workflow again. Confirm that `
 In the ChatGPT Business, Enterprise or Edu workspace, on the web:
 
 1. Open **Plugins**, select **+**, then **Add custom MCP server**.
-2. Name: `1907.fyi calendar`. Description: "Search the 1907.fyi calendar and prepare drafts for website review."
+2. Name: `1907.fyi calendar`. Description: "Search the 1907.fyi calendar and volunteer opportunities and prepare drafts for website review."
 3. Connection: server URL `https://mcp-314903008502.us-central1.run.app/mcp`.
 4. Authentication: **OAuth**, using Client ID Metadata Documents (no static client id or secret). Leave dynamic client registration off; the authorization server does not offer it.
-5. Accept the risk notice and select **Create as a plugin**. Confirm the four tools appear.
+5. Accept the risk notice and select **Create as a plugin**. Confirm the calendar and volunteer tools appear. Existing connections keep their granted scopes until the member reconnects and approves any newly requested volunteer scopes.
 6. Install the plugin, start a conversation, type `@`, choose it, and complete sign-in on 1907.fyi.
 7. Ask for a search, confirm the results, then disconnect from `/account/connected-apps/` and confirm the next call asks to reconnect.
 
@@ -322,4 +330,4 @@ CI runs the unit tests and a container build (without pushing) in `verify.yml`, 
 
 ## Extending the connector
 
-New capabilities belong in new tools with their own scopes (for example `announcements.draft`). They should be enforced by new `mcp*` rule helpers keyed on those scopes and gated by their own `mcpSettings/control` flags. Add scopes to `SCOPES` in `services/mcp/src/config.ts`, to `scopeLabels` in `src/lib/mcp/connected-apps.ts`, and to the proposal before implementing.
+New capabilities belong in new tools with their own scopes. Volunteer management uses `volunteer.read` and `volunteer.draft`, enforced by `mcpVolunteerReader` and `mcpVolunteerDrafter`, and stays independent of calendar scopes. Further capabilities should follow the same pattern. Add scopes to `SCOPES` in `services/mcp/src/config.ts` and to `scopeLabels` in `src/lib/mcp/connected-apps.ts` before implementing.

@@ -4,6 +4,9 @@ import { getAuth } from 'firebase-admin/auth';
 /** Website roles that may connect ChatGPT to the calendar. Firestore rules re-check this on every call. */
 export const CALENDAR_ROLES = ['administrator', 'event-publisher'] as const;
 
+/** Website roles that may connect ChatGPT to volunteer opportunities. Independent of calendar roles. */
+export const VOLUNTEER_ROLES = ['administrator', 'volunteer-organizer'] as const;
+
 export interface VerifiedMember {
   uid: string;
   role: string | null;
@@ -19,6 +22,23 @@ export class MemberVerificationError extends Error {}
 
 export function canUseCalendarConnector(role: string | null): boolean {
   return role !== null && (CALENDAR_ROLES as readonly string[]).includes(role);
+}
+
+export function canUseVolunteerConnector(role: string | null): boolean {
+  return role !== null && (VOLUNTEER_ROLES as readonly string[]).includes(role);
+}
+
+/** A member may approve a connection when their role can use at least one requested permission. */
+export function canUseConnector(role: string | null): boolean {
+  return canUseCalendarConnector(role) || canUseVolunteerConnector(role);
+}
+
+export function scopesAllowedForRole(role: string | null, scopes: string[]): string[] {
+  return scopes.filter((scope) => {
+    if (scope === 'calendar.read' || scope === 'calendar.draft') return canUseCalendarConnector(role);
+    if (scope === 'volunteer.read' || scope === 'volunteer.draft') return canUseVolunteerConnector(role);
+    return scope === 'offline_access';
+  });
 }
 
 /**

@@ -1,0 +1,283 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  type RulesTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  where,
+  type Firestore,
+} from 'firebase/firestore';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { registrationClosesAtDate } from '../../src/lib/volunteers/schedule';
+import { commitVolunteerMutation } from '../../src/lib/volunteers/volunteer-store';
+import { VOLUNTEER_TIMEZONE } from '../../src/lib/volunteers/types';
+
+const PROJECT_ID = 'demo-1907-fyi';
+const rules = readFileSync(resolve(process.cwd(), 'firestore.rules'), 'utf8');
+const ORGANIZER = 'user-organizer';
+const HASH = 'b'.repeat(64);
+
+function profile(uid: string, role: string) {
+  const now = Timestamp.now();
+  return { uid, email: `${uid}@example.com`, displayName: uid, photoURL: null, role, createdAt: now, updatedAt: now };
+}
+
+function opportunity(overrides: Record<string, unknown> = {}) {
+  return {
+    title: 'Kitchen cleanup',
+    description: 'Wash dishes after the Friday dinner.',
+    kind: 'cleanup',
+    origin: 'independent',
+    startDate: '2027-03-19',
+    endDate: null,
+    timeKnown: false,
+    startTime: null,
+    endTime: null,
+    location: 'Lodge kitchen',
+    timezone: VOLUNTEER_TIMEZONE,
+    skills: null,
+    volunteersRequested: 4,
+    confirmedCount: 0,
+    status: 'draft',
+    cancellationNotice: null,
+    contactVisibility: 'none',
+    contactLabel: null,
+    demonstration: false,
+    sourceUrl: null,
+    sourceType: null,
+    verificationStatus: 'unverified',
+    verifiedDate: null,
+    relatedCalendarEventId: null,
+    groupId: null,
+    serviceScope: 'lodge',
+    details: null,
+    roles: { general: { name: 'General volunteer', description: null, capacity: 4, order: 0 } },
+    roleConfirmed: {},
+    registrationClosesAt: Timestamp.fromDate(
+      registrationClosesAtDate({
+        startDate: '2027-03-19',
+        endDate: null,
+        timeKnown: false,
+        endTime: null,
+        timezone: VOLUNTEER_TIMEZONE,
+      }),
+    ),
+    hasRegistrationHistory: false,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...overrides,
+  };
+}
+
+describe('MCP volunteer principal rules', () => {
+  let testEnv: RulesTestEnvironment;
+
+  const mcp = (scopes = ['volunteer.read', 'volunteer.draft'], member = ORGANIZER) =>
+    testEnv
+      .authenticatedContext(`mcp_${member}`, {
+        firebase: { sign_in_provider: 'custom' },
+        mcp: { uid: member, grant: 'grant-v', scopes },
+      } as never)
+      .firestore() as unknown as Firestore;
+
+  async function seed(role = 'volunteer-organizer', control: Record<string, unknown> | null = { enabled: true, writesEnabled: true }) {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, `users/${ORGANIZER}`), profile(ORGANIZER, role));
+      await setDoc(doc(db, 'users/user-publisher'), profile('user-publisher', 'event-publisher'));
+      if (control) await setDoc(doc(db, 'mcpSettings/control'), control);
+    });
+  }
+
+  function createDraft(
+    db: Firestore,
+    opportunityId: string,
+    data: Record<string, unknown> = opportunity(),
+    options: { request?: boolean; confirmed?: boolean; facebook?: boolean } = {},
+  ) {
+    return commitVolunteerMutation(db, {
+      opportunityId,
+      payload: data,
+      actorUid: ORGANIZER,
+      action: 'create',
+      summary: 'Volunteer draft created through ChatGPT.',
+      afterStatus: 'draft',
+      restrictedSourceUrl: options.facebook ? 'https://www.facebook.com/groups/example' : null,
+      sourceReleaseConfirmed: options.confirmed === true,
+      channel: { via: 'mcp', previousAuditId: null },
+      extend:
+        options.request === false
+          ? undefined
+          : (batch) =>
+              batch.set(doc(db, `mcpRequests/${opportunityId}`), {
+                opportunityId,
+                memberUid: ORGANIZER,
+                grantId: 'grant-v',
+                requestHash: HASH,
+                kind: 'volunteer-create',
+                createdAt: serverTimestamp(),
+              }),
+    });
+  }
+
+  beforeAll(async () => {
+    testEnv = await initializeTestEnvironment({ projectId: PROJECT_ID, firestore: { rules } });
+  }, 60_000);
+
+  afterAll(async () => {
+    await testEnv.cleanup();
+  });
+
+  beforeEach(async () => {
+    await testEnv.clearFirestore();
+  });
+
+  it('lets a volunteer organizer connection create a private draft with an audit and idempotency record', async () => {
+    await seed();
+    await assertSucceeds(createDraft(mcp(), 'mcpv-create'));
+    const saved = await assertSucceeds(getDoc(doc(mcp(), 'volunteerOpportunities/mcpv-create')));
+    expect(saved.data()?.status).toBe('draft');
+    const priv = await assertSucceeds(getDoc(doc(mcp(), 'volunteerOpportunityPrivate/mcpv-create')));
+    expect(priv.data()).toMatchObject({ createdByUid: ORGANIZER, lastAuditId: 'mcpv-create', sourceReleaseConfirmed: false });
+  });
+
+  it('lets a volunteer draft connection edit only a draft, from the latest audit', async () => {
+    await seed();
+    const db = mcp();
+    await assertSucceeds(createDraft(db, 'mcpv-edit'));
+    const current = (await getDoc(doc(db, 'volunteerOpportunities/mcpv-edit'))).data()!;
+    const priv = (await getDoc(doc(db, 'volunteerOpportunityPrivate/mcpv-edit'))).data() as never;
+    await assertSucceeds(
+      commitVolunteerMutation(db, {
+        opportunityId: 'mcpv-edit',
+        payload: { ...current, title: 'Kitchen cleanup updated', updatedAt: serverTimestamp() },
+        actorUid: ORGANIZER,
+        action: 'update',
+        summary: 'Volunteer draft updated through ChatGPT.',
+        beforeStatus: 'draft',
+        afterStatus: 'draft',
+        existingPrivate: priv,
+        auditId: 'mcpv-audit-2',
+        channel: { via: 'mcp', previousAuditId: 'mcpv-edit' },
+        extend: (batch) =>
+          batch.set(doc(db, 'mcpRequests/mcpv-audit-2'), {
+            opportunityId: 'mcpv-edit',
+            memberUid: ORGANIZER,
+            grantId: 'grant-v',
+            requestHash: HASH,
+            kind: 'volunteer-update',
+            createdAt: serverTimestamp(),
+          }),
+      }),
+    );
+    await assertFails(
+      commitVolunteerMutation(db, {
+        opportunityId: 'mcpv-edit',
+        payload: { ...current, title: 'Stale edit', updatedAt: serverTimestamp() },
+        actorUid: ORGANIZER,
+        action: 'update',
+        summary: 'Stale volunteer draft edit.',
+        beforeStatus: 'draft',
+        afterStatus: 'draft',
+        existingPrivate: priv,
+        auditId: 'mcpv-audit-stale',
+        channel: { via: 'mcp', previousAuditId: 'mcpv-edit' },
+        extend: (batch) =>
+          batch.set(doc(db, 'mcpRequests/mcpv-audit-stale'), {
+            opportunityId: 'mcpv-edit',
+            memberUid: ORGANIZER,
+            grantId: 'grant-v',
+            requestHash: HASH,
+            kind: 'volunteer-update',
+            createdAt: serverTimestamp(),
+          }),
+      }),
+    );
+  });
+
+  it('refuses calendar roles, missing scopes, publication, verification and a public Facebook source', async () => {
+    await seed('event-publisher');
+    await assertFails(createDraft(mcp(['volunteer.read', 'volunteer.draft'], 'user-publisher'), 'mcpv-publisher'));
+
+    await seed();
+    await assertFails(createDraft(mcp(['volunteer.read']), 'mcpv-read'));
+    await assertFails(createDraft(mcp(), 'mcpv-open', opportunity({ status: 'open' })));
+    await assertFails(createDraft(mcp(), 'mcpv-verified', opportunity({ verificationStatus: 'verified', verifiedDate: '2027-03-01' })));
+    await assertFails(createDraft(mcp(), 'mcpv-facebook', opportunity({ sourceUrl: 'https://www.facebook.com/groups/example' })));
+    await assertFails(createDraft(mcp(), 'mcpv-confirm', opportunity(), { confirmed: true }));
+    await assertFails(createDraft(mcp(), 'mcpv-norequest', opportunity(), { request: false }));
+  });
+
+  it('keeps a restricted source private until an organizer confirms it', async () => {
+    await seed();
+    await assertSucceeds(createDraft(mcp(), 'mcpv-private', opportunity(), { facebook: true }));
+    const organizer = testEnv.authenticatedContext(ORGANIZER).firestore() as unknown as Firestore;
+    const current = (await getDoc(doc(organizer, 'volunteerOpportunities/mcpv-private'))).data()!;
+    await assertFails(
+      commitVolunteerMutation(organizer, {
+        opportunityId: 'mcpv-private',
+        payload: { ...current, status: 'open', updatedAt: serverTimestamp() },
+        actorUid: ORGANIZER,
+        action: 'update',
+        summary: 'Published without confirming the restricted source.',
+        beforeStatus: 'draft',
+        afterStatus: 'open',
+        existingPrivate: (await getDoc(doc(organizer, 'volunteerOpportunityPrivate/mcpv-private'))).data() as never,
+        sourceReleaseConfirmed: false,
+      }),
+    );
+    await assertSucceeds(
+      commitVolunteerMutation(organizer, {
+        opportunityId: 'mcpv-private',
+        payload: { ...current, status: 'open', updatedAt: serverTimestamp() },
+        actorUid: ORGANIZER,
+        action: 'update',
+        summary: 'Organizer confirmed the restricted source and published.',
+        beforeStatus: 'draft',
+        afterStatus: 'open',
+        existingPrivate: (await getDoc(doc(organizer, 'volunteerOpportunityPrivate/mcpv-private'))).data() as never,
+        sourceReleaseConfirmed: true,
+      }),
+    );
+  });
+
+  it('does not expose rosters, skills, attendance or calendar drafts to a volunteer connection', async () => {
+    await seed();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, 'volunteerOpportunities/opp-public'), { status: 'open' });
+      await setDoc(doc(db, 'volunteerOpportunities/opp-public/registrations/member-a'), { uid: 'member-a', status: 'confirmed' });
+      await setDoc(doc(db, `users/${ORGANIZER}/volunteerSkills/profile`), { uid: ORGANIZER });
+      await setDoc(doc(db, 'calendarEvents/evt-draft'), { status: 'draft' });
+    });
+    const reader = mcp(['volunteer.read']);
+    await assertSucceeds(getDoc(doc(reader, 'volunteerOpportunities/opp-public')));
+    await assertSucceeds(getDocs(query(collection(reader, 'volunteerOpportunities'), where('status', 'in', ['open', 'filled', 'cancelled', 'completed']))));
+    await assertFails(getDoc(doc(reader, 'volunteerOpportunities/mcpv-missing')));
+    await assertFails(getDocs(collection(reader, 'volunteerOpportunities')));
+    await assertFails(getDoc(doc(mcp(), 'volunteerOpportunities/opp-public/registrations/member-a')));
+    await assertFails(getDoc(doc(mcp(), `users/${ORGANIZER}/volunteerSkills/profile`)));
+    await assertFails(getDoc(doc(mcp(), 'calendarEvents/evt-draft')));
+    await assertFails(getDocs(collection(mcp(), 'calendarEvents')));
+  });
+
+  it('honours the kill switch and write switch', async () => {
+    await seed('volunteer-organizer', { enabled: true, writesEnabled: false });
+    await assertFails(createDraft(mcp(), 'mcpv-writes-off'));
+    await assertSucceeds(getDoc(doc(mcp(['volunteer.read']), 'mcpSettings/control')));
+
+    await seed('volunteer-organizer', { enabled: false, writesEnabled: false });
+    await assertFails(getDoc(doc(mcp(['volunteer.read']), 'mcpSettings/control')));
+  });
+});

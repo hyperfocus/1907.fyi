@@ -160,6 +160,8 @@ interface OpportunityMutation {
   organizerContactLabel?: string | null;
   /** Only when creating one date of a recurring schedule: the approved schedule, kept on its create audit. */
   series?: { seriesId: string; approval: SeriesApproval };
+  /** Organizer confirmation that a restricted source may be released. Omitted keeps the stored value. */
+  sourceReleaseConfirmed?: boolean;
 }
 
 /** Stages the audit, private record and opportunity writes on a batch or a transaction. */
@@ -199,6 +201,11 @@ function stageOpportunityMutation(
       input.organizerContactLabel !== undefined
         ? input.organizerContactLabel
         : (input.existingPrivate?.organizerContactLabel ?? null),
+    restrictedSourceUrl: input.existingPrivate?.restrictedSourceUrl ?? null,
+    restrictedSourceNote: input.existingPrivate?.restrictedSourceNote ?? null,
+    sourceNote: input.existingPrivate?.sourceNote ?? null,
+    sourceReleaseConfirmed:
+      input.sourceReleaseConfirmed ?? input.existingPrivate?.sourceReleaseConfirmed ?? false,
     createdAt: input.existingPrivate?.createdAt ?? now,
     updatedAt: now,
   } satisfies Omit<VolunteerOpportunityPrivateRecord, 'createdAt' | 'updatedAt'> & {
@@ -394,6 +401,7 @@ export async function updateVolunteerOpportunity(
   id: string,
   raw: unknown,
   uid: string,
+  options: { sourceReleaseConfirmed?: boolean } = {},
 ): Promise<VolunteerOpportunityDoc> {
   const existing = await getVolunteerOpportunity(id);
   if (!existing) throw new Error('Opportunity not found');
@@ -450,6 +458,7 @@ export async function updateVolunteerOpportunity(
     afterStatus: payload.status,
     existingPrivate: privateMeta,
     organizerContactLabel: organizerContactFromInput(input),
+    sourceReleaseConfirmed: options.sourceReleaseConfirmed,
   });
   return asDoc(id, payload as VolunteerOpportunityRecord);
 }

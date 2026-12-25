@@ -36,6 +36,8 @@ on:
       - 'src/lib/organization/types.ts'
       - 'src/lib/organization/operations/types.ts'
       - 'src/lib/site.ts'
+      - 'src/lib/volunteers/**'
+      - 'src/lib/schemas.ts'
 
 permissions: {}
 
@@ -49,7 +51,7 @@ env:
   RELEASE_PATHS: >-
     services/mcp .github/workflows/firebase-mcp.yml src/lib/brand.ts src/lib/calendar.ts src/lib/dates.ts
     src/lib/events src/lib/notifications/election-filter.ts src/lib/organization/types.ts
-    src/lib/organization/operations/types.ts src/lib/site.ts
+    src/lib/organization/operations/types.ts src/lib/site.ts src/lib/volunteers src/lib/schemas.ts
 
 jobs:
   test:

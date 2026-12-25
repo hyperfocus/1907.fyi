@@ -49,8 +49,8 @@ service cloud.firestore {
     // The MCP service signs in with a Firebase custom token whose uid is `mcp_<memberUid>` and whose
     // `mcp` claim names the member, the connection grant and its scopes. That uid has no profile, so
     // no other rule in this file grants it anything. Only the rules that call these helpers do:
-    // calendar reads and draft writes, only while mcpSettings/control enables them (Admin SDK only),
-    // and only while the member still holds an event role.
+    // calendar and volunteer reads and draft writes, only while mcpSettings/control enables them
+    // (Admin SDK only), and only while the member still holds the matching website role.
     function mcpPrincipal() {
       return request.auth != null
         && request.auth.token.get('mcp', null) is map
@@ -105,6 +105,44 @@ service cloud.firestore {
         && 'calendar.draft' in request.auth.token.mcp.scopes
         && mcpWritesEnabled()
         && mcpMemberIsEventManager();
+    }
+
+    function mcpMemberIsVolunteerManager() {
+      let profile = /databases/$(database)/documents/users/$(request.auth.token.mcp.uid);
+      return exists(profile) && get(profile).data.role in ['administrator', 'volunteer-organizer'];
+    }
+
+    function mcpVolunteerReader() {
+      return mcpPrincipal()
+        && 'volunteer.read' in request.auth.token.mcp.scopes
+        && mcpEnabled()
+        && mcpMemberIsVolunteerManager();
+    }
+
+    function mcpVolunteerDrafter() {
+      return mcpPrincipal()
+        && 'volunteer.draft' in request.auth.token.mcp.scopes
+        && mcpWritesEnabled()
+        && mcpMemberIsVolunteerManager();
+    }
+
+    function mcpOpportunityStaysDraft(opportunityId) {
+      return (!exists(volunteerOpportunityPath(opportunityId)) || get(volunteerOpportunityPath(opportunityId)).data.status == 'draft')
+        && existsAfter(volunteerOpportunityPath(opportunityId))
+        && getAfter(volunteerOpportunityPath(opportunityId)).data.status == 'draft';
+    }
+
+    function mcpVolunteerLeavesVerificationToOrganizers(data) {
+      return data.verificationStatus != 'verified' && data.verifiedDate == null;
+    }
+
+    function mcpPublicSourceAllowed(data) {
+      return data.get('sourceUrl', null) == null
+        || !data.sourceUrl.matches('https?://([a-z0-9-]+\\.)?(facebook\\.com|fb\\.com)(/.*)?');
+    }
+
+    function mcpVolunteerUpdateRecorded(opportunityId) {
+      return existsAfter(mcpRequestPath(getAfter(volunteerPrivatePath(opportunityId)).data.lastAuditId));
     }
 
     // The member a calendar change is attributed to: the signed-in member, or the member an MCP
@@ -1036,7 +1074,7 @@ service cloud.firestore {
     // connection can read it only while it is enabled and the member still holds an event role,
     // which is how the service rechecks access on every request.
     match /mcpSettings/{docId} {
-      allow get: if docId == 'control' && (isAdministrator() || mcpCalendarReader() || mcpCalendarDrafter());
+      allow get: if docId == 'control' && (isAdministrator() || mcpCalendarReader() || mcpCalendarDrafter() || mcpVolunteerReader() || mcpVolunteerDrafter());
       allow list: if false;
       allow write: if false;
     }
@@ -1068,17 +1106,47 @@ service cloud.firestore {
     // never changed. Ids derive from the member and the request's idempotencyKey, so a retry cannot
     // apply twice, and requestHash tells a retry apart from a different request that reused the key.
     // Never readable by other members.
+    function mcpVolunteerCreateRecord(requestId, data) {
+      return data.keys().hasOnly(['opportunityId', 'memberUid', 'grantId', 'requestHash', 'createdAt', 'kind'])
+        && data.kind == 'volunteer-create'
+        && data.opportunityId == requestId
+        && !exists(volunteerOpportunityPath(requestId))
+        && existsAfter(volunteerOpportunityPath(requestId))
+        && getAfter(volunteerOpportunityPath(requestId)).data.status == 'draft'
+        && getAfter(volunteerOpportunityPath(requestId)).data.verificationStatus != 'verified'
+        && mcpPublicSourceAllowed(getAfter(volunteerOpportunityPath(requestId)).data)
+        && getAfter(volunteerPrivatePath(requestId)).data.get('sourceReleaseConfirmed', false) == false;
+    }
+
+    function mcpVolunteerUpdateRecord(requestId, data) {
+      return data.keys().hasOnly(['opportunityId', 'memberUid', 'grantId', 'requestHash', 'createdAt', 'kind'])
+        && data.kind == 'volunteer-update'
+        && data.opportunityId is string
+        && data.opportunityId != requestId
+        && existsAfter(volunteerAuditPath(requestId))
+        && getAfter(volunteerAuditPath(requestId)).data.opportunityId == data.opportunityId
+        && getAfter(volunteerAuditPath(requestId)).data.via == 'mcp'
+        && existsAfter(volunteerPrivatePath(data.opportunityId))
+        && getAfter(volunteerPrivatePath(data.opportunityId)).data.lastAuditId == requestId
+        && getAfter(volunteerPrivatePath(data.opportunityId)).data.get('sourceReleaseConfirmed', false) == false
+        && getAfter(volunteerOpportunityPath(data.opportunityId)).data.verificationStatus != 'verified'
+        && mcpPublicSourceAllowed(getAfter(volunteerOpportunityPath(data.opportunityId)).data)
+        && mcpOpportunityStaysDraft(data.opportunityId);
+    }
+
     match /mcpRequests/{requestId} {
       allow get: if isAdministrator()
-        || (mcpCalendarDrafter() && (resource == null || resource.data.memberUid == mcpMemberUid()));
+        || ((mcpCalendarDrafter() || mcpVolunteerDrafter()) && (resource == null || resource.data.memberUid == mcpMemberUid()));
       allow list: if false;
-      allow create: if mcpCalendarDrafter()
-        && request.resource.data.memberUid == mcpMemberUid()
+      allow create: if request.resource.data.memberUid == mcpMemberUid()
         && request.resource.data.grantId == request.auth.token.mcp.grant
         && request.resource.data.requestHash is string
         && request.resource.data.requestHash.size() == 64
         && request.resource.data.createdAt == request.time
-        && (mcpCreateRecord(requestId, request.resource.data) || mcpUpdateRecord(requestId, request.resource.data));
+        && (
+          (mcpCalendarDrafter() && (mcpCreateRecord(requestId, request.resource.data) || mcpUpdateRecord(requestId, request.resource.data)))
+          || (mcpVolunteerDrafter() && (mcpVolunteerCreateRecord(requestId, request.resource.data) || mcpVolunteerUpdateRecord(requestId, request.resource.data)))
+        );
       allow update, delete: if false;
     }
 
@@ -1212,8 +1280,8 @@ service cloud.firestore {
       return existsAfter(volunteerPrivatePath(opportunityId))
         && getAfter(volunteerPrivatePath(opportunityId)).data.opportunityId == opportunityId
         && getAfter(volunteerPrivatePath(opportunityId)).data.lastAuditId == opportunityId
-        && getAfter(volunteerPrivatePath(opportunityId)).data.createdByUid == request.auth.uid
-        && getAfter(volunteerPrivatePath(opportunityId)).data.updatedByUid == request.auth.uid
+        && getAfter(volunteerPrivatePath(opportunityId)).data.createdByUid == actorUid()
+        && getAfter(volunteerPrivatePath(opportunityId)).data.updatedByUid == actorUid()
         && getAfter(volunteerPrivatePath(opportunityId)).data.createdAt == request.time
         && getAfter(volunteerPrivatePath(opportunityId)).data.updatedAt == request.time;
     }
@@ -1604,12 +1672,31 @@ service cloud.firestore {
         || (data.roleId is string && data.roleId.size() >= 1 && data.roleId.size() <= 40);
     }
 
+    function volunteerAuditChannelMatches(data) {
+      return mcpToken()
+        ? (data.keys().hasAll(['via', 'previousAuditId'])
+          && data.via == 'mcp'
+          && data.afterStatus == 'draft'
+          && existsAfter(mcpRequestPath(data.action == 'create' ? data.opportunityId : getAfter(volunteerPrivatePath(data.opportunityId)).data.lastAuditId))
+          && (data.action == 'create'
+            ? data.previousAuditId == null
+            : data.previousAuditId == get(volunteerPrivatePath(data.opportunityId)).data.lastAuditId))
+        : (!data.keys().hasAny(['via', 'previousAuditId']) && volunteerRestrictedSourceHeldAfter(data));
+    }
+
+    function volunteerRestrictedSourceHeldAfter(data) {
+      return data.afterStatus in ['draft', 'cancelled', 'archived']
+        || getAfter(volunteerPrivatePath(data.opportunityId)).data.get('restrictedSourceUrl', null) == null
+        || getAfter(volunteerPrivatePath(data.opportunityId)).data.get('sourceReleaseConfirmed', false) == true;
+    }
+
     function validVolunteerManagerAuditShape(data) {
       return data.keys().hasOnly([
           'opportunityId', 'action', 'at', 'byUid', 'summary',
           'beforeStatus', 'afterStatus', 'registrationUid', 'registrationStatus', 'seriesDates',
-          'seriesTemplate'
+          'seriesTemplate', 'via', 'previousAuditId'
         ])
+        && volunteerAuditChannelMatches(data)
         && (data.get('seriesDates', null) == null
           || (data.action == 'create' && data.seriesDates is list && data.seriesDates.size() <= 24))
         && (data.get('seriesTemplate', null) == null
@@ -1618,7 +1705,7 @@ service cloud.firestore {
         && data.opportunityId is string
         && data.action is string
         && data.at == request.time
-        && data.byUid == request.auth.uid
+        && data.byUid == actorUid()
         && data.summary is string
         && (data.beforeStatus == null || data.beforeStatus in ['draft', 'open', 'filled', 'cancelled', 'completed', 'archived'])
         && (data.afterStatus == null || data.afterStatus in ['draft', 'open', 'filled', 'cancelled', 'completed', 'archived'])
@@ -1635,7 +1722,7 @@ service cloud.firestore {
         && (
           (data.action == 'create'
             && auditId == data.opportunityId
-            && getAfter(volunteerPrivatePath(data.opportunityId)).data.createdByUid == request.auth.uid)
+            && getAfter(volunteerPrivatePath(data.opportunityId)).data.createdByUid == actorUid())
           || (data.action != 'create'
             && getAfter(volunteerOpportunityPath(data.opportunityId)).data.status == data.afterStatus)
         );
@@ -1653,14 +1740,16 @@ service cloud.firestore {
 
     match /volunteerOpportunities/{opportunityId} {
       allow get: if isVolunteerManager()
-        || (notMcp() && resource.data.keys().hasAll(['status']) && publicOpportunityStatus(resource.data.status))
+        || mcpVolunteerDrafter()
+        || ((notMcp() || mcpVolunteerReader()) && resource.data.keys().hasAll(['status']) && publicOpportunityStatus(resource.data.status))
         || (signedIn()
           && exists(registrationPath(opportunityId, request.auth.uid))
           && get(registrationPath(opportunityId, request.auth.uid)).data.uid == request.auth.uid);
       allow list: if isVolunteerManager()
-        || (notMcp() && resource.data.keys().hasAll(['status']) && publicOpportunityStatus(resource.data.status));
+        || mcpVolunteerDrafter()
+        || ((notMcp() || mcpVolunteerReader()) && resource.data.keys().hasAll(['status']) && publicOpportunityStatus(resource.data.status));
 
-      allow create: if isVolunteerManager()
+      allow create: if (isVolunteerManager() || mcpVolunteerDrafter())
         && validOpportunityShape(request.resource.data)
         && request.resource.data.confirmedCount == 0
         && request.resource.data.hasRegistrationHistory == false
@@ -1677,7 +1766,8 @@ service cloud.firestore {
         || (signedIn()
           && request.resource.data.confirmedCount == resource.data.confirmedCount - 1
           && validMemberCancelUpdate(opportunityId, request.resource.data))
-        || (isVolunteerManager() && validOpportunityManagerUpdate(opportunityId, request.resource.data));
+        || ((isVolunteerManager() || mcpVolunteerDrafter())
+          && validOpportunityManagerUpdate(opportunityId, request.resource.data));
 
       allow delete: if false;
 
@@ -1800,16 +1890,17 @@ service cloud.firestore {
     }
 
     match /volunteerOpportunityPrivate/{opportunityId} {
-      allow get, list: if isVolunteerManager();
+      allow get, list: if isVolunteerManager() || mcpVolunteerDrafter();
 
-      allow create: if isVolunteerManager()
+      allow create: if (isVolunteerManager() || mcpVolunteerDrafter())
         && request.resource.data.keys().hasOnly([
           'opportunityId', 'createdByUid', 'updatedByUid', 'lastAuditId',
-          'organizerContactLabel', 'createdAt', 'updatedAt'
+          'organizerContactLabel', 'restrictedSourceUrl', 'restrictedSourceNote', 'sourceNote',
+          'sourceReleaseConfirmed', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.opportunityId == opportunityId
-        && request.resource.data.createdByUid == request.auth.uid
-        && request.resource.data.updatedByUid == request.auth.uid
+        && request.resource.data.createdByUid == actorUid()
+        && request.resource.data.updatedByUid == actorUid()
         && request.resource.data.lastAuditId == opportunityId
         && (request.resource.data.organizerContactLabel == null
           || (request.resource.data.organizerContactLabel is string
@@ -1824,14 +1915,15 @@ service cloud.firestore {
         && existsAfter(volunteerOpportunityPath(opportunityId))
         && volunteerManagerSaveConsistent(null, getAfter(volunteerOpportunityPath(opportunityId)).data);
 
-      allow update: if isVolunteerManager()
+      allow update: if (isVolunteerManager() || mcpVolunteerDrafter())
         && request.resource.data.keys().hasOnly([
           'opportunityId', 'createdByUid', 'updatedByUid', 'lastAuditId',
-          'organizerContactLabel', 'createdAt', 'updatedAt'
+          'organizerContactLabel', 'restrictedSourceUrl', 'restrictedSourceNote', 'sourceNote',
+          'sourceReleaseConfirmed', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.opportunityId == opportunityId
         && request.resource.data.createdByUid == resource.data.createdByUid
-        && request.resource.data.updatedByUid == request.auth.uid
+        && request.resource.data.updatedByUid == actorUid()
         && request.resource.data.lastAuditId is string
         && request.resource.data.lastAuditId != resource.data.lastAuditId
         && request.resource.data.createdAt == resource.data.createdAt
@@ -1852,11 +1944,12 @@ service cloud.firestore {
     }
 
     match /volunteerAudits/{auditId} {
-      allow get, list: if isVolunteerManager();
+      allow get, list: if isVolunteerManager() || mcpVolunteerDrafter();
       allow create: if validVolunteerManagerAuditShape(request.resource.data)
         && newlyCreatedVolunteerAudit(auditId)
         && (
-          (isVolunteerManager() && volunteerAuditPairedWithManagerMutation(auditId, request.resource.data))
+          ((isVolunteerManager() || mcpVolunteerDrafter())
+            && volunteerAuditPairedWithManagerMutation(auditId, request.resource.data))
           || (signedIn() && volunteerAuditPairedWithRegistration(auditId, request.resource.data))
         );
       allow update, delete: if false;

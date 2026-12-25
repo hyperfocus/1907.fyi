@@ -134,6 +134,16 @@ export interface VolunteerOpportunityPrivateRecord {
   lastAuditId: string;
   /** Organizer-only contact label; never mirrored onto the public opportunity document. */
   organizerContactLabel?: string | null;
+  /**
+   * A restricted Facebook group source. Kept off the public opportunity until an organizer confirms
+   * it may be released. MCP may record it; only an organizer confirmation on the website sets
+   * `sourceReleaseConfirmed`.
+   */
+  restrictedSourceUrl?: string | null;
+  restrictedSourceNote?: string | null;
+  /** Organizer-visible description of a public or member-reported source that is not a link. */
+  sourceNote?: string | null;
+  sourceReleaseConfirmed?: boolean;
   createdAt: unknown;
   updatedAt: unknown;
 }
@@ -159,6 +169,9 @@ export interface VolunteerAuditRecord {
    * (`SeriesTemplate`), so finishing an interrupted save never copies a date edited since.
    */
   seriesTemplate?: Record<string, unknown>;
+  /** Present only on writes made through the MCP connector. */
+  via?: 'mcp';
+  previousAuditId?: string | null;
 }
 
 /**
