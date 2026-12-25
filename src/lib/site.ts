@@ -129,6 +129,11 @@ export const learningTopics: Topic[] = [
     summary: 'How women and men share equal lodge rights, and what separate Chapter and Legion memberships add.',
   },
   {
+    slug: 'moose-glossary',
+    title: 'Moose terms and definitions',
+    summary: 'Plain definitions of Moose organization names, officer titles, meeting terms and charitable programs.',
+  },
+  {
     slug: 'membership-rights-and-responsibilities',
     title: 'What can I do as a lodge member?',
     summary: 'Learn how to participate in meetings, bring forward an idea, vote on lodge business, volunteer and support your community.',
@@ -152,6 +157,11 @@ export const learningTopics: Topic[] = [
     slug: 'moose-member-benefits',
     title: 'Moose member benefits and rewards',
     summary: 'Find official discount programs and Moose Rewards.',
+  },
+  {
+    slug: 'moose-charities-and-mission',
+    title: 'Moose Charities, Mooseheart and Moosehaven',
+    summary: 'The fraternity’s charitable mission, what each organization does and ways members can support it.',
   },
   {
     slug: 'women-of-the-moose',
@@ -224,6 +234,21 @@ export const learningTopics: Topic[] = [
     summary: 'Eleven recommended templates, from a charter to a leadership handoff, to print or download.',
   },
   {
+    slug: 'planning-lodge-events',
+    title: 'Planning a lodge event',
+    summary: 'Turn an idea into an approved, staffed and organized lodge event, from the proposal to the final report.',
+  },
+  {
+    slug: 'organizing-community-service',
+    title: 'Organizing a community service project',
+    summary: 'Plan a project through the lodge, support volunteers, obtain approvals and report what was accomplished.',
+  },
+  {
+    slug: 'raising-member-concerns',
+    title: 'Raising and resolving member concerns',
+    summary: 'Ask a question, offer a proposal, request records or raise a conduct or compliance concern the right way.',
+  },
+  {
     slug: 'lodge-finances',
     title: 'Understanding Lodge Finances',
     summary: 'How lodge funds are received, recorded and spent, and how members and officers share responsibility.',
@@ -237,6 +262,11 @@ export const learningTopics: Topic[] = [
     slug: 'financial-review-guide',
     title: 'Understanding the Monthly Financial Review',
     summary: 'Learn who performs the review, what they examine and when they report the findings.',
+  },
+  {
+    slug: 'lodge-fundraising',
+    title: 'Planning and accounting for a lodge fundraiser',
+    summary: 'Tell lodge revenue from charitable fundraising, find the approvals needed and account for the results.',
   },
   {
     slug: 'frequently-asked-questions',
@@ -345,11 +375,13 @@ export const learningTopicGroups: TopicGroup[] = [
     slugs: [
       'new-member-orientation',
       'understanding-one-moose',
+      'moose-glossary',
       'membership-rights-and-responsibilities',
       'managing-your-moose-membership',
       'membership-changes',
       'sponsoring-a-new-member',
       'moose-member-benefits',
+      'moose-charities-and-mission',
       'women-of-the-moose',
       'moose-legion-membership',
       'higher-degrees-and-recognition',
@@ -363,6 +395,7 @@ export const learningTopicGroups: TopicGroup[] = [
     slugs: [
       'general-membership-meetings',
       'written-new-business',
+      'raising-member-concerns',
       'special-meetings',
       'quorum-requirements',
       'how-members-may-discuss-lodge-elections',
@@ -381,12 +414,14 @@ export const learningTopicGroups: TopicGroup[] = [
       'committee-startup-guide',
       'committee-authority',
       'committee-templates',
+      'planning-lodge-events',
+      'organizing-community-service',
     ],
   },
   {
     id: 'finances',
     title: 'Lodge finances & oversight',
-    slugs: ['lodge-finances', 'understanding-financial-reports', 'financial-review-guide'],
+    slugs: ['lodge-finances', 'understanding-financial-reports', 'financial-review-guide', 'lodge-fundraising'],
   },
   {
     id: 'site-help',

@@ -151,17 +151,13 @@ const events = (await getEvents())
     </ul>
   </section>
 
-  <section class="mt-10" aria-labelledby="events-title">
-    <div class="flex items-end justify-between gap-3">
-      <h2 id="events-title" class="font-sans text-3xl text-navy-900 dark:text-fog">Upcoming</h2>
-      <a class="inline-flex min-h-12 items-center font-bold text-navy-800 underline dark:text-sand" href="/calendar/">Calendar</a>
-    </div>
-    {
-      events.length === 0 ? (
-        <p class="mt-4 rounded-2xl border border-dashed border-line px-4 py-5 text-muted dark:border-line-dark dark:text-mist">
-          Lodge business, social events and committee activities are posted on the <a class="underline" href="/calendar/">calendar</a>. The <a class="underline" href="/volunteer/">volunteer board</a> lists ways to help.
-        </p>
-      ) : (
+  {
+    events.length > 0 && (
+      <section class="mt-10" aria-labelledby="events-title">
+        <div class="flex items-end justify-between gap-3">
+          <h2 id="events-title" class="font-sans text-3xl text-navy-900 dark:text-fog">Upcoming</h2>
+          <a class="inline-flex min-h-12 items-center font-bold text-navy-800 underline dark:text-sand" href="/calendar/">Calendar</a>
+        </div>
         <ul class="mt-4 grid gap-3">
           {events.map((event) => (
             <li>
@@ -172,9 +168,9 @@ const events = (await getEvents())
             </li>
           ))}
         </ul>
-      )
-    }
-  </section>
+      </section>
+    )
+  }
 
   <section class="mt-10" aria-labelledby="values-title">
     <h2 id="values-title" class="font-sans text-3xl text-navy-900 dark:text-fog">What this site is for</h2>

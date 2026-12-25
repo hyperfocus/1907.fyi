@@ -23,7 +23,7 @@ These are requirements, not preferences.
    - Explanations of this website (`site-editorial`)
 8. Set `verifiedDate` when you change `draft` to `false`. Use `YYYY-MM-DD`.
 9. Do not add Moose International logos or trademarks as the site’s brand. Use the pine-and-river logos in `public/brand/`. Do not redraw them.
-10. Mark sample calendar and volunteer listings with `demonstration: true`, say “demonstration” in the title or description, and keep `confirmedCount` at 0. Do not mark a demonstration filled or completed.
+10. Do not add sample calendar or volunteer listings to `src/content/`. Demonstration records exist only as test fixtures in `tests/fixtures/content/`, with `demonstration: true`, `draft: true` and `confirmedCount` 0. Do not mark a demonstration filled or completed.
 11. Do not put a personal email address or phone number in a volunteer listing. Use `contactVisibility` so organizer-only notes stay off the public page.
 
 If two official documents conflict, say so and link both. Do not pick a winner the documents do not pick.
@@ -71,7 +71,7 @@ The same pattern applies to:
 
 - `src/content/announcements/` for member updates
 - `src/content/events/` for the calendar. Categories are `official`, `social`, `volunteer`, and `committee`.
-- `src/content/volunteers/` for requests for help. They appear on the calendar automatically. Copy `src/content/volunteers/template-volunteer-opportunity.md`.
+- `src/content/volunteers/` for requests for help. They appear on the calendar automatically. Copy `content-templates/volunteers/volunteer-opportunity.md`. Live volunteer requests are posted by organizers through Firestore, not committed to git. Event and announcement templates are in `content-templates/events/` and `content-templates/announcements/`.
 - `src/content/resources/` for official links (`externalUrl` is required once published)
 
 Dates in front matter are calendar dates, not timestamps. Quote them: `"2026-12-16"`.

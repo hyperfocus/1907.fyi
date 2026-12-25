@@ -62,6 +62,30 @@ test.describe('shared membership meeting schedule', () => {
     ).toBeVisible();
   });
 
+  test('calendar shows the regular schedule apart from posted dates, in member language', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/calendar/');
+    const regular = page.locator('[data-calendar-regular-schedule]');
+    await expect(regular.locator('[data-membership-meeting-schedule]')).toHaveCount(1);
+    await expect(regular.locator('[data-meeting-session="first-tuesday"]')).toContainText('7:00 p.m.');
+    await expect(regular.locator('[data-meeting-session="third-tuesday"]')).toContainText('Confirm the membership meeting start time');
+    await expect(regular).toContainText('regular meeting pattern');
+    await expect(regular.locator('[data-meeting-details-link]')).toHaveAttribute('href', '/meetings/general-membership-meetings/');
+
+    const status = page.locator('[data-live-status]');
+    await expect(status).not.toHaveText('Checking for published lodge events…', { timeout: 15_000 });
+    await expect(status).not.toContainText(/Firestore|Drafts stay private|occurrence/);
+    await expect(page.locator('main')).not.toContainText('Lodge dates appear here when they are posted.');
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    expect(overflow).toBe(false);
+  });
+
+  test('homepage has no empty Upcoming filler', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('#events-title')).toHaveCount(0);
+    await expect(page.getByRole('main').getByRole('link', { name: 'Calendar', exact: true })).toBeVisible();
+  });
+
   test('narrow layout keeps the schedule readable with the install banner visible', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/');

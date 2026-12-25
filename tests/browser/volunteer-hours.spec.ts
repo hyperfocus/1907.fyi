@@ -132,6 +132,8 @@ test.describe('volunteer hours guide and Log Volunteer Hours action', () => {
     }
     await page.goto('/volunteer/');
     await expect(page.locator('#demo-title')).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText('can’t post requests for help');
+    await expect(page.locator('main')).toContainText('Volunteer requests are posted by authorized volunteer organizers');
     await expect(page.locator('[data-volunteer-hours-action]')).toHaveCount(1);
   });
 

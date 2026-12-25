@@ -300,13 +300,13 @@ test.describe('auth, profiles, and admin gates', () => {
     await signOut(page);
 
     await page.goto('/calendar/?view=agenda');
-    await expect(page.locator('[data-live-status]')).toContainText(/live occurrence/i, { timeout: 15_000 });
+    await expect(page.locator('[data-live-status]')).toContainText(/Showing \d+ lodge events? and/, { timeout: 15_000 });
     await expect(page.getByRole('link', { name: 'Emulator lodge social' }).first()).toBeVisible();
 
     await page.goto('/calendar/?view=month');
     // Wait for live merge to finish before month nav; static-only panels omit February 2027.
     await expect(page.locator('[data-calendar][data-calendar-ready="true"]')).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator('[data-live-status]')).toContainText(/live occurrence/i);
+    await expect(page.locator('[data-live-status]')).toContainText(/Showing \d+ lodge events? and/);
     await expect(page.locator('[data-month-panel][data-month-key="2027-02"]')).toBeAttached();
     await expect(page.locator('[data-month-next]')).toBeEnabled();
 

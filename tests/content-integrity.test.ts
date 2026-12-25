@@ -1,8 +1,11 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import matter from 'gray-matter';
 import { announcementSchema, articleSchema, eventSchema, resourceSchema, volunteerSchema } from '../src/lib/schemas';
+
+/** Test-only records (drafts and demonstrations) that exercise the schemas outside the application content. */
+const fixtureRoot = path.join(process.cwd(), 'tests', 'fixtures', 'content');
 
 const collections = [
   { dir: 'articles', schema: articleSchema },
@@ -11,6 +14,15 @@ const collections = [
   { dir: 'resources', schema: resourceSchema },
   { dir: 'volunteers', schema: volunteerSchema },
 ] as const;
+
+/** Application content plus any test fixtures for the collection. */
+function collectionFiles(dir: string): string[] {
+  const fixtures = path.join(fixtureRoot, dir);
+  return [
+    ...markdownFiles(path.join(process.cwd(), 'src', 'content', dir)),
+    ...(existsSync(fixtures) ? markdownFiles(fixtures) : []),
+  ];
+}
 
 const bannedInPublished = [
   /\bTODO\b/,
@@ -40,8 +52,7 @@ function markdownFiles(directory: string): string[] {
 
 describe('content integrity', () => {
   for (const collection of collections) {
-    const directory = path.join(process.cwd(), 'src', 'content', collection.dir);
-    const files = markdownFiles(directory);
+    const files = collectionFiles(collection.dir);
 
     it(`validates every ${collection.dir} file`, () => {
       expect(files.length).toBeGreaterThan(0);
@@ -65,11 +76,10 @@ describe('content integrity', () => {
   }
 
   it('keeps demonstration volunteer records from claiming a commitment', () => {
-    const eventSlugs = new Set(
-      markdownFiles(path.join(process.cwd(), 'src', 'content', 'events')).map((file) => path.basename(file, '.md')),
-    );
-    const directory = path.join(process.cwd(), 'src', 'content', 'volunteers');
-    for (const file of markdownFiles(directory)) {
+    const eventSlugs = new Set(collectionFiles('events').map((file) => path.basename(file, '.md')));
+    const volunteers = collectionFiles('volunteers');
+    expect(volunteers.length).toBeGreaterThan(0);
+    for (const file of volunteers) {
       const parsed = matter(readFileSync(file, 'utf8'));
       const result = volunteerSchema.parse(parsed.data);
       if (result.demonstration) {
@@ -90,8 +100,7 @@ describe('content integrity', () => {
 
   it('points related slugs at a file in the same collection', () => {
     for (const collection of collections) {
-      const directory = path.join(process.cwd(), 'src', 'content', collection.dir);
-      const files = markdownFiles(directory);
+      const files = collectionFiles(collection.dir);
       const slugs = new Set(files.map((file) => path.basename(file, '.md')));
       for (const file of files) {
         const parsed = matter(readFileSync(file, 'utf8'));

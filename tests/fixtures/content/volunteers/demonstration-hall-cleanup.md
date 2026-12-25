@@ -29,7 +29,7 @@ sources:
     publisher: 1907.fyi Editors
     note: Sample cleanup request. Not a lodge shift.
 related:
-  - demonstration-kitchen-setup
+  - demonstration-cancelled-request
 ---
 
 Cleanup is listed on its own, after the sample social, so preparation and cleanup can be separate requests. The confirmed count is zero. No one is assigned.

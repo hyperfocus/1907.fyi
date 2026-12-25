@@ -1,5 +1,6 @@
 ---
 import CalendarBoard from '../../components/CalendarBoard.astro';
+import MembershipMeetingSchedule from '../../components/MembershipMeetingSchedule.astro';
 import SectionLayout from '../../layouts/SectionLayout.astro';
 import { getCalendarOccurrences } from '../../lib/content';
 
@@ -23,6 +24,13 @@ const items = await getCalendarOccurrences();
     <p>
       Volunteer opportunities on this calendar do not require a committee seat. Open the{' '}
       <a href="/volunteer/">volunteer board</a> for the full request.
+    </p>
+  </div>
+  <div class="mb-8 max-w-3xl" data-calendar-regular-schedule>
+    <MembershipMeetingSchedule />
+    <p class="mt-3 text-sm text-muted dark:text-mist">
+      This is the lodge’s regular meeting pattern. Specific dates, changes and other lodge events appear on the calendar
+      below when they are posted.
     </p>
   </div>
   <CalendarBoard items={items} />

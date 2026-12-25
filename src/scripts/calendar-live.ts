@@ -285,18 +285,18 @@ export async function enhanceCalendarWithLiveEvents(root: HTMLElement) {
     const failures = [eventFailure, volunteerFailure].filter(Boolean) as string[];
     if (status instanceof HTMLElement) {
       if (!isFirebaseConfigured()) {
-        status.textContent = 'Live lodge events load when Firebase is configured for this build.';
+        status.textContent = 'Posted lodge events are not available on this copy of the site.';
       } else if (failures.length) {
         status.textContent = failures.join(' ');
       } else {
         const total = liveEvents.length + liveVolunteers.length;
-        const moreNote = volunteerHasMore
-          ? ` More volunteer opportunities are available — use Load more.`
-          : '';
+        const moreNote = volunteerHasMore ? ' More volunteer opportunities are available — use Load more.' : '';
+        const events = `${liveEvents.length} lodge event${liveEvents.length === 1 ? '' : 's'}`;
+        const volunteers = `${liveVolunteers.length} volunteer opportunit${liveVolunteers.length === 1 ? 'y' : 'ies'}`;
         status.textContent =
           total === 0
             ? 'No lodge events or volunteer opportunities are posted right now.'
-            : `Loaded ${total} live occurrence${total === 1 ? '' : 's'} from Firestore (${liveEvents.length} event${liveEvents.length === 1 ? '' : 's'}, ${liveVolunteers.length} volunteer). Drafts stay private.${moreNote}`;
+            : `Showing ${events} and ${volunteers}.${moreNote}`;
       }
     }
     setLoadMoreVisible(isFirebaseConfigured() && volunteerHasMore && !volunteerFailure);

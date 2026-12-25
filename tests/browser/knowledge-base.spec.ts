@@ -77,12 +77,14 @@ test.describe('knowledge base navigation', () => {
     await page.setViewportSize({ width: 320, height: 800 });
     await page.goto('/resources/');
     const cards = page.locator('main li[data-resource-kind]');
-    await expect(cards).toHaveCount(23);
+    await expect(cards).toHaveCount(25);
     for (const [group, slug] of [
       ['general-laws', 'women-of-the-moose-general-laws'],
       ['handbooks', 'moose-legion-code'],
       ['training', 'one-moose-faq'],
       ['training', 'moose-legion-and-higher-degrees'],
+      ['forms', 'heart-of-the-community-reporting'],
+      ['training', 'fraternal-recognition-program'],
     ]) {
       await expect(page.locator(`main section#${group} a[href="/resources/${slug}/"]`).first()).toBeVisible();
     }

@@ -3,12 +3,16 @@ import Icon from '../../components/Icon.astro';
 import TopicList from '../../components/TopicList.astro';
 import SectionLayout from '../../layouts/SectionLayout.astro';
 import { getArticlesBySection } from '../../lib/content';
-import { involvementTopics, sectionMeta, shareSkillsInvitation, shareSkillsLabel } from '../../lib/site';
+import { involvementTopics, learningTopics, sectionMeta, shareSkillsInvitation, shareSkillsLabel } from '../../lib/site';
 
-const articles = await getArticlesBySection('get-involved');
+const articles = [...(await getArticlesBySection('get-involved')), ...(await getArticlesBySection('learning'))];
 const meta = sectionMeta['get-involved'];
 const featuredSlugs = ['committees'];
-const moreTopics = involvementTopics.filter((topic) => !featuredSlugs.includes(topic.slug));
+/** Learning Center guides also listed here, after Ways to Help. */
+const learningGuides = learningTopics.filter((topic) => topic.slug === 'organizing-community-service');
+const moreTopics = involvementTopics
+  .filter((topic) => !featuredSlugs.includes(topic.slug))
+  .flatMap((topic) => (topic.slug === 'local-volunteer-initiatives' ? [topic, ...learningGuides] : [topic]));
 const card =
   'flex h-full flex-col rounded-2xl border border-line bg-cream p-5 dark:border-line-dark dark:bg-night-2';
 const cardLink =

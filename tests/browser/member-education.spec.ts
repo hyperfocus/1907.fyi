@@ -35,6 +35,30 @@ test.describe('practical member education and committee participation', () => {
     await expect(page.locator('main a[href$="-quick-reference/"]')).toHaveCount(0);
   });
 
+  test('the six event, fundraising, service, charities, concerns and glossary guides are listed in their themes', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/learn/');
+    const placements: Array<[string, string]> = [
+      ['membership', 'moose-glossary'],
+      ['membership', 'moose-charities-and-mission'],
+      ['meetings', 'raising-member-concerns'],
+      ['committees-officers', 'planning-lodge-events'],
+      ['committees-officers', 'organizing-community-service'],
+      ['finances', 'lodge-fundraising'],
+    ];
+    for (const [group, slug] of placements) {
+      await expect(page.locator(`main [data-topic-group="${group}"] a[href="/learn/${slug}/"]`), slug).toHaveCount(1);
+    }
+
+    await page.goto('/get-involved/');
+    const service = page.locator('main a[href="/learn/organizing-community-service/"]');
+    await expect(service).toHaveCount(1);
+    await service.click();
+    await expect(page.locator('h1')).toHaveText('Organizing a community service project');
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    expect(overflow).toBe(false);
+  });
+
   test('member pages lead with useful answers and present proposals as proposals', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const backlog = /This site has not (?:yet )?(?:verified|confirmed)|awaiting confirmation|illustrations? only/i;
@@ -87,6 +111,48 @@ test.describe('practical member education and committee participation', () => {
     await expect(
       page.locator('main a[href="https://www.mooseintl.org/wp-content/uploads/2025/08/2025-Social-Quarters-Rules-Regulations.pdf"]').first(),
     ).toBeVisible();
+  });
+
+  const SIX_GUIDES = [
+    { path: '/learn/moose-glossary/', h1: 'Moose terms and definitions' },
+    { path: '/learn/moose-charities-and-mission/', h1: 'Moose Charities, Mooseheart and Moosehaven' },
+    { path: '/learn/raising-member-concerns/', h1: 'Raising and resolving member concerns' },
+    { path: '/learn/planning-lodge-events/', h1: 'Planning a lodge event' },
+    { path: '/learn/organizing-community-service/', h1: 'Organizing a community service project' },
+    { path: '/learn/lodge-fundraising/', h1: 'Planning and accounting for a lodge fundraiser' },
+  ];
+
+  for (const theme of THEMES) {
+    for (const width of VIEWPORTS) {
+      test(`the six new guides and their tables fit without page overflow (${width}px, ${theme})`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.addInitScript((mode) => {
+          localStorage.setItem('theme', mode);
+        }, theme);
+        for (const route of SIX_GUIDES) {
+          await page.goto(route.path);
+          await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+          await expect(page.locator('h1')).toHaveText(route.h1);
+          const tables = page.locator('main .prose table');
+          expect(await tables.count(), route.path).toBeGreaterThan(0);
+          expect(await page.locator('main .prose table:not(:has(th))').count(), `${route.path} tables need header cells`).toBe(0);
+          await expect(page.locator('main [data-related], main #related, main #sources').first()).toBeAttached();
+          const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+          expect(overflow, route.path).toBeLessThanOrEqual(0);
+        }
+      });
+    }
+  }
+
+  test('the six new guides print without page overflow', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.emulateMedia({ media: 'print' });
+    for (const route of SIX_GUIDES) {
+      await page.goto(route.path);
+      await expect(page.locator('h1')).toHaveText(route.h1);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, route.path).toBeLessThanOrEqual(0);
+    }
   });
 
   for (const theme of THEMES) {
