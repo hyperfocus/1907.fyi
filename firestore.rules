@@ -136,9 +136,17 @@ service cloud.firestore {
       return data.verificationStatus != 'verified' && data.verifiedDate == null;
     }
 
+    // Mirrors isRestrictedFacebookSource in services/mcp/src/resource/volunteers.ts: facebook.com
+    // and fb.com hosts, including nested subdomains, compared case-insensitively.
+    function isRestrictedFacebookUrl(url) {
+      return url is string
+        && (
+          url.lower().matches('https?://([^/]*@)?([a-z0-9-]+\\.)*(facebook\\.com|fb\\.com)(:[0-9]+)?(/.*)?')
+        );
+    }
+
     function mcpPublicSourceAllowed(data) {
-      return data.get('sourceUrl', null) == null
-        || !data.sourceUrl.matches('https?://([a-z0-9-]+\\.)?(facebook\\.com|fb\\.com)(/.*)?');
+      return data.get('sourceUrl', null) == null || !isRestrictedFacebookUrl(data.sourceUrl);
     }
 
     function mcpVolunteerUpdateRecorded(opportunityId) {
@@ -164,6 +172,63 @@ service cloud.firestore {
         && mcpElectionFree(data.get('location', null))
         && mcpElectionFree(data.get('cancellationNotice', null))
         && mcpElectionFree(data.get('sourceAttribution', null));
+    }
+
+    function mcpVolunteerRoleElectionFree(role) {
+      return mcpElectionFree(role.get('name', null)) && mcpElectionFree(role.get('description', null));
+    }
+
+    function mcpVolunteerRolesElectionFree(roles) {
+      return roles == null
+        || (roles is map
+          && roles.size() >= 1
+          && roles.size() <= 6
+          && mcpVolunteerRoleElectionFree(roles[roles.keys()[0]])
+          && (roles.size() < 2 || mcpVolunteerRoleElectionFree(roles[roles.keys()[1]]))
+          && (roles.size() < 3 || mcpVolunteerRoleElectionFree(roles[roles.keys()[2]]))
+          && (roles.size() < 4 || mcpVolunteerRoleElectionFree(roles[roles.keys()[3]]))
+          && (roles.size() < 5 || mcpVolunteerRoleElectionFree(roles[roles.keys()[4]]))
+          && (roles.size() < 6 || mcpVolunteerRoleElectionFree(roles[roles.keys()[5]])));
+    }
+
+    function mcpVolunteerDetailsElectionFree(details) {
+      return details == null
+        || (mcpElectionFree(details.get('tasks', null))
+          && mcpElectionFree(details.get('physical', null))
+          && mcpElectionFree(details.get('age', null))
+          && mcpElectionFree(details.get('supplies', null))
+          && mcpElectionFree(details.get('dress', null))
+          && mcpElectionFree(details.get('instructions', null)));
+    }
+
+    function mcpVolunteerElectionFree(data) {
+      return mcpElectionFree(data.title)
+        && mcpElectionFree(data.description)
+        && mcpElectionFree(data.get('location', null))
+        && mcpElectionFree(data.get('skills', null))
+        && mcpElectionFree(data.get('cancellationNotice', null))
+        && mcpElectionFree(data.get('contactLabel', null))
+        && mcpVolunteerDetailsElectionFree(data.get('details', null))
+        && mcpVolunteerRolesElectionFree(data.get('roles', null));
+    }
+
+    function mcpVolunteerPrivateSafe(opportunityId) {
+      let priv = getAfter(volunteerPrivatePath(opportunityId)).data;
+      let restricted = priv.get('restrictedSourceUrl', null);
+      return priv.get('sourceReleaseConfirmed', false) == false
+        && (restricted == null || isRestrictedFacebookUrl(restricted))
+        && mcpElectionFree(priv.get('sourceNote', null))
+        && mcpElectionFree(priv.get('restrictedSourceNote', null));
+    }
+
+    function mcpVolunteerOpportunitySafe(opportunityId) {
+      return existsAfter(volunteerOpportunityPath(opportunityId))
+        && existsAfter(volunteerPrivatePath(opportunityId))
+        && getAfter(volunteerOpportunityPath(opportunityId)).data.status == 'draft'
+        && mcpVolunteerLeavesVerificationToOrganizers(getAfter(volunteerOpportunityPath(opportunityId)).data)
+        && mcpPublicSourceAllowed(getAfter(volunteerOpportunityPath(opportunityId)).data)
+        && mcpVolunteerElectionFree(getAfter(volunteerOpportunityPath(opportunityId)).data)
+        && mcpVolunteerPrivateSafe(opportunityId);
     }
 
     // Only a website editor verifies. ChatGPT cannot mark a draft verified, date a verification, or claim
@@ -1112,10 +1177,7 @@ service cloud.firestore {
         && data.opportunityId == requestId
         && !exists(volunteerOpportunityPath(requestId))
         && existsAfter(volunteerOpportunityPath(requestId))
-        && getAfter(volunteerOpportunityPath(requestId)).data.status == 'draft'
-        && getAfter(volunteerOpportunityPath(requestId)).data.verificationStatus != 'verified'
-        && mcpPublicSourceAllowed(getAfter(volunteerOpportunityPath(requestId)).data)
-        && getAfter(volunteerPrivatePath(requestId)).data.get('sourceReleaseConfirmed', false) == false;
+        && mcpVolunteerOpportunitySafe(requestId);
     }
 
     function mcpVolunteerUpdateRecord(requestId, data) {
@@ -1128,9 +1190,7 @@ service cloud.firestore {
         && getAfter(volunteerAuditPath(requestId)).data.via == 'mcp'
         && existsAfter(volunteerPrivatePath(data.opportunityId))
         && getAfter(volunteerPrivatePath(data.opportunityId)).data.lastAuditId == requestId
-        && getAfter(volunteerPrivatePath(data.opportunityId)).data.get('sourceReleaseConfirmed', false) == false
-        && getAfter(volunteerOpportunityPath(data.opportunityId)).data.verificationStatus != 'verified'
-        && mcpPublicSourceAllowed(getAfter(volunteerOpportunityPath(data.opportunityId)).data)
+        && mcpVolunteerOpportunitySafe(data.opportunityId)
         && mcpOpportunityStaysDraft(data.opportunityId);
     }
 
@@ -1890,7 +1950,8 @@ service cloud.firestore {
     }
 
     match /volunteerOpportunityPrivate/{opportunityId} {
-      allow get, list: if isVolunteerManager() || mcpVolunteerDrafter();
+      allow get: if isVolunteerManager() || mcpVolunteerDrafter();
+      allow list: if isVolunteerManager();
 
       allow create: if (isVolunteerManager() || mcpVolunteerDrafter())
         && request.resource.data.keys().hasOnly([
@@ -1944,7 +2005,7 @@ service cloud.firestore {
     }
 
     match /volunteerAudits/{auditId} {
-      allow get, list: if isVolunteerManager() || mcpVolunteerDrafter();
+      allow get, list: if isVolunteerManager();
       allow create: if validVolunteerManagerAuditShape(request.resource.data)
         && newlyCreatedVolunteerAudit(auditId)
         && (

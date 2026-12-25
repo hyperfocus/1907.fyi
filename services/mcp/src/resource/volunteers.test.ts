@@ -48,7 +48,10 @@ describe('volunteer MCP helpers', () => {
   it('recognizes restricted Facebook group links', () => {
     expect(isRestrictedFacebookSource('https://www.facebook.com/groups/example')).toBe(true);
     expect(isRestrictedFacebookSource('https://fb.com/groups/example')).toBe(true);
+    expect(isRestrictedFacebookSource('HTTPS://M.FACEBOOK.COM/groups/example')).toBe(true);
+    expect(isRestrictedFacebookSource('https://l.m.facebook.com/groups/example')).toBe(true);
     expect(isRestrictedFacebookSource('https://lodge.example/notice')).toBe(false);
+    expect(isRestrictedFacebookSource('ftp://www.facebook.com/groups/example')).toBe(false);
   });
 
   it('flags a similar title on the same date and ignores archived records', () => {

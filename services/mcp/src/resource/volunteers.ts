@@ -160,7 +160,9 @@ export function volunteerReviewUrl(ctx: Pick<ToolContext, 'siteOrigin'>, opportu
 export function isRestrictedFacebookSource(url: string | null | undefined): boolean {
   if (!url) return false;
   try {
-    const host = new URL(url).hostname.toLowerCase();
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
     return host === 'facebook.com' || host.endsWith('.facebook.com') || host === 'fb.com' || host.endsWith('.fb.com');
   } catch {
     return false;

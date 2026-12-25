@@ -104,7 +104,13 @@ describe('MCP volunteer principal rules', () => {
     db: Firestore,
     opportunityId: string,
     data: Record<string, unknown> = opportunity(),
-    options: { request?: boolean; confirmed?: boolean; facebook?: boolean } = {},
+    options: {
+      request?: boolean;
+      confirmed?: boolean;
+      facebook?: boolean;
+      restrictedSourceUrl?: string | null;
+      sourceNote?: string | null;
+    } = {},
   ) {
     return commitVolunteerMutation(db, {
       opportunityId,
@@ -113,7 +119,12 @@ describe('MCP volunteer principal rules', () => {
       action: 'create',
       summary: 'Volunteer draft created through ChatGPT.',
       afterStatus: 'draft',
-      restrictedSourceUrl: options.facebook ? 'https://www.facebook.com/groups/example' : null,
+      restrictedSourceUrl: options.restrictedSourceUrl !== undefined
+        ? options.restrictedSourceUrl
+        : options.facebook
+          ? 'https://www.facebook.com/groups/example'
+          : null,
+      sourceNote: options.sourceNote ?? null,
       sourceReleaseConfirmed: options.confirmed === true,
       channel: { via: 'mcp', previousAuditId: null },
       extend:
@@ -214,9 +225,56 @@ describe('MCP volunteer principal rules', () => {
     await assertFails(createDraft(mcp(['volunteer.read']), 'mcpv-read'));
     await assertFails(createDraft(mcp(), 'mcpv-open', opportunity({ status: 'open' })));
     await assertFails(createDraft(mcp(), 'mcpv-verified', opportunity({ verificationStatus: 'verified', verifiedDate: '2027-03-01' })));
+    await assertFails(createDraft(mcp(), 'mcpv-dated', opportunity({ verificationStatus: 'unverified', verifiedDate: '2027-03-01' })));
     await assertFails(createDraft(mcp(), 'mcpv-facebook', opportunity({ sourceUrl: 'https://www.facebook.com/groups/example' })));
+    await assertFails(createDraft(mcp(), 'mcpv-facebook-case', opportunity({ sourceUrl: 'https://M.FACEBOOK.COM/groups/example' })));
+    await assertFails(createDraft(mcp(), 'mcpv-facebook-nested', opportunity({ sourceUrl: 'https://l.m.facebook.com/groups/example' })));
     await assertFails(createDraft(mcp(), 'mcpv-confirm', opportunity(), { confirmed: true }));
     await assertFails(createDraft(mcp(), 'mcpv-norequest', opportunity(), { request: false }));
+    await assertFails(createDraft(mcp(), 'mcpv-restricted-other', opportunity(), { restrictedSourceUrl: 'https://lodge.example/notice' }));
+  });
+
+  it('refuses verification dates and election material on MCP updates that bypass the tools', async () => {
+    await seed();
+    const db = mcp();
+    await assertSucceeds(createDraft(db, 'mcpv-update-safe'));
+    const current = (await getDoc(doc(db, 'volunteerOpportunities/mcpv-update-safe'))).data()!;
+    const priv = (await getDoc(doc(db, 'volunteerOpportunityPrivate/mcpv-update-safe'))).data() as never;
+    const update = (auditId: string, payload: Record<string, unknown>) =>
+      commitVolunteerMutation(db, {
+        opportunityId: 'mcpv-update-safe',
+        payload: { ...current, ...payload, updatedAt: serverTimestamp() },
+        actorUid: ORGANIZER,
+        action: 'update',
+        summary: 'Direct MCP volunteer draft edit.',
+        beforeStatus: 'draft',
+        afterStatus: 'draft',
+        existingPrivate: priv,
+        auditId,
+        channel: { via: 'mcp', previousAuditId: 'mcpv-update-safe' },
+        extend: (batch) =>
+          batch.set(doc(db, `mcpRequests/${auditId}`), {
+            opportunityId: 'mcpv-update-safe',
+            memberUid: ORGANIZER,
+            grantId: 'grant-v',
+            requestHash: HASH,
+            kind: 'volunteer-update',
+            createdAt: serverTimestamp(),
+          }),
+      });
+    await assertFails(update('mcpv-audit-dated', { verifiedDate: '2027-03-01' }));
+    await assertFails(update('mcpv-audit-verified', { verificationStatus: 'verified', verifiedDate: '2027-03-01' }));
+    await assertFails(update('mcpv-audit-election', { title: 'Candidate breakfast' }));
+    await assertSucceeds(update('mcpv-audit-ok', { title: 'Kitchen cleanup updated' }));
+  });
+
+  it('refuses election material at the rules boundary', async () => {
+    await seed();
+    await assertFails(createDraft(mcp(), 'mcpv-election-title', opportunity({ title: 'Candidate breakfast' })));
+    await assertFails(createDraft(mcp(), 'mcpv-election-body', opportunity({ description: 'Meet the slate before the ballot is cast.' })));
+    await assertFails(createDraft(mcp(), 'mcpv-election-place', opportunity({ location: 'Nominations table' })));
+    await assertFails(createDraft(mcp(), 'mcpv-election-note', opportunity(), { sourceNote: 'Election results posted after the meeting.' }));
+    await assertSucceeds(createDraft(mcp(), 'mcpv-election-ok'));
   });
 
   it('keeps a restricted source private until an organizer confirms it', async () => {
@@ -270,6 +328,36 @@ describe('MCP volunteer principal rules', () => {
     await assertFails(getDoc(doc(mcp(), `users/${ORGANIZER}/volunteerSkills/profile`)));
     await assertFails(getDoc(doc(mcp(), 'calendarEvents/evt-draft')));
     await assertFails(getDocs(collection(mcp(), 'calendarEvents')));
+  });
+
+  it('keeps volunteer audits and private lists closed to MCP, including registration audits', async () => {
+    await seed();
+    await assertSucceeds(createDraft(mcp(), 'mcpv-private-get'));
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, 'volunteerAudits/reg-audit'), {
+        opportunityId: 'opp-public',
+        action: 'register',
+        at: Timestamp.now(),
+        byUid: 'member-a',
+        summary: 'Registered.',
+        beforeStatus: 'open',
+        afterStatus: 'open',
+        registrationUid: 'member-a',
+        registrationStatus: 'confirmed',
+      });
+    });
+    const drafter = mcp();
+    const organizer = testEnv.authenticatedContext(ORGANIZER).firestore() as unknown as Firestore;
+    await assertSucceeds(getDoc(doc(drafter, 'volunteerOpportunityPrivate/mcpv-private-get')));
+    await assertFails(getDocs(collection(drafter, 'volunteerOpportunityPrivate')));
+    await assertFails(getDoc(doc(drafter, 'volunteerAudits/mcpv-private-get')));
+    await assertFails(getDoc(doc(drafter, 'volunteerAudits/reg-audit')));
+    await assertFails(getDocs(collection(drafter, 'volunteerAudits')));
+    await assertSucceeds(getDocs(collection(organizer, 'volunteerOpportunityPrivate')));
+    await assertSucceeds(getDoc(doc(organizer, 'volunteerAudits/mcpv-private-get')));
+    await assertSucceeds(getDoc(doc(organizer, 'volunteerAudits/reg-audit')));
+    await assertSucceeds(getDocs(collection(organizer, 'volunteerAudits')));
   });
 
   it('honours the kill switch and write switch', async () => {
