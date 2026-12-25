@@ -119,7 +119,7 @@ Record who actually attended and when they worked, not simply who signed up. If 
 
 The sheet also distinguishes projects performed on behalf of the lodge from members' independent activities. A person's independent coaching, firefighting or similar community work is not automatically a lodge project. Separate organizational efforts by the Chapter or Legion are not credited as lodge efforts simply because the groups share members. Use the proper program category in the official report; for instance, Moose Youth Awareness is its own program, not a label for every activity involving children.
 
-Provide the documented details to the lodge's reporting officer. The Administrator's Manual (p. 69) describes quarterly Heart of the Community reporting through LCL Web; check the current Moose International deadlines in the [official forms directory](https://www.mooseintl.org/forms/). The lodge's report is not submitted by 1907.fyi.
+Provide the documented details to the lodge's reporting officer. The Administrator's Manual (p. 69) describes quarterly Heart of the Community reporting through LCL Web; check the current Moose International deadlines in the [official forms directory](https://www.mooseintl.org/forms/). The lodge's report is not submitted by 1907.fyi. Open the [official quarterly reporting references](/resources/heart-of-the-community-reporting/) for the current reporting tips and grade tip sheet.
 
 ## 6. Have members log their own eligible time
 

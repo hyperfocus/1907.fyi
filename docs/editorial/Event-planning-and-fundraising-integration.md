@@ -21,6 +21,29 @@ Keep the existing navigation hierarchy. Make the community service guide discove
 
 Preserve the editorial source distinctions and linked official documents. The update to volunteer hours distinguishes personal time entry, official quarterly lodge reports, and 1907.fyi attendance. Do not build a duplicate hours registry or change acceptance, official report eligibility, access rules, public/private settings or posting policies.
 
+## Placeholder and unfinished-content cleanup
+
+A Dec. 24 audit checked the live homepage, Learn, Resources, Get Involved, volunteer board, Calendar and Our Lodge/leadership directory, and all static article, resource, announcement, event, committee and volunteer files on this branch. All current public topic slugs resolve to substantive articles; all existing Resource Center documents are published. The published leadership directory renders actual names and photos. Do not replace a confirmed vacancy or optional biography/photo with invented data.
+
+The following are **old test/demo records, not real lodge activities**. They are draft and excluded from production today, but the user wants them out of the application content collections altogether. Move examples needed by tests to a test-only fixture directory outside `src/content`, or remove obsolete examples entirely. Keep useful authoring templates under the existing `content-templates/` area, outside production content. Do not remove legitimate downloadable committee planning templates.
+
+| Collection | Legacy files to retire from application content |
+| --- | --- |
+| Announcements | `template-lodge-announcement.md` |
+| Events | All three `demonstration-*.md` and all three `template-*.md` files |
+| Volunteers | All eight `demonstration-*.md` files and `template-volunteer-opportunity.md` |
+
+Sixteen records total. Preserve redirect compatibility for former demonstration URLs. Update `tests/demonstration-fixtures.test.ts`, `tests/content-integrity.test.ts`, any browser tests or CI scripts that rely on fixtures or non-empty collections, and fixture-loading utilities deliberately: exercise draft/publication filtering with isolated test data, not fake user-facing listings. Do not weaken test coverage or publish dummy records in preview/search/sitemap. Remove obsolete sample-only cards, demo-only routes/forms and the `TopicList` fallback displaying “Not yet published” in development (retain author access to genuine drafts through nonpublic development tooling, not public navigation). Audit references before deleting dead code. Genuine publication controls, actual data, safe empty-state messages, and form-input hints are not placeholders.
+
+Live UI findings:
+- Calendar showed “Loaded 1 live occurrence from Firestore (1 event, 0 volunteer). Drafts stay private.” Replace developer-oriented public diagnostics with plain member language, maintaining accessible loading/error status. Remove “Lodge dates appear here when they are posted” if redundant with the actual state.
+- Calendar does not display the already-documented regular membership meeting schedule alongside published events. Reuse the exact existing homepage schedule as an informational schedule and link to meeting details: first Tuesday at 7 p.m.; third Tuesday immediately following the Board meeting that begins at 7 p.m. Do not invent a third-Tuesday membership start time, generate fake calendar records, infer Chapter/Legion dates, or overwrite live calendar records. Distinguish the known regular pattern from specific published occurrences.
+- Volunteer board correctly says no live opportunities are posted and provides Ways to Help and Share Your Skills links. Retain this actionable empty state; do not invent actual requests. Replace “Members can’t post requests for help on this website yet” with a durable statement of the authorized-organizer workflow, without promising future functionality.
+- The home Upcoming area currently shows generic links when no future events are posted. Hide redundant filler when empty, or provide an accurate no-upcoming-events status with the calendar link. Do not manufacture upcoming events.
+- Resource Center's general explanation of bylaws, the certificate, and kitchen policies is sourced educational material, not a local document placeholder. Do not add a local bylaws document or kitchen policy; there is no current local policy to publish. Keep the expressly proposed Kitchen Committee guide as substantive recommended practice.
+
+Two real Resource Center references have been added from official sources: `heart-of-the-community-reporting` (forms) and `fraternal-recognition-program` (training). Verify they appear automatically in their established categories and search, including crosslinks from the new guides and the official forms directory. Do not create other empty resource categories or publications.
+
 ## Publication and editorial boundaries
 
 - All six articles have real content, sources and verification dates. Preserve the article slugs, governed distinctions and existing election safeguards. No candidate information or election features.

@@ -92,6 +92,8 @@ Hours add up over months or even years (p. 13). Volunteer hours are the only cri
 
 **For the lodge.** The hours you log appear on your lodge's volunteer reports: Heart of the Community hours on the Quarterly Volunteer Report and lodge volunteer hours on the Monthly Volunteer Report (instructions, p. 2). Moose International's [Heart of the Community](https://www.mooseintl.org/community-service-2/) page counts the value of hours served in the fraternity's annual community service totals.
 
+The [Fraternal Recognition Program resource](/resources/fraternal-recognition-program/) links directly to the official program information and illustrated volunteer-time instructions. The [Heart of the Community reporting resource](/resources/heart-of-the-community-reporting/) is for the separate lodge reporting process.
+
 ## What you need
 
 - **A My Membership Record login.** If you don't have one, go to [mooseintl.org](https://www.mooseintl.org/), scroll to the bottom, choose **My Membership Record** under Resources, and use **Register your Moose ID** under New Users (program information, p. 12).
