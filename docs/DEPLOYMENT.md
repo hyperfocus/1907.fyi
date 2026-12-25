@@ -45,7 +45,8 @@ All three suites run on every verification. See [Why every pull request gets ful
 | Stage | What runs |
 | --- | --- |
 | Development | Targeted tests locally while building (see [CONTRIBUTING.md](../CONTRIBUTING.md)) |
-| Pull request into `main` from `hyperfocus/1907.fyi` | Full verification, once per update → temporary Hosting preview channel `pr-<number>` → PR comment (Hosting only; never Firestore) |
+| Pull request into `main` from `hyperfocus/1907.fyi`: opened, new commits, reopened, or retargeted to `main` | Full verification, once per update → **Hosting verification** check → temporary Hosting preview channel `pr-<number>` → PR comment (Hosting only; never Firestore) |
+| Pull request into `main`: title or description edited | **Hosting verification** re-checks the head's existing verification; no suite runs and nothing is cancelled. Label changes start nothing. |
 | Push to `develop` with an open pull request | `ci.yml` route job only; no duplicate verification |
 | Push to `main` (the merge) | `release-gate` → `promote` (provenance checks) → production Firestore (`deploy-firestore.yml`) → live Hosting of the promoted artifact |
 | Manual `workflow_dispatch` on `main`, `promote-verified-artifact` (default) | Same as a push: retries promotion of the merged pull request's verified artifact |
@@ -69,7 +70,7 @@ The final merge commit has a different SHA from the tested merge candidate, and 
 
 1. Exactly one pull request into `main` was merged as this commit. A direct push to `main` has no verified artifact.
 2. The pull request's head and base are this repository. Fork artifacts are never promoted.
-3. It uses the newest `firebase-hosting.yml` `pull_request` run for the final head SHA. It never falls back to an older run. That run is completed with conclusion `success`, and its `verify / verify` job succeeded.
+3. It uses the newest `firebase-hosting.yml` `pull_request` run for the final head SHA. It never falls back to an older run. That run is completed with conclusion `success`, and its `verify / verify` job succeeded. The only runs it passes over are title or description edits, identified positively: the run's `classify` job is named `Pull request metadata edit` and succeeded, and no verification job ran. A run that cannot be identified that way, including one whose jobs cannot be listed, is treated as the verification run and refused if it verified nothing.
 4. The bundle comes from the latest attempt of that run's static job, which must have succeeded. The `verify / verify` aggregate must have succeeded at that attempt or later. The run must have exactly one unexpired `site-release-attempt-<that attempt>` artifact, and the manifest must record the same attempt. If the job or artifact listing is incomplete, promotion refuses. The downloaded zip stays in memory, and its SHA-256 must equal GitHub's recorded digest before any entry is read. The storage download never receives the token.
 5. The manifest was written by that run, for that pull request and final head, against `main`. The tested commit's second parent is the final head.
 6. The tested tree equals the tree of the merged `main` commit.
@@ -87,6 +88,40 @@ Promotion is read-only (`contents`, `actions` and `pull-requests` read; no `id-t
 
 Pull request artifacts are kept for 30 days (about 2.3 MB each). Recovery rebuild artifacts and develop-push artifacts are kept for 1 day.
 
+### Hosting verification (the merge check)
+
+Pull request events into `main` start `firebase-hosting.yml` for these `pull_request` types: `opened`, `synchronize`, `reopened` and `edited`. GitHub's default types omit `edited`, and changing a pull request's base branch is an `edited` event. Before this was added, retargeting a pull request to `main` started no Hosting run. That is how [PR #49](https://github.com/hyperfocus/1907.fyi/pull/49) was merged with only standalone CI (`ci.yml`, which had run while its base was another branch), and why its promotion found no verified artifact. `ci.yml` and the Hosting workflow both call `verify.yml`, so their `verify / …` check names are identical, and a `verify / verify` from CI on the same head looked like a pass.
+
+| Pull request event into `main` | `classify` | `verify` (full suites) | Preview | **Hosting verification** |
+| --- | --- | --- | --- | --- |
+| Opened, new commits (`synchronize`), reopened | `Pull request update` | runs | runs (same repository) | checks this run's verification |
+| Retargeted to `main` (`edited` with `changes.base`) | `Pull request update` | runs | runs (same repository) | checks this run's verification |
+| Title or description edited (`edited` without `changes.base`) | `Pull request metadata edit` | skipped | skipped | re-checks the newest verification of the same head, waiting for it if it is still running |
+| Labels added or removed | no run | — | — | — |
+
+The **Hosting verification** job (`scripts/release-provenance.mjs gate`) is the merge check. It runs for every pull request event into `main` with `always()`, so it is never skipped: GitHub counts a skipped required check as passing. It reports failure when the run's verification failed or was cancelled. Otherwise it passes only when all of the following hold:
+
+- The pull request is open, targets `main`, and its head is this repository (forks never pass).
+- The live pull request head equals the head this run was started for. A newer head's run reports for that head.
+- The verification run is a `firebase-hosting.yml` `pull_request` run for that head, from this repository, whose static job and `verify / verify` succeeded. For a title or description edit, it is the head's newest non-edit run, which must have completed successfully.
+- The run has exactly one unexpired `site-release-attempt-<n>` artifact for the verified attempt, and its downloaded zip matches GitHub's digest.
+- The manifest names this pull request, head and `main`; the tested commit's second parent is the head; the archive matches the manifest's digest; and the build configuration equals the current repository variables.
+- The tested tree equals the tree of GitHub's current merge candidate (`merge_commit_sha`). If `main` moved after verification, or the branch conflicts with `main`, the check fails until the branch is updated.
+
+These are promotion's checks, applied before the merge instead of after it. Standalone CI cannot satisfy the check: only the Hosting workflow has a job named `Hosting verification`. Title and description edits never cancel a running verification, because they use their own concurrency groups, and a newer edit replaces only an older edit's re-check. A title or description edit's re-check waits for a running verification (up to 50 minutes), so it never reports ahead of that run's own check.
+
+#### Missing or failed Hosting verification
+
+| Cause | Recovery |
+| --- | --- |
+| The pull request was retargeted to `main` before this fix, or no Hosting run exists for the head | Push a commit to the branch, or close and reopen the pull request. Either starts full verification of the current head. |
+| `main` moved after verification ("differs from main") or the branch conflicts with `main` | **Update branch** (merge `main` into the head), or merge `main` into `develop` and push. The new head is verified. |
+| The verification failed or was cancelled | Fix the failure and push, or **Re-run all jobs** on the latest run for the head. |
+| A title or description edit's re-check timed out while verification was still running | Re-run that run's **Hosting verification** job after the verification finishes. |
+| The artifact expired (more than 30 days) or the build configuration changed | Push a commit, or close and reopen the pull request, to verify again with the current settings. |
+
+Never merge with a failing or missing **Hosting verification**. The merge would be refused at promotion and production would stay on the previous release.
+
 ### Recovering a missing or rejected artifact
 
 If `promote` refuses a release, production stays on the previous release. Read the refusal in the run summary, then:
@@ -94,7 +129,7 @@ If `promote` refuses a release, production stays on the previous release. Read t
 | Cause | Recovery |
 | --- | --- |
 | Transient GitHub API or deploy failure | **Re-run failed jobs** or **Re-run all jobs** of that run while it is still the `main` tip, or dispatch **Firebase Hosting** on `main` with `promote-verified-artifact`. Each picks up exactly the bundle its own checks verified (see [Run attempts and reruns](#run-attempts-and-reruns)). If a newer commit is on `main`, the rerun is skipped as superseded. |
-| `main` moved after the pull request was verified (another merge landed first), or the final head was never verified | Preferred: open a follow-up pull request from an updated `develop` (`main` merged in). Its verification is authoritative, and its merge promotes normally. |
+| `main` moved after the pull request was verified (another merge landed first), or the final head was never verified (for example, [PR #49](https://github.com/hyperfocus/1907.fyi/pull/49), retargeted to `main` before **Hosting verification** existed) | Preferred: open a follow-up pull request from an updated `develop` (`main` merged in). Its verification is authoritative, and its merge promotes normally. |
 | Artifact expired (more than 30 days between verification and merge), a direct push to `main`, a fork pull request, a build-configuration change after verification, or no other path | With Scott's explicit approval only: dispatch **Firebase Hosting** on `main` with `rebuild-and-verify` and confirmation text `rebuild main`. The run fully verifies `main` (every gate), then promotes that run's own build (`--source same-run`) through the same freshness, Firestore-before-Hosting and production locks. A wrong or missing confirmation runs nothing. |
 
 Never deploy from a laptop to work around a refusal, and never edit or re-upload an artifact.
@@ -173,7 +208,10 @@ The deploy command is `firebase deploy --only firestore` with no `--force`. Inde
 | --- | --- | --- | --- | --- |
 | Push to `develop`, open pull request from `develop` | none (`ci.yml` route job only) | none | none | The pull request's own run verifies the same push. |
 | Push to `develop`, no open pull request | `ci.yml` → `verify.yml`, once | once | none | Standalone verification. Also the fail-safe when pull requests cannot be listed. |
-| Pull request into `main` (same repository), each update | `firebase-hosting.yml` → `verify.yml`, once | once | Hosting preview channel only | The authoritative run. Produces the `site-release-attempt-<n>` artifact. A newer update cancels the superseded run. Never Firestore, production Hosting, or notifications. |
+| Pull request into `main` (same repository), each update | `firebase-hosting.yml` → `verify.yml`, once | once | Hosting preview channel only | The authoritative run. Produces the `site-release-attempt-<n>` artifact and the **Hosting verification** check. A newer update cancels the superseded run. Never Firestore, production Hosting, or notifications. |
+| Pull request retargeted to `main` | `firebase-hosting.yml` → `verify.yml`, once | once | Hosting preview channel only | Same as an update. Earlier standalone CI on the same head does not count. |
+| Pull request into `main`, title or description edited | none | none | none | `classify` and **Hosting verification** only: re-checks the head's verification without cancelling it. Promotion passes over the run. |
+| Pull request into `main`, labels changed | none | none | none | No run. |
 | Pull request into `main` (fork) | `firebase-hosting.yml` → `verify.yml`, once | once | none | Forks get verification only. No preview, no deploy credentials, and the artifact is never promoted. |
 | Pull request into another branch | `ci.yml` → `verify.yml`, once | once | none | |
 | Push to `main` (merge), any change | none | none | Promotion, then Firestore, then production Hosting | Promotes the merged pull request's verified artifact after the provenance checks. Firestore deploys on every current release; a revert deploys like any other change. |
@@ -207,7 +245,8 @@ OS packages for Chromium (`playwright install-deps`) are installed on every run 
 ### Concurrency and recovery
 
 - `ci.yml` (develop pushes and non-main pull requests) uses one group per PR number or branch with `cancel-in-progress: true`. Superseded verification is cancelled. Verification only, so cancelling is safe.
-- The verify job in `firebase-hosting.yml` uses one group per PR number with `cancel-in-progress: true` for pull requests into `main`, so only the newest update of a pull request keeps verifying. A cancelled run can never be promoted, and promotion only uses the newest run for the final head. A rebuild recovery uses one group per workflow run (`hosting-verify-release-<run_id>`) and never cancels.
+- The verify job in `firebase-hosting.yml` uses one group per PR number with `cancel-in-progress: true` for pull requests into `main`, so only the newest update of a pull request keeps verifying. A cancelled run can never be promoted, and promotion only uses the newest run for the final head. A rebuild recovery uses one group per workflow run (`hosting-verify-release-<run_id>`) and never cancels. A title or description edit uses its own group (`hosting-metadata-<run_id>`), so it never cancels a pull request's verification.
+- **Hosting verification** in a verifying run uses one group per run and is never cancelled. Title and description edits share one group per pull request (`hosting-verification-metadata-<number>`), so a newer edit replaces only an older edit's waiting re-check.
 - The preview deploy uses one group per PR with `cancel-in-progress: true`. A newer preview replaces it, and a rerun of an older run skips the deploy when the pull request head has moved.
 - Production Hosting (`firebase-hosting-live`), production Firestore (`firebase-firestore-live`), and notifications (`firebase-notifications-live`) all use `cancel-in-progress: false` and `queue: max`. A running deploy is never cancelled midway, and a newly queued deploy never cancels a pending one. The groups serialize deploys first in, first out, but do not order them by commit. The in-lock freshness checks do that (see [Release freshness and ordering](#release-freshness-and-ordering)).
 - Recovery: re-run the latest `main` run (failed jobs or all jobs), dispatch **Firebase Hosting** on `main` (see [Recovering a missing or rejected artifact](#recovering-a-missing-or-rejected-artifact)), or dispatch **Firebase Firestore** on `main` for a rules-only deploy. To restore an earlier release, revert on `main` through a pull request; a rerun of an older run is skipped as superseded. Never add `--force`.
@@ -222,11 +261,35 @@ OS packages for Chromium (`playwright install-deps`) are installed on every run 
 
 ### Branch protection and required checks (Scott's decision)
 
-`main` has no branch protection rules or rulesets today, so no check is required before merging. Promotion does not depend on branch protection: it refuses any artifact that does not match. These settings would stop refusals before they happen. Each needs Scott's approval, and automated contributors must not change them:
+`main` had no branch protection rule and no ruleset when this was written (`gh api repos/hyperfocus/1907.fyi/branches/main/protection` returns 404 and `gh api repos/hyperfocus/1907.fyi/rulesets` returns `[]`), so no check was required before merging. Promotion does not depend on branch protection: it refuses any artifact that does not match. Branch protection stops those refusals before the merge. Each setting needs Scott's approval, and automated contributors must not change them.
 
-1. Require a pull request before merging into `main`, which prevents direct pushes. Direct pushes have no verified artifact.
-2. Require the status check `verify / verify` from **Firebase Hosting**.
-3. Require branches to be up to date before merging. Without it, a merge after another merge landed is refused at promotion (the tested tree no longer matches) and needs a follow-up pull request.
+Do not require `verify / verify` or any other `verify / …` check. `ci.yml` reports the same names, so standalone CI on the same head satisfies them; that is how PR #49 merged without Hosting verification. Require **Hosting verification** instead. It exists only in the Hosting workflow.
+
+In **Settings → Branches → Add classic branch protection rule** (or edit the rule for `main`):
+
+1. Branch name pattern: `main`.
+2. Enable **Require a pull request before merging**. Set required approvals to `0` if no reviewer is available, so the rule blocks direct pushes without blocking a solo maintainer. Direct pushes have no verified artifact.
+3. Enable **Require status checks to pass before merging**, then **Require branches to be up to date before merging**. Search for `Hosting verification` and select it with the source **GitHub Actions**. GitHub lists a check in this search only after it has run in the past week, so open or update a pull request into `main` first if it is not listed. Without the up-to-date requirement, a merge after another merge landed is refused at promotion; with it, **Update branch** starts a new verification.
+4. Enable **Do not allow bypassing the above settings**, so the rule also applies to administrators. Leave it off only if Scott wants an emergency bypass, and then never merge with a failing check.
+5. Leave **Allow force pushes** and **Allow deletions** off.
+6. Save.
+
+The same rule through the API, as one command for Scott to run (15368 is the GitHub Actions app, so a check of the same name from another app does not count):
+
+```powershell
+@'
+{
+  "required_status_checks": { "strict": true, "checks": [{ "context": "Hosting verification", "app_id": 15368 }] },
+  "enforce_admins": true,
+  "required_pull_request_reviews": { "required_approving_review_count": 0 },
+  "restrictions": null,
+  "allow_force_pushes": false,
+  "allow_deletions": false
+}
+'@ | gh api -X PUT repos/hyperfocus/1907.fyi/branches/main/protection --input -
+```
+
+To check afterwards: `gh api repos/hyperfocus/1907.fyi/branches/main/protection --jq '.required_status_checks'` lists `Hosting verification`, and a pull request into `main` shows **Hosting verification** as **Required**.
 
 ### Measured cost
 
