@@ -8,7 +8,7 @@ tags:
   - guests
   - conduct
 pubDate: '2026-12-22'
-updatedDate: '2026-12-22'
+updatedDate: "2026-12-24"
 verifiedDate: '2026-12-22'
 author: 1907.fyi Editors
 draft: false
@@ -30,6 +30,7 @@ related:
   - new-member-orientation
   - membership-rights-and-responsibilities
   - officer-responsibilities
+  - raising-member-concerns
 ---
 
 The social quarters are the members’ part of the lodge home. Moose International sets 18 rules for how every lodge runs them. This guide explains each rule in plain language, with its number, from the edition revised in August 2025. For the exact wording, read the [official one-page document](https://www.mooseintl.org/wp-content/uploads/2025/08/2025-Social-Quarters-Rules-Regulations.pdf).

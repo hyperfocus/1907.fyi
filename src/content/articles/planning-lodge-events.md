@@ -49,6 +49,7 @@ related:
   - lodge-fundraising
   - local-volunteer-initiatives
   - written-new-business
+  - organizing-community-service
 ---
 
 Have an idea for a lodge activity? Start with a purpose, an estimated budget and a plan. Bring it to the appropriate committee or lodge leadership for approval before making commitments, collecting money or promoting the event.
@@ -136,3 +137,5 @@ On the day, verify staffing and supplies, review responsibilities, and follow th
 Document the results in the [Monthly committee report template](/learn/committee-templates/monthly-committee-report/). When volunteers have attended, record actual attendance using the authorized organizer tools and encourage them to report the eligible time they actually served through [Moose International](/learn/volunteer-hours/).
 
 For events that raise money, continue with [Planning and accounting for a lodge fundraiser](/learn/lodge-fundraising/).
+
+For a community service activity benefiting an outside organization, also see [Organizing a community service project](/learn/organizing-community-service/) for current Heart of the Community reporting guidance.

@@ -20,6 +20,8 @@ related:
   - privacy
   - managing-your-moose-membership
   - moose-member-benefits
+  - moose-glossary
+  - raising-member-concerns
 ---
 
 These answers describe the website. They do not describe lodge rules. For meetings, quorum and other lodge procedures, see the [Meetings](/meetings/) and [Learning Center](/learn/) guides.

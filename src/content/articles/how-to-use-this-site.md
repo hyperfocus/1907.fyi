@@ -21,6 +21,7 @@ related:
   - managing-your-moose-membership
   - printable-reference-guides
   - membership-rights-and-responsibilities
+  - moose-glossary
 ---
 
 1907.fyi is an independent information and participation resource for members of Lacey Moose Lodge #1907. You do not need an account to read it; signing in is optional and is described on the [privacy page](/about/privacy/). You do not need to install anything. Installing it on your phone is optional and is explained on the [install page](/install/).

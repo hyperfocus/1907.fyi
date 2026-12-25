@@ -6,11 +6,11 @@ authority: moose-international
 featured: previous
 featuredOn: "2026-12-24"
 spotlightLabel: "Understanding One Moose"
-related: ["women-of-the-moose","moose-legion-membership","higher-degrees-and-recognition","new-member-orientation","membership-rights-and-responsibilities"]
+related: ["women-of-the-moose","moose-legion-membership","higher-degrees-and-recognition","new-member-orientation","membership-rights-and-responsibilities", "moose-glossary", "moose-charities-and-mission"]
 category: membership
 tags: ["One Moose","membership","Understanding One Moose"]
 pubDate: "2026-12-23"
-updatedDate: "2026-12-23"
+updatedDate: "2026-12-24"
 verifiedDate: "2026-12-23"
 author: 1907.fyi Editors
 draft: false

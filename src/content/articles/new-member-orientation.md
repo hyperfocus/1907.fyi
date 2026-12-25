@@ -9,7 +9,7 @@ tags:
   - mooseheart
   - moosehaven
 pubDate: "2026-12-16"
-updatedDate: "2026-12-23"
+updatedDate: "2026-12-24"
 verifiedDate: "2026-12-22"
 author: 1907.fyi Editors
 draft: false
@@ -55,6 +55,8 @@ related:
   - managing-your-moose-membership
   - moose-member-benefits
   - sponsoring-a-new-member
+  - moose-glossary
+  - moose-charities-and-mission
 ---
 
 Welcome to Lacey Moose Lodge #1907.

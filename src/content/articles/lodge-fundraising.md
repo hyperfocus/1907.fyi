@@ -48,6 +48,10 @@ sources:
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2021/04/Community-Service-With-Alcohol-Dispensation.pdf
     note: p. 1, event details, recipient, advertising and alcohol-specific conditions.
+  - title: Official Communication, August 6, 2025
+    publisher: Moose International
+    url: https://www.mooseintl.org/wp-content/uploads/2025/08/OC-August-6.pdf
+    note: Dispensation documentation for credit on Heart of the Community reports and the specified direct monetary donation exception.
   - title: Legalized Games of Chance Control Commission — applications, reports and forms
     publisher: New Jersey Division of Consumer Affairs
     url: https://www.njconsumeraffairs.gov/lgccc/Pages/applications.aspx
@@ -59,6 +63,8 @@ related:
   - financial-review-guide
   - committee-authority
   - committee-templates
+  - moose-charities-and-mission
+  - organizing-community-service
 ---
 
 Before planning a fundraiser, decide exactly who should receive the proceeds. An event supporting lodge operations and an event benefiting a charity are different activities under the General Laws, even if the food, volunteers and venue are the same.
@@ -150,3 +156,5 @@ For a charitable event, retain the complete separate event record required by §
 Use the [committee report template](/learn/committee-templates/monthly-committee-report/) for the committee’s report. For help understanding the lodge-wide records, see [How to Read Lodge Financial Reports](/learn/understanding-financial-reports/) and [Understanding the Monthly Financial Review](/learn/financial-review-guide/).
 
 For event staffing, promotion and logistics, return to [Planning a lodge event](/learn/planning-lodge-events/).
+
+**Official guidance.** Moose International's August 6, 2025 communication also requires community service and fundraising event dispensations to be on file to receive Heart of the Community report credit. Its specified exception for monetary donations up to $10,000 concerns report credit, not authority to expend lodge money. See [Organizing a community service project](/learn/organizing-community-service/) for reporting and volunteer records.
