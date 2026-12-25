@@ -234,6 +234,248 @@ describe('MCP volunteer principal rules', () => {
     await assertFails(createDraft(mcp(), 'mcpv-restricted-other', opportunity(), { restrictedSourceUrl: 'https://lodge.example/notice' }));
   });
 
+  it('requires a newly created matching idempotency record and refuses reused request records', async () => {
+    await seed();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, 'mcpRequests/mcpv-reuse-calendar'), {
+        eventId: 'mcpv-reuse-calendar',
+        memberUid: ORGANIZER,
+        grantId: 'grant-v',
+        requestHash: HASH,
+        createdAt: Timestamp.now(),
+      });
+      await setDoc(doc(db, 'mcpRequests/mcpv-reuse-volunteer'), {
+        opportunityId: 'mcpv-reuse-volunteer',
+        memberUid: ORGANIZER,
+        grantId: 'grant-v',
+        requestHash: HASH,
+        kind: 'volunteer-create',
+        createdAt: Timestamp.now(),
+      });
+    });
+
+    await assertFails(createDraft(mcp(), 'mcpv-reuse-calendar', opportunity(), { request: false }));
+    await assertFails(createDraft(mcp(), 'mcpv-reuse-calendar'));
+    await assertFails(createDraft(mcp(), 'mcpv-reuse-volunteer', opportunity(), { request: false }));
+    await assertFails(createDraft(mcp(), 'mcpv-reuse-volunteer'));
+    await assertSucceeds(createDraft(mcp(), 'mcpv-fresh-request'));
+
+    const db = mcp();
+    const current = (await getDoc(doc(db, 'volunteerOpportunities/mcpv-fresh-request'))).data()!;
+    const priv = (await getDoc(doc(db, 'volunteerOpportunityPrivate/mcpv-fresh-request'))).data() as never;
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), 'mcpRequests/mcpv-reuse-edit'), {
+        eventId: 'mcpv-fresh-request',
+        memberUid: ORGANIZER,
+        grantId: 'grant-v',
+        requestHash: HASH,
+        kind: 'update',
+        createdAt: Timestamp.now(),
+      });
+    });
+    await assertFails(
+      commitVolunteerMutation(db, {
+        opportunityId: 'mcpv-fresh-request',
+        payload: { ...current, title: 'Reused calendar request', updatedAt: serverTimestamp() },
+        actorUid: ORGANIZER,
+        action: 'update',
+        summary: 'Tried to reuse a calendar request record.',
+        beforeStatus: 'draft',
+        afterStatus: 'draft',
+        existingPrivate: priv,
+        auditId: 'mcpv-reuse-edit',
+        channel: { via: 'mcp', previousAuditId: 'mcpv-fresh-request' },
+      }),
+    );
+    await assertFails(
+      commitVolunteerMutation(db, {
+        opportunityId: 'mcpv-fresh-request',
+        payload: { ...current, title: 'Reused create request', updatedAt: serverTimestamp() },
+        actorUid: ORGANIZER,
+        action: 'update',
+        summary: 'Tried to reuse the create request record.',
+        beforeStatus: 'draft',
+        afterStatus: 'draft',
+        existingPrivate: priv,
+        auditId: 'mcpv-fresh-request',
+        channel: { via: 'mcp', previousAuditId: 'mcpv-fresh-request' },
+      }),
+    );
+
+    await assertFails(
+      commitVolunteerMutation(db, {
+        opportunityId: 'mcpv-mismatch-kind',
+        payload: opportunity(),
+        actorUid: ORGANIZER,
+        action: 'create',
+        summary: 'Volunteer draft created through ChatGPT.',
+        afterStatus: 'draft',
+        channel: { via: 'mcp', previousAuditId: null },
+        extend: (batch) =>
+          batch.set(doc(db, 'mcpRequests/mcpv-mismatch-kind'), {
+            opportunityId: 'mcpv-mismatch-kind',
+            memberUid: ORGANIZER,
+            grantId: 'grant-v',
+            requestHash: HASH,
+            kind: 'volunteer-update',
+            createdAt: serverTimestamp(),
+          }),
+      }),
+    );
+    await assertFails(
+      commitVolunteerMutation(db, {
+        opportunityId: 'mcpv-mismatch-id',
+        payload: opportunity(),
+        actorUid: ORGANIZER,
+        action: 'create',
+        summary: 'Volunteer draft created through ChatGPT.',
+        afterStatus: 'draft',
+        channel: { via: 'mcp', previousAuditId: null },
+        extend: (batch) =>
+          batch.set(doc(db, 'mcpRequests/mcpv-mismatch-id'), {
+            opportunityId: 'mcpv-other-opportunity',
+            memberUid: ORGANIZER,
+            grantId: 'grant-v',
+            requestHash: HASH,
+            kind: 'volunteer-create',
+            createdAt: serverTimestamp(),
+          }),
+      }),
+    );
+    await assertFails(
+      commitVolunteerMutation(db, {
+        opportunityId: 'mcpv-fresh-request',
+        payload: { ...current, title: 'Update without a request record', updatedAt: serverTimestamp() },
+        actorUid: ORGANIZER,
+        action: 'update',
+        summary: 'Tried to update without an idempotency record.',
+        beforeStatus: 'draft',
+        afterStatus: 'draft',
+        existingPrivate: priv,
+        auditId: 'mcpv-missing-update-request',
+        channel: { via: 'mcp', previousAuditId: 'mcpv-fresh-request' },
+      }),
+    );
+    await assertFails(
+      commitVolunteerMutation(db, {
+        opportunityId: 'mcpv-fresh-request',
+        payload: { ...current, title: 'Update with the wrong request', updatedAt: serverTimestamp() },
+        actorUid: ORGANIZER,
+        action: 'update',
+        summary: 'Tried to update with a mismatched request record.',
+        beforeStatus: 'draft',
+        afterStatus: 'draft',
+        existingPrivate: priv,
+        auditId: 'mcpv-mismatch-update-request',
+        channel: { via: 'mcp', previousAuditId: 'mcpv-fresh-request' },
+        extend: (batch) =>
+          batch.set(doc(db, 'mcpRequests/mcpv-mismatch-update-request'), {
+            opportunityId: 'mcpv-other-opportunity',
+            memberUid: ORGANIZER,
+            grantId: 'grant-v',
+            requestHash: HASH,
+            kind: 'volunteer-update',
+            createdAt: serverTimestamp(),
+          }),
+      }),
+    );
+  });
+
+  it('refuses an MCP audit whose status does not match the opportunity', async () => {
+    await seed();
+    const db = mcp();
+    await assertFails(
+      commitVolunteerMutation(db, {
+        opportunityId: 'mcpv-status-mismatch',
+        payload: opportunity({ status: 'open' }),
+        actorUid: ORGANIZER,
+        action: 'create',
+        summary: 'Volunteer draft created through ChatGPT.',
+        afterStatus: 'draft',
+        channel: { via: 'mcp', previousAuditId: null },
+        extend: (batch) =>
+          batch.set(doc(db, 'mcpRequests/mcpv-status-mismatch'), {
+            opportunityId: 'mcpv-status-mismatch',
+            memberUid: ORGANIZER,
+            grantId: 'grant-v',
+            requestHash: HASH,
+            kind: 'volunteer-create',
+            createdAt: serverTimestamp(),
+          }),
+      }),
+    );
+    await assertFails(
+      commitVolunteerMutation(db, {
+        opportunityId: 'mcpv-status-audit',
+        payload: opportunity(),
+        actorUid: ORGANIZER,
+        action: 'create',
+        summary: 'Volunteer draft created through ChatGPT.',
+        afterStatus: 'open',
+        channel: { via: 'mcp', previousAuditId: null },
+        extend: (batch) =>
+          batch.set(doc(db, 'mcpRequests/mcpv-status-audit'), {
+            opportunityId: 'mcpv-status-audit',
+            memberUid: ORGANIZER,
+            grantId: 'grant-v',
+            requestHash: HASH,
+            kind: 'volunteer-create',
+            createdAt: serverTimestamp(),
+          }),
+      }),
+    );
+
+    const organizer = testEnv.authenticatedContext(ORGANIZER).firestore() as unknown as Firestore;
+    await assertSucceeds(
+      commitVolunteerMutation(organizer, {
+        opportunityId: 'web-status-match',
+        payload: opportunity(),
+        actorUid: ORGANIZER,
+        action: 'create',
+        summary: 'Organizer saved a draft.',
+        afterStatus: 'draft',
+      }),
+    );
+    await assertFails(
+      commitVolunteerMutation(organizer, {
+        opportunityId: 'web-status-mismatch',
+        payload: opportunity(),
+        actorUid: ORGANIZER,
+        action: 'create',
+        summary: 'Organizer audit status did not match.',
+        afterStatus: 'open',
+      }),
+    );
+
+    await assertSucceeds(createDraft(db, 'mcpv-update-status'));
+    const current = (await getDoc(doc(db, 'volunteerOpportunities/mcpv-update-status'))).data()!;
+    const priv = (await getDoc(doc(db, 'volunteerOpportunityPrivate/mcpv-update-status'))).data() as never;
+    await assertFails(
+      commitVolunteerMutation(db, {
+        opportunityId: 'mcpv-update-status',
+        payload: { ...current, title: 'Kitchen cleanup updated', updatedAt: serverTimestamp() },
+        actorUid: ORGANIZER,
+        action: 'update',
+        summary: 'Volunteer draft updated through ChatGPT.',
+        beforeStatus: 'draft',
+        afterStatus: 'open',
+        existingPrivate: priv,
+        auditId: 'mcpv-update-status-audit',
+        channel: { via: 'mcp', previousAuditId: 'mcpv-update-status' },
+        extend: (batch) =>
+          batch.set(doc(db, 'mcpRequests/mcpv-update-status-audit'), {
+            opportunityId: 'mcpv-update-status',
+            memberUid: ORGANIZER,
+            grantId: 'grant-v',
+            requestHash: HASH,
+            kind: 'volunteer-update',
+            createdAt: serverTimestamp(),
+          }),
+      }),
+    );
+  });
+
   it('refuses verification dates and election material on MCP updates that bypass the tools', async () => {
     await seed();
     const db = mcp();

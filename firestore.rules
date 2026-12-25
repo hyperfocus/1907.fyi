@@ -149,8 +149,15 @@ service cloud.firestore {
       return data.get('sourceUrl', null) == null || !isRestrictedFacebookUrl(data.sourceUrl);
     }
 
+    function newlyCreatedMcpRequest(requestId) {
+      return !exists(mcpRequestPath(requestId)) && existsAfter(mcpRequestPath(requestId));
+    }
+
+    // A volunteer mutation must create its own request record in this batch. An existing record,
+    // including a calendar record that happens to share the id, cannot stand in for that write.
+    // Field matching stays on the mcpRequests create rule, which runs only when that record is new.
     function mcpVolunteerUpdateRecorded(opportunityId) {
-      return existsAfter(mcpRequestPath(getAfter(volunteerPrivatePath(opportunityId)).data.lastAuditId));
+      return newlyCreatedMcpRequest(getAfter(volunteerPrivatePath(opportunityId)).data.lastAuditId);
     }
 
     // The member a calendar change is attributed to: the signed-in member, or the member an MCP
@@ -1737,10 +1744,10 @@ service cloud.firestore {
         ? (data.keys().hasAll(['via', 'previousAuditId'])
           && data.via == 'mcp'
           && data.afterStatus == 'draft'
-          && existsAfter(mcpRequestPath(data.action == 'create' ? data.opportunityId : getAfter(volunteerPrivatePath(data.opportunityId)).data.lastAuditId))
           && (data.action == 'create'
-            ? data.previousAuditId == null
-            : data.previousAuditId == get(volunteerPrivatePath(data.opportunityId)).data.lastAuditId))
+            ? (data.previousAuditId == null && newlyCreatedMcpRequest(data.opportunityId))
+            : (data.previousAuditId == get(volunteerPrivatePath(data.opportunityId)).data.lastAuditId
+              && mcpVolunteerUpdateRecorded(data.opportunityId))))
         : (!data.keys().hasAny(['via', 'previousAuditId']) && volunteerRestrictedSourceHeldAfter(data));
     }
 
@@ -1780,11 +1787,13 @@ service cloud.firestore {
         && getAfter(volunteerPrivatePath(data.opportunityId)).data.lastAuditId == auditId
         && existsAfter(volunteerOpportunityPath(data.opportunityId))
         && (
-          (data.action == 'create'
-            && auditId == data.opportunityId
-            && getAfter(volunteerPrivatePath(data.opportunityId)).data.createdByUid == actorUid())
-          || (data.action != 'create'
-            && getAfter(volunteerOpportunityPath(data.opportunityId)).data.status == data.afterStatus)
+          getAfter(volunteerOpportunityPath(data.opportunityId)).data.status == data.afterStatus
+          && (
+            (data.action == 'create'
+              && auditId == data.opportunityId
+              && getAfter(volunteerPrivatePath(data.opportunityId)).data.createdByUid == actorUid())
+            || data.action != 'create'
+          )
         );
     }
 
