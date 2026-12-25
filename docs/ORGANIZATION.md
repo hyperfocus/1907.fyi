@@ -661,6 +661,8 @@ Each control group has its own status line, which shows:
 - upload percentage, saving and publishing steps (checking, copying the photo, updating the directory);
 - the result.
 
+Access is rechecked when the tab becomes visible again, for example on returning from the phone photo picker, and every 15 seconds. While a recheck is pending, the workspace is invisible and inert but keeps its layout, so the page keeps its scroll position and focus returns to the field in use. Losing access still removes the workspace. After a photo is chosen, saved or fails, the Photo section is scrolled back into view if it moved.
+
 A failure is shown beside the control that caused it. For a Storage failure, the message names the step and the Firebase code (`src/lib/leadership/errors.ts`). The preview says when the saved photo cannot be loaded instead of silently showing a card without it, and **Try again** reloads it without reloading the page. A failed photo copy publishes nothing.
 
 Wording follows the roster release (`src/lib/leadership/admin-messages.ts`). With `live`, messages say the public directory shows the entry. If the release is ever rolled back to `static`, a note at the top explains that publishing prepares entries for the live directory and that the public page keeps the reviewed roster, without photos. No message then claims the public page shows a published entry or photo.
@@ -697,6 +699,7 @@ Steps 1 and 2 were completed on 23 December 2026, and the bucket CORS policy was
   - rejected uploads on a 390-pixel phone;
   - a blocked photo download, as a bucket without CORS causes, reported beside the preview and **Publish** with nothing published, then **Try again** loading the preview without a page reload and a successful publish;
   - save feedback beside the form;
+  - on a 390-pixel phone, choosing, replacing and saving a photo, and an access recheck on returning from the picker, keep the Photo section in view without dropping to the footer;
   - access by other roles and with the control switched off.
 
 ## Integration points reserved for later phases

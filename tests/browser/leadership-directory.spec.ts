@@ -415,6 +415,88 @@ test.describe('leadership directory', () => {
     await close();
   });
 
+  test('choosing, replacing and saving a photo on a phone keeps the photo section in view', async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await signInWithRole(page, `leader-scroll-${Date.now()}@example.com`, 'Leader Scroll', 'administrator');
+    await openAdmin(page);
+    await createEntry(page, 'vice-president', 'Riley Example');
+
+    const input = page.locator('#leadership-photo-file');
+    const chooser = page.locator('label:has(#leadership-photo-file)');
+    const inView = (selector: string) =>
+      page.evaluate((target) => {
+        const rect = document.querySelector(target)!.getBoundingClientRect();
+        return rect.height > 0 && rect.top < window.innerHeight && rect.bottom > 0;
+      }, selector);
+    const scrollY = () => page.evaluate(() => window.scrollY);
+    const footerInView = () => inView('body > footer, footer');
+
+    // The hidden input sits inside its button, so restoring focus to it scrolls nowhere else.
+    const [inputBox, chooserBox] = [await input.boundingBox(), await chooser.boundingBox()];
+    expect(inputBox && chooserBox).toBeTruthy();
+    expect(inputBox!.y).toBeGreaterThanOrEqual(chooserBox!.y - 1);
+    expect(inputBox!.y).toBeLessThanOrEqual(chooserBox!.y + chooserBox!.height);
+
+    // As after returning from the Android picker: the browser restores focus to the input, then fires change.
+    const choose = async (buffer: Buffer) => {
+      await chooser.scrollIntoViewIfNeeded();
+      await input.focus();
+      await input.setInputFiles({ name: 'portrait.jpg', mimeType: 'image/jpeg', buffer });
+      await input.focus();
+      await expect(page.locator('#leadership-photo-editor')).toBeVisible();
+      await expect.poll(() => inView('#leadership-photo-canvas')).toBe(true);
+      await expect.poll(() => inView('#leadership-photo-title')).toBe(true);
+      expect(await footerInView()).toBe(false);
+    };
+
+    await choose(await photoWithExif(page));
+
+    // Returning from the picker makes the tab visible, which rechecks access. The workspace is hidden
+    // while the check is pending but keeps its layout, so the page does not drop to the footer.
+    const alt = page.locator('#leadership-photo-alt');
+    await alt.focus();
+    await page.waitForTimeout(100);
+    const beforeResume = await scrollY();
+    await page.waitForFunction(() => Boolean(window.__1907OrganizationAccessDelay));
+    await page.evaluate(() => {
+      window.__1907OrganizationAccessDelay!.holdChecks = true;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForFunction(() => Boolean(window.__1907OrganizationAccessDelay?.checkWaiting));
+    const workspace = page.locator('[data-leadership-workspace]');
+    await expect(workspace).toBeHidden();
+    expect(await page.evaluate(() => document.querySelector<HTMLElement>('[data-leadership-workspace]')!.offsetHeight)).toBeGreaterThan(500);
+    expect(Math.abs((await scrollY()) - beforeResume)).toBeLessThanOrEqual(1);
+    expect(await footerInView()).toBe(false);
+    await expect(workspace).toHaveAttribute('aria-busy', 'true');
+    await page.evaluate(() => window.__1907OrganizationAccessDelay!.releaseChecks());
+    await expect(workspace).toBeVisible();
+    await expect(alt).toBeFocused();
+    expect(Math.abs((await scrollY()) - beforeResume)).toBeLessThanOrEqual(1);
+    await expect.poll(() => inView('#leadership-photo-canvas')).toBe(true);
+
+    await page.locator('#leadership-photo-permission').check();
+    await page.locator('#leadership-photo-confirm').click();
+    await expect(page.locator('[data-leadership-feedback="photo"]')).toContainText('Photo saved', { timeout: 30_000 });
+    await expect.poll(() => inView('[data-leadership-feedback="photo"]')).toBe(true);
+    await expect.poll(() => inView('#leadership-photo-title')).toBe(true);
+    expect(await footerInView()).toBe(false);
+    const afterSave = await scrollY();
+
+    // Replacing the photo behaves the same way.
+    await expect(page.locator('#leadership-photo-choose-label')).toHaveText('Replace photo');
+    await choose(await photoWithExif(page, 800, 1000));
+    await page.locator('#leadership-photo-permission').check();
+    await page.locator('#leadership-photo-confirm').click();
+    await expect(page.locator('[data-leadership-feedback="photo"]')).toContainText('Photo saved', { timeout: 30_000 });
+    await expect.poll(() => inView('[data-leadership-feedback="photo"]')).toBe(true);
+    expect(Math.abs((await scrollY()) - afterSave)).toBeLessThan(700);
+    expect(await footerInView()).toBe(false);
+    await expectNoHorizontalOverflow(page);
+  });
+
   test('saving reports progress and problems beside the form', async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 390, height: 844 });

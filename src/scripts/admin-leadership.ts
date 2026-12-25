@@ -181,10 +181,51 @@ async function modules(): Promise<{
 // ---------------------------------------------------------------------------------------------
 // Access
 
+/** The field that had focus when an access recheck suspended the workspace. */
+let suspendedFocus: HTMLElement | null = null;
+
+function resumeWorkspace(): void {
+  if (!workspace) return;
+  workspace.style.visibility = '';
+  workspace.inert = false;
+  workspace.removeAttribute('aria-busy');
+  const focus = suspendedFocus;
+  suspendedFocus = null;
+  if (focus?.isConnected && !workspace.hidden) focus.focus({ preventScroll: true });
+}
+
+/**
+ * Hides the workspace during an access recheck without collapsing it. Rechecks run when the tab
+ * becomes visible again, such as returning from the phone photo picker, and every few seconds; a
+ * collapsed page would clamp the scroll position to the footer.
+ */
+function suspendPrivate(): void {
+  if (importBox) importBox.hidden = true;
+  if (!workspace || workspace.hidden) return;
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && workspace.contains(active)) suspendedFocus = active;
+  workspace.style.visibility = 'hidden';
+  workspace.inert = true;
+  workspace.setAttribute('aria-busy', 'true');
+}
+
 function hidePrivate(): void {
+  suspendedFocus = null;
+  resumeWorkspace();
   if (workspace) workspace.hidden = true;
   if (importBox) importBox.hidden = true;
 }
+
+/** Brings a section back into view after its layout changed, below the sticky header. */
+function keepInView(section: Element | null): void {
+  if (!(section instanceof HTMLElement) || section.closest('[hidden]')) return;
+  const rect = section.getBoundingClientRect();
+  const headerOffset = parseFloat(getComputedStyle(section).scrollMarginTop) || 0;
+  if (rect.top >= headerOffset - 1 && rect.top < window.innerHeight * 0.6) return;
+  section.scrollIntoView({ block: 'start' });
+}
+
+const photoSection = document.querySelector<HTMLElement>('[data-leadership-photo]');
 
 function clearPrivate(): void {
   hidePrivate();
@@ -203,7 +244,7 @@ function clearPrivate(): void {
 subscribeOrganizationPage((state, meta) => {
   if (!state) {
     if (meta?.pending) {
-      hidePrivate();
+      suspendPrivate();
       return;
     }
     runtime = null;
@@ -258,6 +299,7 @@ async function load(): Promise<void> {
 
 function showWorkspace(): void {
   if (workspace) workspace.hidden = false;
+  resumeWorkspace();
   if (importBox) importBox.hidden = !(canWrite() && drafts.size === 0 && seed.roster.length > 0);
 }
 
@@ -517,6 +559,7 @@ async function run(area: FeedbackArea, pending: string, work: () => Promise<stri
     showWorkspace();
     renderAll();
     feedback(area, message, 'success');
+    if (area === 'photo') keepInView(photoSection);
     setStatus(message, 'success');
     notify(message, 'success');
   } catch (error) {
@@ -535,6 +578,7 @@ async function run(area: FeedbackArea, pending: string, work: () => Promise<stri
     renderPublishing();
     const message = leadershipErrorMessage(error);
     feedback(area, message, 'error');
+    if (area === 'photo') keepInView(photoSection);
     setStatus(message, 'error');
   }
 }
@@ -670,7 +714,7 @@ photoFile?.addEventListener('change', () => {
       if (photoPermission) photoPermission.checked = false;
       renderPhoto();
       redraw();
-      photoCanvas?.scrollIntoView({ block: 'nearest' });
+      keepInView(photoSection);
     })
     .catch((error: unknown) => {
       if (photoFile) photoFile.value = '';
