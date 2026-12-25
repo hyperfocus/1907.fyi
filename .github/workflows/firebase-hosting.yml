@@ -145,6 +145,7 @@ jobs:
       firebase_app_id: ${{ vars.PUBLIC_FIREBASE_APP_ID }}
       firebase_vapid_key: ${{ vars.PUBLIC_FIREBASE_VAPID_KEY }}
       organization_operations: ${{ vars.PUBLIC_ORGANIZATION_OPERATIONS }}
+      mcp_auth_url: ${{ vars.PUBLIC_MCP_AUTH_URL }}
       # Pull request artifacts must outlive review until the merge promotes them.
       artifact_retention_days: ${{ github.event_name == 'pull_request' && 30 || 1 }}
 
@@ -238,6 +239,41 @@ jobs:
           fi
           echo "${RUNNER_TEMP}/firebase-cli/node_modules/.bin" >> "${GITHUB_PATH}"
 
+      # A site holds at most 50 preview channels, and a closed pull request's channel would otherwise live out its
+      # 14 days. Frees quota by deleting pr-<number> channels whose pull request is closed. Never touches live, other
+      # channels or open pull requests' previews; a failure here only warns, and the deploy reports any quota error.
+      - name: Delete preview channels of closed pull requests
+        if: steps.current.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.number }}
+        run: |
+          set -uo pipefail
+          # The site is the project's default site (fyi-7fa4a), which channel:list and channel:delete use.
+          if ! firebase hosting:channel:list --project "${FIREBASE_PROJECT_ID}" --non-interactive --json > preview-channels.json; then
+            echo "::warning title=Preview channel cleanup skipped::Could not list channels."
+            cat preview-channels.json || true
+            exit 0
+          fi
+          CHANNELS="$(node -e "
+            const report = JSON.parse(require('fs').readFileSync('preview-channels.json', 'utf8'));
+            const ids = (report.result?.channels || []).map((c) => String(c.name || '').split('/').pop());
+            process.stdout.write(ids.filter((id) => /^pr-[0-9]+$/.test(id)).join('\n'));
+          ")" || { echo "::warning title=Preview channel cleanup skipped::Unreadable channel list."; exit 0; }
+          for CHANNEL in ${CHANNELS}; do
+            NUMBER="${CHANNEL#pr-}"
+            [ "${NUMBER}" = "${PR_NUMBER}" ] && continue
+            STATE="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${NUMBER}" --jq .state 2>/dev/null || echo unknown)"
+            if [ "${STATE}" = "closed" ]; then
+              # --force only accepts the delete confirmation, which --non-interactive would otherwise refuse.
+              if firebase hosting:channel:delete "${CHANNEL}" --project "${FIREBASE_PROJECT_ID}" --force --non-interactive; then
+                echo "Deleted ${CHANNEL} (pull request #${NUMBER} is closed)."
+              else
+                echo "::warning title=Preview channel cleanup::Could not delete ${CHANNEL}."
+              fi
+            fi
+          done
+
       - name: Deploy preview channel
         id: deploy
         if: steps.current.outputs.current == 'true'
@@ -249,12 +285,28 @@ jobs:
           # Flags validated against firebase-tools@14.12.0:
           # hosting:channel:deploy supports --expires and global --project/--non-interactive/--json.
           # Site comes from firebase.json ("site": "fyi-7fa4a"); there is no --site flag on channel deploy.
+          # With --json the CLI writes its result, including any error, to stdout. Capture the status instead
+          # of letting set -e exit, so the output is always printed and a failure names its cause.
+          deploy_status=0
           firebase hosting:channel:deploy "${CHANNEL_ID}" \
             --project "${FIREBASE_PROJECT_ID}" \
             --expires 14d \
             --non-interactive \
-            --json > preview-deploy.json
-          cat preview-deploy.json
+            --json > preview-deploy.json || deploy_status=$?
+          echo "Firebase CLI output (exit ${deploy_status}):"
+          cat preview-deploy.json || true
+          if [ "${deploy_status}" -ne 0 ]; then
+            MESSAGE="$(node -e "
+              const fs = require('fs');
+              let text = '';
+              try { text = fs.readFileSync('preview-deploy.json', 'utf8'); } catch {}
+              let message = text.trim().split('\n').slice(-5).join(' ');
+              try { const report = JSON.parse(text); message = report.error || report.message || message; } catch {}
+              process.stdout.write(String(message || 'no output').replace(/[\r\n%]/g, ' ').slice(0, 900));
+            ")"
+            echo "::error title=Firebase preview deploy failed::${MESSAGE}"
+            exit "${deploy_status}"
+          fi
           PREVIEW_URL="$(node -e "
             const fs = require('fs');
             const report = JSON.parse(fs.readFileSync('preview-deploy.json', 'utf8'));
@@ -281,7 +333,7 @@ jobs:
               '',
               `Temporary channel for this pull request: ${url}`,
               '',
-              'This channel expires in 14 days or when replaced by a later preview deploy for the same PR.',
+              'This channel expires 14 days after the latest deploy. Once this PR closes, the next preview deploy for another PR deletes it.',
             ].join('\n');
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
@@ -341,6 +393,7 @@ jobs:
       PUBLIC_FIREBASE_APP_ID: ${{ vars.PUBLIC_FIREBASE_APP_ID }}
       PUBLIC_FIREBASE_VAPID_KEY: ${{ vars.PUBLIC_FIREBASE_VAPID_KEY }}
       PUBLIC_ORGANIZATION_OPERATIONS: ${{ vars.PUBLIC_ORGANIZATION_OPERATIONS }}
+      PUBLIC_MCP_AUTH_URL: ${{ vars.PUBLIC_MCP_AUTH_URL }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -418,6 +471,7 @@ jobs:
       PUBLIC_FIREBASE_APP_ID: ${{ vars.PUBLIC_FIREBASE_APP_ID }}
       PUBLIC_FIREBASE_VAPID_KEY: ${{ vars.PUBLIC_FIREBASE_VAPID_KEY }}
       PUBLIC_ORGANIZATION_OPERATIONS: ${{ vars.PUBLIC_ORGANIZATION_OPERATIONS }}
+      PUBLIC_MCP_AUTH_URL: ${{ vars.PUBLIC_MCP_AUTH_URL }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4

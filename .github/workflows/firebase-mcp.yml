@@ -1,0 +1,198 @@
+name: Firebase MCP
+
+# Production Cloud Run deploy for services/mcp only: the `mcp-auth` OAuth service and the `mcp`
+# resource server ChatGPT calls. Both run the same image. There is no pull_request trigger; a pull
+# request never builds a pushed image, impersonates the MCP deploy account or touches Cloud Run.
+#
+# Nothing deploys until Scott sets repository variable MCP_PRODUCTION_DEPLOY to the string true and
+# provides the WIF provider, deploy account and public API key variables. A push to main also requires
+# MCP_DEPLOY_ENABLED=true. workflow_dispatch on main does not read MCP_DEPLOY_ENABLED, and it still
+# requires the production gate.
+#
+# Safe defaults: both services deploy with MCP_KILL_SWITCH=true unless MCP_KILL_SWITCH is exactly
+# false, and draft writes stay off unless MCP_WRITES_ENABLED is exactly true. Deploys never change who
+# may invoke the services: a new service starts private, and the public invoker binding ChatGPT needs is
+# a one-time IAM step by Scott (docs/MCP.md). The Firestore control documents
+# (mcpOps/control in the mcp-auth database, mcpSettings/control in the default database) are a separate,
+# instant stop that CI never writes.
+#
+# Release ordering matches firebase-notifications.yml: queue: max, freshness checks after the tests and
+# again inside the deploy lock, active deploys never cancelled.
+#
+# See docs/MCP.md. CI never provisions accounts, IAM, databases or the Firestore control documents.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'services/mcp/**'
+      - '.github/workflows/firebase-mcp.yml'
+      # Website modules bundled into the image.
+      - 'src/lib/brand.ts'
+      - 'src/lib/calendar.ts'
+      - 'src/lib/dates.ts'
+      - 'src/lib/events/**'
+      - 'src/lib/notifications/election-filter.ts'
+      - 'src/lib/organization/types.ts'
+      - 'src/lib/organization/operations/types.ts'
+      - 'src/lib/site.ts'
+
+permissions: {}
+
+env:
+  FIREBASE_PROJECT_ID: fyi-7fa4a
+  MCP_REGION: us-central1
+  IMAGE_REPOSITORY: us-central1-docker.pkg.dev/fyi-7fa4a/mcp/service
+  MCP_ISSUER: https://mcp-auth-314903008502.us-central1.run.app
+  MCP_RESOURCE: https://mcp-314903008502.us-central1.run.app/mcp
+  MCP_SITE_ORIGIN: https://1907.fyi
+  RELEASE_PATHS: >-
+    services/mcp .github/workflows/firebase-mcp.yml src/lib/brand.ts src/lib/calendar.ts src/lib/dates.ts
+    src/lib/events src/lib/notifications/election-filter.ts src/lib/organization/types.ts
+    src/lib/organization/operations/types.ts src/lib/site.ts
+
+jobs:
+  test:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      fresh: ${{ steps.fresh.outputs.fresh }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: services/mcp/package-lock.json
+
+      - name: Type check and test MCP service
+        working-directory: services/mcp
+        run: npm ci && npm run typecheck && npm test
+
+      - name: Check release freshness for the MCP service
+        id: fresh
+        if: github.ref == 'refs/heads/main'
+        run: node scripts/release-freshness.mjs
+
+  deploy:
+    needs: test
+    if: >
+      github.event_name != 'pull_request' &&
+      github.ref == 'refs/heads/main' &&
+      needs.test.outputs.fresh == 'true' &&
+      vars.MCP_PRODUCTION_DEPLOY == 'true' &&
+      vars.GCP_MCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
+      vars.MCP_DEPLOY_SERVICE_ACCOUNT != '' &&
+      vars.MCP_FIREBASE_API_KEY != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'push' && vars.MCP_DEPLOY_ENABLED == 'true'))
+    runs-on: ubuntu-latest
+    concurrency:
+      group: firebase-mcp-live
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Re-check release freshness inside the deploy lock
+        id: fresh
+        run: node scripts/release-freshness.mjs
+
+      - name: Authenticate to Google Cloud
+        if: steps.fresh.outputs.fresh == 'true'
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ env.FIREBASE_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_MCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.MCP_DEPLOY_SERVICE_ACCOUNT }}
+          create_credentials_file: true
+          export_environment_variables: true
+
+      - name: Set up gcloud
+        if: steps.fresh.outputs.fresh == 'true'
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.FIREBASE_PROJECT_ID }}
+
+      - name: Build and push container
+        id: image
+        if: steps.fresh.outputs.fresh == 'true'
+        run: |
+          set -euo pipefail
+          IMAGE="${IMAGE_REPOSITORY}:${GITHUB_SHA}"
+          docker build -f services/mcp/Dockerfile -t "${IMAGE}" .
+          gcloud auth configure-docker "${MCP_REGION}-docker.pkg.dev" --quiet
+          docker push "${IMAGE}"
+          echo "image=${IMAGE}" >> "${GITHUB_OUTPUT}"
+
+      - name: Deploy Cloud Run services
+        if: steps.fresh.outputs.fresh == 'true'
+        env:
+          MCP_KILL_SWITCH_VAR: ${{ vars.MCP_KILL_SWITCH }}
+          MCP_WRITES_ENABLED_VAR: ${{ vars.MCP_WRITES_ENABLED }}
+          MCP_FIREBASE_API_KEY: ${{ vars.MCP_FIREBASE_API_KEY }}
+          IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          set -euo pipefail
+          KILL="true"
+          if [ "${MCP_KILL_SWITCH_VAR:-}" = "false" ]; then KILL="false"; fi
+          WRITES="false"
+          if [ "${MCP_WRITES_ENABLED_VAR:-}" = "true" ]; then WRITES="true"; fi
+          ACCOUNT_DOMAIN="${FIREBASE_PROJECT_ID}.iam.gserviceaccount.com"
+          COMMON="GOOGLE_CLOUD_PROJECT=${FIREBASE_PROJECT_ID},MCP_ISSUER=${MCP_ISSUER},MCP_RESOURCE=${MCP_RESOURCE},MCP_SITE_ORIGIN=${MCP_SITE_ORIGIN},MCP_KILL_SWITCH=${KILL}"
+
+          # Limits match services/mcp/cloudrun.mcp-auth.yaml. Deploys never change invoker IAM: run.developer
+          # cannot, and public access is a one-time decision by Scott (docs/MCP.md).
+          gcloud run deploy mcp-auth \
+            --project "${FIREBASE_PROJECT_ID}" \
+            --region "${MCP_REGION}" \
+            --image "${IMAGE}" \
+            --service-account "mcp-auth-runtime@${ACCOUNT_DOMAIN}" \
+            --ingress all \
+            --min-instances 0 \
+            --max-instances 2 \
+            --cpu 1 \
+            --memory 512Mi \
+            --timeout 30 \
+            --concurrency 20 \
+            --port 8080 \
+            --cpu-throttling \
+            --set-env-vars "MCP_ROLE=auth,${COMMON},MCP_RESOURCE_SERVICE_ACCOUNT=mcp-runtime@${ACCOUNT_DOMAIN}" \
+            --quiet
+
+          # Limits match services/mcp/cloudrun.mcp.yaml.
+          gcloud run deploy mcp \
+            --project "${FIREBASE_PROJECT_ID}" \
+            --region "${MCP_REGION}" \
+            --image "${IMAGE}" \
+            --service-account "mcp-runtime@${ACCOUNT_DOMAIN}" \
+            --ingress all \
+            --min-instances 0 \
+            --max-instances 2 \
+            --cpu 1 \
+            --memory 512Mi \
+            --timeout 60 \
+            --concurrency 20 \
+            --port 8080 \
+            --cpu-throttling \
+            --set-env-vars "MCP_ROLE=resource,${COMMON},MCP_SIGNER_SERVICE_ACCOUNT=mcp-signer@${ACCOUNT_DOMAIN},MCP_FIREBASE_API_KEY=${MCP_FIREBASE_API_KEY},MCP_WRITES_ENABLED=${WRITES}" \
+            --quiet
+
+          for SERVICE in mcp-auth mcp; do
+            URL="$(gcloud run services describe "${SERVICE}" --project "${FIREBASE_PROJECT_ID}" --region "${MCP_REGION}" --format 'value(status.url)')"
+            echo "${SERVICE}: ${URL}"
+          done
+          echo "Deployed kill_switch=${KILL} writes=${WRITES}"

@@ -10,6 +10,7 @@ import {
 } from '../lib/access';
 import { sortOccurrences, type CalendarOccurrence } from '../lib/calendar';
 import { formatWhen, isUpcoming } from '../lib/dates';
+import { connectedAppsAvailable } from '../lib/mcp/connected-apps';
 import { FIREBASE_USE_EMULATORS, isFirebaseConfigured } from '../lib/firebase/config';
 import {
   announcementDetailHref,
@@ -235,6 +236,7 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
     }
     if (canManageCalendarEvents(role)) {
       tools.append(actionLink('/admin/calendar/', 'Manage calendar'));
+      if (connectedAppsAvailable()) tools.append(actionLink('/account/connected-apps/', 'Connected apps'));
     }
     if (canManageAnnouncements(role)) {
       tools.append(actionLink('/admin/announcements/', 'Manage announcements'));

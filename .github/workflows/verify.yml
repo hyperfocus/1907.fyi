@@ -21,7 +21,8 @@ name: Verify
 #            callers report and that promotion requires.
 #
 # Public Firebase web config is passed as workflow_call inputs from repository variables
-# (not secrets). Callers must forward vars.PUBLIC_FIREBASE_* and vars.PUBLIC_ORGANIZATION_OPERATIONS.
+# (not secrets). Callers must forward vars.PUBLIC_FIREBASE_*, vars.PUBLIC_ORGANIZATION_OPERATIONS and
+# vars.PUBLIC_MCP_AUTH_URL.
 
 on:
   workflow_call:
@@ -68,6 +69,13 @@ on:
         type: string
         required: false
         default: ''
+      mcp_auth_url:
+        description: >-
+          MCP authorization service origin (repository variable PUBLIC_MCP_AUTH_URL; empty hides connected apps).
+          It must also be listed in the Hosting CSP connect-src.
+        type: string
+        required: false
+        default: ''
       artifact_retention_days:
         description: Days to keep the site-release artifact (pull requests into main keep it until promotion)
         type: number
@@ -111,6 +119,7 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             services/notifications/package-lock.json
+            services/mcp/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -132,6 +141,15 @@ jobs:
       - name: Build notification container without pushing
         # Proves the Dockerfile still builds on every verified commit. No Artifact Registry auth, no push, no deploy.
         run: docker build -t "notifications-pr-verify:${GITHUB_SHA}" services/notifications
+
+      - name: Type check and test MCP service
+        # Unit tests only. No Google credentials, no Cloud Run deploy.
+        working-directory: services/mcp
+        run: npm ci && npm run typecheck && npm test
+
+      - name: Build MCP container without pushing
+        # Repository-root context: the image bundles shared website modules. No registry auth, no push, no deploy.
+        run: docker build -f services/mcp/Dockerfile -t "mcp-pr-verify:${GITHUB_SHA}" .
 
       - name: Build and assert unconfigured production output
         run: |
@@ -168,6 +186,7 @@ jobs:
         env:
           # Build steps only: unit tests keep checking the default-off behaviour.
           PUBLIC_ORGANIZATION_OPERATIONS: ${{ inputs.organization_operations }}
+          PUBLIC_MCP_AUTH_URL: ${{ inputs.mcp_auth_url }}
 
       - name: Build deploy artifact
         run: |
@@ -176,6 +195,7 @@ jobs:
           node scripts/assert-firebase-build.mjs --mode deploy
         env:
           PUBLIC_ORGANIZATION_OPERATIONS: ${{ inputs.organization_operations }}
+          PUBLIC_MCP_AUTH_URL: ${{ inputs.mcp_auth_url }}
 
       - name: Validate production output and Hosting headers
         run: npm run test:links
@@ -184,8 +204,9 @@ jobs:
         # Packs the deploy build checked above with the tested commit, tree, pull request, run and build config.
         run: node scripts/release-provenance.mjs record --dist dist --out release
         env:
-          # The same flag the deploy build used.
+          # The same flags the deploy build used.
           PUBLIC_ORGANIZATION_OPERATIONS: ${{ inputs.organization_operations }}
+          PUBLIC_MCP_AUTH_URL: ${{ inputs.mcp_auth_url }}
 
       - name: Upload verified release bundle
         uses: actions/upload-artifact@v4
@@ -227,6 +248,10 @@ jobs:
 
       - name: Emulator rules tests
         run: npm run test:rules
+
+      - name: MCP end-to-end tests against the emulators
+        # OAuth, scoped sign-in and every calendar tool against the real firestore.rules. Emulators only.
+        run: npm ci --prefix services/mcp && npm run test:mcp
 
   browser:
     name: Browser integration tests

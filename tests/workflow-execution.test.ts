@@ -493,6 +493,17 @@ describe('full verification on every pull request', () => {
     expect(stepSlice(staticJob, 'Build and assert unconfigured production output')).not.toContain('PUBLIC_ORGANIZATION_OPERATIONS');
   });
 
+  it('builds, records and promotes the MCP authorization origin like the other public build config', () => {
+    const staticJob = jobSlice(verify, 'static');
+    for (const step of ['Build and assert configured production output', 'Build deploy artifact', 'Record release provenance']) {
+      expect(stepSlice(staticJob, step)).toContain('PUBLIC_MCP_AUTH_URL: ${{ inputs.mcp_auth_url }}');
+    }
+    expect(stepSlice(staticJob, 'Test')).not.toContain('PUBLIC_MCP_AUTH_URL');
+    expect(stepSlice(staticJob, 'Build and assert unconfigured production output')).not.toContain('PUBLIC_MCP_AUTH_URL');
+    expect(hosting).toContain('mcp_auth_url: ${{ vars.PUBLIC_MCP_AUTH_URL }}');
+    expect(hosting.split('PUBLIC_MCP_AUTH_URL: ${{ vars.PUBLIC_MCP_AUTH_URL }}').length - 1).toBe(2);
+  });
+
   it('keeps every quality gate in verify.yml', () => {
     for (const gate of ['npm run check', 'npm run lint', 'npm test', 'npm run test:rules', 'npm run test:browser', 'npm run test:links', 'docker build', '--mode unconfigured', '--mode configured', '--mode deploy']) {
       expect(verify).toContain(gate);
@@ -885,6 +896,30 @@ describe('deploy queue ordering: concurrent merges and delayed promotion', () =>
       expect(stepSlice(preview, name)).toContain("if: steps.current.outputs.current == 'true'");
     }
   });
+
+  it('prints the Firebase CLI result and names the cause when a preview deploy fails', () => {
+    const deploy = stepSlice(jobSlice(hosting, 'preview'), 'Deploy preview channel');
+    expect(deploy).toContain('--json > preview-deploy.json || deploy_status=$?');
+    expect(deploy.indexOf('cat preview-deploy.json || true')).toBeLessThan(deploy.indexOf('if [ "${deploy_status}" -ne 0 ]'));
+    expect(deploy).toContain('::error title=Firebase preview deploy failed::');
+    expect(deploy).toContain('exit "${deploy_status}"');
+    expect(deploy).not.toContain('firebase-debug.log');
+  });
+
+  it('frees preview channel quota by deleting only closed pull requests’ channels before deploying', () => {
+    const preview = jobSlice(hosting, 'preview');
+    const cleanup = stepSlice(preview, 'Delete preview channels of closed pull requests');
+    expect(preview.indexOf('Delete preview channels of closed pull requests')).toBeLessThan(preview.indexOf('- name: Deploy preview channel'));
+    expect(cleanup).toContain("if: steps.current.outputs.current == 'true'");
+    expect(cleanup).toContain('/^pr-[0-9]+$/');
+    expect(cleanup).toContain('[ "${NUMBER}" = "${PR_NUMBER}" ] && continue');
+    expect(cleanup).toContain('if [ "${STATE}" = "closed" ]; then');
+    expect(cleanup).not.toContain('set -e');
+    const deletes = cleanup.split('\n').filter((line) => line.includes('hosting:channel:delete'));
+    expect(deletes).toHaveLength(1);
+    expect(deletes[0]).toContain('"${CHANNEL}"');
+    expect(cleanup).not.toMatch(/channel:delete[^\n]*live/);
+  });
 });
 
 describe('deploy safety', () => {
@@ -896,10 +931,11 @@ describe('deploy safety', () => {
 
   it('never uses --force for Firestore or Hosting deploys', () => {
     for (const workflow of workflows.map(read)) {
-      // Ignore comment lines, which document the rule ("Never add --force").
+      // Ignore comment lines, which document the rule ("Never add --force"), and the preview channel cleanup,
+      // whose --force only accepts the delete confirmation for a closed pull request's channel.
       const commands = workflow
         .split('\n')
-        .filter((line) => !line.trimStart().startsWith('#'))
+        .filter((line) => !line.trimStart().startsWith('#') && !line.includes('firebase hosting:channel:delete "${CHANNEL}"'))
         .join('\n');
       expect(commands).not.toMatch(/--force\b/);
     }

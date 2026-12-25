@@ -327,4 +327,30 @@ describe('firebase hosting prep', () => {
     expect(cloudRun).toContain('value: us-central1');
     expect(cloudRun).not.toContain('us-east1');
   });
+
+  it('keeps the MCP deploy gated, default-off and out of IAM', () => {
+    const workflow = readFileSync(path.join(root, '.github', 'workflows', 'firebase-mcp.yml'), 'utf8');
+    expect(workflow).not.toMatch(/^\s*pull_request\s*:/m);
+    expect(workflow).toContain("vars.MCP_PRODUCTION_DEPLOY == 'true'");
+    expect(workflow).toContain("vars.MCP_DEPLOY_ENABLED == 'true'");
+    expect(workflow).toContain('queue: max');
+    expect(workflow).toContain('cancel-in-progress: false');
+    expect(workflow.match(/release-freshness\.mjs/g)?.length).toBe(2);
+    expect(workflow).toContain('KILL="true"');
+    expect(workflow).toContain('WRITES="false"');
+    expect(workflow).not.toMatch(/allow-unauthenticated|add-iam-policy-binding|set-iam-policy/);
+    expect(workflow).not.toMatch(/firebase deploy|firestore\.rules/);
+
+    for (const name of ['cloudrun.mcp-auth.yaml', 'cloudrun.mcp.yaml']) {
+      const service = readFileSync(path.join(root, 'services', 'mcp', name), 'utf8');
+      expect(service).toContain('minScale: "0"');
+      expect(service).toContain('maxScale: "2"');
+      expect(service).toMatch(/name: MCP_KILL_SWITCH\s+value: "true"/);
+    }
+
+    const hosting = JSON.parse(readFileSync(path.join(root, 'firebase.json'), 'utf8'));
+    const csp = hosting.hosting.headers[0].headers.find((header: { key: string }) => header.key === 'Content-Security-Policy').value;
+    expect(csp).toContain('https://mcp-auth-314903008502.us-central1.run.app');
+    expect(workflow).toContain('MCP_ISSUER: https://mcp-auth-314903008502.us-central1.run.app');
+  });
 });

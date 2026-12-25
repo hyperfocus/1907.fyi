@@ -1,4 +1,4 @@
-import type { EventCategory } from '../schemas';
+import type { EventCategory } from './categories';
 
 /** Fixed scheduling zone for lodge calendar events. */
 export const EVENT_TIMEZONE = 'America/New_York' as const;

@@ -1152,6 +1152,14 @@ export function initAdminCalendarPage() {
       cachedEvents = await refreshList(null, selectedIds);
       await refreshAudits(null);
       setStatus('Ready. Drafts stay private until published.');
+      // Review links (for example from a ChatGPT draft) open one event: /admin/calendar/?edit=<id>.
+      const requested = new URLSearchParams(location.search).get('edit');
+      if (requested) {
+        const button = [...document.querySelectorAll<HTMLElement>('#calendar-event-list [data-event-id]')]
+          .find((item) => item.getAttribute('data-event-id') === requested);
+        if (button) button.click();
+        else setStatus('The event in this review link was not found. It may have been removed or you may not have access.', true);
+      }
     })();
   });
 }

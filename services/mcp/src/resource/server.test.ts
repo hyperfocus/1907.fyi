@@ -1,0 +1,154 @@
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import type { Firestore } from 'firebase/firestore';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { McpConfig } from '../config.js';
+import { listen, send } from '../http-testing.js';
+import { connect, oauthHarness } from '../testing.js';
+import type { IntrospectionResult, Introspector } from './introspection.js';
+import { createResourceApp } from './server.js';
+import type { SessionProvider } from './session.js';
+
+let closers: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  await Promise.all(closers.map((close) => close()));
+  closers = [];
+});
+
+const noSessions: SessionProvider = {
+  async firestore() {
+    return {} as Firestore;
+  },
+  async evict() {},
+};
+
+async function start(options: { config?: Partial<McpConfig>; introspect?: (resource: string) => Introspector } = {}) {
+  const running = await listen();
+  closers.push(running.close);
+  const resource = `http://127.0.0.1:${running.port}/mcp`;
+  const harness = oauthHarness({ role: 'resource', resource, ...options.config });
+  const introspect = options.introspect?.(resource) ?? ((token: string) => harness.oauth.introspect(token));
+  running.use(createResourceApp({ config: harness.config, introspect, sessions: noSessions }));
+  return { harness, port: running.port, resource, host: `127.0.0.1:${running.port}` };
+}
+
+async function mcpClient(resource: string, token: string) {
+  const client = new Client({ name: 'test', version: '1.0.0' });
+  const transport = new StreamableHTTPClientTransport(new URL(resource), { requestInit: { headers: { authorization: `Bearer ${token}` } } });
+  await client.connect(transport);
+  closers.push(() => client.close());
+  return client;
+}
+
+describe('MCP resource service HTTP', () => {
+  it('publishes protected resource metadata that names the authorization server', async () => {
+    const { port, host, resource } = await start();
+    for (const path of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']) {
+      const response = await send(port, { path, host });
+      expect(response.json()).toMatchObject({
+        resource,
+        authorization_servers: ['https://auth.example.test'],
+        scopes_supported: ['calendar.read', 'calendar.draft', 'offline_access'],
+      });
+    }
+  });
+
+  it('challenges requests without a valid token', async () => {
+    const { port, host } = await start();
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    const headers = { 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
+    for (const authorization of [undefined, 'Bearer mcpat_unknown']) {
+      const response = await send(port, { method: 'POST', path: '/mcp', host, headers: authorization ? { ...headers, authorization } : headers, body });
+      expect(response.status).toBe(401);
+      expect(String(response.headers['www-authenticate'])).toContain(`resource_metadata="http://${host}/.well-known/oauth-protected-resource"`);
+    }
+  });
+
+  it('refuses a token issued for a different resource', async () => {
+    const other: IntrospectionResult = {
+      active: true,
+      memberUid: 'user-publisher',
+      grantId: 'grant-x',
+      clientId: 'https://chatgpt.com/oauth/client.json',
+      scopes: ['calendar.read'],
+      resource: 'https://elsewhere.example/mcp',
+      exp: Math.floor(Date.now() / 1000) + 600,
+    };
+    const { port, host } = await start({ introspect: () => async () => other });
+    const response = await send(port, {
+      method: 'POST',
+      path: '/mcp',
+      host,
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer mcpat_x' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    });
+    expect(response.status).toBe(401);
+  });
+
+  it('refuses browser origins other than ChatGPT and unknown hosts', async () => {
+    const { port, host } = await start();
+    const foreign = await send(port, { method: 'POST', path: '/mcp', host, headers: { origin: 'https://evil.example' }, body: '{}' });
+    expect(foreign.status).toBe(403);
+    const rebinding = await send(port, { path: '/.well-known/oauth-protected-resource', host: 'evil.example' });
+    expect(rebinding.status).toBe(421);
+  });
+
+  it('is unavailable while the environment kill switch is set', async () => {
+    const { port, host } = await start({ config: { killSwitch: true } });
+    const response = await send(port, { method: 'POST', path: '/mcp', host, body: '{}' });
+    expect(response.status).toBe(503);
+  });
+
+  it('lists the four calendar tools with per-tool OAuth requirements', async () => {
+    const { harness, resource } = await start();
+    const { tokens } = await connect(harness);
+    const client = await mcpClient(resource, tokens.access_token);
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name).sort()).toEqual(['create_event_draft', 'request_publication', 'search_calendar', 'update_event_draft']);
+    const search = tools.find((tool) => tool.name === 'search_calendar')!;
+    expect(search.annotations?.readOnlyHint).toBe(true);
+    expect(search._meta?.securitySchemes).toEqual([{ type: 'oauth2', scopes: ['calendar.read'] }]);
+    const create = tools.find((tool) => tool.name === 'create_event_draft')!;
+    expect(create._meta?.securitySchemes).toEqual([{ type: 'oauth2', scopes: ['calendar.draft'] }]);
+    expect(Object.keys((create.inputSchema as { properties: object }).properties)).not.toContain('status');
+  });
+
+  it('asks ChatGPT to reconnect when a tool needs a scope the connection lacks', async () => {
+    const { harness, resource } = await start();
+    const { tokens } = await connect(harness, 'publisher-token', ['calendar.read']);
+    const client = await mcpClient(resource, tokens.access_token);
+    const result = await client.callTool({
+      name: 'update_event_draft',
+      arguments: { eventId: 'x', expectedVersion: 'v', changes: { title: 'New title' }, idempotencyKey: 'retry-key-1' },
+    });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result._meta)).toContain('insufficient_scope');
+  });
+
+  it('refuses draft writes while writes are disabled', async () => {
+    const { harness, resource } = await start({ config: { writesEnabled: false } });
+    const { tokens } = await connect(harness);
+    const client = await mcpClient(resource, tokens.access_token);
+    const result = await client.callTool({
+      name: 'update_event_draft',
+      arguments: { eventId: 'x', expectedVersion: 'v', changes: { title: 'New title' }, idempotencyKey: 'retry-key-1' },
+    });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain('writes_disabled');
+  });
+
+  it('stops working as soon as the connection is revoked', async () => {
+    const { harness, resource, port, host } = await start();
+    const { tokens } = await connect(harness);
+    const client = await mcpClient(resource, tokens.access_token);
+    await client.listTools();
+    await harness.oauth.revoke({ token: tokens.access_token });
+    const response = await send(port, {
+      method: 'POST',
+      path: '/mcp',
+      host,
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${tokens.access_token}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+    });
+    expect(response.status).toBe(401);
+  });
+});

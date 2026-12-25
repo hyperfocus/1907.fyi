@@ -1,0 +1,8 @@
+{
+  "firestore": [
+    {
+      "database": "mcp-auth",
+      "rules": "firestore.mcp-auth.rules"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+# Context is the repository root. Send only what services/mcp/Dockerfile copies.
+*
+!services/mcp/package.json
+!services/mcp/package-lock.json
+!services/mcp/build.mjs
+!services/mcp/tsconfig.json
+!services/mcp/src/**
+!services/mcp/scripts/**
+!src/lib/**
+services/mcp/src/**/*.test.ts
+services/mcp/src/testing.ts
+services/mcp/src/http-testing.ts

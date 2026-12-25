@@ -412,6 +412,37 @@ describe('leadership directory rules', () => {
       await assertFails(upload(storageAs(ADMIN), publicPortraitPath('president', personRef, 'privatephoto1', 'webp')));
     });
 
+    it('gives the ChatGPT connector principal no Storage access, even with an administrator profile', async () => {
+      // Worst case: a profile exists at the synthetic uid with the administrator role.
+      await seed(`users/mcp_${ADMIN}`, profile(`mcp_${ADMIN}`, 'administrator'));
+      const mcpStorage = env
+        .authenticatedContext(`mcp_${ADMIN}`, {
+          email: `${ADMIN}@example.com`,
+          firebase: { sign_in_provider: 'custom' },
+          mcp: { uid: ADMIN, grant: 'grant-1', scopes: ['calendar.read', 'calendar.draft'] },
+        } as never)
+        .storage() as unknown as FirebaseStorage;
+      const claimless = storageAs(`mcp_${ADMIN}`);
+
+      const staging = stagingPortraitPath('president', personRef, 'mcpcheck00001', 'webp');
+      for (const storage of [mcpStorage, claimless]) {
+        await assertFails(upload(storage, staging));
+      }
+      await upload(storageAs(ADMIN), staging);
+      for (const storage of [mcpStorage, claimless]) {
+        await assertFails(getBytes(storageRef(storage, staging)));
+        await assertFails(deleteObject(storageRef(storage, staging)));
+      }
+
+      await attachPortrait('president', 'mcpportrait01');
+      const draft = await draftOf('president');
+      await publishLeader(as(ADMIN), storageAs(ADMIN), A, 'president', draft.version);
+      const published = publicPortraitPath('president', draft.personRef, 'mcpportrait01', 'webp');
+      await assertSucceeds(getBytes(storageRef(anonStorage(), published)));
+      await assertFails(getBytes(storageRef(mcpStorage, published)));
+      await assertFails(getBytes(storageRef(claimless, published)));
+    });
+
     it('serves the public derivative only while it is published, and cleans up replaced photos', async () => {
       await attachPortrait('president', 'firstphoto001');
       let draft = await draftOf('president');

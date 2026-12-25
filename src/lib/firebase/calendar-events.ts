@@ -1,15 +1,20 @@
 import {
   collection,
   doc,
-  getDoc,
   getDocs,
   query,
   serverTimestamp,
   where,
-  writeBatch,
   type Firestore,
 } from 'firebase/firestore';
-import { occurrencesFor, type Schedulable } from '../calendar';
+import {
+  CALENDAR_AUDITS,
+  CALENDAR_EVENTS,
+  commitCalendarMutation,
+  listCalendarEvents,
+  readCalendarEvent,
+  readCalendarEventPrivate,
+} from '../events/calendar-store';
 import type {
   CalendarEventDoc,
   CalendarEventPrivateRecord,
@@ -19,10 +24,6 @@ import type {
 import { parseCalendarEventInput, toFirestorePayload } from '../events/validate';
 import { assertCalendarMutationsAllowed } from './calendar-env';
 import { getFirestoreDb } from './client';
-
-const EVENTS = 'calendarEvents';
-const PRIVATE = 'calendarEventPrivate';
-const AUDITS = 'calendarEventAudits';
 
 function db(): Firestore {
   const instance = getFirestoreDb();
@@ -34,54 +35,7 @@ function asDoc(id: string, data: CalendarEventRecord): CalendarEventDoc {
   return { id, ...data };
 }
 
-function newAuditId(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
-  return `audit_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-}
-
-export function eventDetailHref(eventId: string, occurrenceDate?: string): string {
-  const params = new URLSearchParams({ id: eventId });
-  if (occurrenceDate) params.set('date', occurrenceDate);
-  return `/calendar/event/?${params.toString()}`;
-}
-
-export function eventToSchedulable(event: CalendarEventDoc): Schedulable {
-  return {
-    id: event.id,
-    title: event.title,
-    description: event.description,
-    category: event.category,
-    startDate: event.startDate,
-    startTime: event.timeKnown && event.startTime ? event.startTime : undefined,
-    endTime: event.timeKnown && event.endTime ? event.endTime : undefined,
-    location: event.location ?? undefined,
-    href: eventDetailHref(event.id),
-    demonstration: false,
-    repeats: event.repeats,
-    repeatUntil: event.repeatUntil ?? undefined,
-    weekday: event.weekday ?? undefined,
-    ordinalWeek: event.ordinalWeek ?? undefined,
-    exceptionDates: event.exceptionDates ?? [],
-    official: event.origin === 'lodge-official' || event.category === 'official',
-    origin: event.origin,
-    sourceTitle: event.sourceType ?? undefined,
-    sourceUrl: event.sourceUrl ?? undefined,
-    status: event.status === 'cancelled' ? 'cancelled' : event.status,
-    cancellationNotice: event.cancellationNotice ?? undefined,
-  };
-}
-
-export function publicOccurrencesFromEvents(events: CalendarEventDoc[]) {
-  return events
-    .filter((event) => event.status === 'published' || event.status === 'cancelled')
-    .flatMap((event) => {
-      const base = eventToSchedulable(event);
-      return occurrencesFor(base).map((occurrence) => ({
-        ...occurrence,
-        href: eventDetailHref(event.id, occurrence.occurrenceDate),
-      }));
-    });
-}
+export { eventDetailHref, eventToSchedulable, publicOccurrencesFromEvents } from '../events/occurrences';
 
 async function commitEventMutation(input: {
   eventId: string;
@@ -94,51 +48,19 @@ async function commitEventMutation(input: {
   existingPrivate?: CalendarEventPrivateRecord | null;
 }): Promise<void> {
   assertCalendarMutationsAllowed();
-  // Creates use deterministic audit id == eventId. Updates append a new audit id.
-  // One batch: rules use getAfter/existsAfter to require the audit (+ private) atomically.
-  const auditId = input.existingPrivate ? newAuditId() : input.eventId;
-  const eventRef = doc(db(), EVENTS, input.eventId);
-  const privateRef = doc(db(), PRIVATE, input.eventId);
-  const auditRef = doc(db(), AUDITS, auditId);
-  const now = serverTimestamp();
-
-  const batch = writeBatch(db());
-  batch.set(auditRef, {
-    eventId: input.eventId,
-    action: input.action,
-    at: now,
-    byUid: input.uid,
-    summary: input.summary,
-    beforeStatus: input.beforeStatus ?? null,
-    afterStatus: input.afterStatus,
-  });
-  batch.set(privateRef, {
-    eventId: input.eventId,
-    createdByUid: input.existingPrivate?.createdByUid ?? input.uid,
-    updatedByUid: input.uid,
-    lastAuditId: auditId,
-    createdAt: input.existingPrivate?.createdAt ?? now,
-    updatedAt: now,
-  } satisfies Omit<CalendarEventPrivateRecord, 'createdAt' | 'updatedAt'> & {
-    createdAt: unknown;
-    updatedAt: unknown;
-  });
-  batch.set(eventRef, input.payload, { merge: false });
-  await batch.commit();
+  const { uid, ...rest } = input;
+  await commitCalendarMutation(db(), { ...rest, actorUid: uid });
 }
 
 export async function listPublicCalendarEvents(): Promise<CalendarEventDoc[]> {
-  const snap = await getDocs(
-    query(collection(db(), EVENTS), where('status', 'in', ['published', 'cancelled'])),
-  );
-  return snap.docs.map((row) => asDoc(row.id, row.data() as CalendarEventRecord));
+  return listCalendarEvents(db(), ['published', 'cancelled']);
 }
 
 /** Published and cancelled events related to one committee or group. Drafts and archived never load. */
 export async function listGroupCalendarEvents(groupId: string): Promise<CalendarEventDoc[]> {
   const snap = await getDocs(
     query(
-      collection(db(), EVENTS),
+      collection(db(), CALENDAR_EVENTS),
       where('groupId', '==', groupId),
       where('status', 'in', ['published', 'cancelled']),
     ),
@@ -147,27 +69,21 @@ export async function listGroupCalendarEvents(groupId: string): Promise<Calendar
 }
 
 export async function listManagedCalendarEvents(): Promise<CalendarEventDoc[]> {
-  const snap = await getDocs(collection(db(), EVENTS));
-  return snap.docs
-    .map((row) => asDoc(row.id, row.data() as CalendarEventRecord))
+  return (await listCalendarEvents(db()))
     .sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')));
 }
 
 export async function getCalendarEvent(id: string): Promise<CalendarEventDoc | null> {
-  const snap = await getDoc(doc(db(), EVENTS, id));
-  if (!snap.exists()) return null;
-  return asDoc(snap.id, snap.data() as CalendarEventRecord);
+  return readCalendarEvent(db(), id);
 }
 
 async function getPrivate(id: string): Promise<CalendarEventPrivateRecord | null> {
-  const snap = await getDoc(doc(db(), PRIVATE, id));
-  if (!snap.exists()) return null;
-  return snap.data() as CalendarEventPrivateRecord;
+  return readCalendarEventPrivate(db(), id);
 }
 
 export async function createCalendarEvent(raw: unknown, uid: string): Promise<CalendarEventDoc> {
   const input = parseCalendarEventInput(raw);
-  const ref = doc(collection(db(), EVENTS));
+  const ref = doc(collection(db(), CALENDAR_EVENTS));
   const payload = toFirestorePayload(input, {
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -263,7 +179,7 @@ export async function setCalendarEventStatus(
 }
 
 export async function listEventAudits(eventId: string) {
-  const snap = await getDocs(query(collection(db(), AUDITS), where('eventId', '==', eventId)));
+  const snap = await getDocs(query(collection(db(), CALENDAR_AUDITS), where('eventId', '==', eventId)));
   return snap.docs
     .map((row) => ({ id: row.id, ...(row.data() as object) }))
     .sort((a, b) => String((b as { at?: unknown }).at ?? '').localeCompare(String((a as { at?: unknown }).at ?? '')));

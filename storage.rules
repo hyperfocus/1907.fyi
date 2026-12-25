@@ -24,8 +24,16 @@ service firebase.storage {
       return /databases/(default)/documents/organizationPublicLeaders/$(slot);
     }
 
+    // The ChatGPT connector's synthetic Firebase principal (uid mcp_<memberUid>, `mcp` claim) never
+    // touches Storage: it is not an administrator and cannot read public portraits either.
+    function isMcpPrincipal() {
+      return request.auth != null
+        && (request.auth.token.get('mcp', null) != null || request.auth.uid.matches('mcp_.*'));
+    }
+
     function isAdministrator() {
       return request.auth != null
+        && !isMcpPrincipal()
         && firestore.exists(userPath())
         && firestore.get(userPath()).data.role == 'administrator';
     }
@@ -75,7 +83,7 @@ service firebase.storage {
     }
 
     match /leadershipPortraits/public/{slot}/{personRef}/{file} {
-      allow get: if isPublished(slot, personRef, file) || isAdministrator();
+      allow get: if (!isMcpPrincipal() && isPublished(slot, personRef, file)) || isAdministrator();
       allow list: if false;
       // Update lets an interrupted publish retry the same copy.
       allow create, update: if portraitUpload(slot, personRef, file)

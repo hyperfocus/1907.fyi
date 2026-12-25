@@ -1,0 +1,50 @@
+# Cloud Run service shape for the MCP OAuth authorization service (MCP_ROLE=auth).
+# Region us-central1. Request-based billing: CPU only during requests. Min instances stay 0.
+# Public ingress, because ChatGPT and members' browsers call it; every endpoint enforces its own auth.
+# Runtime account: mcp-auth-runtime, whose only data role is roles/datastore.user conditioned to the
+# named `mcp-auth` Firestore database. It cannot read the website database or sign Firebase tokens.
+# CI flags in .github/workflows/firebase-mcp.yml must match these limits. See docs/MCP.md.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: mcp-auth
+  labels:
+    app: mcp
+  annotations:
+    run.googleapis.com/ingress: all
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "2"
+        run.googleapis.com/cpu-throttling: "true"
+    spec:
+      containerConcurrency: 20
+      timeoutSeconds: 30
+      serviceAccountName: mcp-auth-runtime@fyi-7fa4a.iam.gserviceaccount.com
+      containers:
+        - image: us-central1-docker.pkg.dev/fyi-7fa4a/mcp/service:latest
+          ports:
+            - name: http1
+              containerPort: 8080
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          env:
+            - name: MCP_ROLE
+              value: auth
+            - name: GOOGLE_CLOUD_PROJECT
+              value: fyi-7fa4a
+            - name: MCP_ISSUER
+              value: https://mcp-auth-314903008502.us-central1.run.app
+            - name: MCP_RESOURCE
+              value: https://mcp-314903008502.us-central1.run.app/mcp
+            - name: MCP_SITE_ORIGIN
+              value: https://1907.fyi
+            - name: MCP_RESOURCE_SERVICE_ACCOUNT
+              value: mcp-runtime@fyi-7fa4a.iam.gserviceaccount.com
+            # Safe default. Scott clears it only after reviewing a deploy. mcpOps/control must also be enabled.
+            - name: MCP_KILL_SWITCH
+              value: "true"
