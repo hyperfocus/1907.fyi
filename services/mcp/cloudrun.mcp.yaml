@@ -1,0 +1,56 @@
+# Cloud Run service shape for the MCP resource server (MCP_ROLE=resource) that ChatGPT calls.
+# Region us-central1. Request-based billing: CPU only during requests. Min instances stay 0.
+# Public ingress, because ChatGPT calls it over HTTPS; every MCP request needs a valid access token.
+# Runtime account: mcp-runtime. It holds no Firestore role. Its only grant is
+# roles/iam.serviceAccountTokenCreator on mcp-signer (which itself has no roles), used to mint the
+# scoped `mcp_<uid>` Firebase custom token. Calendar access then runs under firestore.rules.
+# CI flags in .github/workflows/firebase-mcp.yml must match these limits. See docs/MCP.md.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: mcp
+  labels:
+    app: mcp
+  annotations:
+    run.googleapis.com/ingress: all
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "2"
+        run.googleapis.com/cpu-throttling: "true"
+    spec:
+      containerConcurrency: 20
+      timeoutSeconds: 60
+      serviceAccountName: mcp-runtime@fyi-7fa4a.iam.gserviceaccount.com
+      containers:
+        - image: us-central1-docker.pkg.dev/fyi-7fa4a/mcp/service:latest
+          ports:
+            - name: http1
+              containerPort: 8080
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          env:
+            - name: MCP_ROLE
+              value: resource
+            - name: GOOGLE_CLOUD_PROJECT
+              value: fyi-7fa4a
+            - name: MCP_ISSUER
+              value: https://mcp-auth-314903008502.us-central1.run.app
+            - name: MCP_RESOURCE
+              value: https://mcp-314903008502.us-central1.run.app/mcp
+            - name: MCP_SITE_ORIGIN
+              value: https://1907.fyi
+            - name: MCP_SIGNER_SERVICE_ACCOUNT
+              value: mcp-signer@fyi-7fa4a.iam.gserviceaccount.com
+            # Public web API key (the same kind the website ships). Set from the MCP_FIREBASE_API_KEY variable.
+            - name: MCP_FIREBASE_API_KEY
+              value: set-at-deploy
+            # Safe defaults. Reads need the kill switch cleared; drafts also need writes enabled.
+            - name: MCP_KILL_SWITCH
+              value: "true"
+            - name: MCP_WRITES_ENABLED
+              value: "false"

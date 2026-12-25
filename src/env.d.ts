@@ -10,6 +10,7 @@ interface ImportMetaEnv {
   readonly PUBLIC_FIREBASE_VAPID_KEY?: string;
   readonly PUBLIC_FIREBASE_USE_EMULATORS?: string;
   readonly PUBLIC_ORGANIZATION_OPERATIONS?: string;
+  readonly PUBLIC_MCP_AUTH_URL?: string;
 }
 
 interface ImportMeta {

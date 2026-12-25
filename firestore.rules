@@ -34,6 +34,107 @@ service cloud.firestore {
       return hasRole('administrator') || hasRole('volunteer-organizer');
     }
 
+    // --- MCP service principal (docs/MCP.md) ------------------------------------------------------
+    // The MCP service signs in with a Firebase custom token whose uid is `mcp_<memberUid>` and whose
+    // `mcp` claim names the member, the connection grant and its scopes. That uid has no profile, so
+    // no other rule in this file grants it anything. Only the rules that call these helpers do:
+    // calendar reads and draft writes, only while mcpSettings/control enables them (Admin SDK only),
+    // and only while the member still holds an event role.
+    function mcpPrincipal() {
+      return request.auth != null
+        && request.auth.token.get('mcp', null) is map
+        && request.auth.token.firebase.sign_in_provider == 'custom'
+        && request.auth.uid == 'mcp_' + request.auth.token.mcp.get('uid', '')
+        && request.auth.token.mcp.get('grant', null) is string
+        && request.auth.token.mcp.get('scopes', null) is list;
+    }
+
+    // Cheap channel test for attribution helpers. Only the Admin SDK can set an `mcp` claim, and every
+    // MCP write is first gated by mcpCalendarDrafter(), which checks the full principal.
+    function mcpToken() {
+      return request.auth.token.get('mcp', null) != null;
+    }
+
+    // Safe for signed-out readers. The MCP principal reads the calendar only through its own grants,
+    // so the Firestore kill switch also stops its reads of public events.
+    function notMcp() {
+      return request.auth == null || request.auth.token.get('mcp', null) == null;
+    }
+
+    function mcpMemberUid() {
+      return request.auth.token.mcp.uid;
+    }
+
+    function mcpControlPath() {
+      return /databases/$(database)/documents/mcpSettings/control;
+    }
+
+    function mcpEnabled() {
+      return exists(mcpControlPath()) && get(mcpControlPath()).data.get('enabled', false) == true;
+    }
+
+    function mcpWritesEnabled() {
+      return mcpEnabled() && get(mcpControlPath()).data.get('writesEnabled', false) == true;
+    }
+
+    function mcpMemberIsEventManager() {
+      let profile = /databases/$(database)/documents/users/$(request.auth.token.mcp.uid);
+      return exists(profile) && get(profile).data.role in ['administrator', 'event-publisher'];
+    }
+
+    function mcpCalendarReader() {
+      return mcpPrincipal()
+        && 'calendar.read' in request.auth.token.mcp.scopes
+        && mcpEnabled()
+        && mcpMemberIsEventManager();
+    }
+
+    function mcpCalendarDrafter() {
+      return mcpPrincipal()
+        && 'calendar.draft' in request.auth.token.mcp.scopes
+        && mcpWritesEnabled()
+        && mcpMemberIsEventManager();
+    }
+
+    // The member a calendar change is attributed to: the signed-in member, or the member an MCP
+    // connection acts for.
+    function actorUid() {
+      return mcpToken() ? mcpMemberUid() : request.auth.uid;
+    }
+
+    // Mirrors looksLikeElectionContent in src/lib/notifications/election-filter.ts.
+    function mcpElectionFree(text) {
+      return text == null || !text.lower().matches(
+        '(?s).*\\b(candidates?|campaign(s|ing)?|nominat(e|es|ion|ions|ing)|elections?|ballot(s|ing)?|open\\s+positions?|election\\s+results?|vote\\s+for|slates?)\\b.*'
+      );
+    }
+
+    function mcpEventElectionFree(data) {
+      return mcpElectionFree(data.title)
+        && mcpElectionFree(data.description)
+        && mcpElectionFree(data.get('location', null))
+        && mcpElectionFree(data.get('cancellationNotice', null));
+    }
+
+    function mcpDraftWrite(data) {
+      return mcpCalendarDrafter() && data.status == 'draft' && mcpEventElectionFree(data);
+    }
+
+    function eventPath(eventId) {
+      return /databases/$(database)/documents/calendarEvents/$(eventId);
+    }
+
+    // MCP writes never touch a published, cancelled or archived event, before or after the batch.
+    function mcpEventStaysDraft(eventId) {
+      return (!exists(eventPath(eventId)) || get(eventPath(eventId)).data.status == 'draft')
+        && existsAfter(eventPath(eventId))
+        && getAfter(eventPath(eventId)).data.status == 'draft';
+    }
+
+    function mcpRequestPath(eventId) {
+      return /databases/$(database)/documents/mcpRequests/$(eventId);
+    }
+
     function profileKeys() {
       return ['uid', 'email', 'displayName', 'photoURL', 'role', 'createdAt', 'updatedAt', 'lastRoleAuditId'];
     }
@@ -250,23 +351,27 @@ service cloud.firestore {
     function matchingCreateAudit(eventId) {
       return newlyCreatedAudit(eventId)
         && getAfter(auditPath(eventId)).data.eventId == eventId
-        && getAfter(auditPath(eventId)).data.byUid == request.auth.uid
-        && getAfter(auditPath(eventId)).data.action == 'create';
+        && getAfter(auditPath(eventId)).data.byUid == actorUid()
+        && getAfter(auditPath(eventId)).data.action == 'create'
+        && (!mcpToken() || getAfter(auditPath(eventId)).data.previousAuditId == null);
     }
 
     function matchingPrivateCreate(eventId) {
       return existsAfter(privatePath(eventId))
         && getAfter(privatePath(eventId)).data.eventId == eventId
         && getAfter(privatePath(eventId)).data.lastAuditId == eventId
-        && getAfter(privatePath(eventId)).data.createdByUid == request.auth.uid
-        && getAfter(privatePath(eventId)).data.updatedByUid == request.auth.uid;
+        && getAfter(privatePath(eventId)).data.createdByUid == actorUid()
+        && getAfter(privatePath(eventId)).data.updatedByUid == actorUid();
     }
 
+    // MCP updates name the audit they last saw. A newer change in between fails the whole batch.
     function matchingUpdateAudit(eventId, auditId, afterStatus) {
       return newlyCreatedAudit(auditId)
         && getAfter(auditPath(auditId)).data.eventId == eventId
-        && getAfter(auditPath(auditId)).data.byUid == request.auth.uid
-        && getAfter(auditPath(auditId)).data.afterStatus == afterStatus;
+        && getAfter(auditPath(auditId)).data.byUid == actorUid()
+        && getAfter(auditPath(auditId)).data.afterStatus == afterStatus
+        && (!mcpToken()
+          || getAfter(auditPath(auditId)).data.previousAuditId == get(privatePath(eventId)).data.lastAuditId);
     }
 
     function privateAuditPointerMoved(eventId) {
@@ -274,7 +379,7 @@ service cloud.firestore {
         && existsAfter(privatePath(eventId))
         && getAfter(privatePath(eventId)).data.lastAuditId is string
         && getAfter(privatePath(eventId)).data.lastAuditId != get(privatePath(eventId)).data.lastAuditId
-        && getAfter(privatePath(eventId)).data.updatedByUid == request.auth.uid;
+        && getAfter(privatePath(eventId)).data.updatedByUid == actorUid();
     }
 
     function validEventUpdate(eventId, data) {
@@ -293,7 +398,7 @@ service cloud.firestore {
         && (
           (data.action == 'create'
             && auditId == data.eventId
-            && getAfter(privatePath(data.eventId)).data.createdByUid == request.auth.uid)
+            && getAfter(privatePath(data.eventId)).data.createdByUid == actorUid())
           || (data.action != 'create'
             && getAfter(/databases/$(database)/documents/calendarEvents/$(data.eventId)).data.status == data.afterStatus)
         );
@@ -303,12 +408,22 @@ service cloud.firestore {
       return ['eventId', 'action', 'at', 'byUid', 'summary', 'beforeStatus', 'afterStatus'];
     }
 
+    // MCP audits record the channel and the audit they followed; website audits carry neither.
+    function auditChannelMatches(data) {
+      return mcpToken()
+        ? (data.keys().hasAll(['via', 'previousAuditId'])
+          && data.via == 'mcp'
+          && (data.previousAuditId == null || data.previousAuditId is string))
+        : !data.keys().hasAny(['via', 'previousAuditId']);
+    }
+
     function validAuditShape(data) {
-      return data.keys().hasOnly(auditKeys())
+      return data.keys().hasOnly(auditKeys().concat(['via', 'previousAuditId']))
+        && auditChannelMatches(data)
         && data.eventId is string
         && data.action is string
         && data.at is timestamp
-        && data.byUid == request.auth.uid
+        && data.byUid == actorUid()
         && data.summary is string
         && (data.beforeStatus == null || data.beforeStatus in ['draft', 'published', 'cancelled', 'archived'])
         && (data.afterStatus == null || data.afterStatus in ['draft', 'published', 'cancelled', 'archived'])
@@ -791,40 +906,47 @@ service cloud.firestore {
 
     // Public operational events. No administrative UIDs.
     // Create/update require a matching audit (+ private metadata) in the same batch.
+    // MCP connections read every status but write drafts only: a draft is created as a draft, edited
+    // only while it is a draft, and stays one. Publication happens in the website editor.
     match /calendarEvents/{eventId} {
       allow get: if isEventManager()
-        || (resource.data.keys().hasAll(['status']) && publicEventStatus(resource.data.status));
+        || mcpCalendarReader()
+        || mcpCalendarDrafter()
+        || (notMcp() && resource.data.keys().hasAll(['status']) && publicEventStatus(resource.data.status));
       allow list: if isEventManager()
-        || (resource.data.keys().hasAll(['status']) && publicEventStatus(resource.data.status));
+        || mcpCalendarReader()
+        || mcpCalendarDrafter()
+        || (notMcp() && resource.data.keys().hasAll(['status']) && publicEventStatus(resource.data.status));
 
-      allow create: if isEventManager()
+      allow create: if (isEventManager() || (mcpDraftWrite(request.resource.data) && existsAfter(mcpRequestPath(eventId))))
         && validEventShape(request.resource.data)
         && groupSponsorAllowed(request.resource.data, null)
         && matchingCreateAudit(eventId)
         && matchingPrivateCreate(eventId);
-      allow update: if isEventManager() && validEventUpdate(eventId, request.resource.data);
+      allow update: if (isEventManager() || (mcpDraftWrite(request.resource.data) && resource.data.status == 'draft'))
+        && validEventUpdate(eventId, request.resource.data);
       allow delete: if false;
     }
 
     // Manager-only UID + audit pointer. Never public.
     match /calendarEventPrivate/{eventId} {
-      allow get, list: if isEventManager();
+      allow get, list: if isEventManager() || mcpCalendarDrafter();
 
-      allow create: if isEventManager()
+      allow create: if (isEventManager() || (mcpCalendarDrafter() && mcpEventStaysDraft(eventId)))
         && request.resource.data.keys().hasOnly(['eventId', 'createdByUid', 'updatedByUid', 'lastAuditId', 'createdAt', 'updatedAt'])
         && request.resource.data.eventId == eventId
-        && request.resource.data.createdByUid == request.auth.uid
-        && request.resource.data.updatedByUid == request.auth.uid
+        && request.resource.data.createdByUid == actorUid()
+        && request.resource.data.updatedByUid == actorUid()
         && request.resource.data.lastAuditId == eventId
         && request.resource.data.createdAt is timestamp
         && request.resource.data.updatedAt is timestamp
         && matchingCreateAudit(eventId);
 
-      allow update: if isEventManager()
+      allow update: if (isEventManager() || (mcpCalendarDrafter() && mcpEventStaysDraft(eventId)))
         && request.resource.data.keys().hasOnly(['eventId', 'createdByUid', 'updatedByUid', 'lastAuditId', 'createdAt', 'updatedAt'])
         && request.resource.data.eventId == eventId
         && request.resource.data.createdByUid == resource.data.createdByUid
-        && request.resource.data.updatedByUid == request.auth.uid
+        && request.resource.data.updatedByUid == actorUid()
         && request.resource.data.lastAuditId is string
         && request.resource.data.lastAuditId != resource.data.lastAuditId
         && request.resource.data.createdAt == resource.data.createdAt
@@ -843,10 +965,43 @@ service cloud.firestore {
     // Audits may only be created when paired with the event + private mutation in the same batch.
     match /calendarEventAudits/{auditId} {
       allow get, list: if isEventManager();
-      allow create: if isEventManager()
+      allow create: if (isEventManager()
+          || (mcpCalendarDrafter()
+            && request.resource.data.eventId is string
+            && mcpEventStaysDraft(request.resource.data.eventId)))
         && validAuditShape(request.resource.data)
         && newlyCreatedAudit(auditId)
         && auditPairedWithEventMutation(auditId, request.resource.data);
+      allow update, delete: if false;
+    }
+
+    // MCP kill switch and channel flags. Written only with the Admin SDK or Console. An MCP
+    // connection can read it only while it is enabled and the member still holds an event role,
+    // which is how the service rechecks access on every request.
+    match /mcpSettings/{docId} {
+      allow get: if docId == 'control' && (isAdministrator() || mcpCalendarReader() || mcpCalendarDrafter());
+      allow list: if false;
+      allow write: if false;
+    }
+
+    // Idempotency record for an MCP-created draft, written in the same batch as the event. The event
+    // id is derived from the member and the request's idempotency key, so a retry cannot create a
+    // second event. Never readable by other members.
+    match /mcpRequests/{eventId} {
+      allow get: if isAdministrator()
+        || (mcpCalendarDrafter() && (resource == null || resource.data.memberUid == mcpMemberUid()));
+      allow list: if false;
+      allow create: if mcpCalendarDrafter()
+        && request.resource.data.keys().hasOnly(['eventId', 'memberUid', 'grantId', 'requestHash', 'createdAt'])
+        && request.resource.data.eventId == eventId
+        && request.resource.data.memberUid == mcpMemberUid()
+        && request.resource.data.grantId == request.auth.token.mcp.grant
+        && request.resource.data.requestHash is string
+        && request.resource.data.requestHash.size() == 64
+        && request.resource.data.createdAt == request.time
+        && !exists(eventPath(eventId))
+        && existsAfter(eventPath(eventId))
+        && getAfter(eventPath(eventId)).data.status == 'draft';
       allow update, delete: if false;
     }
 

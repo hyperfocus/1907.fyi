@@ -1,6 +1,6 @@
 import { z } from 'astro/zod';
 import { isGroupId } from '../organization/operations/types';
-import { eventCategories } from '../schemas';
+import { eventCategories } from './categories';
 import {
   EVENT_TIMEZONE,
   eventOrigins,

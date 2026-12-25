@@ -493,6 +493,17 @@ describe('full verification on every pull request', () => {
     expect(stepSlice(staticJob, 'Build and assert unconfigured production output')).not.toContain('PUBLIC_ORGANIZATION_OPERATIONS');
   });
 
+  it('builds, records and promotes the MCP authorization origin like the other public build config', () => {
+    const staticJob = jobSlice(verify, 'static');
+    for (const step of ['Build and assert configured production output', 'Build deploy artifact', 'Record release provenance']) {
+      expect(stepSlice(staticJob, step)).toContain('PUBLIC_MCP_AUTH_URL: ${{ inputs.mcp_auth_url }}');
+    }
+    expect(stepSlice(staticJob, 'Test')).not.toContain('PUBLIC_MCP_AUTH_URL');
+    expect(stepSlice(staticJob, 'Build and assert unconfigured production output')).not.toContain('PUBLIC_MCP_AUTH_URL');
+    expect(hosting).toContain('mcp_auth_url: ${{ vars.PUBLIC_MCP_AUTH_URL }}');
+    expect(hosting.split('PUBLIC_MCP_AUTH_URL: ${{ vars.PUBLIC_MCP_AUTH_URL }}').length - 1).toBe(2);
+  });
+
   it('keeps every quality gate in verify.yml', () => {
     for (const gate of ['npm run check', 'npm run lint', 'npm test', 'npm run test:rules', 'npm run test:browser', 'npm run test:links', 'docker build', '--mode unconfigured', '--mode configured', '--mode deploy']) {
       expect(verify).toContain(gate);

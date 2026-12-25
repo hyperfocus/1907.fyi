@@ -1,4 +1,5 @@
 import { z } from 'astro/zod';
+import { eventCategories, type EventCategory } from './events/categories';
 import { LEADER_LIMITS, containsContactDetails, leaderSlots } from './leadership/model';
 import { citationProblem, citationSourceIds } from './organization/sources';
 import {
@@ -22,7 +23,7 @@ export const authorityLevels = [
 export const articleSections = ['learning', 'meetings', 'get-involved', 'about'] as const;
 export const announcementCategories = ['announcement', 'education', 'community'] as const;
 export const announcementOrigins = ['independent', 'lodge-official'] as const;
-export const eventCategories = ['official', 'social', 'volunteer', 'committee'] as const;
+export { eventCategories, type EventCategory };
 export const repeatIntervals = ['none', 'weekly', 'monthly'] as const;
 export const volunteerKinds = [
   'preparation',
@@ -50,7 +51,6 @@ export type AuthorityLevel = (typeof authorityLevels)[number];
 export type ArticleSection = (typeof articleSections)[number];
 export type AnnouncementCategory = (typeof announcementCategories)[number];
 export type AnnouncementOrigin = (typeof announcementOrigins)[number];
-export type EventCategory = (typeof eventCategories)[number];
 export type RepeatInterval = (typeof repeatIntervals)[number];
 export type VolunteerKind = (typeof volunteerKinds)[number];
 export type VolunteerStatus = (typeof volunteerStatuses)[number];

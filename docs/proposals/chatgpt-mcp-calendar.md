@@ -1,6 +1,23 @@
 # Proposal: private 1907.fyi MCP service for ChatGPT (calendar)
 
-**Status:** proposal for review. Nothing here is approved, provisioned or implemented. The proposal adds a Cloud Run service, an OAuth surface and new Firestore collections. Each of those needs Scott's explicit approval under [AGENTS.md](../../AGENTS.md), because the Blaze approval covers only the notification stack in [NOTIFICATIONS.md](../NOTIFICATIONS.md).
+**Status:** the architecture was approved for implementation, and the first increment (phases 1 and 2, publication option A) is implemented in `services/mcp`, `firestore.rules` and the website's `/account/connected-apps/` pages. Nothing is provisioned or deployed. Provisioning, the public endpoint and any deploy still need Scott's explicit approval under [AGENTS.md](../../AGENTS.md), because the Blaze approval covers only the notification stack in [NOTIFICATIONS.md](../NOTIFICATIONS.md). Operations, setup, cost and account requirements are in [MCP.md](../MCP.md).
+
+## As implemented
+
+The sections below are the original proposal. The implementation follows it, with these changes:
+
+- **Two services, not one.** `mcp-auth` holds the OAuth server and token store in a separate Firestore database (`mcp-auth`), with deny-all rules and an IAM condition limiting its account to that database. `mcp` handles tool calls and has no Firestore role at all. The signer is a third account, `mcp-signer`, that only `mcp-runtime` can sign as. This is the "recommended tightening" taken further: no request handler holds both signing and token storage.
+- **A synthetic principal instead of the member's own uid.** Custom tokens are minted for `mcp_<memberUid>` with an `mcp` claim (member, grant, scopes), not for the member's uid with `via: 'mcp'`. That uid has no profile, so no existing rule grants it anything. Only the new `mcp*` helpers do, and they check scope, the `mcpSettings/control` switches and the member's current role on every request. A leaked session therefore cannot act as the member on the website.
+- **Drafts only.** `update_event` became `update_event_draft`: it refuses published, cancelled and archived events, enforced in the rules as well as the service. The `calendar.publish` scope, `publish_event` and option B are not implemented.
+- **`request_publication` changes status.** It moves the draft to `needs-review` with a `request-publication` audit, so editors can see what is waiting, and returns the checklist and editor link.
+- **Channel in the audit.** MCP audits carry `via: 'mcp'` and `previousAuditId`; the rules require both for MCP writes and forbid them for website writes. Optimistic concurrency uses `previousAuditId`.
+- **Election filter in the rules.** In addition to the service check, the rules refuse MCP writes whose text matches the election patterns. The website editor guard remains a separate change.
+- **Clients.** ChatGPT authenticates with its Client ID Metadata Document as a public client with PKCE. Dynamic client registration is not offered. Static redirect and client allowlists replace `registrationEnabled`.
+- **Kill switches.** `mcpOps/control.enabled` (auth database) and `mcpSettings/control.enabled` / `.writesEnabled` (default database) replace the single control document; missing documents mean disabled. `revokeAllBefore` is not implemented. Disabling `mcpSettings/control` stops all access instantly.
+- **Rate limits** are in memory per instance rather than in Firestore, bounded fleet-wide by `max-instances 2`.
+- **Consent page path.** `/account/connected-apps/authorize/` (consent) and `/account/connected-apps/` (management) replace `/account/connect/`.
+
+The decisions in the last section were settled as follows: option A only for now; access limited to `administrator` and `event-publisher`; refresh tokens expire after 30 days unused and grants after 90 days. Cloud Run approval remains open until Scott provisions it.
 
 ## Goal
 

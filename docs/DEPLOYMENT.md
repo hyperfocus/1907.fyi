@@ -322,6 +322,10 @@ A pull request last verified by the previous workflows has only a `site-dist` ar
 
 `.github/workflows/firebase-notifications.yml` is separate from Hosting. It has no `pull_request` trigger. Automatic runs on `main` happen only when `services/notifications/**` or the workflow file changes. Editorial and website-only merges do not start it. Manual `workflow_dispatch` always runs. A pull request preview must not deploy Cloud Run or send real notifications. Cloud Run deploy runs only on `main`, only when `NOTIFICATIONS_PRODUCTION_DEPLOY` is the string `true`, and only when the notifications Workload Identity variables are set. A push to `main` also requires `NOTIFICATIONS_DEPLOY_ENABLED=true`. Scott sets those gates. The procedure is in [NOTIFICATIONS.md](NOTIFICATIONS.md).
 
+### MCP deploy workflow
+
+`.github/workflows/firebase-mcp.yml` deploys the ChatGPT calendar connector (`mcp-auth` and `mcp`) independently of Hosting. Like the notification workflow it has no `pull_request` trigger, runs automatically on `main` only when the service, the workflow or the website modules it bundles change, uses `queue: max` with freshness checks after the tests and inside the deploy lock, and deploys only when `MCP_PRODUCTION_DEPLOY` is `true` and its own Workload Identity variables are set (a push also needs `MCP_DEPLOY_ENABLED=true`). It deploys with the kill switch on and writes off by default and never changes invoker IAM. Pull requests run the service tests, a container build without pushing, and the emulator end-to-end tests in `verify.yml`. Nothing is provisioned yet; the procedure is in [MCP.md](MCP.md).
+
 ### Separate Hosting and Firestore deploy identities (trust boundary)
 
 Preview Hosting credentials must not be able to change production Firestore rules. The setup script prepares two service accounts and two Workload Identity Pools (still one GCP project):
@@ -429,6 +433,7 @@ Set these as **repository Variables** (Settings → Secrets and variables → Ac
 | `PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | from web app config |
 | `PUBLIC_FIREBASE_APP_ID` | from web app config |
 | `PUBLIC_ORGANIZATION_OPERATIONS` | `true` to build the organization screens (including `/admin/leadership/`); unset or empty otherwise |
+| `PUBLIC_MCP_AUTH_URL` | `https://mcp-auth-314903008502.us-central1.run.app` once the ChatGPT connector is provisioned ([MCP.md](MCP.md)); unset hides the connected-apps pages. Recorded in release provenance like the values above |
 
 `.github/workflows/ci.yml` and `firebase-hosting.yml` pass those variables into the reusable `verify.yml` workflow as `workflow_call` inputs. Astro reads them through explicit `import.meta.env.PUBLIC_FIREBASE_*` and `import.meta.env.PUBLIC_ORGANIZATION_OPERATIONS` references at build time. Builds without the Firebase values still publish the public site; `/account/` and `/admin/` show an unconfigured state. `PUBLIC_ORGANIZATION_OPERATIONS` is not a security control: Firestore rules still refuse every organization write until `organizationSettings/control.enabled` is true ([ORGANIZATION.md](ORGANIZATION.md#release-controls)). Changing it changes the recorded build configuration, so the next release must come from a pull request verified with the new value.
 

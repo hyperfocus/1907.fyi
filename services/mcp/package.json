@@ -1,0 +1,35 @@
+{
+  "name": "@1907/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Private MCP service for 1907.fyi: an OAuth authorization service and a calendar MCP resource server for ChatGPT.",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/index.js",
+    "local": "node dist/local.js",
+    "test": "vitest run",
+    "test:emulator": "vitest run --config vitest.emulator.config.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/node": "2.1.3",
+    "@modelcontextprotocol/server": "2.6.0",
+    "express": "^5.2.1",
+    "firebase": "^13.5.1",
+    "firebase-admin": "^14.7.0",
+    "google-auth-library": "^10.5.0",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.15.21",
+    "esbuild": "^0.28.2",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

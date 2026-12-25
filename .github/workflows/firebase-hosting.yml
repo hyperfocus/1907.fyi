@@ -145,6 +145,7 @@ jobs:
       firebase_app_id: ${{ vars.PUBLIC_FIREBASE_APP_ID }}
       firebase_vapid_key: ${{ vars.PUBLIC_FIREBASE_VAPID_KEY }}
       organization_operations: ${{ vars.PUBLIC_ORGANIZATION_OPERATIONS }}
+      mcp_auth_url: ${{ vars.PUBLIC_MCP_AUTH_URL }}
       # Pull request artifacts must outlive review until the merge promotes them.
       artifact_retention_days: ${{ github.event_name == 'pull_request' && 30 || 1 }}
 
@@ -341,6 +342,7 @@ jobs:
       PUBLIC_FIREBASE_APP_ID: ${{ vars.PUBLIC_FIREBASE_APP_ID }}
       PUBLIC_FIREBASE_VAPID_KEY: ${{ vars.PUBLIC_FIREBASE_VAPID_KEY }}
       PUBLIC_ORGANIZATION_OPERATIONS: ${{ vars.PUBLIC_ORGANIZATION_OPERATIONS }}
+      PUBLIC_MCP_AUTH_URL: ${{ vars.PUBLIC_MCP_AUTH_URL }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -418,6 +420,7 @@ jobs:
       PUBLIC_FIREBASE_APP_ID: ${{ vars.PUBLIC_FIREBASE_APP_ID }}
       PUBLIC_FIREBASE_VAPID_KEY: ${{ vars.PUBLIC_FIREBASE_VAPID_KEY }}
       PUBLIC_ORGANIZATION_OPERATIONS: ${{ vars.PUBLIC_ORGANIZATION_OPERATIONS }}
+      PUBLIC_MCP_AUTH_URL: ${{ vars.PUBLIC_MCP_AUTH_URL }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
