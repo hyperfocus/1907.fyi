@@ -39,7 +39,7 @@ Editorial content lives in `src/content/`, separate from components:
 | --- | --- |
 | `src/content/articles/` | Learning Center, meetings, participation, and policy pages |
 | `src/content/announcements/` | Member updates |
-| `src/content/events/` | Calendar entries: official lodge business, social events, volunteer events, and committee activities |
+| `src/content/events/` | Calendar entries: official lodge business, social events, volunteer events, committee activities, and other events |
 | `src/content/volunteers/` | Demonstration volunteer listings only. Live opportunities live in Firestore via `/admin/volunteers/` |
 | `src/content/resources/` | Links to official documents and public references |
 

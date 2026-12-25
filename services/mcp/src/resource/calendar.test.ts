@@ -3,9 +3,11 @@ import type { CalendarEventDoc } from '../../../../src/lib/events/types';
 import {
   buildDraft,
   createEventId,
+  draftFieldShape,
   findPossibleDuplicates,
   publicationChecklist,
   reviewUrl,
+  searchInputShape,
   ToolFailure,
   updateAuditId,
 } from './calendar.js';
@@ -76,6 +78,13 @@ describe('draft validation', () => {
   it('rejects impossible dates and member-reported official events', () => {
     expect(failureCode(() => buildDraft({ ...base, startDate: '2027-02-30' }))).toBe('invalid_input');
     expect(failureCode(() => buildDraft({ ...base, origin: 'member-reported', category: 'official' }))).toBe('invalid_input');
+  });
+
+  it('accepts the Other category in drafts and searches', () => {
+    expect(buildDraft({ ...base, category: 'other' }).category).toBe('other');
+    expect(draftFieldShape.category.safeParse('other').success).toBe(true);
+    expect(draftFieldShape.category.safeParse('holiday').success).toBe(false);
+    expect(searchInputShape.categories.safeParse(['official', 'social', 'volunteer', 'committee', 'other']).success).toBe(true);
   });
 
   it('refuses election content under the permanent editorial policy', () => {

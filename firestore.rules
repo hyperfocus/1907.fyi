@@ -352,7 +352,7 @@ service cloud.firestore {
         && data.title.size() >= 3
         && data.description is string
         && data.description.size() >= 8
-        && data.category in ['official', 'social', 'volunteer', 'committee']
+        && data.category in ['official', 'social', 'volunteer', 'committee', 'other']
         && data.origin in ['lodge-official', 'independent', 'member-reported']
         && isIsoDate(data.startDate)
         && (data.endDate == null || (isIsoDate(data.endDate) && data.endDate >= data.startDate))

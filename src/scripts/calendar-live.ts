@@ -4,7 +4,8 @@ import {
   sortOccurrences,
   type CalendarOccurrence,
 } from '../lib/calendar';
-import { formatWhen, isUpcoming } from '../lib/dates';
+import { formatDateWithWeekday, formatWhen, isUpcoming } from '../lib/dates';
+import { federalHolidaysInMonth, type FederalHoliday } from '../lib/events/holidays';
 import { isFirebaseConfigured } from '../lib/firebase/config';
 import { listPublicCalendarEvents, publicOccurrencesFromEvents } from '../lib/firebase/calendar-events';
 import {
@@ -154,6 +155,36 @@ function buildMonthDot(item: CalendarOccurrence): HTMLAnchorElement {
   return link;
 }
 
+function buildHolidayLabel(holiday: FederalHoliday): HTMLParagraphElement {
+  const label = document.createElement('p');
+  label.className = 'holiday-label';
+  label.setAttribute('data-holiday', holiday.date);
+  const prefix = document.createElement('span');
+  prefix.className = 'sr-only';
+  appendText(prefix, 'Federal holiday: ');
+  label.appendChild(prefix);
+  appendText(label, holiday.label);
+  return label;
+}
+
+function buildHolidayList(holidays: FederalHoliday[]): HTMLDivElement {
+  const host = document.createElement('div');
+  host.className = 'holiday-list';
+  host.setAttribute('data-month-holidays', '');
+  const heading = document.createElement('h3');
+  heading.className = 'font-bold';
+  appendText(heading, 'Federal holidays (for reference)');
+  host.appendChild(heading);
+  const list = document.createElement('ul');
+  for (const holiday of holidays) {
+    const item = document.createElement('li');
+    appendText(item, `${formatDateWithWeekday(holiday.date)}: ${holiday.label}`);
+    list.appendChild(item);
+  }
+  host.appendChild(list);
+  return host;
+}
+
 function renderCombined(root: HTMLElement, items: CalendarOccurrence[]) {
   const allowed = selectedCategories(root);
   const filtered = filterByCategories(sortOccurrences(items), allowed.length ? allowed : [...eventCategories]);
@@ -194,6 +225,7 @@ function renderCombined(root: HTMLElement, items: CalendarOccurrence[]) {
       }
       panel.appendChild(head);
 
+      const holidays = federalHolidaysInMonth(month.key);
       const grid = document.createElement('div');
       grid.className = 'month-grid';
       grid.setAttribute('role', 'grid');
@@ -213,6 +245,9 @@ function renderCombined(root: HTMLElement, items: CalendarOccurrence[]) {
         number.className = 'text-sm font-bold';
         appendText(number, String(Number(cell.iso.slice(-2))));
         day.appendChild(number);
+        for (const holiday of holidays.filter((entry) => entry.date === cell.iso)) {
+          day.appendChild(buildHolidayLabel(holiday));
+        }
         const itemsHost = document.createElement('div');
         itemsHost.className = 'mt-1 flex flex-wrap gap-1';
         itemsHost.setAttribute('data-day-items', '');
@@ -223,6 +258,7 @@ function renderCombined(root: HTMLElement, items: CalendarOccurrence[]) {
         grid.appendChild(day);
       }
       panel.appendChild(grid);
+      if (holidays.length > 0) panel.appendChild(buildHolidayList(holidays));
       monthHost.appendChild(panel);
     });
     // Label text is owned by CalendarBoard month navigation after calendar-rebuilt.

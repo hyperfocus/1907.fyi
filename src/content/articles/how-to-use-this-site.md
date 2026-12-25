@@ -40,7 +40,7 @@ related:
 
 The mobile navigation includes **Home**, **Calendar**, **Learn**, **Get Involved** and **More**. Open **More** for Our Lodge, Meetings, Resources, Updates, About and app installation. Search, My 1907 and Notifications are available from the header. The same sections are available on desktop.
 
-- [Calendar](/calendar/) includes official lodge business, social events, volunteer opportunities and committee activities. Look for the event source and origin before making plans.
+- [Calendar](/calendar/) includes official lodge business, social events, volunteer opportunities, committee activities and other events. Look for the event source and origin before making plans.
 - [Our Lodge](/our-lodge/) brings together the leadership directory, board responsibilities and guides to the Lodge, Chapter and Moose Legion.
 - [Updates](/updates/) lists current and past homepage spotlights, announcements, educational posts and community news. To find an earlier guide from the homepage, select **All updates**, then look under **Previously featured**.
 - [Learning Center](/learn/) holds educational guides and member references.

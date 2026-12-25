@@ -44,7 +44,7 @@ export const ourLodge = {
 
 /** Desktop header and footer navigation. Labels match the mobile bottom bar and More menu. */
 export const primaryNav: NavItem[] = [
-  { href: '/calendar/', label: 'Calendar', description: 'Official lodge business, social events, volunteer opportunities, and committee activities.' },
+  { href: '/calendar/', label: 'Calendar', description: 'Official lodge business, social events, volunteer opportunities, committee activities, and other events.' },
   ourLodge,
   { href: '/learn/', label: 'Learn', description: 'Orientation, responsibilities, training, and frequently asked questions.' },
   { href: '/meetings/', label: 'Meetings', description: 'Agendas, motions, minutes, quorum, and meeting conduct.' },
@@ -467,6 +467,7 @@ export const eventCategoryLabels: Record<EventCategory, string> = {
   social: 'Social event',
   volunteer: 'Volunteer opportunity',
   committee: 'Committee activity',
+  other: 'Other event',
 };
 
 export const announcementCategoryLabels: Record<AnnouncementCategory, string> = {

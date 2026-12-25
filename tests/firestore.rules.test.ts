@@ -582,6 +582,19 @@ describe('firestore security rules', () => {
     await assertFails(getDoc(doc(member, 'calendarEvents/evt1')));
   });
 
+  it('accepts the Other category and still refuses unknown categories', async () => {
+    await seedPublisher();
+    const publisher = testEnv.authenticatedContext('user-publisher', { email: 'publisher@example.com' }).firestore();
+    const other = { category: 'other', origin: 'independent', sourceUrl: null, verificationStatus: 'unverified', verifiedDate: null };
+    await assertSucceeds(commitEventBatch(publisher, 'evt-other', calendarEvent(other), 'user-publisher', 'evt-other'));
+    await assertSucceeds(
+      commitEventBatch(publisher, 'evt-other-pub', calendarEvent({ ...other, status: 'published' }), 'user-publisher', 'evt-other-pub'),
+    );
+    await assertFails(
+      commitEventBatch(publisher, 'evt-holiday', calendarEvent({ ...other, category: 'holiday' }), 'user-publisher', 'evt-holiday'),
+    );
+  });
+
   it('rejects private metadata or public creates without a matching same-batch audit', async () => {
     await seedPublisher();
     const publisher = testEnv.authenticatedContext('user-publisher', { email: 'publisher@example.com' }).firestore();
