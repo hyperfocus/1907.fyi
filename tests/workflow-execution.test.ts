@@ -896,6 +896,15 @@ describe('deploy queue ordering: concurrent merges and delayed promotion', () =>
       expect(stepSlice(preview, name)).toContain("if: steps.current.outputs.current == 'true'");
     }
   });
+
+  it('prints the Firebase CLI result and names the cause when a preview deploy fails', () => {
+    const deploy = stepSlice(jobSlice(hosting, 'preview'), 'Deploy preview channel');
+    expect(deploy).toContain('--json > preview-deploy.json || deploy_status=$?');
+    expect(deploy.indexOf('cat preview-deploy.json || true')).toBeLessThan(deploy.indexOf('if [ "${deploy_status}" -ne 0 ]'));
+    expect(deploy).toContain('::error title=Firebase preview deploy failed::');
+    expect(deploy).toContain('exit "${deploy_status}"');
+    expect(deploy).not.toContain('firebase-debug.log');
+  });
 });
 
 describe('deploy safety', () => {

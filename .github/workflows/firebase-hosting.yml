@@ -250,12 +250,28 @@ jobs:
           # Flags validated against firebase-tools@14.12.0:
           # hosting:channel:deploy supports --expires and global --project/--non-interactive/--json.
           # Site comes from firebase.json ("site": "fyi-7fa4a"); there is no --site flag on channel deploy.
+          # With --json the CLI writes its result, including any error, to stdout. Capture the status instead
+          # of letting set -e exit, so the output is always printed and a failure names its cause.
+          deploy_status=0
           firebase hosting:channel:deploy "${CHANNEL_ID}" \
             --project "${FIREBASE_PROJECT_ID}" \
             --expires 14d \
             --non-interactive \
-            --json > preview-deploy.json
-          cat preview-deploy.json
+            --json > preview-deploy.json || deploy_status=$?
+          echo "Firebase CLI output (exit ${deploy_status}):"
+          cat preview-deploy.json || true
+          if [ "${deploy_status}" -ne 0 ]; then
+            MESSAGE="$(node -e "
+              const fs = require('fs');
+              let text = '';
+              try { text = fs.readFileSync('preview-deploy.json', 'utf8'); } catch {}
+              let message = text.trim().split('\n').slice(-5).join(' ');
+              try { const report = JSON.parse(text); message = report.error || report.message || message; } catch {}
+              process.stdout.write(String(message || 'no output').replace(/[\r\n%]/g, ' ').slice(0, 900));
+            ")"
+            echo "::error title=Firebase preview deploy failed::${MESSAGE}"
+            exit "${deploy_status}"
+          fi
           PREVIEW_URL="$(node -e "
             const fs = require('fs');
             const report = JSON.parse(fs.readFileSync('preview-deploy.json', 'utf8'));
