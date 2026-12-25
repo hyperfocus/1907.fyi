@@ -60,6 +60,8 @@ export const ARCHIVE_FILE = 'site-dist.tar.gz';
 export const MANIFEST_FILE = 'provenance.json';
 export const HOSTING_WORKFLOW_PATH = '.github/workflows/firebase-hosting.yml';
 export const VERIFY_JOB_NAME = 'verify / verify';
+/** The classify job's name on a pull request run started by a title or body edit (firebase-hosting.yml). */
+export const METADATA_EDIT_JOB_NAME = 'Pull request metadata edit';
 export const CONFIG_KEYS = [
   'PUBLIC_FIREBASE_API_KEY',
   'PUBLIC_FIREBASE_AUTH_DOMAIN',
@@ -109,17 +111,49 @@ export function selectMergedPullRequest(pulls, { mainSha }) {
 
 /**
  * The latest Hosting verification run for the pull request's final head. Older runs are never used as a fallback:
- * if the newest run for that head failed or is still running, there is nothing to promote.
+ * if the newest run for that head failed or is still running, there is nothing to promote. The only runs passed
+ * over are those in `skip`: runs positively identified as title or body edits (isMetadataEditRun), which verified
+ * nothing, and the calling run itself.
  */
-export function selectVerificationRun(runs, { headSha }) {
+export function selectVerificationRun(runs, { headSha, skip = new Set() }) {
   if (!Array.isArray(runs)) return { failure: 'verification runs could not be listed' };
   const candidates = runs
     .filter((run) => run && run.event === 'pull_request' && run.path === HOSTING_WORKFLOW_PATH && run.head_sha === headSha)
     .sort((a, b) => Number(b.id) - Number(a.id));
-  if (candidates.length === 0) {
-    return { failure: `no pull request verification run exists for the final head ${String(headSha).slice(0, 7)}` };
+  const eligible = candidates.filter((run) => !skip.has(String(run.id)));
+  if (eligible.length === 0) {
+    const edits = candidates.length > 0 ? ' (only title or body edits ran for it)' : '';
+    return { failure: `no pull request verification run exists for the final head ${String(headSha).slice(0, 7)}${edits}` };
   }
-  return { run: candidates[0] };
+  return { run: eligible[0] };
+}
+
+/**
+ * True only for a run that classify marked as a title or body edit and in which no verification job ran.
+ * Anything else, an unreadable job list included, is treated as a verification run (fail closed: promotion then
+ * evaluates it and refuses it if it verified nothing).
+ */
+export function isMetadataEditRun(jobs) {
+  if (!Array.isArray(jobs)) return false;
+  const marked = jobs.some((job) => job?.name === METADATA_EDIT_JOB_NAME && job.conclusion === 'success');
+  const verification = jobs.filter((job) => job?.name === 'verify' || String(job?.name).startsWith('verify / '));
+  return marked && verification.every((job) => job.conclusion === 'skipped');
+}
+
+/** Lists the head's Hosting runs and selects its verification, looking past title or body edits. */
+export async function findVerificationRun(client, headSha, { exclude } = {}) {
+  const listing = await client.getOrNull(
+    `/actions/workflows/firebase-hosting.yml/runs?event=pull_request&head_sha=${headSha}&per_page=100`,
+  );
+  const runs = listing?.workflow_runs ?? null;
+  const skip = new Set(exclude ? [String(exclude)] : []);
+  for (;;) {
+    const selected = selectVerificationRun(runs, { headSha, skip });
+    if (!selected.run) return selected;
+    const jobs = await client.getOrNull(`/actions/runs/${selected.run.id}/jobs?filter=latest&per_page=100`);
+    if (!isMetadataEditRun(jobs?.jobs ?? null)) return selected;
+    skip.add(String(selected.run.id));
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -129,7 +163,7 @@ export function selectVerificationRun(runs, { headSha }) {
  * Every check that decides whether an artifact may be promoted. Returns all failures, not just the first.
  *
  * @param {{
- *   source: 'pull-request' | 'same-run' | 'inspect',
+ *   source: 'pull-request' | 'same-run' | 'inspect' | 'gate-this-run' | 'gate-latest',
  *   repository: string,
  *   mainSha?: string,
  *   mainTree: string,
@@ -149,11 +183,12 @@ export function evaluateRelease(input) {
   const failures = [];
   const fail = (message) => failures.push(message);
   const { source, repository, mainTree, run, manifest, config } = input;
+  const gate = source === 'gate-this-run' || source === 'gate-latest';
 
   if (!SHA_PATTERN.test(String(mainTree))) fail('the main source tree could not be resolved');
 
   // Pull request identity and trust.
-  if (source === 'pull-request' || source === 'inspect') {
+  if (source === 'pull-request' || source === 'inspect' || gate) {
     const pr = input.pr;
     if (!pr) fail('no pull request');
     else {
@@ -161,6 +196,7 @@ export function evaluateRelease(input) {
         if (!pr.merged_at) fail(`pull request #${pr.number} is not merged`);
         if (pr.merge_commit_sha !== input.mainSha) fail(`pull request #${pr.number} was not merged as this commit`);
       }
+      if (gate && pr.state !== 'open') fail(`pull request #${pr.number} is not open`);
       if (pr.base?.ref !== 'main') fail(`pull request #${pr.number} does not target main`);
       if (pr.base?.repo?.full_name !== repository) fail(`pull request #${pr.number} base is not ${repository}`);
       if (pr.head?.repo?.full_name !== repository) {
@@ -183,8 +219,13 @@ export function evaluateRelease(input) {
     } else {
       if (run.event !== 'pull_request') fail(`run ${run.id} is a ${run.event} run, not pull request verification`);
       if (input.pr && run.head_sha !== input.pr.head?.sha) fail(`run ${run.id} verified ${String(run.head_sha).slice(0, 7)}, not the final head`);
-      if (run.status !== 'completed') fail(`verification run ${run.id} has not completed`);
-      if (run.conclusion !== 'success') fail(`verification run ${run.id} concluded ${run.conclusion ?? 'without a result'}`);
+      if (source === 'gate-this-run') {
+        // The check runs inside the verifying run, so the run is still in progress; its verification jobs decide.
+        if (String(run.id) !== String(input.currentRunId)) fail(`run ${run.id} is not this run`);
+      } else {
+        if (run.status !== 'completed') fail(`verification run ${run.id} has not completed`);
+        if (run.conclusion !== 'success') fail(`verification run ${run.id} concluded ${run.conclusion ?? 'without a result'}`);
+      }
     }
   }
 
@@ -390,11 +431,11 @@ export async function collectRelease({ client, source, repository, mainSha, main
       pr = await client.getOrNull(`/pulls/${prNumber}`);
       if (!pr) early.push(`pull request #${prNumber} could not be read`);
     }
-    if (pr) {
-      const runs = await client.getOrNull(
-        `/actions/workflows/firebase-hosting.yml/runs?event=pull_request&head_sha=${pr.head?.sha}&per_page=100`,
-      );
-      const selected = selectVerificationRun(runs?.workflow_runs ?? null, { headSha: pr.head?.sha });
+    if (pr && source === 'gate-this-run') {
+      runInfo = await client.getOrNull(`/actions/runs/${currentRunId}`);
+      if (!runInfo) early.push(`run ${currentRunId} could not be read`);
+    } else if (pr) {
+      const selected = await findVerificationRun(client, pr.head?.sha, { exclude: source === 'gate-latest' ? currentRunId : undefined });
       if (selected.failure) early.push(selected.failure);
       runInfo = selected.run ?? null;
     }
@@ -441,6 +482,101 @@ export async function collectRelease({ client, source, repository, mainSha, main
   writeFileSync(path.join(bundle, MANIFEST_FILE), contents.get(MANIFEST_FILE));
   writeFileSync(path.join(bundle, ARCHIVE_FILE), archive);
   return { ...result, manifest, pr, run: runInfo, bundle };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Hosting verification (the merge check for pull requests into main)
+
+const sleepFor = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The open pull request and the tree of GitHub's current merge candidate (refs/pull/N/merge), which is what a merge
+ * into main would contain now. GitHub computes the candidate lazily, so an unknown mergeability is polled briefly.
+ */
+export async function readMergeCandidate(client, prNumber, { sleep = sleepFor, attempts = 10, pollMs = 3000 } = {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    const pr = await client.getOrNull(`/pulls/${prNumber}`);
+    if (!pr) return { failure: `pull request #${prNumber} could not be read` };
+    if (pr.mergeable === false) return { pr, failure: `pull request #${prNumber} has conflicts with ${pr.base?.ref}; resolve them to verify again` };
+    if (pr.mergeable === true && SHA_PATTERN.test(String(pr.merge_commit_sha))) {
+      const commit = await client.getOrNull(`/git/commits/${pr.merge_commit_sha}`);
+      const tree = commit?.tree?.sha;
+      if (!SHA_PATTERN.test(String(tree))) return { pr, failure: 'the merge candidate could not be read' };
+      return { pr, tree };
+    }
+    if (attempt >= attempts) return { pr, failure: `GitHub has not computed the merge candidate of pull request #${prNumber}` };
+    await sleep(pollMs);
+  }
+}
+
+/**
+ * Decides the "Hosting verification" check.
+ *   this-run  the run verified this event (opened, new head, reopened, retargeted to main): its own verification.
+ *   latest    a title or body edit: the newest verification run of the same head, waited for if still running.
+ * Either way it passes only with what promotion requires of the artifact, against the current merge candidate.
+ * @param {{
+ *   client: ReturnType<typeof githubClient>,
+ *   repository: string,
+ *   source: string | undefined,
+ *   prNumber: number,
+ *   runHead: string | undefined,
+ *   verifyResult: string | undefined,
+ *   currentRunId?: string | number,
+ *   config: { sha256: string },
+ *   workDir: string,
+ *   sleep?: (ms: number) => Promise<unknown>,
+ *   pollMs?: number,
+ *   timeoutMs?: number,
+ * }} input
+ */
+export async function checkHostingVerification({
+  client,
+  repository,
+  source,
+  prNumber,
+  runHead,
+  verifyResult,
+  currentRunId,
+  config,
+  workDir,
+  sleep = sleepFor,
+  pollMs = 30000,
+  timeoutMs = 50 * 60000,
+}) {
+  if (source !== 'this-run' && source !== 'latest') return { ok: false, failures: ['--source must be this-run or latest'] };
+  if (source === 'this-run' && verifyResult !== 'success') {
+    return { ok: false, failures: [`this run's verification ${verifyResult === 'skipped' ? 'did not run' : `concluded ${verifyResult || 'without a result'}`}`] };
+  }
+  if (source === 'latest') {
+    // Wait so this check finishes after the verifying run's own check, never reporting ahead of it.
+    for (let waited = 0; ; waited += pollMs) {
+      const live = await client.getOrNull(`/pulls/${prNumber}`);
+      if (!live) return { ok: false, failures: [`pull request #${prNumber} could not be read`] };
+      if (live.head?.sha !== runHead) {
+        return { ok: false, failures: [`the pull request head moved to ${String(live.head?.sha).slice(0, 7)}; that head's run reports this check`] };
+      }
+      const selected = await findVerificationRun(client, runHead, { exclude: currentRunId });
+      if (!selected.run || selected.run.status === 'completed') break;
+      if (waited >= timeoutMs) return { ok: false, failures: [`verification run ${selected.run.id} is still running`] };
+      console.log(`Waiting for verification run ${selected.run.id} (${selected.run.status}).`);
+      await sleep(pollMs);
+    }
+  }
+  const candidate = await readMergeCandidate(client, prNumber, { sleep });
+  if (candidate.failure) return { ok: false, failures: [candidate.failure] };
+  if (candidate.pr.head?.sha !== runHead) {
+    return { ok: false, failures: [`the pull request head moved to ${String(candidate.pr.head?.sha).slice(0, 7)}; that head's run reports this check`] };
+  }
+  return collectRelease({
+    client,
+    source: `gate-${source}`,
+    repository,
+    mainTree: candidate.tree,
+    currentRunId,
+    prNumber,
+    config,
+    workDir,
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -578,13 +714,62 @@ async function promote(inspectOnly) {
   }
 }
 
+async function gateCommand() {
+  const env = process.env;
+  const repository = env.GITHUB_REPOSITORY ?? '';
+  const token = env.GITHUB_TOKEN ?? '';
+  if (!repository || !token) throw new Error('GITHUB_REPOSITORY and GITHUB_TOKEN are required');
+  const workDir = mkdtempSync(path.join(env.RUNNER_TEMP || tmpdir(), 'gate-'));
+  try {
+    const result = await checkHostingVerification({
+      client: githubClient({ api: env.GITHUB_API_URL || 'https://api.github.com', token, repository }),
+      repository,
+      source: argument('source'),
+      prNumber: Number(argument('pr')),
+      runHead: argument('run-head'),
+      verifyResult: argument('verify-result'),
+      currentRunId: env.GITHUB_RUN_ID,
+      config: buildConfig(env),
+      workDir,
+    });
+    if (!result.ok) {
+      for (const failure of result.failures) console.error(`::error title=Hosting verification failed::${failure}`);
+      summary(
+        `### Hosting verification failed\n\n${result.failures.map((failure) => `- ${failure}`).join('\n')}\n\n` +
+          'This pull request cannot be merged yet. See docs/DEPLOYMENT.md, "Missing or failed Hosting verification".',
+      );
+      process.exitCode = 1;
+      return;
+    }
+    console.log(
+      `Verified: pull request #${result.pr.number} head ${result.pr.head.sha}, run ${result.run.id} attempt ${result.attempt} (${result.artifact.name}), archive ${result.manifest.dist.sha256}.`,
+    );
+    summary(
+      [
+        '### Hosting verification',
+        '',
+        '| | |',
+        '| --- | --- |',
+        `| Pull request | #${result.pr.number}, head \`${result.pr.head.sha}\` |`,
+        `| Tested commit (merge candidate with main) | \`${result.manifest.tested.commit}\` |`,
+        `| Verification run | ${result.run.html_url ?? result.run.id}, attempt ${result.attempt} (\`${result.artifact.name}\`) |`,
+        `| Archive sha256 | \`${result.manifest.dist.sha256}\` |`,
+        `| Build configuration sha256 | \`${result.manifest.config.sha256}\` |`,
+      ].join('\n'),
+    );
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   const command = process.argv[2];
   if (command === 'record') record();
   else if (command === 'unpack') unpack();
   else if (command === 'promote') await promote(false);
   else if (command === 'inspect') await promote(true);
-  else throw new Error('Usage: release-provenance.mjs record|unpack|promote|inspect');
+  else if (command === 'gate') await gateCommand();
+  else throw new Error('Usage: release-provenance.mjs record|unpack|promote|inspect|gate');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

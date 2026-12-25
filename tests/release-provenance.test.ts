@@ -11,11 +11,14 @@ import {
   HOSTING_WORKFLOW_PATH,
   MANIFEST_FILE,
   MANIFEST_SCHEMA,
+  METADATA_EDIT_JOB_NAME,
   VERIFY_JOB_NAME,
   buildConfig,
+  checkHostingVerification,
   collectRelease,
   evaluateRelease,
   githubClient,
+  isMetadataEditRun,
   packDist,
   selectMergedPullRequest,
   selectVerificationRun,
@@ -670,6 +673,321 @@ describe('promotion against the GitHub API', () => {
     const result = await promote(client);
     expect(result.ok).toBe(false);
     expect(result.failures.join('\n')).toMatch(/no pull request into main was merged/);
+  });
+});
+
+describe('Hosting verification: the merge check for pull requests into main', () => {
+  const VERIFY_RUN = 9001;
+  const MERGE_CANDIDATE = sha('7');
+  const otherConfig = buildConfig({ ...productionEnv, PUBLIC_FIREBASE_PROJECT_ID: 'another-project' });
+
+  const openPr = () => ({
+    number: 32,
+    state: 'open',
+    mergeable: true as boolean | null,
+    merge_commit_sha: MERGE_CANDIDATE,
+    base: { ref: 'main', sha: BASE_SHA, repo: { full_name: repository } },
+    head: { ref: 'develop', sha: HEAD_SHA, repo: { full_name: repository } },
+  });
+  const hostingRun = (id: number, overrides: Record<string, unknown> = {}) => ({
+    id,
+    path: HOSTING_WORKFLOW_PATH,
+    event: 'pull_request',
+    head_sha: HEAD_SHA,
+    status: 'completed',
+    conclusion: 'success' as string | null,
+    run_attempt: 1,
+    repository: { full_name: repository },
+    head_repository: { full_name: repository },
+    ...overrides,
+  });
+  const ciRun = (id: number) => ({ ...hostingRun(id), path: '.github/workflows/ci.yml' });
+  const verificationJobs = (conclusion = 'success') => [
+    { name: 'Pull request update', conclusion: 'success', run_attempt: 1 },
+    { name: STATIC_JOB_NAME, conclusion, run_attempt: 1 },
+    { name: VERIFY_JOB_NAME, conclusion, run_attempt: 1 },
+  ];
+  const metadataJobs = () => [
+    { name: METADATA_EDIT_JOB_NAME, conclusion: 'success', run_attempt: 1 },
+    { name: 'verify', conclusion: 'skipped', run_attempt: 1 },
+    { name: 'Hosting verification', conclusion: 'success', run_attempt: 1 },
+  ];
+
+  function verifiedZip(manifestOverrides: Record<string, unknown> = {}) {
+    const { bundle } = makeBundle(tempDir(), manifestOverrides);
+    return zip({
+      [MANIFEST_FILE]: readFileSync(path.join(bundle, MANIFEST_FILE)),
+      [ARCHIVE_FILE]: readFileSync(path.join(bundle, ARCHIVE_FILE)),
+    });
+  }
+
+  type Run = ReturnType<typeof hostingRun>;
+  type World = {
+    pr?: ReturnType<typeof openPr> | (() => ReturnType<typeof openPr>);
+    runs?: Array<Run | (() => Run)>;
+    jobs?: Record<number, unknown[] | null>;
+    artifacts?: Record<number, unknown[]>;
+    candidateTree?: string;
+    zipBody?: Buffer;
+    mergedPulls?: unknown[];
+  };
+
+  /** A GitHub API double: routes resolve on every request, so a function value can change between polls. */
+  function world(options: World = {}) {
+    const zipBody = options.zipBody ?? verifiedZip();
+    const pr = options.pr ?? openPr();
+    const runs = options.runs ?? [hostingRun(VERIFY_RUN)];
+    const resolve = <T,>(value: T | (() => T)): T => (typeof value === 'function' ? (value as () => T)() : value);
+    const jobs: Record<number, unknown[] | null> = { [VERIFY_RUN]: verificationJobs(), ...options.jobs };
+    const artifacts: Record<number, unknown[]> = {
+      [VERIFY_RUN]: [{ id: 77, name: artifactName(1), expired: false, digest: `sha256:${sha256(zipBody)}`, workflow_run: { id: VERIFY_RUN } }],
+      ...options.artifacts,
+    };
+    const requests: string[] = [];
+    const route = (path: string): unknown => {
+      requests.push(path);
+      const livePr = resolve(pr);
+      const liveRuns = runs.map(resolve);
+      if (path === `/pulls/${livePr.number}`) return livePr;
+      if (path === `/commits/${MAIN_SHA}/pulls?per_page=100`) return options.mergedPulls ?? null;
+      if (path === `/git/commits/${livePr.merge_commit_sha}`) return { tree: { sha: options.candidateTree ?? TREE } };
+      const listing = path.match(/^\/actions\/workflows\/firebase-hosting\.yml\/runs\?event=pull_request&head_sha=([0-9a-f]+)&per_page=100$/);
+      if (listing) return { workflow_runs: liveRuns };
+      const run = path.match(/^\/actions\/runs\/(\d+)$/);
+      if (run) return liveRuns.find((item) => String(item.id) === run[1]) ?? null;
+      const jobList = path.match(/^\/actions\/runs\/(\d+)\/jobs\?filter=latest&per_page=100$/);
+      if (jobList) {
+        const list = jobs[Number(jobList[1])];
+        return list ? { total_count: list.length, jobs: list } : null;
+      }
+      const artifactList = path.match(/^\/actions\/runs\/(\d+)\/artifacts\?per_page=100$/);
+      if (artifactList) {
+        const list = artifacts[Number(artifactList[1])] ?? [];
+        return { total_count: list.length, artifacts: list };
+      }
+      return null;
+    };
+    const client = {
+      get: async (path: string) => {
+        const value = route(path);
+        if (value === null) throw new Error(`GitHub API ${path} returned 404`);
+        return value;
+      },
+      getOrNull: async (path: string) => route(path),
+      downloadArtifact: async (id: number) => {
+        requests.push(`download ${id}`);
+        if (id !== 77) throw new Error('artifact download returned 404');
+        return zipBody;
+      },
+    } as unknown as ReturnType<typeof githubClient>;
+    return { client, requests };
+  }
+
+  let sleeps = 0;
+  const sleep = async () => {
+    sleeps += 1;
+  };
+  type GateOptions = Partial<Parameters<typeof checkHostingVerification>[0]>;
+  const gate = (client: ReturnType<typeof githubClient>, overrides: GateOptions = {}) =>
+    checkHostingVerification({
+      client,
+      repository,
+      source: 'this-run',
+      prNumber: 32,
+      runHead: HEAD_SHA,
+      verifyResult: 'success',
+      currentRunId: VERIFY_RUN,
+      config,
+      workDir: tempDir(),
+      sleep,
+      pollMs: 1,
+      timeoutMs: 5,
+      ...overrides,
+    });
+  /** A title or body edit: the check of run 9100, which verified nothing itself. */
+  const metadataGate = (client: ReturnType<typeof githubClient>, overrides: GateOptions = {}) =>
+    gate(client, { source: 'latest', verifyResult: 'skipped', currentRunId: 9100, ...overrides });
+  const failures = (result: { failures: string[] }) => result.failures.join('\n');
+
+  describe('a pull request created targeting main', () => {
+    it('passes on its own run’s verification while that run is still in progress', async () => {
+      const { client } = world({ runs: [hostingRun(VERIFY_RUN, { status: 'in_progress', conclusion: null })] });
+      const result = await gate(client);
+      expect(result.failures).toEqual([]);
+      expect(result).toMatchObject({ ok: true, attempt: 1, run: { id: VERIFY_RUN } });
+    });
+
+    it('compares the tested tree with GitHub’s current merge candidate', async () => {
+      const { client, requests } = world();
+      await gate(client);
+      expect(requests).toContain(`/git/commits/${MERGE_CANDIDATE}`);
+    });
+  });
+
+  describe('retargeting an existing pull request to main', () => {
+    it('passes once the retarget run verified the head that standalone CI had already passed', async () => {
+      const { client } = world({ runs: [ciRun(8000), hostingRun(VERIFY_RUN, { status: 'in_progress', conclusion: null })] });
+      expect(await gate(client)).toMatchObject({ ok: true, run: { id: VERIFY_RUN } });
+    });
+
+    it('fails when the head was verified only by standalone CI (the PR #49 failure)', async () => {
+      const { client } = world({ runs: [ciRun(8000)] });
+      const result = await metadataGate(client);
+      expect(result.ok).toBe(false);
+      expect(failures(result)).toMatch(/no pull request verification run exists for the final head/);
+    });
+
+    it('lets promotion find the retarget run after the merge, although CI ran first on the same head', async () => {
+      const merged = { ...openPr(), state: 'closed', merged_at: '2026-12-25T00:00:00Z', merge_commit_sha: MAIN_SHA };
+      const { client } = world({ runs: [ciRun(8000), hostingRun(VERIFY_RUN)], mergedPulls: [merged] });
+      const result = await collectRelease({ client, source: 'pull-request', repository, mainSha: MAIN_SHA, mainTree: TREE, config, workDir: tempDir() });
+      expect(result.failures).toEqual([]);
+      expect(result).toMatchObject({ ok: true, run: { id: VERIFY_RUN } });
+    });
+  });
+
+  describe('new commits after retargeting', () => {
+    it('fails an older head’s check: the new head’s run reports instead', async () => {
+      const { client } = world({ pr: { ...openPr(), head: { ...openPr().head, sha: sha('9') } } });
+      const result = await gate(client);
+      expect(result.ok).toBe(false);
+      expect(failures(result)).toMatch(/head moved to 9999999/);
+    });
+
+    it('never accepts the previous head’s verification for the new head', async () => {
+      const newHead = sha('9');
+      const { client } = world({ pr: { ...openPr(), head: { ...openPr().head, sha: newHead } } });
+      const result = await metadataGate(client, { runHead: newHead });
+      expect(result.ok).toBe(false);
+      expect(failures(result)).toMatch(/no pull request verification run exists for the final head 9999999/);
+    });
+  });
+
+  describe('pull request metadata-only edits', () => {
+    it('marks only a classified edit in which no verification job ran', () => {
+      expect(isMetadataEditRun(metadataJobs())).toBe(true);
+      expect(isMetadataEditRun(verificationJobs())).toBe(false);
+      expect(isMetadataEditRun([...metadataJobs(), { name: VERIFY_JOB_NAME, conclusion: 'success' }])).toBe(false);
+      expect(isMetadataEditRun([{ name: METADATA_EDIT_JOB_NAME, conclusion: 'failure' }])).toBe(false);
+      expect(isMetadataEditRun(null)).toBe(false);
+    });
+
+    it('re-checks the existing verification instead of verifying again', async () => {
+      const { client, requests } = world({
+        runs: [hostingRun(VERIFY_RUN), hostingRun(9100, { status: 'in_progress', conclusion: null })],
+        jobs: { 9100: metadataJobs() },
+      });
+      const result = await metadataGate(client);
+      expect(result.failures).toEqual([]);
+      expect(result).toMatchObject({ ok: true, run: { id: VERIFY_RUN } });
+      expect(requests).not.toContain('/actions/runs/9100/artifacts?per_page=100');
+    });
+
+    it('waits for a verification still running, so its check never reports ahead of that run', async () => {
+      let polls = 0;
+      const running = () => (polls++ < 3 ? hostingRun(VERIFY_RUN, { status: 'in_progress', conclusion: null }) : hostingRun(VERIFY_RUN));
+      const { client } = world({ runs: [running, hostingRun(9100, { status: 'in_progress', conclusion: null })], jobs: { 9100: metadataJobs() } });
+      sleeps = 0;
+      const result = await metadataGate(client, { timeoutMs: 60 });
+      expect(result.failures).toEqual([]);
+      expect(sleeps).toBeGreaterThan(0);
+    });
+
+    it('fails when the verification is still running at the time limit', async () => {
+      const { client } = world({ runs: [hostingRun(VERIFY_RUN, { status: 'in_progress', conclusion: null })] });
+      const result = await metadataGate(client, { timeoutMs: 2 });
+      expect(failures(result)).toMatch(/still running/);
+    });
+
+    it('promotes the verified run although later title or body edits ran for the same head', async () => {
+      const merged = { ...openPr(), state: 'closed', merged_at: '2026-12-25T00:00:00Z', merge_commit_sha: MAIN_SHA };
+      const { client } = world({
+        runs: [hostingRun(VERIFY_RUN), hostingRun(9100), hostingRun(9200)],
+        jobs: { 9100: metadataJobs(), 9200: metadataJobs() },
+        mergedPulls: [merged],
+      });
+      const result = await collectRelease({ client, source: 'pull-request', repository, mainSha: MAIN_SHA, mainTree: TREE, config, workDir: tempDir() });
+      expect(result.failures).toEqual([]);
+      expect(result).toMatchObject({ ok: true, run: { id: VERIFY_RUN } });
+    });
+
+    it('stays fail-closed: a newer run that is not a marked edit is never passed over', async () => {
+      const merged = { ...openPr(), state: 'closed', merged_at: '2026-12-25T00:00:00Z', merge_commit_sha: MAIN_SHA };
+      for (const jobs of [verificationJobs('failure'), null]) {
+        const { client } = world({ runs: [hostingRun(VERIFY_RUN), hostingRun(9100, { conclusion: 'failure' })], jobs: { 9100: jobs }, mergedPulls: [merged] });
+        const result = await collectRelease({ client, source: 'pull-request', repository, mainSha: MAIN_SHA, mainTree: TREE, config, workDir: tempDir() });
+        expect(result.ok).toBe(false);
+        expect(failures(result)).toMatch(/run 9100/);
+      }
+    });
+
+    it('skips only identified edits when selecting', () => {
+      const runs = [hostingRun(1), hostingRun(2), hostingRun(3)];
+      expect(selectVerificationRun(runs, { headSha: HEAD_SHA, skip: new Set(['3']) }).run?.id).toBe(2);
+      expect(selectVerificationRun(runs, { headSha: HEAD_SHA, skip: new Set(['1', '2', '3']) }).failure).toMatch(/only title or body edits ran/);
+    });
+  });
+
+  describe('missing or stale verification artifacts', () => {
+    it('fails without the verified attempt’s artifact', async () => {
+      const { client } = world({ artifacts: { [VERIFY_RUN]: [] } });
+      expect(failures(await gate(client))).toMatch(/has no site-release-attempt-1 artifact/);
+    });
+
+    it('fails with an expired artifact', async () => {
+      const { client } = world({
+        artifacts: { [VERIFY_RUN]: [{ id: 77, name: artifactName(1), expired: true, digest: `sha256:${'1'.repeat(64)}`, workflow_run: { id: VERIFY_RUN } }] },
+      });
+      expect(failures(await metadataGate(client))).toMatch(/has expired/);
+    });
+
+    it('fails when main moved after verification (the merge candidate’s tree differs)', async () => {
+      const { client } = world({ candidateTree: OTHER_TREE });
+      expect(failures(await gate(client))).toMatch(/differs from main/);
+    });
+
+    it('fails when the build configuration changed after verification', async () => {
+      const { client } = world();
+      expect(failures(await gate(client, { config: otherConfig }))).toMatch(/build configuration differs/);
+    });
+
+    it('fails when the artifact was altered', async () => {
+      const { client } = world({
+        artifacts: { [VERIFY_RUN]: [{ id: 77, name: artifactName(1), expired: false, digest: `sha256:${'6'.repeat(64)}`, workflow_run: { id: VERIFY_RUN } }] },
+      });
+      expect(failures(await gate(client))).toMatch(/does not match its recorded digest/);
+    });
+
+    it('fails on conflicts with main, or when GitHub has no merge candidate yet', async () => {
+      expect(failures(await gate(world({ pr: { ...openPr(), mergeable: false } }).client))).toMatch(/conflicts with main/);
+      expect(failures(await gate(world({ pr: { ...openPr(), mergeable: null } }).client))).toMatch(/has not computed the merge candidate/);
+    });
+  });
+
+  describe('no merge without Hosting verification', () => {
+    it.each(['skipped', 'cancelled', 'failure', ''])('fails when this run’s verification is %s', async (verifyResult) => {
+      const { client, requests } = world();
+      const result = await gate(client, { verifyResult });
+      expect(result.ok).toBe(false);
+      expect(requests).toEqual([]);
+    });
+
+    it('fails when the latest verification of the head failed', async () => {
+      const { client } = world({ runs: [hostingRun(VERIFY_RUN, { conclusion: 'failure' })], jobs: { [VERIFY_RUN]: verificationJobs('failure') } });
+      expect(failures(await metadataGate(client))).toMatch(/concluded failure/);
+    });
+
+    it('fails for a closed pull request and for a fork', async () => {
+      expect(failures(await gate(world({ pr: { ...openPr(), state: 'closed' } }).client))).toMatch(/is not open/);
+      const forked = openPr();
+      forked.head.repo.full_name = fork;
+      expect(failures(await gate(world({ pr: forked }).client))).toMatch(/only same-repository verification is trusted/);
+    });
+
+    it('accepts only the Hosting workflow’s own runs', async () => {
+      const { client } = world({ runs: [{ ...hostingRun(VERIFY_RUN), path: '.github/workflows/ci.yml' }] });
+      expect(failures(await gate(client))).toMatch(/is not \.github\/workflows\/firebase-hosting\.yml/);
+    });
   });
 });
 
