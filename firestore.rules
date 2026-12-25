@@ -124,11 +124,25 @@ service cloud.firestore {
       return mcpElectionFree(data.title)
         && mcpElectionFree(data.description)
         && mcpElectionFree(data.get('location', null))
-        && mcpElectionFree(data.get('cancellationNotice', null));
+        && mcpElectionFree(data.get('cancellationNotice', null))
+        && mcpElectionFree(data.get('sourceAttribution', null));
+    }
+
+    // Only a website editor verifies. ChatGPT cannot mark a draft verified, date a verification, or claim
+    // an editor's direct confirmation; it may carry one forward unchanged on a draft it edits.
+    function mcpLeavesVerificationToEditors(data) {
+      let medium = data.get('sourceMedium', null);
+      return data.verificationStatus != 'verified'
+        && data.verifiedDate == null
+        && (medium != 'direct-confirmation'
+          || (resource != null
+            && resource.data.get('sourceMedium', null) == medium
+            && resource.data.get('sourceAttribution', null) == data.sourceAttribution));
     }
 
     function mcpDraftWrite(data) {
-      return mcpCalendarDrafter() && data.status == 'draft' && mcpEventElectionFree(data);
+      return mcpCalendarDrafter() && data.status == 'draft' && mcpEventElectionFree(data)
+        && mcpLeavesVerificationToEditors(data);
     }
 
     function eventPath(eventId) {
@@ -274,16 +288,30 @@ service cloud.firestore {
       return data.origin == 'lodge-official' || data.category == 'official';
     }
 
-    function officialPublishRequirements(data) {
-      return !requiresOfficialSource(data)
-        || !publicEventStatus(data.status)
-        || (
-          data.sourceUrl is string
-          && isHttpUrl(data.sourceUrl)
-          && data.verificationStatus == 'verified'
-          && data.verifiedDate is string
-          && isIsoDate(data.verifiedDate)
-        );
+    // A public attribution names a role, meeting or document, never contact details.
+    // Mirrors attributionHasContactDetails in src/lib/events/validate.ts.
+    function attributionSafe(value) {
+      return value == null
+        || (value is string
+          && value.matches('[^@]{3,240}')
+          && !value.matches('(?s).*[0-9]{3}[^0-9]{1,3}[0-9]{3}[^0-9]{1,3}[0-9]{4}.*'));
+    }
+
+    // An online source (or an event saved before sourceMedium existed) has an http(s) link. An offline
+    // source or a direct confirmation by an authorized editor is described instead; its link is optional.
+    // Mirrors hasSourceAttribution in src/lib/events/validate.ts.
+    function sourceAttributed(data) {
+      return data.get('sourceMedium', null) in ['offline', 'direct-confirmation']
+        ? data.get('sourceAttribution', null) is string
+        : (data.sourceUrl is string && isHttpUrl(data.sourceUrl));
+    }
+
+    // Verified information, and official information shown to readers, needs a verification date and an
+    // attributed source. Official information is shown only once verified.
+    function verificationRequirements(data) {
+      return (data.verificationStatus != 'verified'
+          || (data.verifiedDate is string && isIsoDate(data.verifiedDate) && sourceAttributed(data)))
+        && (!requiresOfficialSource(data) || !publicEventStatus(data.status) || data.verificationStatus == 'verified');
     }
 
     function memberReportedConstraints(data) {
@@ -301,7 +329,8 @@ service cloud.firestore {
           'timeKnown', 'startTime', 'endTime', 'location', 'timezone',
           'repeats', 'repeatUntil', 'weekday', 'ordinalWeek', 'exceptionDates',
           'status', 'cancellationNotice', 'demonstration',
-          'sourceUrl', 'sourceType', 'verificationStatus', 'verifiedDate', 'groupId',
+          'sourceUrl', 'sourceType', 'sourceMedium', 'sourceAttribution',
+          'verificationStatus', 'verifiedDate', 'groupId',
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasAll([
@@ -340,13 +369,15 @@ service cloud.firestore {
         && (data.sourceType == null || data.sourceType in [
           'lodge-notice', 'moose-international', 'member-report', 'independent-editor', 'other'
         ])
+        && data.get('sourceMedium', null) in [null, 'online', 'offline', 'direct-confirmation']
+        && attributionSafe(data.get('sourceAttribution', null))
         && data.verificationStatus in ['unverified', 'verified', 'needs-review']
         && (data.verifiedDate == null || (data.verifiedDate is string && isIsoDate(data.verifiedDate)))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && !data.keys().hasAny(['email', 'displayName', 'createdByUid', 'updatedByUid', 'lastAuditId'])
         && memberReportedConstraints(data)
-        && officialPublishRequirements(data)
+        && verificationRequirements(data)
         && (data.status != 'cancelled' || (data.cancellationNotice is string && data.cancellationNotice.size() >= 8));
     }
 

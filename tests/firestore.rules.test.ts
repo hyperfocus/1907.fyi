@@ -751,6 +751,75 @@ describe('firestore security rules', () => {
     );
   });
 
+  it('accepts verified information from an offline source or an editor’s direct confirmation without a link, and requires attribution', async () => {
+    await seedPublisher();
+    const publisher = testEnv.authenticatedContext('user-publisher', { email: 'publisher@example.com' }).firestore();
+    const publish = (id: string, overrides: Record<string, unknown>) =>
+      commitEventBatch(publisher, id, calendarEvent({ status: 'published', sourceUrl: null, ...overrides }), 'user-publisher', id);
+
+    await assertSucceeds(publish('evt-offline', { sourceMedium: 'offline', sourceAttribution: 'Notice posted in the lodge, December 20, 2026' }));
+    await assertSucceeds(
+      publish('evt-direct', { sourceMedium: 'direct-confirmation', sourceAttribution: 'Confirmed with the lodge Secretary, December 22, 2026' }),
+    );
+    await assertSucceeds(
+      publish('evt-offline-link', {
+        sourceMedium: 'offline',
+        sourceAttribution: 'Printed bulletin, January 2027',
+        sourceUrl: 'https://example.com/scan',
+      }),
+    );
+
+    // Attribution stays required: a description offline, a link online, and none of them for unverified official events.
+    await assertFails(publish('evt-offline-bare', { sourceMedium: 'offline', sourceAttribution: null }));
+    await assertFails(publish('evt-direct-bare', { sourceMedium: 'direct-confirmation' }));
+    await assertFails(publish('evt-online-bare', { sourceMedium: 'online', sourceAttribution: 'Lodge website' }));
+    await assertFails(publish('evt-legacy-bare', {}));
+    await assertFails(
+      publish('evt-unverified', {
+        sourceMedium: 'offline',
+        sourceAttribution: 'Notice posted in the lodge',
+        verificationStatus: 'needs-review',
+        verifiedDate: null,
+      }),
+    );
+    await assertFails(
+      publish('evt-undated', { sourceMedium: 'offline', sourceAttribution: 'Notice posted in the lodge', verifiedDate: null }),
+    );
+
+    // Any verified event needs attribution, not only official ones; unverified drafts need none.
+    const independent = { category: 'social', origin: 'independent', status: 'draft', sourceUrl: null };
+    await assertFails(commitEventBatch(publisher, 'evt-ind', calendarEvent(independent), 'user-publisher', 'evt-ind'));
+    await assertSucceeds(
+      commitEventBatch(
+        publisher,
+        'evt-ind-ok',
+        calendarEvent({ ...independent, sourceMedium: 'offline', sourceAttribution: 'Flyer at the bar, January 2027' }),
+        'user-publisher',
+        'evt-ind-ok',
+      ),
+    );
+    await assertSucceeds(
+      commitEventBatch(
+        publisher,
+        'evt-ind-draft',
+        calendarEvent({ ...independent, verificationStatus: 'unverified', verifiedDate: null }),
+        'user-publisher',
+        'evt-ind-draft',
+      ),
+    );
+
+    // Descriptions are public: no contact details, fragments, oversize text or unknown media.
+    for (const [id, overrides] of [
+      ['evt-email', { sourceMedium: 'offline', sourceAttribution: 'Ask secretary@example.org' }],
+      ['evt-phone', { sourceMedium: 'offline', sourceAttribution: 'Call (856) 555-0142' }],
+      ['evt-short', { sourceMedium: 'offline', sourceAttribution: 'ok' }],
+      ['evt-long', { sourceMedium: 'offline', sourceAttribution: 'x'.repeat(241) }],
+      ['evt-medium', { sourceMedium: 'rumor', sourceAttribution: 'Heard at the bar' }],
+    ] as const) {
+      await assertFails(publish(id, overrides));
+    }
+  });
+
   async function seedOrganizer() {
     await testEnv.withSecurityRulesDisabled(async (context) => {
       const db = context.firestore();

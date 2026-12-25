@@ -9,8 +9,13 @@ import {
   type CalendarCsvPreview,
   type CalendarCsvPreviewRow,
 } from '../lib/events/csv';
-import { EVENT_TIMEZONE, type CalendarEventDoc } from '../lib/events/types';
-import { calendarEventInputSchema } from '../lib/events/validate';
+import {
+  EVENT_TIMEZONE,
+  eventSourceMediumLabels,
+  type CalendarEventDoc,
+  type EventSourceMedium,
+} from '../lib/events/types';
+import { calendarEventInputSchema, effectiveSourceMedium, requiresSourceAttribution } from '../lib/events/validate';
 import { calendarMutationsAllowed } from '../lib/firebase/calendar-env';
 import {
   createCalendarEvent,
@@ -51,6 +56,8 @@ const fieldMap: Record<string, string> = {
   cancellationNotice: 'ev-cancelNotice',
   sourceUrl: 'ev-sourceUrl',
   sourceType: 'ev-sourceType',
+  sourceMedium: 'ev-sourceMedium',
+  sourceAttribution: 'ev-sourceAttribution',
   verificationStatus: 'ev-verification',
   verifiedDate: 'ev-verifiedDate',
   groupId: 'ev-groupId',
@@ -85,6 +92,8 @@ function emptyForm() {
     demonstration: false,
     sourceUrl: '',
     sourceType: 'lodge-notice',
+    sourceMedium: 'online',
+    sourceAttribution: '',
     verificationStatus: 'unverified',
     verifiedDate: '',
     groupId: '',
@@ -120,6 +129,8 @@ function readForm() {
     demonstration: false as const,
     sourceUrl: el<HTMLInputElement>('ev-sourceUrl').value || null,
     sourceType: el<HTMLSelectElement>('ev-sourceType').value || null,
+    sourceMedium: el<HTMLSelectElement>('ev-sourceMedium').value || null,
+    sourceAttribution: el<HTMLInputElement>('ev-sourceAttribution').value || null,
     verificationStatus: el<HTMLSelectElement>('ev-verification').value,
     verifiedDate: el<HTMLInputElement>('ev-verifiedDate').value || null,
     groupId: el<HTMLSelectElement>('ev-groupId').value || null,
@@ -150,6 +161,8 @@ function fillForm(event: CalendarEventDoc | null) {
         cancellationNotice: event.cancellationNotice ?? '',
         sourceUrl: event.sourceUrl ?? '',
         sourceType: event.sourceType ?? 'lodge-notice',
+        sourceMedium: effectiveSourceMedium(event),
+        sourceAttribution: event.sourceAttribution ?? '',
         verificationStatus: event.verificationStatus,
         verifiedDate: event.verifiedDate ?? '',
         groupId: event.groupId ?? '',
@@ -175,6 +188,8 @@ function fillForm(event: CalendarEventDoc | null) {
   el<HTMLTextAreaElement>('ev-cancelNotice').value = data.cancellationNotice;
   el<HTMLInputElement>('ev-sourceUrl').value = data.sourceUrl;
   el<HTMLSelectElement>('ev-sourceType').value = data.sourceType;
+  el<HTMLSelectElement>('ev-sourceMedium').value = data.sourceMedium;
+  el<HTMLInputElement>('ev-sourceAttribution').value = data.sourceAttribution;
   el<HTMLSelectElement>('ev-verification').value = data.verificationStatus;
   el<HTMLInputElement>('ev-verifiedDate').value = data.verifiedDate;
   paintGroupOptions(el<HTMLSelectElement>('ev-groupId'), data.groupId);
@@ -207,9 +222,11 @@ function syncConditionalLabels() {
   const category = el<HTMLSelectElement>('ev-category').value;
   const official = origin === 'lodge-official' || category === 'official';
   const publicStatus = status === 'published' || status === 'cancelled';
-  // Match calendarEventInputSchema: official publish/cancel, or verified lodge-official drafts.
-  const sourceUrlRequired =
-    (publicStatus && official) || (verification === 'verified' && origin === 'lodge-official');
+  // Match calendarEventInputSchema: verified, or official publish/cancel, needs an attributed source.
+  // An online source needs its link; an offline source or direct confirmation needs a description instead.
+  const attributionNeeded = requiresSourceAttribution({ origin, category, status, verificationStatus: verification });
+  const online = el<HTMLSelectElement>('ev-sourceMedium').value === 'online';
+  const sourceUrlRequired = attributionNeeded && online;
 
   setRequired('ev-startTime', 'ev-startTime-label', timeKnown);
   setRequired('ev-repeatUntil', 'ev-repeatUntil-label', repeats !== 'none');
@@ -221,6 +238,7 @@ function syncConditionalLabels() {
     verification === 'verified' || (publicStatus && official),
   );
   setRequired('ev-sourceUrl', 'ev-sourceUrl-label', sourceUrlRequired);
+  setRequired('ev-sourceAttribution', 'ev-sourceAttribution-label', attributionNeeded && !online);
   setRequired('ev-cancelNotice', 'ev-cancelNotice-label', status === 'cancelled');
 }
 
@@ -266,7 +284,11 @@ function previewText(data: ReturnType<typeof readForm>): string {
     `Repeats: ${cadence}${data.repeatUntil ? ` through ${data.repeatUntil}` : ''}`,
     data.exceptionDates.length ? `Exceptions: ${data.exceptionDates.join(', ')}` : null,
     `Status: ${data.status} · Verification: ${data.verificationStatus}`,
-    data.sourceUrl ? `Source: ${data.sourceUrl}` : null,
+    data.sourceMedium && data.sourceMedium in eventSourceMediumLabels
+      ? `Source: ${eventSourceMediumLabels[data.sourceMedium as EventSourceMedium]}${data.sourceAttribution ? ` · ${data.sourceAttribution}` : ''}${data.sourceUrl ? ` · ${data.sourceUrl}` : ''}`
+      : data.sourceUrl
+        ? `Source: ${data.sourceUrl}`
+        : null,
     data.status === 'cancelled' ? `Cancellation: ${data.cancellationNotice}` : null,
   ]
     .filter(Boolean)
@@ -600,6 +622,7 @@ export function initAdminCalendarPage() {
     el<HTMLSelectElement>('ev-verification').addEventListener('change', syncAll);
     el<HTMLSelectElement>('ev-origin').addEventListener('change', syncAll);
     el<HTMLSelectElement>('ev-category').addEventListener('change', syncAll);
+    el<HTMLSelectElement>('ev-sourceMedium').addEventListener('change', syncAll);
     void loadLocalGroupOptions(el<HTMLSelectElement>('ev-groupId'));
 
     el<HTMLElement>('calendar-event-list').addEventListener('change', (event) => {
@@ -1078,6 +1101,8 @@ export function initAdminCalendarPage() {
                 demonstration: false as const,
                 sourceUrl: event.sourceUrl ?? null,
                 sourceType: event.sourceType ?? null,
+                sourceMedium: event.sourceMedium ?? null,
+                sourceAttribution: event.sourceAttribution ?? null,
                 verificationStatus: event.verificationStatus,
                 verifiedDate: event.verifiedDate ?? null,
                 groupId: event.groupId ?? null,

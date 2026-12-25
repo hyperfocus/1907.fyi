@@ -214,9 +214,31 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
                 <option value="other">Other</option>
               </select>
             </label>
+            <label class="field">
+              <span class="field-label field-required">How the information was obtained</span>
+              <select id="ev-sourceMedium" name="sourceMedium" required class="field-control" aria-describedby="ev-sourceMedium-hint">
+                <option value="online">Online source (has a link)</option>
+                <option value="offline">Offline source (posted notice, bulletin, meeting)</option>
+                <option value="direct-confirmation">Confirmed directly by me</option>
+              </select>
+              <span id="ev-sourceMedium-hint" class="field-hint">Choose “Confirmed directly by me” only when you confirmed the details yourself. The audit history records you as the editor who confirmed them.</span>
+            </label>
             <label class="field sm:col-span-2">
               <span class="field-label" id="ev-sourceUrl-label">Source URL</span>
-              <input id="ev-sourceUrl" name="sourceUrl" type="url" class="field-control" inputmode="url" />
+              <input id="ev-sourceUrl" name="sourceUrl" type="url" class="field-control" inputmode="url" aria-describedby="ev-sourceUrl-hint" />
+              <span id="ev-sourceUrl-hint" class="field-hint">Required for an online source. Optional otherwise; leave it empty rather than linking an unrelated page.</span>
+            </label>
+            <label class="field sm:col-span-2">
+              <span class="field-label" id="ev-sourceAttribution-label">Source description</span>
+              <input
+                id="ev-sourceAttribution"
+                name="sourceAttribution"
+                type="text"
+                maxlength="240"
+                class="field-control"
+                aria-describedby="ev-sourceAttribution-hint"
+              />
+              <span id="ev-sourceAttribution-hint" class="field-hint">Shown to readers. For example, “Notice posted in the lodge, December 20, 2026” or “Confirmed with the lodge Secretary, December 22, 2026”. Name a role, meeting or document, not an email address or phone number.</span>
             </label>
             <label class="field sm:col-span-2">
               <span class="field-label" id="ev-cancelNotice-label">Cancellation notice</span>

@@ -109,7 +109,13 @@ describe('duplicates and idempotency', () => {
 describe('publication review', () => {
   it('lists what an editor must still confirm for an official event', () => {
     const checklist = publicationChecklist(eventDoc({ category: 'official', origin: 'lodge-official' }));
-    expect(checklist.join(' ')).toMatch(/source URL/i);
+    expect(checklist.join(' ')).toMatch(/attribute the source/i);
+    expect(checklist.join(' ')).toMatch(/verified/i);
+  });
+
+  it('accepts a described offline source without asking for a link', () => {
+    const checklist = publicationChecklist(eventDoc({ category: 'official', origin: 'lodge-official', sourceUrl: null, sourceMedium: 'offline', sourceAttribution: 'Notice posted on the lodge bulletin board' }));
+    expect(checklist.join(' ')).not.toMatch(/attribute the source/i);
     expect(checklist.join(' ')).toMatch(/verified/i);
   });
 

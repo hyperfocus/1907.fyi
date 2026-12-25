@@ -118,6 +118,11 @@ function buildCard(item: CalendarOccurrence): HTMLElement {
     appendText(link, 'Source');
     source.appendChild(link);
     article.appendChild(source);
+  } else if (item.official && item.sourceTitle) {
+    const source = document.createElement('p');
+    source.className = 'mt-2 text-sm';
+    appendText(source, `Source: ${item.sourceTitle}`);
+    article.appendChild(source);
   }
 
   const details = document.createElement('p');

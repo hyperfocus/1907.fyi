@@ -37,6 +37,7 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
         <span class="font-bold">Related committee:</span> <a data-live-event-group-link href="#"></a>
       </p>
       <p class="mt-6" data-live-event-source hidden>
+        <span data-live-event-source-text></span>
         <a data-live-event-source-link href="#">Source</a>
       </p>
       <p class="mt-4 text-sm text-muted dark:text-mist" data-live-event-verification></p>
@@ -80,7 +81,7 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
   import { occurrencesFor } from '../../lib/calendar';
   import { formatWhen } from '../../lib/dates';
   import { eventToSchedulable, getCalendarEvent } from '../../lib/firebase/calendar-events';
-  import { safeSourceHref } from '../../lib/events/validate';
+  import { publicSourceText, safeSourceHref } from '../../lib/events/validate';
   import { buildIcs } from '../../lib/ics';
   import { isFirebaseConfigured } from '../../lib/firebase/config';
   import { getNotificationPreferences } from '../../lib/firebase/notification-preferences';
@@ -153,13 +154,16 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
       }
       if (source instanceof HTMLElement && sourceLink instanceof HTMLAnchorElement) {
         const href = safeSourceHref(event.sourceUrl);
+        const text = publicSourceText(event);
+        const sourceText = document.querySelector('[data-live-event-source-text]');
+        if (sourceText) sourceText.textContent = text ? `Source: ${text}${href ? ' · ' : ''}` : '';
+        sourceLink.hidden = !href;
         if (href) {
-          source.hidden = false;
           sourceLink.href = href;
           sourceLink.rel = 'noopener noreferrer';
-        } else {
-          source.hidden = true;
+          sourceLink.textContent = text ? 'Link' : 'Source';
         }
+        source.hidden = !href && !text;
       }
       void resolveSponsor(event.groupId).then((group) => {
         const row = document.querySelector<HTMLElement>('[data-live-event-group]');

@@ -21,6 +21,22 @@ export const eventSourceTypes = [
 ] as const;
 export type EventSourceType = (typeof eventSourceTypes)[number];
 
+/**
+ * How the information was obtained. An online source has a link. An offline source (a posted notice,
+ * printed bulletin, meeting announcement or minutes) and a direct confirmation by an authorized editor
+ * are described in sourceAttribution instead, and a link is optional.
+ */
+export const eventSourceMedia = ['online', 'offline', 'direct-confirmation'] as const;
+export type EventSourceMedium = (typeof eventSourceMedia)[number];
+
+export const eventSourceMediumLabels: Record<EventSourceMedium, string> = {
+  online: 'Online source',
+  offline: 'Offline source',
+  'direct-confirmation': 'Confirmed directly by an authorized editor',
+};
+
+export const SOURCE_ATTRIBUTION_MAX = 240;
+
 /** Markdown collections keep none|weekly|monthly; Firestore also supports ordinal weekdays. */
 export const firestoreRepeatIntervals = ['none', 'weekly', 'monthly', 'monthly-weekday'] as const;
 export type FirestoreRepeatInterval = (typeof firestoreRepeatIntervals)[number];
@@ -60,6 +76,10 @@ export interface CalendarEventRecord {
   demonstration: false;
   sourceUrl?: string | null;
   sourceType?: EventSourceType | null;
+  /** Absent on events saved before offline sources were supported; treated as online. */
+  sourceMedium?: EventSourceMedium | null;
+  /** Public description of the source, such as "Notice posted in the lodge, December 20, 2026". */
+  sourceAttribution?: string | null;
   verificationStatus: EventVerificationStatus;
   verifiedDate?: string | null;
   /**

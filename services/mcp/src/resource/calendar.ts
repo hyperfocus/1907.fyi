@@ -14,10 +14,17 @@ import {
   eventOrigins,
   eventSourceTypes,
   firestoreRepeatIntervals,
+  SOURCE_ATTRIBUTION_MAX,
   type CalendarEventDoc,
   type EventPublicationStatus,
+  type EventSourceMedium,
 } from '../../../../src/lib/events/types';
-import { calendarEventInputSchema, toFirestorePayload, type CalendarEventInput } from '../../../../src/lib/events/validate';
+import {
+  calendarEventInputSchema,
+  hasSourceAttribution,
+  toFirestorePayload,
+  type CalendarEventInput,
+} from '../../../../src/lib/events/validate';
 import { electionNotificationBlockReason, looksLikeElectionContent } from '../../../../src/lib/notifications/election-filter';
 import { SCOPES } from '../config.js';
 import { canonicalJson, sha256Hex } from '../shared/crypto.js';
@@ -82,8 +89,24 @@ export const draftFieldShape = {
     .optional()
     .describe('monthly-weekday only: 1–4 for first–fourth, -1 for last.'),
   exceptionDates: z.array(isoDate).max(100).optional().describe('Dates a repeating event is skipped, if stated.'),
-  sourceUrl: z.string().url().nullable().optional().describe('Link to the source of this information (http or https).'),
+  sourceUrl: z
+    .string()
+    .url()
+    .nullable()
+    .optional()
+    .describe('Link to the source (http or https), when it is online. Leave empty for an offline source; never make one up.'),
   sourceType: z.enum(eventSourceTypes).nullable().optional().describe('Where the information came from.'),
+  sourceMedium: z
+    .enum(['online', 'offline'])
+    .nullable()
+    .optional()
+    .describe('online when the source is a web page or online document; offline for a posted notice, printed bulletin, flyer or meeting announcement.'),
+  sourceAttribution: z
+    .string()
+    .max(SOURCE_ATTRIBUTION_MAX)
+    .nullable()
+    .optional()
+    .describe('Short public description of the source as the member stated it, such as "Flyer posted in the lodge, December 2026". Name a document or role, never an email address or phone number.'),
   verificationStatus: z
     .enum(['unverified', 'needs-review'])
     .optional()
@@ -123,7 +146,10 @@ export const publicationInputShape = {
   note: z.string().max(500).optional().describe('Optional note for the reviewer, such as what still needs checking.'),
 };
 
-type DraftFields = z.infer<z.ZodObject<typeof draftFieldShape>>;
+/** A draft as stored. Its medium may be an editor's direct confirmation, which ChatGPT carries forward but never sets. */
+type DraftFields = Omit<z.infer<z.ZodObject<typeof draftFieldShape>>, 'sourceMedium'> & {
+  sourceMedium?: EventSourceMedium | null;
+};
 
 function requireScope(ctx: ToolContext, scope: string): void {
   if (!ctx.scopes.includes(scope)) {
@@ -182,6 +208,8 @@ export function buildDraft(fields: DraftFields): CalendarEventInput {
     demonstration: false as const,
     sourceUrl: fields.sourceUrl ?? null,
     sourceType: fields.sourceType ?? null,
+    sourceMedium: fields.sourceMedium ?? null,
+    sourceAttribution: fields.sourceAttribution ?? null,
     verificationStatus: fields.verificationStatus ?? 'unverified',
     verifiedDate: null,
     groupId: null,
@@ -194,7 +222,13 @@ export function buildDraft(fields: DraftFields): CalendarEventInput {
     const problems = parsed.error.issues.map((issue) => `${issue.path.join('.') || 'event'}: ${issue.message}`);
     throw new ToolFailure('invalid_input', `The draft is incomplete or inconsistent: ${problems.join('; ')}`, { problems });
   }
-  const blocked = electionNotificationBlockReason(candidate.title, candidate.description, candidate.location, candidate.sourceUrl);
+  const blocked = electionNotificationBlockReason(
+    candidate.title,
+    candidate.description,
+    candidate.location,
+    candidate.sourceUrl,
+    candidate.sourceAttribution,
+  );
   if (blocked) throw new ToolFailure('election_policy', blocked);
   return parsed.data;
 }
@@ -217,6 +251,8 @@ function fieldsFromEvent(event: CalendarEventDoc): DraftFields {
     exceptionDates: event.exceptionDates ?? [],
     sourceUrl: event.sourceUrl ?? null,
     sourceType: event.sourceType ?? null,
+    sourceMedium: event.sourceMedium ?? null,
+    sourceAttribution: event.sourceAttribution ?? null,
     verificationStatus: event.verificationStatus === 'needs-review' ? 'needs-review' : 'unverified',
   };
 }
@@ -258,6 +294,8 @@ function summarize(ctx: ToolContext, event: CalendarEventDoc, extra: { version?:
     verificationStatus: event.verificationStatus,
     sourceUrl: event.sourceUrl ?? null,
     sourceType: event.sourceType ?? null,
+    sourceMedium: event.sourceMedium ?? null,
+    sourceAttribution: event.sourceAttribution ?? null,
     cancellationNotice: event.status === 'cancelled' ? (event.cancellationNotice ?? null) : null,
     occurrences: inRange,
     occurrencesTruncated: event.repeats !== 'none' && dates.length >= 24 && (dates.at(-1) ?? '') < (extra.to ?? ''),
@@ -509,7 +547,22 @@ export async function updateEventDraft(ctx: ToolContext, input: z.infer<z.ZodObj
   const changes = draftChangesSchema.parse(input.changes);
   if (!Object.keys(changes).length) throw new ToolFailure('invalid_input', 'No changes were given.');
   return applyDraftUpdate(ctx, input, updateRequestHash('update', input, changes), (event) => {
+    if (
+      event.sourceMedium === 'direct-confirmation'
+      && changes.sourceMedium === undefined
+      && changes.sourceAttribution !== undefined
+      && (changes.sourceAttribution?.trim() || null) !== (event.sourceAttribution ?? null)
+    ) {
+      throw new ToolFailure(
+        'invalid_input',
+        'A website editor recorded a direct confirmation for this draft. ChatGPT cannot reword it. To give a different source, set sourceMedium to online or offline with its own description.',
+      );
+    }
     const fields = { ...fieldsFromEvent(event) } as Record<string, unknown>;
+    // Replacing an editor's direct confirmation drops its description unless a new one is given.
+    if (event.sourceMedium === 'direct-confirmation' && changes.sourceMedium !== undefined && changes.sourceAttribution === undefined) {
+      fields.sourceAttribution = null;
+    }
     for (const [key, value] of Object.entries(changes)) {
       if (value !== undefined) fields[key] = value;
     }
@@ -536,7 +589,11 @@ export function publicationChecklist(event: CalendarEventDoc): string[] {
   };
   const parsed = calendarEventInputSchema.safeParse(asPublished);
   const problems = parsed.success ? [] : parsed.error.issues.map((issue) => issue.message);
-  if (!event.sourceUrl) problems.push('Add a source link so readers can check the details.');
+  if (!hasSourceAttribution(event)) {
+    problems.push(
+      'Attribute the source: a link for an online source, or a description of the offline source or of the direct confirmation.',
+    );
+  }
   if (event.verificationStatus !== 'verified') problems.push('A website editor confirms the details against the source.');
   return [...new Set(problems)];
 }

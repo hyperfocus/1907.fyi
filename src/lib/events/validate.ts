@@ -5,11 +5,15 @@ import {
   EVENT_TIMEZONE,
   eventOrigins,
   eventPublicationStatuses,
+  eventSourceMedia,
+  eventSourceMediumLabels,
   eventSourceTypes,
   eventVerificationStatuses,
   firestoreRepeatIntervals,
   ordinalWeeks,
+  SOURCE_ATTRIBUTION_MAX,
   type CalendarEventRecord,
+  type EventSourceMedium,
   type Weekday,
 } from './types';
 
@@ -47,6 +51,42 @@ export function requiresOfficialSource(origin: string, category: string): boolea
   return origin === 'lodge-official' || category === 'official';
 }
 
+/** Mirrors attributionSafe in firestore.rules: a public attribution names a role or document, not contact details. */
+export function attributionHasContactDetails(value: string): boolean {
+  return /@/.test(value) || /\d{3}\D{1,3}\d{3}\D{1,3}\d{4}/.test(value);
+}
+
+interface SourceFields {
+  sourceUrl?: string | null;
+  sourceMedium?: EventSourceMedium | null;
+  sourceAttribution?: string | null;
+}
+
+/** Events saved before offline sources were supported have no medium; they were online sources. */
+export function effectiveSourceMedium(data: SourceFields): EventSourceMedium {
+  return data.sourceMedium ?? 'online';
+}
+
+/**
+ * The source is attributed: an online source has an http(s) link; an offline source or a direct
+ * confirmation is described, and its link is optional. Mirrors sourceAttributed in firestore.rules.
+ */
+export function hasSourceAttribution(data: SourceFields): boolean {
+  if (effectiveSourceMedium(data) === 'online') return Boolean(data.sourceUrl && isHttpOrHttpsUrl(data.sourceUrl));
+  return Boolean(data.sourceAttribution && data.sourceAttribution.trim().length >= 3);
+}
+
+/** Verified information, and official information shown to readers, needs an attributed source. */
+export function requiresSourceAttribution(data: {
+  origin: string;
+  category: string;
+  status: string;
+  verificationStatus: string;
+}): boolean {
+  const publicStatus = data.status === 'published' || data.status === 'cancelled';
+  return data.verificationStatus === 'verified' || (publicStatus && requiresOfficialSource(data.origin, data.category));
+}
+
 export const calendarEventInputSchema = z
   .object({
     title: z.string().min(3).max(160),
@@ -70,6 +110,13 @@ export const calendarEventInputSchema = z
     demonstration: z.literal(false),
     sourceUrl: httpUrl.nullable().optional(),
     sourceType: z.enum(eventSourceTypes).nullable().optional(),
+    sourceMedium: z.enum(eventSourceMedia).nullable().optional(),
+    sourceAttribution: z
+      .string()
+      .max(SOURCE_ATTRIBUTION_MAX)
+      .nullable()
+      .optional()
+      .transform((value) => (value?.trim() ? value.trim() : null)),
     verificationStatus: z.enum(eventVerificationStatuses),
     verifiedDate: calendarDate.nullable().optional(),
     groupId: z.string().refine(isGroupId, { message: 'Choose a listed committee or group' }).nullable().optional(),
@@ -153,11 +200,22 @@ export const calendarEventInputSchema = z
       }
     }
 
-    const publicStatus = data.status === 'published' || data.status === 'cancelled';
-    if (publicStatus && requiresOfficialSource(data.origin, data.category)) {
-      if (!data.sourceUrl || !isHttpOrHttpsUrl(data.sourceUrl)) {
-        ctx.addIssue({ code: 'custom', message: 'Official events need an http(s) source URL', path: ['sourceUrl'] });
+    if (data.sourceAttribution) {
+      if (data.sourceAttribution.length < 3) {
+        ctx.addIssue({ code: 'custom', message: 'Describe the source in at least 3 characters', path: ['sourceAttribution'] });
       }
+      if (attributionHasContactDetails(data.sourceAttribution)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Name a role, meeting or document, not an email address or phone number',
+          path: ['sourceAttribution'],
+        });
+      }
+    }
+
+    const publicStatus = data.status === 'published' || data.status === 'cancelled';
+    const official = requiresOfficialSource(data.origin, data.category);
+    if (publicStatus && official) {
       if (data.verificationStatus !== 'verified') {
         ctx.addIssue({
           code: 'custom',
@@ -168,12 +226,26 @@ export const calendarEventInputSchema = z
       if (!data.verifiedDate) {
         ctx.addIssue({ code: 'custom', message: 'verifiedDate required for official publish/cancel', path: ['verifiedDate'] });
       }
-    } else if (data.verificationStatus === 'verified') {
-      if (!data.verifiedDate) {
-        ctx.addIssue({ code: 'custom', message: 'verifiedDate required when verified', path: ['verifiedDate'] });
-      }
-      if (data.origin === 'lodge-official' && (!data.sourceUrl || !isHttpOrHttpsUrl(data.sourceUrl))) {
-        ctx.addIssue({ code: 'custom', message: 'Verified lodge-official events need a source URL', path: ['sourceUrl'] });
+    } else if (data.verificationStatus === 'verified' && !data.verifiedDate) {
+      ctx.addIssue({ code: 'custom', message: 'verifiedDate required when verified', path: ['verifiedDate'] });
+    }
+
+    if (requiresSourceAttribution(data) && !hasSourceAttribution(data)) {
+      if (effectiveSourceMedium(data) === 'online') {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Add the http(s) source link, or choose an offline source or direct confirmation and describe it',
+          path: ['sourceUrl'],
+        });
+      } else {
+        ctx.addIssue({
+          code: 'custom',
+          message:
+            data.sourceMedium === 'direct-confirmation'
+              ? 'Describe the direct confirmation, such as who confirmed it and when (a role, not contact details)'
+              : 'Describe the offline source, such as the posted notice, bulletin or meeting and its date',
+          path: ['sourceAttribution'],
+        });
       }
     }
 
@@ -222,12 +294,43 @@ export function toFirestorePayload(
     demonstration: false,
     sourceUrl: input.sourceUrl ?? null,
     sourceType: input.sourceType ?? null,
+    sourceMedium: input.sourceMedium ?? null,
+    sourceAttribution: input.sourceAttribution ?? null,
     verificationStatus: input.verificationStatus,
     verifiedDate: input.verifiedDate ?? null,
     groupId: input.groupId ?? null,
     createdAt: meta.createdAt,
     updatedAt: meta.updatedAt,
   };
+}
+
+type VerificationFields = SourceFields & { verificationStatus: string; verifiedDate?: string | null };
+
+/**
+ * Audit wording for a change to what an event's verification rests on. The audit already records the
+ * editor's uid, so for a direct confirmation it names who vouched for the information.
+ */
+export function verificationAuditNote(before: VerificationFields | null, after: VerificationFields): string {
+  const keys = ['verificationStatus', 'verifiedDate', 'sourceUrl', 'sourceMedium', 'sourceAttribution'] as const;
+  if (before && keys.every((key) => (before[key] ?? null) === (after[key] ?? null))) return '';
+  if (after.verificationStatus !== 'verified') {
+    return before?.verificationStatus === 'verified' ? ` Verification changed to ${after.verificationStatus}.` : '';
+  }
+  const medium = effectiveSourceMedium(after);
+  const basis =
+    medium === 'direct-confirmation'
+      ? `by this editor's direct confirmation (${after.sourceAttribution ?? ''})`
+      : medium === 'offline'
+        ? `from an offline source (${after.sourceAttribution ?? ''})${after.sourceUrl ? `, ${after.sourceUrl}` : ''}`
+        : `from an online source (${after.sourceUrl ?? ''})`;
+  return ` Verified ${after.verifiedDate ?? ''} ${basis}.`;
+}
+
+/** Reader-facing source wording, such as "Offline source: Notice posted in the lodge". Null when nothing is recorded. */
+export function publicSourceText(data: SourceFields): string | null {
+  const medium = effectiveSourceMedium(data);
+  if (medium === 'online') return data.sourceAttribution ?? null;
+  return data.sourceAttribution ? `${eventSourceMediumLabels[medium]}: ${data.sourceAttribution}` : eventSourceMediumLabels[medium];
 }
 
 export function safeSourceHref(url: string | null | undefined): string | null {

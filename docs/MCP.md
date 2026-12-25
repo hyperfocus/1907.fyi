@@ -17,7 +17,9 @@ Every tool result includes a review link, `https://1907.fyi/admin/calendar/?edit
 
 The connector never infers dates or times. A missing start date is an input error, an event without `startTime` is saved as "time not announced", and the server instructions tell ChatGPT to ask rather than guess. It cannot publish, cancel, archive or delete; read member records, rosters, announcements, volunteer data or anything outside the calendar; or receive a member's Google or Firebase credentials.
 
-The permanent election editorial policy applies on three layers: the service refuses election material with the `electionEditorialPolicy` text before writing, `firestore.rules` refuses MCP writes whose title, description, location or cancellation notice match the same patterns, and search results drop election material.
+Drafts record where the information came from. An `online` source uses `sourceUrl`. An `offline` source, such as a notice posted in the lodge, leaves `sourceUrl` empty and describes the source in `sourceAttribution`. The tool descriptions tell ChatGPT never to make up a link. Verification stays with website editors: `firestore.rules` refuses any MCP write that marks an event verified, sets a `verifiedDate`, or adds or rewords a `direct-confirmation` source. A draft can carry an editor's direct confirmation forward unchanged, and the service refuses to reword it. Each audit summary notes verification changes and their source.
+
+The permanent election editorial policy applies on three layers: the service refuses election material with the `electionEditorialPolicy` text before writing, `firestore.rules` refuses MCP writes whose title, description, location, source attribution or cancellation notice match the same patterns, and search results drop election material.
 
 ## Architecture
 
