@@ -15,7 +15,12 @@ import {
   type CalendarEventDoc,
   type EventSourceMedium,
 } from '../lib/events/types';
-import { calendarEventInputSchema, effectiveSourceMedium, requiresSourceAttribution } from '../lib/events/validate';
+import {
+  calendarEventInputSchema,
+  effectiveSourceMedium,
+  requiresSourceAttribution,
+  todayInEventZone,
+} from '../lib/events/validate';
 import { calendarMutationsAllowed } from '../lib/firebase/calendar-env';
 import {
   createCalendarEvent,
@@ -192,10 +197,30 @@ function fillForm(event: CalendarEventDoc | null) {
   el<HTMLInputElement>('ev-sourceAttribution').value = data.sourceAttribution;
   el<HTMLSelectElement>('ev-verification').value = data.verificationStatus;
   el<HTMLInputElement>('ev-verifiedDate').value = data.verifiedDate;
+  autoFilledVerifiedDate = null;
+  syncVerifiedDate();
   paintGroupOptions(el<HTMLSelectElement>('ev-groupId'), data.groupId);
   syncTimeFields();
   syncRepeatFields();
   syncConditionalLabels();
+}
+
+/** The date this editor session filled in, so it can be withdrawn if the editor changes their mind. */
+let autoFilledVerifiedDate: string | null = null;
+
+function syncVerifiedDate() {
+  const input = el<HTMLInputElement>('ev-verifiedDate');
+  const today = todayInEventZone();
+  input.max = today;
+  if (el<HTMLSelectElement>('ev-verification').value === 'verified') {
+    if (!input.value) {
+      input.value = today;
+      autoFilledVerifiedDate = today;
+    }
+  } else if (autoFilledVerifiedDate && input.value === autoFilledVerifiedDate) {
+    input.value = '';
+    autoFilledVerifiedDate = null;
+  }
 }
 
 function syncTimeFields() {
@@ -619,7 +644,10 @@ export function initAdminCalendarPage() {
     el<HTMLInputElement>('ev-timeKnown').addEventListener('change', syncAll);
     el<HTMLSelectElement>('ev-repeats').addEventListener('change', syncAll);
     el<HTMLSelectElement>('ev-status').addEventListener('change', syncAll);
-    el<HTMLSelectElement>('ev-verification').addEventListener('change', syncAll);
+    el<HTMLSelectElement>('ev-verification').addEventListener('change', () => {
+      syncVerifiedDate();
+      syncAll();
+    });
     el<HTMLSelectElement>('ev-origin').addEventListener('change', syncAll);
     el<HTMLSelectElement>('ev-category').addEventListener('change', syncAll);
     el<HTMLSelectElement>('ev-sourceMedium').addEventListener('change', syncAll);

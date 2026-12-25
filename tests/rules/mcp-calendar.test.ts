@@ -304,8 +304,8 @@ describe('MCP calendar principal rules', () => {
     // ChatGPT may record an offline source on an unverified draft.
     await assertSucceeds(createDraft(db, 'mcp-offline', payload(offline)));
     // It cannot verify, date a verification or claim an editor's direct confirmation, even with a valid shape.
-    await assertFails(createDraft(db, 'mcp-verified', rawPayload({ ...offline, verificationStatus: 'verified', verifiedDate: '2027-02-01' })));
-    await assertFails(createDraft(db, 'mcp-dated', rawPayload({ ...offline, verificationStatus: 'needs-review', verifiedDate: '2027-02-01' })));
+    await assertFails(createDraft(db, 'mcp-verified', rawPayload({ ...offline, verificationStatus: 'verified', verifiedDate: '2026-12-01' })));
+    await assertFails(createDraft(db, 'mcp-dated', rawPayload({ ...offline, verificationStatus: 'needs-review', verifiedDate: '2026-12-01' })));
     await assertFails(
       createDraft(db, 'mcp-direct', rawPayload({ sourceMedium: 'direct-confirmation', sourceAttribution: 'Confirmed with the lodge Secretary' })),
     );
@@ -321,7 +321,7 @@ describe('MCP calendar principal rules', () => {
     await assertSucceeds(
       commitCalendarMutation(editor, {
         eventId: 'mcp-offline',
-        payload: payload({ ...direct, verificationStatus: 'verified', verifiedDate: '2027-02-03' }, createdAt),
+        payload: payload({ ...direct, verificationStatus: 'verified', verifiedDate: '2026-12-03' }, createdAt),
         actorUid: MEMBER,
         action: 'update',
         summary: 'Verified by direct confirmation.',
@@ -333,7 +333,7 @@ describe('MCP calendar principal rules', () => {
     );
 
     // An MCP edit cannot keep the verification; it can carry the confirmation forward unchanged, never reword it.
-    await assertFails(updateDraft(db, 'mcp-offline', 'web-verify', payload({ ...direct, title: 'Pancake brunch', verificationStatus: 'verified', verifiedDate: '2027-02-03' })));
+    await assertFails(updateDraft(db, 'mcp-offline', 'web-verify', payload({ ...direct, title: 'Pancake brunch', verificationStatus: 'verified', verifiedDate: '2026-12-03' })));
     await assertFails(
       updateDraft(db, 'mcp-offline', 'web-verify', payload({ ...direct, sourceAttribution: 'Confirmed with the lodge Governor', title: 'Pancake brunch' })),
     );

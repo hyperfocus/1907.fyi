@@ -112,7 +112,7 @@ describe('calendar csv contract', () => {
       sourceUrl: 'https://example.com/notice',
       sourceType: 'lodge-notice',
       verificationStatus: 'verified',
-      verifiedDate: '2027-01-01',
+      verifiedDate: '2026-10-01',
       status: 'draft',
     });
     const exported = eventsToCsv([existing]);
@@ -170,7 +170,7 @@ describe('calendar csv contract', () => {
     const existing = sampleEvent({
       status: 'draft',
       verificationStatus: 'verified',
-      verifiedDate: '2027-04-01',
+      verifiedDate: '2026-11-01',
       category: 'social',
       origin: 'independent',
       sourceUrl: 'https://example.com/notice',
@@ -197,14 +197,14 @@ describe('calendar csv contract', () => {
       sourceUrl: 'https://example.com/notice',
       sourceType: 'independent-editor',
       verificationStatus: 'verified',
-      verifiedDate: '2027-04-01',
+      verifiedDate: '2026-11-01',
     }).row;
     expect(hasMaterialVerificationChange(unchanged, existing)).toBe(false);
     const preserved = buildImportPayload(unchanged, existing);
     expect(preserved.payload?.groupId).toBeNull();
     expect(buildImportPayload(unchanged, { ...existing, groupId: 'activities' }).payload?.groupId).toBe('activities');
     expect(preserved.payload?.verificationStatus).toBe('verified');
-    expect(preserved.payload?.verifiedDate).toBe('2027-04-01');
+    expect(preserved.payload?.verifiedDate).toBe('2026-11-01');
     expect(preserved.warnings.some((item) => /preserved/i.test(item))).toBe(true);
 
     const changed = { ...unchanged, title: 'Lodge coffee updated title' };
@@ -219,7 +219,7 @@ describe('calendar csv contract', () => {
     const existing = sampleEvent({
       status: 'published',
       verificationStatus: 'verified',
-      verifiedDate: '2027-04-01',
+      verifiedDate: '2026-11-01',
       category: 'official',
       origin: 'lodge-official',
       sourceUrl: 'https://example.com/official',
@@ -247,7 +247,7 @@ describe('calendar csv contract', () => {
       sourceUrl: 'https://example.com/official',
       sourceType: 'lodge-notice',
       verificationStatus: 'verified',
-      verifiedDate: '2027-04-01',
+      verifiedDate: '2026-11-01',
     });
     const built = buildImportPayload(row, existing);
     expect(built.payload).toBeUndefined();
@@ -283,7 +283,7 @@ describe('calendar csv contract', () => {
       sourceUrl: 'https://example.com/notice',
       sourceType: 'independent-editor',
       verificationStatus: 'verified',
-      verifiedDate: '2027-04-01',
+      verifiedDate: '2026-11-01',
     });
     const built = buildImportPayload(row, existing);
     expect(built.fieldErrors).toEqual([]);

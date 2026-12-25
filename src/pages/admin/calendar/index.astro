@@ -202,8 +202,18 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
             </label>
             <label class="field">
               <span class="field-label" id="ev-verifiedDate-label">Verified date</span>
-              <input id="ev-verifiedDate" name="verifiedDate" type="date" class="field-control" />
+              <input
+                id="ev-verifiedDate"
+                name="verifiedDate"
+                type="date"
+                class="field-control"
+                aria-describedby="ev-verifiedDate-hint"
+              />
             </label>
+            <p id="ev-verifiedDate-hint" class="field-hint sm:col-span-2">
+              Marking the event verified fills in today’s date (America/New_York). Change it if you verified the
+              information earlier. The date cannot be later than today.
+            </p>
             <label class="field">
               <span class="field-label field-optional">Source type</span>
               <select id="ev-sourceType" name="sourceType" class="field-control">

@@ -27,7 +27,7 @@ Timezone for all dates and times: **America/New_York**. Dates are ISO `YYYY-MM-D
 | `sourceUrl` | Conditional | `http://` or `https://`. Required for an online source when attribution is required (verified events, and official events that are published or cancelled). Leave blank for an offline source or direct confirmation; never make one up. |
 | `sourceType` | No | `lodge-notice` \| `moose-international` \| `member-report` \| `independent-editor` \| `other` |
 | `verificationStatus` | Yes on export | `unverified` \| `verified` \| `needs-review` — see import rules below |
-| `verifiedDate` | Conditional | `YYYY-MM-DD` when verification is `verified` in the editor |
+| `verifiedDate` | Conditional | `YYYY-MM-DD` when verification is `verified` in the editor; never later than today in America/New_York |
 | `sourceMedium` | Optional column | `online` (default) \| `offline` \| `direct-confirmation` |
 | `sourceAttribution` | Optional column | 3–240 characters describing an offline source or direct confirmation, for example "Notice posted in the lodge". No email addresses or phone numbers. Required instead of a link when the medium is `offline` or `direct-confirmation` and attribution is required. |
 

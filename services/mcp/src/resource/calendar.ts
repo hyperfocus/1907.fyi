@@ -594,7 +594,11 @@ export function publicationChecklist(event: CalendarEventDoc): string[] {
       'Attribute the source: a link for an online source, or a description of the offline source or of the direct confirmation.',
     );
   }
-  if (event.verificationStatus !== 'verified') problems.push('A website editor confirms the details against the source.');
+  if (event.verificationStatus !== 'verified') {
+    problems.push(
+      'A website editor confirms the details against the source and marks the event verified. The verification date fills in with today’s date (America/New_York) and can be set earlier if the information was verified before today.',
+    );
+  }
   return [...new Set(problems)];
 }
 

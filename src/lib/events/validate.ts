@@ -28,6 +28,16 @@ const httpUrl = z
   .url()
   .refine((value) => /^https?:\/\//i.test(value), { message: 'Source URL must be http or https' });
 
+/** Today in America/New_York as YYYY-MM-DD. */
+export function todayInEventZone(now = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: EVENT_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
+
 export function isRealCalendarDate(iso: string): boolean {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   if (!match) return false;
@@ -228,6 +238,13 @@ export const calendarEventInputSchema = z
       }
     } else if (data.verificationStatus === 'verified' && !data.verifiedDate) {
       ctx.addIssue({ code: 'custom', message: 'verifiedDate required when verified', path: ['verifiedDate'] });
+    }
+    if (data.verificationStatus === 'verified' && data.verifiedDate && data.verifiedDate > todayInEventZone()) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'The verification date cannot be later than today (America/New_York)',
+        path: ['verifiedDate'],
+      });
     }
 
     if (requiresSourceAttribution(data) && !hasSourceAttribution(data)) {

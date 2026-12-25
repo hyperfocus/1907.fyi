@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { eventToSchedulable } from '../src/lib/events/occurrences';
 import { EVENT_TIMEZONE, type CalendarEventDoc } from '../src/lib/events/types';
 import {
@@ -6,6 +6,7 @@ import {
   hasSourceAttribution,
   parseCalendarEventInput,
   publicSourceText,
+  todayInEventZone,
   toFirestorePayload,
   verificationAuditNote,
 } from '../src/lib/events/validate';
@@ -124,6 +125,25 @@ describe('calendar source attribution', () => {
       updatedAt: null,
     } as unknown as CalendarEventDoc;
     expect(eventToSchedulable(event)).toMatchObject({ sourceTitle: 'Offline source: Notice posted in the lodge', sourceUrl: undefined });
+  });
+
+  it('dates verification in America/New_York and never later than today', () => {
+    // 11:30 PM in New York on December 24 is already December 25 in UTC.
+    const lateEvening = new Date('2026-12-25T04:30:00Z');
+    expect(todayInEventZone(lateEvening)).toBe('2026-12-24');
+    expect(todayInEventZone(new Date('2026-07-04T03:59:00Z'))).toBe('2026-07-03');
+
+    vi.useFakeTimers({ now: lateEvening, toFake: ['Date'] });
+    try {
+      const offline = { ...officialPublished, sourceMedium: 'offline', sourceAttribution: 'Notice posted in the lodge' };
+      expect(issues({ ...offline, verifiedDate: '2026-12-24' })).toEqual([]);
+      expect(issues({ ...offline, verifiedDate: '2026-11-02' })).toEqual([]);
+      expect(issues({ ...offline, verifiedDate: '2026-12-25' })).toEqual([
+        expect.objectContaining({ path: 'verifiedDate', message: expect.stringMatching(/later than today/) }),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('records what each verification rests on in the audit summary', () => {

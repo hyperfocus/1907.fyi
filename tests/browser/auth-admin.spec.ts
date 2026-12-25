@@ -412,10 +412,26 @@ test.describe('auth, profiles, and admin gates', () => {
 
     await page.locator('#ev-origin').selectOption('lodge-official');
     await page.locator('#ev-status').selectOption('draft');
+    const easternToday = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/New_York',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
     await page.locator('#ev-verification').selectOption('verified');
     await expect(page.locator('#ev-sourceUrl')).toHaveAttribute('aria-required', 'true');
+    await expect(page.locator('#ev-verifiedDate')).toHaveValue(easternToday);
+    await expect(page.locator('#ev-verifiedDate')).toHaveAttribute('max', easternToday);
     await page.locator('#ev-verification').selectOption('unverified');
     await expect(page.locator('#ev-sourceUrl')).not.toHaveAttribute('aria-required', 'true');
+    await expect(page.locator('#ev-verifiedDate')).toHaveValue('');
+    // An earlier date the editor chose is kept, not replaced with today.
+    await page.locator('#ev-verifiedDate').fill('2026-01-15');
+    await page.locator('#ev-verification').selectOption('verified');
+    await expect(page.locator('#ev-verifiedDate')).toHaveValue('2026-01-15');
+    await page.locator('#ev-verification').selectOption('unverified');
+    await expect(page.locator('#ev-verifiedDate')).toHaveValue('2026-01-15');
+    await page.locator('#ev-verifiedDate').fill('');
 
     await page.locator('#ev-title').fill('UX polish lodge social');
     await expect(page.locator('#ev-title')).not.toHaveClass(/field-invalid/);

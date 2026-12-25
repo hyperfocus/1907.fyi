@@ -308,9 +308,19 @@ service cloud.firestore {
 
     // Verified information, and official information shown to readers, needs a verification date and an
     // attributed source. Official information is shown only once verified.
+    // Midnight UTC on the date may not be later than four hours before now, so the date is never later
+    // than today in America/New_York (UTC-4 or UTC-5). In winter this admits the next day after 11 PM.
+    function notAfterTodayInNewYork(iso) {
+      let parts = iso.split('-');
+      return timestamp.date(int(parts[0]), int(parts[1]), int(parts[2])) <= request.time - duration.value(4, 'h');
+    }
+
     function verificationRequirements(data) {
       return (data.verificationStatus != 'verified'
-          || (data.verifiedDate is string && isIsoDate(data.verifiedDate) && sourceAttributed(data)))
+          || (data.verifiedDate is string
+            && isIsoDate(data.verifiedDate)
+            && notAfterTodayInNewYork(data.verifiedDate)
+            && sourceAttributed(data)))
         && (!requiresOfficialSource(data) || !publicEventStatus(data.status) || data.verificationStatus == 'verified');
     }
 

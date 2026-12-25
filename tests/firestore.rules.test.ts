@@ -24,6 +24,7 @@ import {
   type QueryConstraint,
 } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { todayInEventZone } from '../src/lib/events/validate';
 import { registrationClosesAtDate } from '../src/lib/volunteers/schedule';
 import { VOLUNTEER_TIMEZONE } from '../src/lib/volunteers/types';
 
@@ -749,6 +750,24 @@ describe('firestore security rules', () => {
         'evt-official-ok',
       ),
     );
+  });
+
+  it('accepts a verification dated today or earlier in America/New_York and refuses a later one', async () => {
+    await seedPublisher();
+    const publisher = testEnv.authenticatedContext('user-publisher', { email: 'publisher@example.com' }).firestore();
+    const offline = { status: 'published', sourceUrl: null, sourceMedium: 'offline', sourceAttribution: 'Notice posted in the lodge' };
+    const publish = (id: string, verifiedDate: string) =>
+      commitEventBatch(publisher, id, calendarEvent({ ...offline, verifiedDate }), 'user-publisher', id);
+    const daysFromToday = (days: number) => {
+      const date = new Date(`${todayInEventZone()}T12:00:00Z`);
+      date.setUTCDate(date.getUTCDate() + days);
+      return date.toISOString().slice(0, 10);
+    };
+
+    await assertSucceeds(publish('evt-today', todayInEventZone()));
+    await assertSucceeds(publish('evt-earlier', daysFromToday(-30)));
+    await assertFails(publish('evt-later', daysFromToday(2)));
+    await assertFails(publish('evt-far', '2099-01-01'));
   });
 
   it('accepts verified information from an offline source or an editor’s direct confirmation without a link, and requires attribution', async () => {
