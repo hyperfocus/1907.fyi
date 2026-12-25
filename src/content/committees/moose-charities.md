@@ -61,10 +61,10 @@ startup:
   - Ask the Board of Officers what Moose Charities goals it set for the year.
   - Pick one or two giving opportunities to explain to members this year, such as tribute gifts or matching gifts.
   - Ask the District Moose Charities Chairman or nearby lodges which fundraisers have worked well.
-relatedArticles: [committee-leadership]
+relatedArticles: [committee-leadership, lodge-fundraising]
 relatedCommittees: [heart-of-the-community, activities]
 pubDate: '2026-12-18'
-updatedDate: '2026-12-18'
+updatedDate: '2026-12-24'
 verifiedDate: '2026-12-18'
 draft: false
 ---

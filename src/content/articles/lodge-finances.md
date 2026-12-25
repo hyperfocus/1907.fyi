@@ -47,6 +47,7 @@ related:
   - committee-authority
   - meeting-minutes
   - managing-your-moose-membership
+  - lodge-fundraising
 ---
 
 A lodge needs enough income to maintain its building, support its activities and meet its obligations to the fraternity. The Administrator keeps the financial records, but financial responsibility is shared among the Board of Officers, the Financial Review Committee and the membership.
