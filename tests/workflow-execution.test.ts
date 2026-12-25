@@ -429,33 +429,67 @@ describe('manual recovery on main', () => {
   });
 });
 
-describe('full verification on every pull request', () => {
-  // No suite is skipped by change type. A skip would rely on main's current application having been verified and
-  // deployed, which direct pushes, refused promotions, stale merges and failed deploys can all break.
-  const event: Context = { github: { event_name: 'pull_request' } };
+describe('change-based verification', () => {
+  // Static checks always run. Rules and browser run only when the plan requires them. The aggregate fails if a
+  // required suite did not succeed, and a skip is never treated as a pass.
+  const event: Context = { github: { event_name: 'pull_request' }, inputs: { force_full: false } };
 
-  it('always runs static, rules and browser verification', () => {
-    const run = simulate(verify, event);
-    expect(run).toEqual({ static: 'success', rules: 'success', browser: 'success', verify: 'success' });
+  it('runs the plan and static checks always, and rules or browser only when required', () => {
+    const full = simulate(verify, event, {
+      plan: { outputs: { rules: 'true', browser: 'true', notifications: 'true', mcp: 'true', full: 'true' } },
+    });
+    expect(full).toEqual({ plan: 'success', static: 'success', rules: 'success', 'mcp-e2e': 'success', browser: 'success', verify: 'success' });
+
+    const selected = simulate(verify, event, {
+      plan: { outputs: { rules: 'false', browser: 'true', notifications: 'false', mcp: 'false', full: 'false' } },
+    });
+    expect(selected.plan).toBe('success');
+    expect(selected.static).toBe('success');
+    expect(selected.rules).toBe('skipped');
+    expect(selected['mcp-e2e']).toBe('skipped');
+    expect(selected.browser).toBe('success');
+    expect(selected.verify).toBe('success');
+
     const jobs = (parse(verify) as { jobs: Record<string, Job> }).jobs;
-    for (const name of ['static', 'rules', 'browser']) {
-      expect(jobs[name].if).toBeUndefined();
-      expect(needsOf(jobs[name])).toEqual([]);
-    }
-    expect(needsOf(jobs.verify)).toEqual(['static', 'rules', 'browser']);
+    expect(needsOf(jobs.static)).toEqual(['plan']);
+    expect(String(jobs.rules.if)).toContain("needs.plan.outputs.rules == 'true'");
+    expect(String(jobs['mcp-e2e'].if)).toContain("needs.plan.outputs.rules == 'true'");
+    expect(String(jobs.browser.if)).toContain("needs.plan.outputs.browser == 'true'");
+    expect(needsOf(jobs.verify)).toEqual(['plan', 'static', 'rules', 'mcp-e2e', 'browser']);
+    expect(jobSlice(verify, 'rules')).not.toContain('npm run test:mcp');
+    expect(jobSlice(verify, 'mcp-e2e')).toContain('npm run test:mcp');
   });
 
-  it('has no change classifier left to skip a suite', () => {
-    expect(verify).not.toMatch(/docs-only|classify-changes|SCOPE/);
-    expect(existsSync(path.join(root, 'scripts', 'classify-changes.mjs'))).toBe(false);
+  it('classifies changes with the tested planner and forces full regression on demand', () => {
+    expect(existsSync(path.join(root, 'scripts', 'validation-plan.mjs'))).toBe(true);
+    expect(verify).toContain('node scripts/validation-plan.mjs');
+    expect(verify).toContain('force_full');
+    const scheduled = read('full-validation.yml');
+    expect(scheduled).toContain('force_full: true');
+    expect(scheduled).toContain('workflow_dispatch');
+    expect(scheduled).toContain('schedule:');
+    expect(scheduled).not.toContain('id-token');
   });
 
   const bash = process.platform === 'win32' ? 'C:\\Program Files\\Git\\bin\\bash.exe' : '/bin/bash';
-  const aggregate = (staticResult: string, rules: string, browser: string) => {
+  const aggregate = (env: Record<string, string>) => {
     const script = (parse(verify) as { jobs: { verify: { steps: Array<{ run: string }> } } }).jobs.verify.steps[0].run;
     try {
       execFileSync(bash, ['-c', script], {
-        env: { ...process.env, STATIC_RESULT: staticResult, RULES_RESULT: rules, BROWSER_RESULT: browser },
+        env: {
+          ...process.env,
+          GITHUB_STEP_SUMMARY: path.join(root, 'tmp-validation-summary.md'),
+          PLAN_RESULT: 'success',
+          STATIC_RESULT: 'success',
+          RULES_RESULT: 'success',
+          MCP_E2E_RESULT: 'success',
+          BROWSER_RESULT: 'success',
+          RULES_REQUIRED: 'true',
+          BROWSER_REQUIRED: 'true',
+          NOTIFICATIONS_REQUIRED: 'true',
+          MCP_REQUIRED: 'true',
+          ...env,
+        },
         stdio: 'pipe',
       });
       return 'pass';
@@ -464,18 +498,22 @@ describe('full verification on every pull request', () => {
     }
   };
 
-  it.skipIf(!existsSync(bash))('aggregate passes only when all three suites passed', () => {
-    expect(aggregate('success', 'success', 'success')).toBe('pass');
+  it.skipIf(!existsSync(bash))('aggregate passes a required suite only when it succeeded, and never calls a skip a pass', () => {
+    expect(aggregate({ RULES_RESULT: 'success', MCP_E2E_RESULT: 'success', BROWSER_RESULT: 'success' })).toBe('pass');
+    expect(aggregate({ RULES_RESULT: 'skipped', MCP_E2E_RESULT: 'skipped', BROWSER_RESULT: 'success', RULES_REQUIRED: 'false' })).toBe('pass');
+    expect(aggregate({ RULES_RESULT: 'skipped', MCP_E2E_RESULT: 'skipped', BROWSER_RESULT: 'skipped', RULES_REQUIRED: 'false', BROWSER_REQUIRED: 'false' })).toBe('pass');
     for (const other of ['skipped', 'failure', 'cancelled', '']) {
-      expect(aggregate(other, 'success', 'success')).toBe('fail');
-      expect(aggregate('success', other, 'success')).toBe('fail');
-      expect(aggregate('success', 'success', other)).toBe('fail');
+      expect(aggregate({ STATIC_RESULT: other, RULES_RESULT: 'success', MCP_E2E_RESULT: 'success', BROWSER_RESULT: 'success' })).toBe('fail');
+      expect(aggregate({ RULES_RESULT: other, MCP_E2E_RESULT: 'success', BROWSER_RESULT: 'success' })).toBe('fail');
+      expect(aggregate({ RULES_RESULT: 'success', MCP_E2E_RESULT: other, BROWSER_RESULT: 'success' })).toBe('fail');
+      expect(aggregate({ RULES_RESULT: 'success', MCP_E2E_RESULT: 'success', BROWSER_RESULT: other })).toBe('fail');
     }
+    expect(aggregate({ PLAN_RESULT: 'failure', RULES_RESULT: 'success', MCP_E2E_RESULT: 'success', BROWSER_RESULT: 'success' })).toBe('fail');
   });
 
   it('records provenance from the deploy build after every static check', () => {
     const staticJob = jobSlice(verify, 'static');
-    const order = ['npm run check', 'npm run lint', 'npm test', 'npm ci && npm test', '--mode unconfigured', '--mode configured', '--mode deploy', 'npm run test:links', 'release-provenance.mjs record'];
+    const order = ['npm run check', 'npm run lint', 'npm test', '--mode unconfigured', '--mode configured', '--mode deploy', 'npm run test:links', 'release-provenance.mjs record'];
     const positions = order.map((marker) => staticJob.indexOf(marker));
     expect(positions.every((position) => position > 0)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
@@ -505,7 +543,7 @@ describe('full verification on every pull request', () => {
   });
 
   it('keeps every quality gate in verify.yml', () => {
-    for (const gate of ['npm run check', 'npm run lint', 'npm test', 'npm run test:rules', 'npm run test:browser', 'npm run test:links', 'docker build', '--mode unconfigured', '--mode configured', '--mode deploy']) {
+    for (const gate of ['npm run check', 'npm run lint', 'npm test', 'npm run test:rules', 'npm run test:mcp', 'npm run test:browser', 'npm run test:links', 'docker build', '--mode unconfigured', '--mode configured', '--mode deploy']) {
       expect(verify).toContain(gate);
     }
   });
@@ -608,8 +646,25 @@ describe('verification concurrency', () => {
   });
 
   it('keeps develop and non-main PR verification cancellable in ci.yml', () => {
-    expect(ci).toContain('group: ci-${{ github.event.pull_request.number || github.ref }}');
-    expect(ci).toMatch(/group: ci-[^\n]+\n\s+cancel-in-progress: true/);
+    expect(ci).toContain("format('ci-{0}', github.event.pull_request.number || github.ref)");
+    expect(ci).toContain('cancel-in-progress: ${{ !(github.event_name == \'pull_request\' && github.event.action == \'edited\' && !github.event.changes.base) }}');
+  });
+
+  it('verifies a non-main pull request when it is retargeted, and not when only the title or description changes', () => {
+    const types = (parse(ci) as { on: { pull_request: { types: string[] } } }).on.pull_request.types;
+    expect(types).toEqual(['opened', 'synchronize', 'reopened', 'edited']);
+    const pr = (action: string, changes: Record<string, unknown> = {}): Context => ({
+      github: {
+        event_name: 'pull_request',
+        ref: 'refs/pull/8/merge',
+        repository,
+        event: { action, changes, pull_request: { number: 8 } },
+      },
+    });
+    expect(simulate(ci, pr('synchronize'), { route: { outputs: { verify: 'true' } } }).verify).toBe('success');
+    expect(simulate(ci, pr('edited', { base: { ref: { from: 'main' } } }), { route: { outputs: { verify: 'true' } } }).verify).toBe('success');
+    expect(simulate(ci, pr('edited', { title: { from: 'Old title' } }), { route: { outputs: { verify: 'true' } } }).verify).toBe('skipped');
+    expect(simulate(ci, pr('edited', { body: { from: 'Old description' } }), { route: { outputs: { verify: 'true' } } }).verify).toBe('skipped');
   });
 
   it('never cancels a pull request’s promoted evidence: the preview group is separate from verification', () => {
@@ -923,7 +978,7 @@ describe('deploy queue ordering: concurrent merges and delayed promotion', () =>
 });
 
 describe('deploy safety', () => {
-  const workflows = ['ci.yml', 'verify.yml', 'firebase-hosting.yml', 'deploy-firestore.yml', 'firebase-firestore.yml', 'firebase-notifications.yml'];
+  const workflows = ['ci.yml', 'verify.yml', 'firebase-hosting.yml', 'deploy-firestore.yml', 'firebase-firestore.yml', 'firebase-notifications.yml', 'full-validation.yml'];
 
   it('parses every workflow as YAML', () => {
     for (const name of workflows) expect(() => parse(read(name))).not.toThrow();

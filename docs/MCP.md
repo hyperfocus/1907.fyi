@@ -318,7 +318,7 @@ npx @modelcontextprotocol/inspector@latest --cli http://localhost:8788/mcp --tra
   --header "Authorization: Bearer <token>" --method tools/list
 ```
 
-CI runs the unit tests and a container build (without pushing) in `verify.yml`, and the emulator end-to-end tests in the rules job. The deploy workflow `firebase-mcp.yml` has no pull request trigger.
+CI runs the unit tests and a container build (without pushing) in `verify.yml`, and the emulator end-to-end tests in the MCP emulator job, in parallel with the rules tests. The deploy workflow `firebase-mcp.yml` has no pull request trigger.
 
 ## Extending the connector
 

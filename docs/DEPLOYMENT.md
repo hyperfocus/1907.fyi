@@ -30,13 +30,14 @@ The production domain is `https://1907.fyi`. The Firebase project ID and Hosting
 `.github/workflows/verify.yml` is the single reusable verification definition. Its jobs:
 
 - `static`: typecheck, lint, unit tests, notification processor tests, notification container build with no push, configured and unconfigured production builds (plus a deploy-artifact assertion that rejects emulator hooks), and `npm run test:links` (including service-worker precache checks and Hosting-equivalent header checks for search and `sw.js`). It then packs the deploy build with its provenance manifest (`scripts/release-provenance.mjs record`) and uploads both as the `site-release-attempt-<run attempt>` artifact (see [Run attempts and reruns](#run-attempts-and-reruns)).
-- `rules`: Firebase Emulator Suite rules tests.
+- `rules`: Firebase Emulator Suite rules tests, when the plan requires them.
+- `mcp-e2e`: MCP calendar end-to-end tests against the emulators, in parallel with the rules tests, when the rules suite is required.
 - `browser`: Playwright browser tests against Auth/Firestore emulators. This is the longest job.
-- `verify` (aggregate): fails unless `static`, `rules` and `browser` all succeeded. It keeps the check name `verify / verify`, which callers report and promotion requires.
+- `verify` (aggregate): fails unless `static` succeeded and every required suite succeeded, including the MCP end-to-end job when rules are required. A skipped suite is not a pass. It keeps the check name `verify / verify`, which callers report and promotion requires.
 
-All three suites run on every verification. See [Why every pull request gets full verification](#why-every-pull-request-gets-full-verification). Callers pass the `PUBLIC_FIREBASE_*` and `PUBLIC_ORGANIZATION_OPERATIONS` repository **variables** as `workflow_call` inputs. Browser tests always force project `demo-1907-fyi` via `scripts/emulator-browser-env.mjs` and ignore production variables so emulator config cannot leak into the Hosting artifact.
+The static job always runs, including both production builds, the deploy build, link checks and the provenance record, so every verification still produces a promotable artifact. `scripts/validation-plan.mjs` decides whether the notification, MCP, rules and browser suites are required for the changed files. Full regression is required for security-sensitive, authentication, authorization, shared-dependency and CI/CD changes, for any unclassified path, when the file list cannot be read, and when `force_full` is set. A skipped suite is written to the job summary as skipped. It is never reported as passed. See [Change-based validation](#change-based-validation). Callers pass the `PUBLIC_FIREBASE_*` and `PUBLIC_ORGANIZATION_OPERATIONS` repository **variables** as `workflow_call` inputs. Browser tests always force project `demo-1907-fyi` via `scripts/emulator-browser-env.mjs` and ignore production variables so emulator config cannot leak into the Hosting artifact.
 
-`.github/workflows/ci.yml` calls that reusable workflow for pushes to `develop` and for pull requests into branches other than `main` (`pull_request: branches-ignore: [main]`). Its `route` job (`scripts/branch-verification.mjs`) skips a `develop` push when an open pull request from `develop` exists, because that push also triggers the pull request's verification. If the open pull requests cannot be listed, or the route job fails, the push is verified. It does not deploy.
+`.github/workflows/ci.yml` calls that reusable workflow for pushes to `develop` and for pull requests into branches other than `main` (`pull_request: branches-ignore: [main]`). It also listens for `edited`, so retargeting a pull request onto a branch other than `main` verifies again. A title or description edit starts a run that does not verify and does not cancel the pull request's running verification. Its `route` job (`scripts/branch-verification.mjs`) skips a `develop` push when an open pull request from `develop` exists, because that push also triggers the pull request's verification. If the open pull requests cannot be listed, or the route job fails, the push is verified. It does not deploy.
 
 ### Hosting deploy workflow
 
@@ -96,7 +97,7 @@ Pull request events into `main` start `firebase-hosting.yml` for these `pull_req
 | --- | --- | --- | --- | --- |
 | Opened, new commits (`synchronize`), reopened | `Pull request update` | runs | runs (same repository) | checks this run's verification |
 | Retargeted to `main` (`edited` with `changes.base`) | `Pull request update` | runs | runs (same repository) | checks this run's verification |
-| Title or description edited (`edited` without `changes.base`) | `Pull request metadata edit` | skipped | skipped | re-checks the newest verification of the same head, waiting for it if it is still running |
+| Title or description edited (`edited` without `changes.base`) | `Pull request metadata edit` | skipped | skipped | re-checks the newest verification of the same head, waiting for it if it is still running. The suites are not run again. GitHub starts this run because a retarget is the same `edited` event, and required checks read the latest run of this workflow, so the merge check has to be reported again. |
 | Labels added or removed | no run | — | — | — |
 
 The **Hosting verification** job (`scripts/release-provenance.mjs gate`) is the merge check. It runs for every pull request event into `main` with `always()`, so it is never skipped: GitHub counts a skipped required check as passing. It reports failure when the run's verification failed or was cancelled. Otherwise it passes only when all of the following hold:
@@ -152,16 +153,23 @@ A rerun keeps, on the same workflow run, the artifacts that earlier attempts upl
 | `promote-verified-artifact` dispatch | A new run. It selects the merged pull request's verified attempt as above. |
 | `rebuild-and-verify` dispatch, or a rerun of it | `--source same-run` selects this run's latest static attempt the same way. |
 
-### Why every pull request gets full verification
+### Change-based validation
 
-An earlier version of this workflow skipped the rules and browser suites for pull requests that changed only repository documentation. That skip rested on an assumption: that the application already on `main` had been verified and deployed. Nothing in the pipeline proves that cheaply:
+Measured on recent pull request runs, wall-clock verification is about 19 minutes, almost all of it the browser job (about 18 minutes). The static job is about 2 minutes. Rules tests and MCP end-to-end tests now run in parallel, and both finish while the browser job is running. The browser suite stays on one worker because those tests share one emulator and one preview server. Skipping a suite saves runner time on every selected run, and saves wall-clock time when the browser suite is not required.
 
-- A direct push to `main` is never verified and never promoted.
-- A refused promotion leaves `main` ahead of what is live.
-- A stale merge is refused at promotion, so the source tree on `main` was never tested as a whole.
-- A failed Firestore or Hosting deploy leaves production behind `main`.
+| Change | Suites |
+| --- | --- |
+| Documentation only | static |
+| Editorial content, frontend, install experience | static and browser |
+| Calendar | static, browser, rules and MCP |
+| Volunteer | static, browser and rules |
+| Notifications | static, notification tests, rules and browser |
+| MCP service | static, MCP tests and rules |
+| Rules, auth, admin, account, lockfiles, workflows, release scripts, or any unclassified path | full regression |
 
-In each case, a documentation-only pull request would be the first full check of the application on `main`. Proving that the baseline was verified would need a reliable record of verified and deployed trees. That record would need new storage or more permissions, which is more complexity than the skipped minutes are worth. So every pull request into `main` gets full verification, and the merge still promotes that verification's artifact instead of verifying again.
+Request a full run from **Actions → Full validation → Run workflow**. The same workflow runs every Monday. Rebuild recovery (`rebuild-and-verify`) also forces a full run. The job summary lists each suite as run or skipped and why.
+
+A selected run still builds and records the deploy artifact. Promotion, freshness checks and the Hosting verification check are unchanged: they require `verify / verify` and the static artifact, not a second full suite after the merge. Duplicate verification of a `develop` push that an open pull request already covers remains skipped by `ci.yml`.
 
 Authentication uses [google-github-actions/auth@v3](https://github.com/google-github-actions/auth) with Workload Identity Federation and service-account impersonation (`create_credentials_file` / ADC). The credentials-file path does **not** use a `token_lifetime` input (that input is not supported on auth@v3; access-token lifetime only applies when `token_format: access_token`). Deploys use **firebase-tools@14.12.0**. Channel deploy flags validated for that version: `hosting:channel:deploy <id> --expires --project --non-interactive --json` (site comes from `firebase.json`; there is no `--site` flag on channel deploy). Live Hosting: `firebase deploy --only hosting --project --non-interactive`. Production Firestore (before Hosting): reusable `.github/workflows/deploy-firestore.yml` runs `firebase deploy --only firestore`.
 
@@ -209,7 +217,7 @@ The deploy command is `firebase deploy --only firestore` with no `--force`. Inde
 | --- | --- | --- | --- | --- |
 | Push to `develop`, open pull request from `develop` | none (`ci.yml` route job only) | none | none | The pull request's own run verifies the same push. |
 | Push to `develop`, no open pull request | `ci.yml` → `verify.yml`, once | once | none | Standalone verification. Also the fail-safe when pull requests cannot be listed. |
-| Pull request into `main` (same repository), each update | `firebase-hosting.yml` → `verify.yml`, once | once | Hosting preview channel only | The authoritative run. Produces the `site-release-attempt-<n>` artifact and the **Hosting verification** check. A newer update cancels the superseded run. Never Firestore, production Hosting, or notifications. |
+| Pull request into `main` (same repository), each update | `firebase-hosting.yml` → `verify.yml`, once | when the plan requires it | Hosting preview channel only | The authoritative run. Produces the `site-release-attempt-<n>` artifact and the **Hosting verification** check. A newer update cancels the superseded run. Never Firestore, production Hosting, or notifications. |
 | Pull request retargeted to `main` | `firebase-hosting.yml` → `verify.yml`, once | once | Hosting preview channel only | Same as an update. Earlier standalone CI on the same head does not count. |
 | Pull request into `main`, title or description edited | none | none | none | `classify` and **Hosting verification** only: re-checks the head's verification without cancelling it. Promotion passes over the run. |
 | Pull request into `main`, labels changed | none | none | none | No run. |
@@ -229,6 +237,7 @@ The deploy command is `firebase deploy --only firestore` with no `--force`. Inde
 | Manual Firestore run on `main` | `firebase-firestore.yml` runs the rules tests (`run_emulator_tests: true`) before the deploy queue | none | Firestore rules and indexes | Same first-in, first-out queue and in-lock freshness check. |
 | Manual notifications run on `main` | notification unit tests | none | Cloud Run only when the notification gates are set | Path-mode freshness check. Gates and dry-run defaults are unchanged. |
 | Failed pull request verification | Fails | — | Preview skipped | That run can never be promoted. |
+| Scheduled or manual **Full validation** | `full-validation.yml` → `verify.yml` with `force_full` | once | none | Does not deploy and does not replace the pull request verification that promotion reads. |
 | Failed Firestore deploy | — | — | Production Hosting skipped | Hosting also requires the deploy step's own `deployed=true` output. The next `main` release, or a rerun of this run while it is still the tip, deploys Firestore again. |
 | `main` tip cannot be resolved | — | — | none | Freshness check fails closed. Re-run once GitHub is reachable. |
 
@@ -236,16 +245,16 @@ The deploy command is `firebase deploy --only firestore` with no `--force`. Inde
 
 | Cache | Path | Key |
 | --- | --- | --- |
-| npm (root and `services/notifications`) | setup-node npm cache | lockfiles (`package-lock.json`, `services/notifications/package-lock.json`) |
-| Playwright Chromium | `~/.cache/ms-playwright` | `playwright-chromium-<os>-<hash of package-lock.json>` |
-| Firebase emulators | `~/.cache/firebase/emulators` | `firebase-emulators-<os>-<hash of package-lock.json>` |
+| npm (root, `services/notifications`, and `services/mcp`) | setup-node npm cache | lockfiles (`package-lock.json`, `services/notifications/package-lock.json`, `services/mcp/package-lock.json`) |
+| Playwright Chromium | `~/.cache/ms-playwright` | `playwright-chromium-<os>-<hash of package-lock.json>`, with a restore prefix for the same OS |
+| Firebase emulators | `~/.cache/firebase/emulators` | `firebase-emulators-<os>-<hash of package-lock.json>`, with a restore prefix for the same OS |
 | Pinned Firebase CLI | `${RUNNER_TEMP}/firebase-cli` | `firebase-tools-<version>-<os>` |
 
 OS packages for Chromium (`playwright install-deps`) are installed on every run because the browser cache does not include them. A cold cache still works. Each cache is a speed-up, not a dependency. No cache is used as a deployment record.
 
 ### Concurrency and recovery
 
-- `ci.yml` (develop pushes and non-main pull requests) uses one group per PR number or branch with `cancel-in-progress: true`. Superseded verification is cancelled. Verification only, so cancelling is safe.
+- `ci.yml` (develop pushes and non-main pull requests) uses one group per PR number or branch with `cancel-in-progress: true`. Superseded verification is cancelled. A title or description edit uses its own group and does not cancel that verification. Verification only, so cancelling is safe.
 - The verify job in `firebase-hosting.yml` uses one group per PR number with `cancel-in-progress: true` for pull requests into `main`, so only the newest update of a pull request keeps verifying. A cancelled run can never be promoted, and promotion only uses the newest run for the final head. A rebuild recovery uses one group per workflow run (`hosting-verify-release-<run_id>`) and never cancels. A title or description edit uses its own group (`hosting-metadata-<run_id>`), so it never cancels a pull request's verification.
 - **Hosting verification** in a verifying run uses one group per run and is never cancelled. Title and description edits share one group per pull request (`hosting-verification-metadata-<number>`), so a newer edit replaces only an older edit's waiting re-check.
 - The preview deploy uses one group per PR with `cancel-in-progress: true`. A newer preview replaces it, and a rerun of an older run skips the deploy when the pull request head has moved.

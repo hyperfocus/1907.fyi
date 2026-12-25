@@ -705,6 +705,10 @@ test.describe('auth, profiles, and admin gates', () => {
       } catch {
         // ignore
       }
+      Object.defineProperty(window.navigator, 'userAgent', {
+        configurable: true,
+        get: () => 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+      });
     });
 
     await page.goto('/');
@@ -746,6 +750,43 @@ test.describe('auth, profiles, and admin gates', () => {
     await expect(banner).toBeVisible();
     await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
     await expect(banner).toBeHidden();
+
+    // Desktop, iPhone and other pages never get the automatic banner, even if a prompt event is dispatched.
+    await page.goto('/calendar/');
+    await expect(page.locator('#install-banner')).toHaveCount(0);
+    await page.goto('/install/');
+    await expect(page.getByRole('heading', { name: 'iPhone and iPad' })).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: 'Tap Add to Home Screen, then Add.' })).toBeVisible();
+  });
+
+  test('install banner stays hidden on desktop and iPhone', async ({ page }) => {
+    await page.addInitScript(() => {
+      try {
+        localStorage.removeItem('1907-install-banner-dismissed');
+      } catch {
+        // ignore
+      }
+    });
+    await page.goto('/');
+    await page.evaluate(() => {
+      const event = new Event('beforeinstallprompt', { cancelable: true }) as Event & {
+        prompt: () => Promise<void>;
+        userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+      };
+      event.prompt = async () => undefined;
+      event.userChoice = Promise.resolve({ outcome: 'dismissed' });
+      window.dispatchEvent(event);
+    });
+    await expect(page.locator('#install-banner')).toBeHidden();
+
+    await page.addInitScript(() => {
+      Object.defineProperty(window.navigator, 'userAgent', {
+        configurable: true,
+        get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+      });
+    });
+    await page.goto('/');
+    await expect(page.locator('#install-banner')).toBeHidden();
   });
 
   test('service worker does not cache private account/admin pages', async ({ page, context }) => {
