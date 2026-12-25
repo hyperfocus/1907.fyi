@@ -60,8 +60,26 @@ describe('knowledge base integration', () => {
       'Membership',
       'Meetings & participation',
       'Committee & officer guidance',
+      'Lodge finances & oversight',
       'Site help & printable references',
     ]);
+  });
+
+  it('groups the three financial guides and lists Ways to Help under Get Involved', () => {
+    const finances = learningTopicGroups.find((group) => group.id === 'finances')!;
+    expect(finances.slugs).toEqual(['lodge-finances', 'understanding-financial-reports', 'financial-review-guide']);
+    for (const slug of finances.slugs) {
+      const article = articles.find((item) => item.slug === slug)!;
+      expect(article.data.draft, slug).toBe(false);
+      expect(article.data.section, slug).toBe('learning');
+      expect(article.data.verifiedDate, slug).toBeTruthy();
+    }
+    expect(involvementTopics[0]).toMatchObject({
+      slug: 'local-volunteer-initiatives',
+      title: 'Ways to Help at Lacey Moose Lodge 1907',
+    });
+    const ways = articles.find((item) => item.slug === 'local-volunteer-initiatives')!;
+    expect(ways.data).toMatchObject({ draft: false, section: 'get-involved' });
   });
 
   it('adds the four membership guides as published Learning Center topics', () => {

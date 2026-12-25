@@ -8,7 +8,7 @@ tags:
 - committee
 - forms
 pubDate: '2026-12-22'
-updatedDate: '2026-12-22'
+updatedDate: '2026-12-24'
 verifiedDate: '2026-12-22'
 author: 1907.fyi Editors
 draft: false
@@ -33,4 +33,4 @@ This two-page form is linked by Moose International’s training library for the
 
 It gives the committee a structured way to review financial administration, membership and operational records and applicable recurring checks. The form includes spaces for the committee’s findings, signatures and reporting information. It does not replace the governing committee responsibilities in General Laws §35.7, printed p. 60.
 
-Read the [Financial Review Committee profile](/get-involved/committees/financial-review/) to understand the committee’s responsibilities. For a member seeking access to non-confidential lodge financial records and minutes, see [Meeting minutes and records](/meetings/meeting-minutes/). The linked form is blank; completed review records are not collected or published by this website.
+Read [Understanding the Monthly Financial Review](/learn/financial-review-guide/) for the form’s purpose, reporting process and governing requirements. The [Financial Review Committee profile](/get-involved/committees/financial-review/) summarizes the committee’s responsibilities. For a member seeking access to non-confidential lodge financial records and minutes, see [Meeting minutes and records](/meetings/meeting-minutes/). The linked form is blank; completed review records are not collected or published by this website.

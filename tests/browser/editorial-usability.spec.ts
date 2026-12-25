@@ -19,12 +19,23 @@ const pages = [
   '/learn/women-of-the-moose/',
   '/learn/moose-legion-membership/',
   '/learn/higher-degrees-and-recognition/',
+  '/learn/lodge-finances/',
+  '/learn/understanding-financial-reports/',
+  '/learn/financial-review-guide/',
+  '/get-involved/local-volunteer-initiatives/',
 ];
 
 test.describe('editorial and navigation improvements', () => {
   test('article tables and the One Moose diagram stay inside the text column at 320px', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 900 });
-    for (const path of ['/learn/understanding-one-moose/', '/learn/higher-degrees-and-recognition/', '/learn/committee-authority/']) {
+    for (const path of [
+      '/learn/understanding-one-moose/',
+      '/learn/higher-degrees-and-recognition/',
+      '/learn/committee-authority/',
+      '/learn/lodge-finances/',
+      '/learn/understanding-financial-reports/',
+      '/learn/financial-review-guide/',
+    ]) {
       for (const theme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme: theme });
         await page.goto(path);
@@ -147,6 +158,11 @@ test.describe('editorial and navigation improvements', () => {
     const nav = page.getByRole('navigation', { name: 'Volunteer pages' });
     await expect(nav.getByRole('link', { name: 'My commitments' })).toHaveAttribute('href', '/volunteer/mine/');
     await expect(nav.getByRole('link', { name: 'Committees' })).toHaveAttribute('href', '/get-involved/committees/');
+    await expect(nav.getByRole('link', { name: 'Ways to help' })).toHaveAttribute('href', '/get-involved/local-volunteer-initiatives/');
+    await expect(page.locator('[data-board-status]')).not.toHaveText('Loading live opportunities…');
+    const empty = page.locator('[data-board-empty]');
+    await expect(empty.locator('a[href="/get-involved/local-volunteer-initiatives/"]')).toHaveCount(1);
+    await expect(empty.locator('a[href="/account/skills/"]')).toHaveCount(1);
     await expect(page.locator('[data-organizer-note]')).toContainText('requires organizer access');
     await expect(page.locator('[data-participation-ways]')).toContainText('not an appointment');
     for (const link of await nav.getByRole('link').all()) {

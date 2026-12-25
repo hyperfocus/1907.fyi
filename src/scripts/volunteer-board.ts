@@ -232,9 +232,8 @@ export async function initVolunteerBoard(root: HTMLElement) {
     if (visible.length === 0) {
       const none = items().length === 0;
       if (empty instanceof HTMLElement) {
-        empty.textContent = none
-          ? 'No live volunteer opportunities are posted right now. Check back soon, or ask at the lodge.'
-          : 'No live opportunities match these filters.';
+        empty.querySelector<HTMLElement>('[data-board-empty-none]')?.toggleAttribute('hidden', !none);
+        empty.querySelector<HTMLElement>('[data-board-empty-filtered]')?.toggleAttribute('hidden', none);
       }
     }
     syncLoadMore();

@@ -39,3 +39,5 @@ There is no need to invent or publish a lodge policy to close a gap. Continue us
 - Add real Chapter and Legion calendar dates and separately grouped leadership when supplied, without inferring a recurrence or inventing officeholders. Actual local initiatives and the approved leadership roster already have useful editorial treatment.
 - Committee chair and roster information can be incorporated when supplied to the appropriate authorized system. Missing public personal information is not a vacant role.
 - Keep the 2021 community service article as attributed history; publish new community news only from a real event.
+
+**Editorial follow-up:** A new completed guide, `local-volunteer-initiatives`, describes Lacey's proposed Kitchen Committee, technology support, community volunteer coordination and practical ways to share skills and join actual activities. It replaces the informational gap left by the removed demonstrations without creating any volunteer listings. See [Financial-oversight-integration.md](Financial-oversight-integration.md) for the application discoverability follow-up.

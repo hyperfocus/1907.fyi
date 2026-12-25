@@ -80,10 +80,10 @@ startup:
   - Confirm the three members, the Chaplain and two appointees, before the first review.
   - Set a monthly review date that leaves time to finish within ten days of the close of the prior month’s business.
   - Review the records at the lodge home, and keep review findings out of shared notes and planning templates.
-relatedArticles: [officer-responsibilities, general-membership-meetings]
+relatedArticles: [financial-review-guide, lodge-finances, understanding-financial-reports, officer-responsibilities, general-membership-meetings]
 relatedCommittees: []
 pubDate: '2026-12-18'
-updatedDate: '2026-12-18'
+updatedDate: '2026-12-24'
 verifiedDate: '2026-12-18'
 draft: false
 ---

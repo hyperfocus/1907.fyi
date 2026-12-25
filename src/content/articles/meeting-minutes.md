@@ -11,7 +11,7 @@ tags:
 - administrator
 - 21 days
 pubDate: '2026-12-16'
-updatedDate: '2026-12-22'
+updatedDate: '2026-12-24'
 verifiedDate: '2026-12-22'
 author: 1907.fyi Editors
 draft: false
@@ -37,6 +37,8 @@ related:
 - membership-rights-and-responsibilities
 - meeting-agendas
 - meeting-conduct
+- understanding-financial-reports
+- financial-review-guide
 ---
 
 **Printable version:** [Read and print the quick reference](/learn/records-request-quick-reference/).
@@ -64,6 +66,8 @@ You may specify individual meetings, financial report types or periods of intere
 The rule permits viewing the non-confidential records, not copying them or taking them away. Prepare the questions or topics you want to examine, and keep any confidential material outside the request. Do not photograph or copy the records under this viewing provision.
 
 If you need clarification about which financial reports the lodge uses, the [Financial Review Committee](/get-involved/committees/financial-review/) profile and the [Administrator’s Manual](/resources/administrator-manual/) explain the committee and administrative functions. The scope of any particular document remains subject to the non-confidential limitation in §36.10; the rule does not provide an unconditional list of every document a member may obtain.
+
+Before your appointment, [How to Read Lodge Financial Reports](/learn/understanding-financial-reports/) explains the common reports, and [Understanding the Monthly Financial Review](/learn/financial-review-guide/) explains the committee’s separate review process.
 
 This page describes the Moose member inspection procedure and does not determine any separate access rights under New Jersey law.
 
