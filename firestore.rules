@@ -2,8 +2,13 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    // An ordinary website account. The MCP connector's synthetic principal (see mcpPrincipal) never
+    // is one, so it inherits no member, self, role or grant permission: isSelf, hasRole and every
+    // grant helper build on this. Only the mcp* helpers below give it access, to the calendar alone.
+    // The `mcp_` uid prefix is the whole test: mcpPrincipal requires it, Google sign-in never issues it,
+    // and this helper runs on nearly every rule, so it must stay within the evaluation limits.
     function signedIn() {
-      return request.auth != null;
+      return request.auth != null && !request.auth.uid.matches('mcp_.*');
     }
 
     function isSelf(userId) {
@@ -18,20 +23,26 @@ service cloud.firestore {
       return get(userPath()).data;
     }
 
+    // get() of a missing profile is an evaluation error, which denies like false; no rule negates a
+    // role helper. Skipping exists() keeps the large batched writes within the expression limit.
     function hasRole(role) {
-      return signedIn() && exists(userPath()) && userData().role == role;
+      return signedIn() && userData().role == role;
     }
 
     function isAdministrator() {
       return hasRole('administrator');
     }
 
+    function hasAnyRole(roles) {
+      return signedIn() && userData().role in roles;
+    }
+
     function isEventManager() {
-      return hasRole('administrator') || hasRole('event-publisher');
+      return hasAnyRole(['administrator', 'event-publisher']);
     }
 
     function isVolunteerManager() {
-      return hasRole('administrator') || hasRole('volunteer-organizer');
+      return hasAnyRole(['administrator', 'volunteer-organizer']);
     }
 
     // --- MCP service principal (docs/MCP.md) ------------------------------------------------------
@@ -55,10 +66,10 @@ service cloud.firestore {
       return request.auth.token.get('mcp', null) != null;
     }
 
-    // Safe for signed-out readers. The MCP principal reads the calendar only through its own grants,
-    // so the Firestore kill switch also stops its reads of public events.
+    // Safe for signed-out readers. Public-read branches require it, so the MCP principal reads only the
+    // calendar, and only through its own grants; the Firestore kill switch also stops its public reads.
     function notMcp() {
-      return request.auth == null || request.auth.token.get('mcp', null) == null;
+      return request.auth == null || !request.auth.uid.matches('mcp_.*');
     }
 
     function mcpMemberUid() {
@@ -131,8 +142,13 @@ service cloud.firestore {
         && getAfter(eventPath(eventId)).data.status == 'draft';
     }
 
-    function mcpRequestPath(eventId) {
-      return /databases/$(database)/documents/mcpRequests/$(eventId);
+    function mcpRequestPath(requestId) {
+      return /databases/$(database)/documents/mcpRequests/$(requestId);
+    }
+
+    // Every MCP edit commits its idempotency record, keyed by the new audit id, in the same batch.
+    function mcpUpdateRecorded(eventId) {
+      return existsAfter(mcpRequestPath(getAfter(privatePath(eventId)).data.lastAuditId));
     }
 
     function profileKeys() {
@@ -906,24 +922,24 @@ service cloud.firestore {
 
     // Public operational events. No administrative UIDs.
     // Create/update require a matching audit (+ private metadata) in the same batch.
-    // MCP connections read every status but write drafts only: a draft is created as a draft, edited
-    // only while it is a draft, and stays one. Publication happens in the website editor.
+    // A read-only MCP connection sees published and cancelled events only. A draft connection reads
+    // every status but writes drafts only: a draft is created as a draft, edited only while it is a
+    // draft, and stays one. Publication happens in the website editor.
     match /calendarEvents/{eventId} {
       allow get: if isEventManager()
-        || mcpCalendarReader()
         || mcpCalendarDrafter()
-        || (notMcp() && resource.data.keys().hasAll(['status']) && publicEventStatus(resource.data.status));
+        || ((notMcp() || mcpCalendarReader()) && resource.data.keys().hasAll(['status']) && publicEventStatus(resource.data.status));
       allow list: if isEventManager()
-        || mcpCalendarReader()
         || mcpCalendarDrafter()
-        || (notMcp() && resource.data.keys().hasAll(['status']) && publicEventStatus(resource.data.status));
+        || ((notMcp() || mcpCalendarReader()) && resource.data.keys().hasAll(['status']) && publicEventStatus(resource.data.status));
 
       allow create: if (isEventManager() || (mcpDraftWrite(request.resource.data) && existsAfter(mcpRequestPath(eventId))))
         && validEventShape(request.resource.data)
         && groupSponsorAllowed(request.resource.data, null)
         && matchingCreateAudit(eventId)
         && matchingPrivateCreate(eventId);
-      allow update: if (isEventManager() || (mcpDraftWrite(request.resource.data) && resource.data.status == 'draft'))
+      allow update: if (isEventManager()
+          || (mcpDraftWrite(request.resource.data) && resource.data.status == 'draft' && mcpUpdateRecorded(eventId)))
         && validEventUpdate(eventId, request.resource.data);
       allow delete: if false;
     }
@@ -984,24 +1000,44 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Idempotency record for an MCP-created draft, written in the same batch as the event. The event
-    // id is derived from the member and the request's idempotency key, so a retry cannot create a
-    // second event. Never readable by other members.
-    match /mcpRequests/{eventId} {
+    // A created draft's record is keyed by its event id.
+    function mcpCreateRecord(requestId, data) {
+      return data.keys().hasOnly(['eventId', 'memberUid', 'grantId', 'requestHash', 'createdAt'])
+        && data.eventId == requestId
+        && !exists(eventPath(requestId))
+        && existsAfter(eventPath(requestId))
+        && getAfter(eventPath(requestId)).data.status == 'draft';
+    }
+
+    // An edit's record is keyed by the audit the edit creates, and names the event it changed.
+    function mcpUpdateRecord(requestId, data) {
+      return data.keys().hasOnly(['eventId', 'memberUid', 'grantId', 'requestHash', 'createdAt', 'kind'])
+        && data.kind == 'update'
+        && data.eventId is string
+        && data.eventId != requestId
+        && newlyCreatedAudit(requestId)
+        && getAfter(auditPath(requestId)).data.eventId == data.eventId
+        && getAfter(auditPath(requestId)).data.via == 'mcp'
+        && existsAfter(privatePath(data.eventId))
+        && getAfter(privatePath(data.eventId)).data.lastAuditId == requestId
+        && mcpEventStaysDraft(data.eventId);
+    }
+
+    // Idempotency records for MCP writes, each created in the same batch as the change it records and
+    // never changed. Ids derive from the member and the request's idempotencyKey, so a retry cannot
+    // apply twice, and requestHash tells a retry apart from a different request that reused the key.
+    // Never readable by other members.
+    match /mcpRequests/{requestId} {
       allow get: if isAdministrator()
         || (mcpCalendarDrafter() && (resource == null || resource.data.memberUid == mcpMemberUid()));
       allow list: if false;
       allow create: if mcpCalendarDrafter()
-        && request.resource.data.keys().hasOnly(['eventId', 'memberUid', 'grantId', 'requestHash', 'createdAt'])
-        && request.resource.data.eventId == eventId
         && request.resource.data.memberUid == mcpMemberUid()
         && request.resource.data.grantId == request.auth.token.mcp.grant
         && request.resource.data.requestHash is string
         && request.resource.data.requestHash.size() == 64
         && request.resource.data.createdAt == request.time
-        && !exists(eventPath(eventId))
-        && existsAfter(eventPath(eventId))
-        && getAfter(eventPath(eventId)).data.status == 'draft';
+        && (mcpCreateRecord(requestId, request.resource.data) || mcpUpdateRecord(requestId, request.resource.data));
       allow update, delete: if false;
     }
 
@@ -1576,12 +1612,12 @@ service cloud.firestore {
 
     match /volunteerOpportunities/{opportunityId} {
       allow get: if isVolunteerManager()
-        || (resource.data.keys().hasAll(['status']) && publicOpportunityStatus(resource.data.status))
+        || (notMcp() && resource.data.keys().hasAll(['status']) && publicOpportunityStatus(resource.data.status))
         || (signedIn()
           && exists(registrationPath(opportunityId, request.auth.uid))
           && get(registrationPath(opportunityId, request.auth.uid)).data.uid == request.auth.uid);
       allow list: if isVolunteerManager()
-        || (resource.data.keys().hasAll(['status']) && publicOpportunityStatus(resource.data.status));
+        || (notMcp() && resource.data.keys().hasAll(['status']) && publicOpportunityStatus(resource.data.status));
 
       allow create: if isVolunteerManager()
         && validOpportunityShape(request.resource.data)
@@ -1992,10 +2028,10 @@ service cloud.firestore {
 
     match /announcements/{announcementId} {
       allow get: if isAnnouncementManager()
-        || (resource.data.keys().hasAll(['status', 'publishAt', 'expiresAt'])
+        || (notMcp() && resource.data.keys().hasAll(['status', 'publishAt', 'expiresAt'])
           && announcementPubliclyVisible(resource.data));
       allow list: if isAnnouncementManager()
-        || (resource.data.keys().hasAll(['status', 'publishAt', 'expiresAt'])
+        || (notMcp() && resource.data.keys().hasAll(['status', 'publishAt', 'expiresAt'])
           && announcementPubliclyVisible(resource.data));
 
       allow create: if isAnnouncementManager()
@@ -2550,10 +2586,10 @@ service cloud.firestore {
     }
 
     match /organizationPublicGroups/{groupId} {
-      allow get: if orgPublicDisplayCurrent(resource.data)
+      allow get: if (notMcp() && orgPublicDisplayCurrent(resource.data))
         || isAdministrator()
         || hasOrgCapability(groupId, 'manage-group-config');
-      allow list: if orgPublicDisplayCurrent(resource.data) || isAdministrator();
+      allow list: if (notMcp() && orgPublicDisplayCurrent(resource.data)) || isAdministrator();
       allow create, update: if orgPublicDisplayWriter(groupId)
         && orgPublicDisplayDerived(groupId, request.resource.data, getAfter(orgGroupPath(groupId)).data);
       allow delete: if orgPublicDisplayWriter(groupId)
@@ -2674,7 +2710,7 @@ service cloud.firestore {
     }
 
     match /organizationPublicLeaders/{slot} {
-      allow get, list: if true;
+      allow get, list: if notMcp();
       allow create, update: if isAdministrator() && orgOperationsEnabled() && leaderSlot(slot)
         && existsAfter(leaderDraftPath(slot))
         && leaderPublicDerived(slot, request.resource.data, getAfter(leaderDraftPath(slot)).data);

@@ -173,6 +173,7 @@ Security controls:
 - Preview Hosting uses `GCP_WORKLOAD_IDENTITY_PROVIDER` + `FIREBASE_DEPLOY_SERVICE_ACCOUNT` (Hosting SA only).
 - Production Firestore uses `GCP_FIRESTORE_WORKLOAD_IDENTITY_PROVIDER` + `FIREBASE_FIRESTORE_DEPLOY_SERVICE_ACCOUNT` (Firestore SA only). Hosting production waits on that job.
 - Preview channels never modify production Firestore rules or indexes.
+- A Hosting site holds at most 50 preview channels. Before each preview deploy, the preview job deletes the `pr-<number>` channels of closed pull requests (never `live`, other channels or open pull requests' previews). A deploy that still hits the quota fails with the Firebase error in the log and an annotation.
 - Client calendar and volunteer mutations are blocked on Hosting preview hostnames; write testing uses Auth/Firestore emulators (`demo-1907-fyi`).
 - Production Hosting uses concurrency group `firebase-hosting-live`; production Firestore uses `firebase-firestore-live`. Both set `cancel-in-progress: false` and `queue: max`.
 

@@ -239,6 +239,41 @@ jobs:
           fi
           echo "${RUNNER_TEMP}/firebase-cli/node_modules/.bin" >> "${GITHUB_PATH}"
 
+      # A site holds at most 50 preview channels, and a closed pull request's channel would otherwise live out its
+      # 14 days. Frees quota by deleting pr-<number> channels whose pull request is closed. Never touches live, other
+      # channels or open pull requests' previews; a failure here only warns, and the deploy reports any quota error.
+      - name: Delete preview channels of closed pull requests
+        if: steps.current.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.number }}
+        run: |
+          set -uo pipefail
+          # The site is the project's default site (fyi-7fa4a), which channel:list and channel:delete use.
+          if ! firebase hosting:channel:list --project "${FIREBASE_PROJECT_ID}" --non-interactive --json > preview-channels.json; then
+            echo "::warning title=Preview channel cleanup skipped::Could not list channels."
+            cat preview-channels.json || true
+            exit 0
+          fi
+          CHANNELS="$(node -e "
+            const report = JSON.parse(require('fs').readFileSync('preview-channels.json', 'utf8'));
+            const ids = (report.result?.channels || []).map((c) => String(c.name || '').split('/').pop());
+            process.stdout.write(ids.filter((id) => /^pr-[0-9]+$/.test(id)).join('\n'));
+          ")" || { echo "::warning title=Preview channel cleanup skipped::Unreadable channel list."; exit 0; }
+          for CHANNEL in ${CHANNELS}; do
+            NUMBER="${CHANNEL#pr-}"
+            [ "${NUMBER}" = "${PR_NUMBER}" ] && continue
+            STATE="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${NUMBER}" --jq .state 2>/dev/null || echo unknown)"
+            if [ "${STATE}" = "closed" ]; then
+              # --force only accepts the delete confirmation, which --non-interactive would otherwise refuse.
+              if firebase hosting:channel:delete "${CHANNEL}" --project "${FIREBASE_PROJECT_ID}" --force --non-interactive; then
+                echo "Deleted ${CHANNEL} (pull request #${NUMBER} is closed)."
+              else
+                echo "::warning title=Preview channel cleanup::Could not delete ${CHANNEL}."
+              fi
+            fi
+          done
+
       - name: Deploy preview channel
         id: deploy
         if: steps.current.outputs.current == 'true'
@@ -298,7 +333,7 @@ jobs:
               '',
               `Temporary channel for this pull request: ${url}`,
               '',
-              'This channel expires in 14 days or when replaced by a later preview deploy for the same PR.',
+              'This channel expires 14 days after the latest deploy. Once this PR closes, the next preview deploy for another PR deletes it.',
             ].join('\n');
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,

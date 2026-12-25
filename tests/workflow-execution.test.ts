@@ -905,6 +905,21 @@ describe('deploy queue ordering: concurrent merges and delayed promotion', () =>
     expect(deploy).toContain('exit "${deploy_status}"');
     expect(deploy).not.toContain('firebase-debug.log');
   });
+
+  it('frees preview channel quota by deleting only closed pull requests’ channels before deploying', () => {
+    const preview = jobSlice(hosting, 'preview');
+    const cleanup = stepSlice(preview, 'Delete preview channels of closed pull requests');
+    expect(preview.indexOf('Delete preview channels of closed pull requests')).toBeLessThan(preview.indexOf('- name: Deploy preview channel'));
+    expect(cleanup).toContain("if: steps.current.outputs.current == 'true'");
+    expect(cleanup).toContain('/^pr-[0-9]+$/');
+    expect(cleanup).toContain('[ "${NUMBER}" = "${PR_NUMBER}" ] && continue');
+    expect(cleanup).toContain('if [ "${STATE}" = "closed" ]; then');
+    expect(cleanup).not.toContain('set -e');
+    const deletes = cleanup.split('\n').filter((line) => line.includes('hosting:channel:delete'));
+    expect(deletes).toHaveLength(1);
+    expect(deletes[0]).toContain('"${CHANNEL}"');
+    expect(cleanup).not.toMatch(/channel:delete[^\n]*live/);
+  });
 });
 
 describe('deploy safety', () => {
@@ -916,10 +931,11 @@ describe('deploy safety', () => {
 
   it('never uses --force for Firestore or Hosting deploys', () => {
     for (const workflow of workflows.map(read)) {
-      // Ignore comment lines, which document the rule ("Never add --force").
+      // Ignore comment lines, which document the rule ("Never add --force"), and the preview channel cleanup,
+      // whose --force only accepts the delete confirmation for a closed pull request's channel.
       const commands = workflow
         .split('\n')
-        .filter((line) => !line.trimStart().startsWith('#'))
+        .filter((line) => !line.trimStart().startsWith('#') && !line.includes('firebase hosting:channel:delete "${CHANNEL}"'))
         .join('\n');
       expect(commands).not.toMatch(/--force\b/);
     }

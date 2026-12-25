@@ -406,21 +406,45 @@ export async function createEventDraft(ctx: ToolContext, input: z.infer<z.ZodObj
   });
 }
 
+/** Identifies what an edit asked for, so a reused idempotencyKey can be told apart from a retry. */
+export function updateRequestHash(action: string, input: { eventId: string; expectedVersion: string }, request: unknown): string {
+  return sha256Hex(canonicalJson({ action, eventId: input.eventId, expectedVersion: input.expectedVersion, request }));
+}
+
 async function applyDraftUpdate(
   ctx: ToolContext,
   input: { eventId: string; expectedVersion: string; idempotencyKey: string },
+  requestHash: string,
   change: (event: CalendarEventDoc) => { fields: DraftFields; action: string; summary: string },
 ) {
   const auditId = updateAuditId(ctx.memberUid, input.eventId, input.idempotencyKey);
+
+  // The record is committed with the edit, so it exists exactly when the edit was applied.
+  const replay = async () => {
+    const existing = await getDoc(doc(ctx.db, MCP_REQUESTS, auditId));
+    if (!existing.exists()) return null;
+    if (existing.get('requestHash') !== requestHash) {
+      throw new ToolFailure('conflict', 'This idempotencyKey was already used for a different change. Use a new key for a new change.');
+    }
+    const event = await readCalendarEvent(ctx.db, input.eventId);
+    const record = await readCalendarEventPrivate(ctx.db, input.eventId);
+    return {
+      updated: true,
+      replayed: true,
+      event: event ? summarize(ctx, event, { version: record?.lastAuditId }) : null,
+      reviewUrl: reviewUrl(ctx, input.eventId),
+    };
+  };
+
   return guarded(async () => {
+    const previous = await replay();
+    if (previous) return previous;
+
     const event = await readCalendarEvent(ctx.db, input.eventId);
     if (!event) throw new ToolFailure('not_found', 'No event with that id is visible to this connection.');
     const record = await readCalendarEventPrivate(ctx.db, input.eventId);
     if (!record) throw new ToolFailure('not_found', 'No event with that id is visible to this connection.');
 
-    if (record.lastAuditId === auditId) {
-      return { updated: true, replayed: true, event: summarize(ctx, event, { version: auditId }), reviewUrl: reviewUrl(ctx, event.id) };
-    }
     if (event.status !== 'draft') {
       throw new ToolFailure(
         'not_a_draft',
@@ -451,14 +475,22 @@ async function applyDraftUpdate(
         existingPrivate: record,
         auditId,
         channel: { via: 'mcp', previousAuditId: input.expectedVersion },
+        extend: (batch) =>
+          batch.set(doc(ctx.db, MCP_REQUESTS, auditId), {
+            eventId: event.id,
+            memberUid: ctx.memberUid,
+            grantId: ctx.grantId,
+            requestHash,
+            kind: 'update',
+            createdAt: serverTimestamp(),
+          }),
       });
     } catch (error) {
       if (isPermissionDenied(error)) {
+        // A concurrent request with the same key may have won: the same change replays, a different one is refused.
+        const raced = await replay();
+        if (raced) return raced;
         const latest = await readCalendarEventPrivate(ctx.db, event.id);
-        if (latest?.lastAuditId === auditId) {
-          const saved = await readCalendarEvent(ctx.db, event.id);
-          return { updated: true, replayed: true, event: saved ? summarize(ctx, saved, { version: auditId }) : null, reviewUrl: reviewUrl(ctx, event.id) };
-        }
         if (latest && latest.lastAuditId !== input.expectedVersion) {
           throw new ToolFailure('conflict', 'Someone else changed the draft at the same time. Search again and reapply the change.', {
             currentVersion: latest.lastAuditId,
@@ -476,7 +508,7 @@ export async function updateEventDraft(ctx: ToolContext, input: z.infer<z.ZodObj
   requireWrites(ctx);
   const changes = draftChangesSchema.parse(input.changes);
   if (!Object.keys(changes).length) throw new ToolFailure('invalid_input', 'No changes were given.');
-  return applyDraftUpdate(ctx, input, (event) => {
+  return applyDraftUpdate(ctx, input, updateRequestHash('update', input, changes), (event) => {
     const fields = { ...fieldsFromEvent(event) } as Record<string, unknown>;
     for (const [key, value] of Object.entries(changes)) {
       if (value !== undefined) fields[key] = value;
@@ -513,7 +545,8 @@ export async function requestPublication(ctx: ToolContext, input: z.infer<z.ZodO
   requireWrites(ctx);
   const blocked = electionNotificationBlockReason(input.note);
   if (blocked) throw new ToolFailure('election_policy', blocked);
-  const result = await applyDraftUpdate(ctx, input, (event) => ({
+  const note = input.note?.trim() || null;
+  const result = await applyDraftUpdate(ctx, input, updateRequestHash('request-publication', input, { note }), (event) => ({
     fields: { ...fieldsFromEvent(event), verificationStatus: 'needs-review' },
     action: 'request-publication',
     summary: input.note?.trim()

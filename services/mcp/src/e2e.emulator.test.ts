@@ -280,6 +280,58 @@ describe.skipIf(!AUTH_HOST || !FIRESTORE_HOST)('MCP calendar end to end (emulato
     version = nextVersion;
   });
 
+  it('refuses a reused edit key that asks for a different change', async () => {
+    const original = { eventId, expectedVersion: version, changes: { endTime: '11:15' }, idempotencyKey: 'e2e-reuse-0001' };
+    const applied = await call('update_event_draft', original);
+    expect(errorOf(applied)).toBeNull();
+    const appliedVersion = applied.structuredContent!.event.version;
+    const record = (await db.doc(`mcpRequests/${appliedVersion}`).get()).data()!;
+    expect(record).toMatchObject({ eventId, memberUid: MEMBER, kind: 'update' });
+    expect(record.requestHash).toMatch(/^[0-9a-f]{64}$/);
+
+    // Same key and version, different change: refused even though the key's edit is the latest one.
+    const different = await call('update_event_draft', { ...original, changes: { endTime: '13:00' } });
+    expect(errorOf(different)).toBe('conflict');
+    const otherAction = await call('request_publication', { eventId, expectedVersion: version, idempotencyKey: 'e2e-reuse-0001' });
+    expect(errorOf(otherAction)).toBe('conflict');
+    expect((await db.doc(`calendarEvents/${eventId}`).get()).get('endTime')).toBe('11:15');
+    expect((await db.doc(`calendarEventPrivate/${eventId}`).get()).get('lastAuditId')).toBe(appliedVersion);
+
+    // The identical retry still replays.
+    const retry = await call('update_event_draft', original);
+    expect(retry.structuredContent).toMatchObject({ updated: true, replayed: true });
+    version = appliedVersion;
+  });
+
+  it('applies concurrent identical retries once', async () => {
+    const edit = { eventId, expectedVersion: version, changes: { endTime: '11:20' }, idempotencyKey: 'e2e-retry-race-0001' };
+    const results = await Promise.all([call('update_event_draft', edit), call('update_event_draft', edit), call('update_event_draft', edit)]);
+    expect(results.map(errorOf)).toEqual([null, null, null]);
+    expect(results.filter((result) => result.structuredContent!.replayed === false)).toHaveLength(1);
+    const versions = new Set(results.map((result) => result.structuredContent!.event.version));
+    expect(versions.size).toBe(1);
+    const [next] = versions;
+    expect((await db.collection('calendarEventAudits').where('previousAuditId', '==', version).get()).size).toBe(1);
+    expect((await db.doc(`calendarEvents/${eventId}`).get()).get('endTime')).toBe('11:20');
+    version = next as string;
+  });
+
+  it('lets one of two concurrent requests sharing a key win and refuses the other', async () => {
+    const base = { eventId, expectedVersion: version, idempotencyKey: 'e2e-key-race-0001' };
+    const [first, second] = await Promise.all([
+      call('update_event_draft', { ...base, changes: { endTime: '11:40' } }),
+      call('update_event_draft', { ...base, changes: { endTime: '11:50' } }),
+    ]);
+    const outcomes = [errorOf(first), errorOf(second)];
+    expect(outcomes.filter((outcome) => outcome === null)).toHaveLength(1);
+    expect(outcomes.filter((outcome) => outcome === 'conflict')).toHaveLength(1);
+    const winner = errorOf(first) === null ? first : second;
+    const expectedEnd = winner === first ? '11:40' : '11:50';
+    expect((await db.doc(`calendarEvents/${eventId}`).get()).get('endTime')).toBe(expectedEnd);
+    expect((await db.collection('calendarEventAudits').where('previousAuditId', '==', version).get()).size).toBe(1);
+    version = winner.structuredContent!.event.version;
+  });
+
   it('lets only one of two concurrent edits win', async () => {
     const [first, second] = await Promise.all([
       call('update_event_draft', { eventId, expectedVersion: version, changes: { endTime: '11:30' }, idempotencyKey: 'e2e-race-0001' }),
