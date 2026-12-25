@@ -28,7 +28,7 @@ import { learningTopicGroups, learningTopics } from '../src/lib/site';
 const root = process.cwd();
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
 const roles = (parse(read('src/content/organization/leadership.yaml')) as unknown[]).map((raw) => leadershipRoleSchema.parse(raw));
-const roster = (parse(read('src/content/organization/leadership-roster.yaml')) as unknown[]).map((raw) =>
+const roster = ((parse(read('src/content/organization/leadership-roster.yaml')) ?? []) as unknown[]).map((raw) =>
   leadershipRosterSchema.parse(raw),
 );
 
@@ -73,9 +73,8 @@ describe('leadership directory content', () => {
     expect(roles.filter((role) => role.section === 'board')).toHaveLength(7);
   });
 
-  it('keeps names and terms out of the role text', () => {
+  it('keeps terms out of the role text', () => {
     const text = read('src/content/organization/leadership.yaml');
-    for (const entry of roster) expect(text).not.toContain(entry.displayName);
     expect(text).not.toMatch(/\b(one|two|three)-year trustee\b/i);
     expect(text).not.toMatch(/vacanc|open position|candidate|election|nominat/i);
   });
@@ -95,32 +94,15 @@ describe('leadership directory content', () => {
     expect(roles.filter((role) => role.section === 'board').every((role) => role.citation?.startsWith('General Laws'))).toBe(true);
   });
 
-  it('holds the reviewed roster with exact spellings and no contact details', () => {
-    expect(Object.fromEntries(roster.map((entry) => [entry.id, entry.displayName]))).toEqual({
-      president: 'Warren Smith',
-      'vice-president': 'Joe Pandorf',
-      administrator: 'Bobby Brown',
-      treasurer: 'Louisa Rebecca Kasper',
-      chaplain: 'Rich Smith',
-      'junior-past-president': 'Dan Cortese',
-      'trustee-a': 'Anthony Naia',
-      'trustee-b': 'John DiNicola',
-      'social-quarters-manager': 'Nicole Nielsen',
-    });
-    expect(roster.some((entry) => entry.id === 'trustee-c')).toBe(false);
-    const text = read('src/content/organization/leadership-roster.yaml');
-    expect(text).not.toMatch(/facebook|@|https?:|sergeant/i);
+  it('retires the static roster, so published records are the only source of names', () => {
+    expect(roster).toEqual([]);
+    expect(LEADERSHIP_ROSTER_RELEASE).toBe('live');
   });
 
-  it('keeps names and biographies out of the article body, so the roster has one source', () => {
+  it('keeps biographies out of the article body', () => {
     const article = read('src/content/articles/leadership-directory.md');
-    for (const entry of roster) expect(article).not.toContain(entry.displayName);
     expect(article).not.toContain('Keller Williams');
     expect(article).toContain('## Appointed officer roles');
-  });
-
-  it('ships the static roster until the live directory is approved', () => {
-    expect(LEADERSHIP_ROSTER_RELEASE).toBe('static');
   });
 
   it('is reachable from the Learning Center and has a dedicated route', () => {

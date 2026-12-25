@@ -1,6 +1,6 @@
 # Roles shown on /learn/leadership-directory/. Role text only: names and person-specific biography
-# never go here. Current officeholders come from leadership-roster.yaml (before the live directory is
-# released) or from the published organizationPublicLeaders records (after). `seats` are stable
+# never go here. Current officeholders come only from the published organizationPublicLeaders records
+# (the live directory). `seats` are stable
 # presentation keys, not terms: Trustee seats a, b and c carry no one-, two- or three-year meaning.
 # `roleId` links to the structural definition in roles.yaml where one exists.
 

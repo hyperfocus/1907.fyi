@@ -398,7 +398,7 @@ The GitHub Hosting **production** job stays `--only hosting`. The Firestore job 
 
 Leadership directory portraits ([ORGANIZATION.md](ORGANIZATION.md#leadership-directory)) need Cloud Storage. Nothing in CI enables Storage, deploys `storage.rules` or uploads anything. CI deploys stay `--only hosting` and `--only firestore`, so a change to `storage.rules` needs its own approved manual deploy (step 3).
 
-**Status (23 December 2026).** Scott approved Cloud Storage and steps 1 to 3 are done: the default bucket is `fyi-7fa4a.firebasestorage.app` in `US-EAST1`, the repository Variable matches it, the reviewed `storage.rules` is released to that bucket, and the Storage service agent holds the Firebase Rules Firestore Service Agent role. `organizationSettings/control.enabled` is `true` and the `PUBLIC_ORGANIZATION_OPERATIONS` repository Variable is `true`. The public page keeps the static roster until step 5.
+**Status (23 December 2026).** Scott approved Cloud Storage and steps 1 to 3 are done: the default bucket is `fyi-7fa4a.firebasestorage.app` in `US-EAST1`, the repository Variable matches it, the reviewed `storage.rules` is released to that bucket, and the Storage service agent holds the Firebase Rules Firestore Service Agent role. `organizationSettings/control.enabled` is `true` and the `PUBLIC_ORGANIZATION_OPERATIONS` repository Variable is `true`. Step 6 releases the live directory.
 
 **Expected cost.** About ten portraits of roughly 50 to 150 KB each, plus page views, which is far inside the Cloud Storage always-free allowance for a US default bucket. That allowance is 5 GB-months of storage, 5,000 Class A and 50,000 Class B operations, and 100 GB of North America egress a month; check current figures on [Cloud Storage pricing](https://cloud.google.com/storage/pricing). Storage rules read Firestore for each upload, administrator read and public portrait request. These are billed as ordinary Firestore document reads (one or two per request) and fall within the Firestore free daily reads at this site's traffic. Expected monthly cost: $0.
 
@@ -415,7 +415,7 @@ Leadership directory portraits ([ORGANIZATION.md](ORGANIZATION.md#leadership-dir
    `storage.rules` uses Firestore lookups (`firestore.get`). On the first deploy, the Firebase CLI asks to grant the Storage service agent the **Firebase Rules Firestore Service Agent** role. Approve that one IAM grant; nothing else changes.
 4. Apply the bucket CORS policy ([Portrait storage CORS](#portrait-storage-cors-requires-approval)).
 5. Enable the organization release control and build flag as in [ORGANIZATION.md](ORGANIZATION.md#initial-publication). Then import, review and publish entries on `/admin/leadership/`.
-6. In a reviewed pull request, switch `LEADERSHIP_ROSTER_RELEASE` to `live` and remove the names from `leadership-roster.yaml`.
+6. In a reviewed pull request, merged only after step 5 is verified, switch `LEADERSHIP_ROSTER_RELEASE` to `live` and empty `leadership-roster.yaml`. Once that release is deployed, the public directory shows only published entries.
 
 The Hosting CSP already allows `https://*.googleapis.com` in `connect-src`, and `https://firebasestorage.googleapis.com` and `blob:` (for the administrator preview) in `img-src`. Locally, `npm run emulators`, `npm run test:rules` and `npm run test:browser` start the Storage emulator on port 9199.
 
@@ -445,8 +445,8 @@ The policy can take a few minutes to apply. Hosting preview channels (`fyi-7fa4a
 
 What happens next depends on `LEADERSHIP_ROSTER_RELEASE`:
 
-- **`static`** (the current release): the public page keeps showing the reviewed roster without photos. The administrator screen says so in a note at the top and in every publishing message. The check is that `organizationPublicLeaders/{slot}.portraitPath` names the portrait and that the portrait URL loads signed out.
-- **`live`**: the public directory shows the portrait.
+- **`static`** (before the live release): the public page keeps showing the reviewed roster without photos. The administrator screen says so in a note at the top and in every publishing message. The check is that `organizationPublicLeaders/{slot}.portraitPath` names the portrait and that the portrait URL loads signed out.
+- **`live`** (current): the public directory shows the portrait.
 
 To undo the change, run `gcloud storage buckets update gs://fyi-7fa4a.firebasestorage.app --clear-cors`.
 

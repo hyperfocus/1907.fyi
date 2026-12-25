@@ -4,8 +4,8 @@ import { connectAuthEmulator, getAuth, GoogleAuthProvider, signInWithCredential,
 import { BROWSER_EMULATOR_PROJECT_ID, browserEmulatorFirebaseEnv } from '../../scripts/emulator-browser-env.mjs';
 
 /**
- * Leadership directory with fictional emulator data: an administrator imports the reviewed roster,
- * edits an entry, uploads and publishes a portrait, replaces a person and removes a photo; visitors
+ * Leadership directory with fictional emulator data: with the static roster retired there is nothing
+ * to import, so an administrator creates entries, edits one, uploads and publishes a portrait, replaces a person and removes a photo; visitors
  * read the published directory signed out at phone and desktop widths. Emulator builds use the live
  * directory, so names come only from published records.
  */
@@ -124,6 +124,16 @@ async function photoWithExif(page: Page, width = 900, height = 1200): Promise<Bu
   return Buffer.from(bytes);
 }
 
+/** Creates an unpublished entry through the editor, as an administrator does for a new seat. */
+async function createEntry(page: Page, slot: string, displayName: string, bio: Record<string, string> = {}) {
+  await selectSeat(page, slot);
+  await page.locator('#leadership-name').fill(displayName);
+  for (const [field, value] of Object.entries(bio)) await page.locator(`#leadership-bio-${field}`).fill(value);
+  await page.locator('#leadership-save').click();
+  await expect(page.locator('[data-leadership-feedback="text"]')).toContainText('Entry created', { timeout: 20_000 });
+  await expect(page.locator(`[data-leadership-seat="${slot}"]`)).toContainText('Not published');
+}
+
 async function choosePhoto(page: Page, file: { name: string; mimeType: string; buffer: Buffer }) {
   await page.locator('#leadership-photo-file').setInputFiles(file);
 }
@@ -202,23 +212,22 @@ test.describe('leadership directory', () => {
     }
   });
 
-  test('administrators import, edit, add a photo and publish; visitors see it without location data', async ({ page, browser }) => {
+  test('administrators create, edit, add a photo and publish; visitors see it without location data', async ({ page, browser }) => {
     test.setTimeout(180_000);
     await page.setViewportSize({ width: 1280, height: 900 });
     await signInWithRole(page, `leader-admin-${Date.now()}@example.com`, 'Leader Admin', 'administrator');
     await openAdmin(page);
 
-    await expect(page.locator('#leadership-import')).toBeVisible();
-    await page.locator('#leadership-import-button').click();
-    await expectStatus(page, 'Imported 9 entries');
+    // The static roster is retired, so there is nothing to import.
     await expect(page.locator('#leadership-import')).toBeHidden();
+    await expect(page.locator('[data-leadership-release]')).toHaveCount(0);
     await expect(page.locator('[data-leadership-seat]')).toHaveCount(10);
     await expect(page.locator('[data-leadership-seat="trustee-c"]')).toContainText('No entry');
-    await expect(page.locator('[data-leadership-seat="president"]')).toContainText('Not published');
+    await createEntry(page, 'president', 'Pat Example', { service: 'Fictional lodge service for browser coverage.' });
+    await expect(page.locator('[data-leadership-seat="trustee-c"]')).toContainText('No entry');
 
-    await selectSeat(page, 'president');
-    await expect(page.locator('#leadership-name')).toHaveValue('Warren Smith');
-    await expect(page.locator('#leadership-bio-service')).toHaveValue('Trustee, 2021–2022; current President.');
+    await expect(page.locator('#leadership-name')).toHaveValue('Pat Example');
+    await expect(page.locator('#leadership-bio-service')).toHaveValue('Fictional lodge service for browser coverage.');
     await page.locator('#leadership-bio-community').fill('Call 609-555-1212 for details');
     await page.locator('#leadership-save').click();
     await expect(page.locator('[data-field-error="community"]')).toContainText('contact details');
@@ -229,14 +238,14 @@ test.describe('leadership directory', () => {
     await expect(page.locator('#leadership-photo-file')).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp');
     await choosePhoto(page, { name: 'portrait.jpg', mimeType: 'image/jpeg', buffer: await photoWithExif(page) });
     await expect(page.locator('#leadership-photo-editor')).toBeVisible();
-    await expect(page.locator('#leadership-photo-alt')).toHaveValue('Portrait of Warren Smith, President');
+    await expect(page.locator('#leadership-photo-alt')).toHaveValue('Portrait of Pat Example, President');
     await page.locator('#leadership-photo-zoom').fill('150');
     await page.locator('#leadership-photo-confirm').click();
     await expect(page.locator('#leadership-photo-error')).toContainText('agreed to have the photo shown');
     await page.locator('#leadership-photo-permission').check();
     await page.locator('#leadership-photo-confirm').click();
     await expectStatus(page, 'Photo saved');
-    await expect(page.locator('#leadership-preview [data-leader-portrait]')).toHaveAttribute('alt', 'Portrait of Warren Smith, President');
+    await expect(page.locator('#leadership-preview [data-leader-portrait]')).toHaveAttribute('alt', 'Portrait of Pat Example, President');
     await expect(page.locator('#leadership-preview')).toContainText('Fictional community note');
     await expect(page.locator('[data-leadership-seat="president"]')).toContainText('Not published');
 
@@ -258,10 +267,10 @@ test.describe('leadership directory', () => {
       const { page: reader, close } = await visitor(browser, width);
       const card = reader.locator('[data-leader-card="president"]');
       await expect(card).toBeVisible();
-      await expect(card.locator('[data-leader-name]')).toHaveText('Warren Smith');
+      await expect(card.locator('[data-leader-name]')).toHaveText('Pat Example');
       await expect(card.locator('[data-leader-bio-field="service"]')).toContainText('Lodge service');
       const img = card.locator('[data-leader-portrait]');
-      await expect(img).toHaveAttribute('alt', 'Portrait of Warren Smith, President');
+      await expect(img).toHaveAttribute('alt', 'Portrait of Pat Example, President');
       await expect.poll(() => img.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth)).toBe(480);
       await expect(reader.locator('[data-leader-card="vice-president"]')).toHaveCount(0);
       await expect(reader.locator('[data-leadership-role="vice-president"] [data-leader-people]')).toBeHidden();
@@ -277,7 +286,7 @@ test.describe('leadership directory', () => {
     await expect.poll(async () => (await publicObject(path!)).status).not.toBe(200);
     const { page: after, close } = await visitor(browser, 320);
     const card = after.locator('[data-leader-card="president"]');
-    await expect(card.locator('[data-leader-name]')).toHaveText('Warren Smith');
+    await expect(card.locator('[data-leader-name]')).toHaveText('Pat Example');
     await expect(card.locator('img')).toHaveCount(0);
     await expectNoHorizontalOverflow(after);
     await close();
@@ -295,9 +304,7 @@ test.describe('leadership directory', () => {
     await page.setViewportSize({ width: 390, height: 900 });
     await signInWithRole(page, `leader-replace-${Date.now()}@example.com`, 'Leader Replace', 'administrator');
     await openAdmin(page);
-    await page.locator('#leadership-import-button').click();
-    await expectStatus(page, 'Imported 9 entries');
-    await selectSeat(page, 'treasurer');
+    await createEntry(page, 'treasurer', 'Casey Example', { professional: 'Fictional professional note for the predecessor.' });
     await choosePhoto(page, { name: 'portrait.jpg', mimeType: 'image/jpeg', buffer: await photoWithExif(page, 800, 800) });
     await page.locator('#leadership-photo-permission').check();
     await page.locator('#leadership-photo-confirm').click();
@@ -316,13 +323,13 @@ test.describe('leadership directory', () => {
     }
     await expect(page.locator('#leadership-photo-current')).toContainText('No photo');
     await expect(page.locator('#leadership-preview [data-leader-portrait]')).toHaveCount(0);
-    await expect(page.locator('#leadership-preview')).not.toContainText('Keller Williams');
+    await expect(page.locator('#leadership-preview')).not.toContainText('Fictional professional note');
     await expect(page.locator('[data-leadership-seat="treasurer"]')).toContainText('Not published');
     await expect.poll(async () => (await publicObject(oldPath)).status).not.toBe(200);
 
     const { page: between, close: closeBetween } = await visitor(browser, 390);
     await expect(between.locator('[data-leader-card="treasurer"]')).toHaveCount(0);
-    await expect(between.locator('main')).not.toContainText('Louisa Rebecca Kasper');
+    await expect(between.locator('main')).not.toContainText('Casey Example');
     await closeBetween();
 
     await publish(page);
@@ -331,7 +338,7 @@ test.describe('leadership directory', () => {
     await expect(card.locator('[data-leader-name]')).toHaveText('Morgan Example');
     await expect(card.locator('img')).toHaveCount(0);
     await expect(card.locator('[data-leader-bio]')).toHaveCount(0);
-    await expect(reader.locator('main')).not.toContainText('Keller Williams');
+    await expect(reader.locator('main')).not.toContainText('Fictional professional note');
     await expectNoHorizontalOverflow(reader);
     await close();
   });
@@ -341,9 +348,7 @@ test.describe('leadership directory', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await signInWithRole(page, `leader-blocked-${Date.now()}@example.com`, 'Leader Blocked', 'administrator');
     await openAdmin(page);
-    await page.locator('#leadership-import-button').click();
-    await expectStatus(page, 'Imported 9 entries');
-    await selectSeat(page, 'administrator');
+    await createEntry(page, 'administrator', 'Sam Example');
 
     // A bucket without a CORS policy answers authorized downloads without Access-Control-Allow-Origin;
     // the browser withholds the response and the SDK sees a network failure, as an aborted request gives.
@@ -415,9 +420,7 @@ test.describe('leadership directory', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await signInWithRole(page, `leader-feedback-${Date.now()}@example.com`, 'Leader Feedback', 'administrator');
     await openAdmin(page);
-    await page.locator('#leadership-import-button').click();
-    await expectStatus(page, 'Imported 9 entries');
-    await selectSeat(page, 'chaplain');
+    await createEntry(page, 'chaplain', 'Jordan Example');
     const textFeedback = page.locator('[data-leadership-feedback="text"]');
     await page.locator('#leadership-name').fill('');
     await page.locator('#leadership-save').click();
@@ -437,9 +440,7 @@ test.describe('leadership directory', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await signInWithRole(page, `leader-reject-${Date.now()}@example.com`, 'Leader Reject', 'administrator');
     await openAdmin(page);
-    await page.locator('#leadership-import-button').click();
-    await expectStatus(page, 'Imported 9 entries');
-    await selectSeat(page, 'chaplain');
+    await createEntry(page, 'chaplain', 'Jordan Example');
 
     const error = page.locator('#leadership-photo-error');
     await choosePhoto(page, {

@@ -8,7 +8,7 @@ import { leadershipRosterSource } from '../../../lib/leadership/config';
 const releaseNote = leadershipAdminText(leadershipRosterSource).releaseNote;
 
 const roles = await getLeadershipRoles();
-const roster = await getStaticRoster();
+const roster = leadershipRosterSource === 'live' ? new Map() : await getStaticRoster();
 const seatLetters = ['A', 'B', 'C'];
 const seats = roles.flatMap((role) =>
   role.seats.map((slot, index) => ({
