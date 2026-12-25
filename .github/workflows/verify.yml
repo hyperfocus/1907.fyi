@@ -5,20 +5,29 @@ name: Verify
 # authoritative verification, and the explicitly confirmed rebuild recovery on main). Pushes to main are not
 # verified again: they promote the artifact this workflow produced for the merged pull request.
 #
-# Every run is full. No suite is skipped by change type: a skip would assume main's current application was
-# itself verified and deployed, which direct pushes, refused promotions, stale merges and failed deploys break.
+# The static job always runs: type check, lint, unit tests (including the change-classification tests), both
+# production builds, the deploy build, link and header checks, and the provenance record. It produces the
+# artifact promotion deploys, so a selected run still yields a promotable build.
 #
-# Jobs run in parallel:
+# Other suites run only when scripts/validation-plan.mjs says a changed path can affect them. Full regression
+# (every suite) is required for security-sensitive, authentication, authorization, shared-dependency and CI/CD
+# changes, for any path the classifier does not recognize, when the changed files cannot be listed, and when the
+# caller sets force_full (rebuild recovery, the scheduled run and the manual full-validation run). A skipped suite
+# is reported as skipped in the job summary. It is never reported as passed.
+#
+# Jobs:
+#   plan     classifies the change and writes the summary
 #   static   type check, lint, unit tests, notification processor tests, container build without push,
 #            configured and unconfigured production builds, deploy-artifact assertions, link and header checks.
 #            Packs the deploy build with its provenance manifest as the site-release-attempt-<run attempt> artifact
 #            (scripts/release-provenance.mjs), which preview and production deploy without rebuilding. The name
 #            carries the run attempt because a rerun can keep earlier attempts' artifacts on the same run; promotion
 #            takes only the attempt of the latest successful static job (output artifact_name).
-#   rules    Firebase Emulator Suite rules tests.
-#   browser  Playwright browser suite against Auth/Firestore emulators (the long pole).
-#   verify   aggregate. Fails unless every job above succeeded. It keeps the check name "verify / verify" that
-#            callers report and that promotion requires.
+#   rules    Firebase Emulator Suite rules tests, when the plan requires them.
+#   browser  Playwright browser suite against Auth/Firestore emulators (the long pole), when required.
+#   verify   aggregate. Fails unless static succeeded and every required suite succeeded. A suite the plan
+#            skipped may be skipped; a required suite that was skipped fails. It keeps the check name
+#            "verify / verify" that callers report and that promotion requires.
 #
 # Public Firebase web config is passed as workflow_call inputs from repository variables
 # (not secrets). Callers must forward vars.PUBLIC_FIREBASE_*, vars.PUBLIC_ORGANIZATION_OPERATIONS and
@@ -81,6 +90,16 @@ on:
         type: number
         required: false
         default: 1
+      force_full:
+        description: Run every suite, ignoring change classification
+        type: boolean
+        required: false
+        default: false
+      validation_base:
+        description: Git revision to diff against when classifying the change (pull request base or push-before SHA)
+        type: string
+        required: false
+        default: ''
     outputs:
       artifact_name:
         description: Name of the release bundle uploaded by the latest static job (site-release-attempt-<n>)
@@ -89,8 +108,34 @@ on:
 permissions: {}
 
 jobs:
+  plan:
+    name: Select validation suites
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      full: ${{ steps.plan.outputs.full }}
+      notifications: ${{ steps.plan.outputs.notifications }}
+      mcp: ${{ steps.plan.outputs.mcp }}
+      rules: ${{ steps.plan.outputs.rules }}
+      browser: ${{ steps.plan.outputs.browser }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Classify the change
+        id: plan
+        env:
+          VALIDATION_FORCE_FULL: ${{ inputs.force_full }}
+          VALIDATION_FORCE_REASON: Caller requested full validation
+          VALIDATION_BASE: ${{ inputs.validation_base }}
+        run: node scripts/validation-plan.mjs
+
   static:
     name: Static checks and builds
+    needs: plan
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -135,20 +180,24 @@ jobs:
 
       - name: Test notification processor
         # Unit tests only. No Google credentials, no Cloud Run deploy, no preview sends.
+        if: needs.plan.outputs.notifications == 'true'
         working-directory: services/notifications
         run: npm ci && npm test
 
       - name: Build notification container without pushing
-        # Proves the Dockerfile still builds on every verified commit. No Artifact Registry auth, no push, no deploy.
+        # No Artifact Registry auth, no push, no deploy. Skipped only when the plan says notifications cannot be affected.
+        if: needs.plan.outputs.notifications == 'true'
         run: docker build -t "notifications-pr-verify:${GITHUB_SHA}" services/notifications
 
       - name: Type check and test MCP service
         # Unit tests only. No Google credentials, no Cloud Run deploy.
+        if: needs.plan.outputs.mcp == 'true'
         working-directory: services/mcp
         run: npm ci && npm run typecheck && npm test
 
       - name: Build MCP container without pushing
         # Repository-root context: the image bundles shared website modules. No registry auth, no push, no deploy.
+        if: needs.plan.outputs.mcp == 'true'
         run: docker build -f services/mcp/Dockerfile -t "mcp-pr-verify:${GITHUB_SHA}" .
 
       - name: Build and assert unconfigured production output
@@ -218,6 +267,8 @@ jobs:
 
   rules:
     name: Emulator rules tests
+    needs: plan
+    if: needs.plan.outputs.rules == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -255,6 +306,8 @@ jobs:
 
   browser:
     name: Browser integration tests
+    needs: plan
+    if: needs.plan.outputs.browser == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -322,21 +375,64 @@ jobs:
   verify:
     # Keeps the check name "verify / verify" for callers. See the header comment.
     name: verify
-    needs: [static, rules, browser]
+    needs: [plan, static, rules, browser]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
     env:
+      PLAN_RESULT: ${{ needs.plan.result }}
       STATIC_RESULT: ${{ needs.static.result }}
       RULES_RESULT: ${{ needs.rules.result }}
       BROWSER_RESULT: ${{ needs.browser.result }}
+      RULES_REQUIRED: ${{ needs.plan.outputs.rules }}
+      BROWSER_REQUIRED: ${{ needs.plan.outputs.browser }}
+      NOTIFICATIONS_REQUIRED: ${{ needs.plan.outputs.notifications }}
+      MCP_REQUIRED: ${{ needs.plan.outputs.mcp }}
     steps:
-      - name: Require every verification job to pass
+      - name: Require every required verification job to pass
         run: |
-          echo "static=${STATIC_RESULT} rules=${RULES_RESULT} browser=${BROWSER_RESULT}"
-          if [ "${STATIC_RESULT}" = "success" ] && [ "${RULES_RESULT}" = "success" ] && [ "${BROWSER_RESULT}" = "success" ]; then
-            echo "All verification jobs passed."
-          else
+          echo "plan=${PLAN_RESULT} static=${STATIC_RESULT} rules=${RULES_RESULT} browser=${BROWSER_RESULT}"
+          echo "required: rules=${RULES_REQUIRED} browser=${BROWSER_REQUIRED} notifications=${NOTIFICATIONS_REQUIRED} mcp=${MCP_REQUIRED}"
+          failed=0
+          if [ "${PLAN_RESULT}" != "success" ] || [ "${STATIC_RESULT}" != "success" ]; then
+            echo "Planning or static checks did not succeed."
+            failed=1
+          fi
+          # A required suite must have succeeded. "skipped" is acceptable only when the plan did not require it,
+          # and it is never treated as a pass.
+          check_suite() {
+            name="$1"; result="$2"; required="$3"
+            if [ "${required}" = "true" ]; then
+              if [ "${result}" != "success" ]; then
+                echo "${name} was required and did not succeed (${result})."
+                failed=1
+              else
+                echo "${name}: passed"
+              fi
+            elif [ "${result}" = "skipped" ]; then
+              echo "${name}: skipped (not required for this change; not a pass)"
+            elif [ "${result}" = "success" ]; then
+              echo "${name}: passed"
+            else
+              echo "${name} finished as ${result}."
+              failed=1
+            fi
+          }
+          check_suite rules "${RULES_RESULT}" "${RULES_REQUIRED}"
+          check_suite browser "${BROWSER_RESULT}" "${BROWSER_REQUIRED}"
+          {
+            echo "### Verification result"
+            echo
+            echo "| Suite | Result |"
+            echo "| --- | --- |"
+            echo "| static | ${STATIC_RESULT} |"
+            echo "| rules | ${RULES_RESULT}$([ "${RULES_REQUIRED}" = "true" ] || echo ' (not required)') |"
+            echo "| browser | ${BROWSER_RESULT}$([ "${BROWSER_REQUIRED}" = "true" ] || echo ' (not required)') |"
+            echo "| notifications | $([ "${NOTIFICATIONS_REQUIRED}" = "true" ] && echo "ran inside static (${STATIC_RESULT})" || echo 'skipped (not required)') |"
+            echo "| mcp | $([ "${MCP_REQUIRED}" = "true" ] && echo "ran inside static and rules" || echo 'skipped (not required)') |"
+          } >> "${GITHUB_STEP_SUMMARY}"
+          if [ "${failed}" -ne 0 ]; then
             echo "Verification failed or was cancelled."
             exit 1
           fi
+          echo "Every required suite succeeded. Skipped suites were not required for this change."

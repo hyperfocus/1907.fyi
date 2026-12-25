@@ -148,6 +148,9 @@ jobs:
       mcp_auth_url: ${{ vars.PUBLIC_MCP_AUTH_URL }}
       # Pull request artifacts must outlive review until the merge promotes them.
       artifact_retention_days: ${{ github.event_name == 'pull_request' && 30 || 1 }}
+      # Rebuild recovery verifies main as a whole before anything deploys.
+      force_full: ${{ github.event_name == 'workflow_dispatch' }}
+      validation_base: ${{ github.event.pull_request.base.sha || '' }}
 
   preview:
     needs: verify

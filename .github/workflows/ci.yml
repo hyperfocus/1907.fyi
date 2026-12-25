@@ -58,3 +58,4 @@ jobs:
       firebase_vapid_key: ${{ vars.PUBLIC_FIREBASE_VAPID_KEY }}
       organization_operations: ${{ vars.PUBLIC_ORGANIZATION_OPERATIONS }}
       mcp_auth_url: ${{ vars.PUBLIC_MCP_AUTH_URL }}
+      validation_base: ${{ github.event.pull_request.base.sha || github.event.before }}

@@ -12,11 +12,9 @@ function isStandalone(): boolean {
   return Boolean(nav.standalone);
 }
 
-function isIos(): boolean {
-  const ua = window.navigator.userAgent;
-  const iOS = /iPad|iPhone|iPod/.test(ua);
-  const iPadOs = window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1;
-  return iOS || iPadOs;
+/** Android is the only platform where the automatic banner is offered. iPhone, iPad and desktop never see it. */
+export function isAndroidBrowser(userAgent = window.navigator.userAgent): boolean {
+  return /Android/i.test(userAgent);
 }
 
 function dismissedRecently(): boolean {
@@ -46,6 +44,8 @@ function hideBanner(banner: HTMLElement): void {
 export function initInstallBanner(): void {
   const banner = document.getElementById('install-banner');
   if (!(banner instanceof HTMLElement)) return;
+  // The banner is rendered only on the homepage. Other pages keep the Install page in navigation.
+  if (location.pathname !== '/') return;
 
   const hidePermanently = () => {
     hideBanner(banner);
@@ -56,29 +56,26 @@ export function initInstallBanner(): void {
     hidePermanently();
     return;
   }
-  if (dismissedRecently()) return;
+  if (dismissedRecently() || !isAndroidBrowser()) return;
 
-  const androidPanel = banner.querySelector('[data-install-android]');
-  const iosPanel = banner.querySelector('[data-install-ios]');
   const installButton = banner.querySelector('[data-install-prompt]');
   const dismissButtons = banner.querySelectorAll('[data-install-dismiss]');
 
   let deferred: BeforeInstallPromptEvent | null = null;
   let closed = false;
 
-  const show = (mode: 'android' | 'ios') => {
-    if (closed || isStandalone() || dismissedRecently()) return;
+  const show = () => {
+    if (closed || isStandalone() || dismissedRecently() || !deferred) return;
     banner.hidden = false;
-    if (androidPanel instanceof HTMLElement) androidPanel.hidden = mode !== 'android';
-    if (iosPanel instanceof HTMLElement) iosPanel.hidden = mode !== 'ios';
-    if (installButton instanceof HTMLElement) installButton.hidden = mode !== 'android';
+    if (installButton instanceof HTMLElement) installButton.hidden = false;
   };
 
+  // Shown only after the browser offers a native install prompt. No prompt, no banner.
   window.addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault();
     if (closed || isStandalone()) return;
     deferred = event as BeforeInstallPromptEvent;
-    show('android');
+    show();
   });
 
   window.addEventListener('appinstalled', () => {
@@ -93,10 +90,6 @@ export function initInstallBanner(): void {
       hidePermanently();
     }
   });
-
-  if (isIos() && !isStandalone()) {
-    show('ios');
-  }
 
   installButton?.addEventListener('click', () => {
     if (!deferred) return;

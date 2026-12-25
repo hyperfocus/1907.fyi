@@ -102,7 +102,7 @@ Hashed files under `/_astro/` are cache-first. The Pagefind index and `sw.js` ar
 
 Firebase compat scripts load during worker evaluation. Config comes from `/firebase-sw-config.json` on activate and from `1907:FCM_CONFIG` when a tab is open. The `push` listener always displays the payload (deduped if Messaging's background handler also runs), so a cold-started worker does not drop the first event while Messaging initializes. Click targets stay same-origin relative paths, or `/account/notifications/` when the payload has none. Foreground messages are handled site-wide. Do not register a second service worker for push. HTML stays network-first.
 
-The install banner listens for `beforeinstallprompt` on Android-capable browsers and shows Safari Add-to-Home-Screen instructions on iOS. It is dismissible and stays hidden in standalone display mode.
+The automatic install banner appears only on the homepage, and only on Android after the browser fires `beforeinstallprompt`. It is never shown on iPhone, iPad, desktop, unsupported browsers, or an already installed app. It is dismissible for 30 days and stays hidden in standalone display mode. Manual instructions, including Safari’s Add to Home Screen, stay on `/install/`, which remains in site navigation.
 
 The service worker is registered only in production builds, so `npm run dev` is not cached.
 

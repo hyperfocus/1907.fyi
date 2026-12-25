@@ -64,7 +64,7 @@ const props = Astro.props;
   </head>
   <body class="min-h-dvh bg-paper text-ink dark:bg-night dark:text-fog" data-pagefind-ignore={props.noindex ? 'all' : undefined}>
     <Header />
-    <InstallBanner />
+    {Astro.url.pathname === '/' && <InstallBanner />}
     <UpdateBanner />
     <main id="main" class="shell py-6 pb-28 lg:pb-12" data-pagefind-body>
       <slot />

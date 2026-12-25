@@ -1,0 +1,35 @@
+name: Full validation
+
+# Scheduled and manual full regression. This workflow never deploys and never produces a promotable
+# release artifact for promotion: pull requests into main are still verified by firebase-hosting.yml.
+# Use it to re-check main after a skipped suite, or when a change's verification was selected.
+
+on:
+  schedule:
+    # Mondays 11:00 UTC.
+    - cron: '0 11 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: full-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/verify.yml
+    with:
+      firebase_api_key: ${{ vars.PUBLIC_FIREBASE_API_KEY }}
+      firebase_auth_domain: ${{ vars.PUBLIC_FIREBASE_AUTH_DOMAIN }}
+      firebase_project_id: ${{ vars.PUBLIC_FIREBASE_PROJECT_ID }}
+      firebase_storage_bucket: ${{ vars.PUBLIC_FIREBASE_STORAGE_BUCKET }}
+      firebase_messaging_sender_id: ${{ vars.PUBLIC_FIREBASE_MESSAGING_SENDER_ID }}
+      firebase_app_id: ${{ vars.PUBLIC_FIREBASE_APP_ID }}
+      firebase_vapid_key: ${{ vars.PUBLIC_FIREBASE_VAPID_KEY }}
+      organization_operations: ${{ vars.PUBLIC_ORGANIZATION_OPERATIONS }}
+      mcp_auth_url: ${{ vars.PUBLIC_MCP_AUTH_URL }}
+      force_full: true
+      artifact_retention_days: 1
