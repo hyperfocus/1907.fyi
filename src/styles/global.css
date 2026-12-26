@@ -1483,6 +1483,19 @@
     border-color: #555 !important;
   }
 
+  .diagram-title,
+  .diagram-caption p,
+  .diagram-explanation,
+  .diagram-explanation li,
+  .diagram-qualification,
+  .diagram-related,
+  .diagram-related a,
+  .diagram-sources,
+  .diagram-sources a,
+  .diagram a {
+    color: black !important;
+  }
+
   .diagram-node,
   .diagram-connector-label,
   .diagram-node-navy,

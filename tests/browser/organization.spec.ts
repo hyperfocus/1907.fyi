@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectTextContrast } from './contrast';
 
 const committeeIds = [
   'membership',
@@ -158,6 +159,34 @@ test.describe('organization chart', () => {
       }
     });
   }
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`keeps organization chart text at WCAG AA contrast in ${theme} mode`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.goto('/learn/organization/');
+      await expect(page.locator('[data-org-chart] .org-chip').first()).toBeVisible();
+      await expectTextContrast(page, '[data-org-chart]', `organization chart ${theme}`);
+      await expectTextContrast(page, '[data-governance-overview]', `governance overview ${theme}`);
+    });
+  }
+
+  test('keeps organization chart text at WCAG AA contrast while tracing a role', async ({ page }) => {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.goto('/learn/organization/');
+      await page.getByLabel('Trace a role').selectOption('president');
+      await expect(page.locator('[data-org-chart]')).toHaveAttribute('data-tracing', '');
+      await expect(page.locator('[data-org-chart] .org-chip[data-trace="on"]').first()).toBeVisible();
+      await expectTextContrast(page, '[data-org-chart]', `organization chart tracing ${theme}`);
+    }
+  });
+
+  test('keeps organization chart text at WCAG AA contrast in print', async ({ page }) => {
+    await page.goto('/learn/organization/');
+    await page.emulateMedia({ media: 'print' });
+    await expect(page.locator('[data-org-chart]')).toBeVisible();
+    await expectTextContrast(page, '[data-org-chart]', 'organization chart print');
+  });
 });
 
 test.describe('without scripts', () => {

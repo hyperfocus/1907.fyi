@@ -316,12 +316,15 @@ const committeeReports = connector('committees-report');
     padding-left: 0.4rem;
     font-size: 0.78rem;
     line-height: 1.3;
+    color: var(--color-navy-900);
   }
   .dark .org-chip {
     border-left-color: var(--color-sand);
+    color: var(--color-fog);
   }
   .org-chip-model {
     font-weight: 700;
+    color: inherit;
   }
   .org-connector-pair {
     display: grid;
@@ -395,11 +398,16 @@ const committeeReports = connector('committees-report');
     }
   }
 
-  /* Trace mode, set by the organization explorer script. */
-  .org-chart[data-tracing] .org-node[data-trace='dim'],
-  .org-chart[data-tracing] [data-trace='dim'] > .org-panel-title,
-  .org-chart[data-tracing] [data-trace='dim'] > .org-panel-note {
-    opacity: 0.4;
+  /* Trace mode, set by the organization explorer script. Dim unrelated roles with muted text that still meets WCAG AA. */
+  .org-chart[data-tracing] .org-node[data-trace='dim'] .org-node-name,
+  .org-chart[data-tracing] .org-node[data-trace='dim'] .org-chip,
+  .org-chart[data-tracing] .org-node[data-trace='dim'] .org-node-note {
+    color: var(--color-muted);
+  }
+  .dark .org-chart[data-tracing] .org-node[data-trace='dim'] .org-node-name,
+  .dark .org-chart[data-tracing] .org-node[data-trace='dim'] .org-chip,
+  .dark .org-chart[data-tracing] .org-node[data-trace='dim'] .org-node-note {
+    color: var(--color-mist);
   }
   .org-chart [data-node][data-trace='self'] {
     box-shadow: 0 0 0 3px var(--color-copper);
@@ -410,7 +418,7 @@ const committeeReports = connector('committees-report');
   .org-chart[data-tracing] [data-relationship][data-trace='on'],
   .org-chart[data-tracing] [data-relationships][data-trace='on'] > .org-connector-label {
     background: var(--color-copper-soft);
-    color: var(--color-ink);
+    color: var(--color-navy-900);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -438,6 +446,21 @@ const committeeReports = connector('committees-report');
     .org-panel-committees .org-panel-note,
     .org-panel-committees .org-panel-notes,
     .org-panel-committees .org-subgroup-title {
+      color: black !important;
+    }
+    .org-node,
+    .org-connector-label {
+      background: white !important;
+      border-color: #555 !important;
+    }
+    .org-node-name,
+    .org-node-note,
+    .org-chip,
+    .org-chip-model,
+    .org-connector-label,
+    .org-governance-note,
+    .org-governance-sources,
+    .org-governance-sources a {
       color: black !important;
     }
   }

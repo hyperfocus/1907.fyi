@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectTextContrast } from './contrast';
 
 async function expectNoHorizontalOverflow(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -193,6 +194,26 @@ test.describe('educational diagrams', () => {
     await page.getByLabel('Trace a role').selectOption('president');
     await expect(page.locator('[data-trace-summary]')).toContainText('President');
     await expect(page.locator('[data-org-chart] [data-node="president"]')).toHaveAttribute('data-trace', 'self');
+  });
+
+  test('educational diagram text meets WCAG AA contrast in light, dark and print', async ({ page }) => {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: theme, media: 'screen' });
+      for (const item of intended) {
+        await page.goto(item.path);
+        const root = item.id === 'lodge-governance' ? '[data-governance-overview]' : `[data-diagram="${item.id}"]`;
+        await expect(page.locator(root)).toBeVisible();
+        await expectTextContrast(page, root, `${item.path} ${theme}`);
+        if (item.id === 'lodge-governance') {
+          await expectTextContrast(page, '[data-org-chart]', `/learn/organization/ chart ${theme}`);
+        }
+      }
+    }
+
+    await page.goto('/learn/organization/');
+    await page.emulateMedia({ media: 'print' });
+    await expectTextContrast(page, '[data-governance-overview]', 'governance overview print');
+    await expectTextContrast(page, '[data-org-chart]', 'organization chart print');
   });
 });
 
