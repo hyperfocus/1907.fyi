@@ -48,6 +48,10 @@ describe('educational diagram registry', () => {
     expect(writtenNewBusinessDiagram.steps[1].description).toMatch(/referred to the Board/);
     expect(writtenNewBusinessDiagram.steps[4].highlight).toBe(true);
     expect(writtenNewBusinessDiagram.qualification).toMatch(/does not guarantee approval or a vote/);
+    expect(writtenNewBusinessDiagram.steps.every((step) => !step.nextLabel)).toBe(true);
+    expect(membershipMeetingDiagram.steps.every((step) => !step.nextLabel)).toBe(true);
+    expect(read('src/content/articles/written-new-business.md')).toContain('The diagram above is the sequence.');
+    expect(read('src/content/articles/written-new-business.md')).not.toContain('Prepare the proposal in writing.');
   });
 
   it('labels the membership-meeting timeline as a grouped summary and links New Business', () => {
@@ -77,7 +81,12 @@ describe('educational diagram registry', () => {
   it('treats One Moose paths as optional memberships, not lodge departments', () => {
     expect(oneMooseDiagram.qualification).toMatch(/do not provide extra votes/);
     expect(oneMooseDiagram.qualification).toMatch(/not organizational departments/);
+    expect(oneMooseDiagram.chapter.description).toMatch(/Lacey Chapter #2230/);
+    expect(oneMooseDiagram.legion.description).toMatch(/Legionnaires serve on the lodge committee/);
+    expect(read('src/components/diagrams/OneMooseDiagram.astro')).toContain('Eligible women may join');
+    expect(read('src/components/diagrams/OneMooseDiagram.astro')).toContain('Eligible men may join');
     expect(read('src/content/articles/understanding-one-moose.md')).not.toContain('<figure>');
+    expect(read('src/content/articles/understanding-one-moose.md')).toContain('Eligible women may join the Chapter');
     expect(read('src/content/articles/understanding-one-moose.md')).toContain('Which membership do I need?');
   });
 

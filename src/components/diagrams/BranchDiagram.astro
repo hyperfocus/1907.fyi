@@ -20,7 +20,7 @@ const { root, branches, join } = Astro.props;
 
 <div class="diagram-branch">
   <DiagramNode node={root} />
-  <DiagramConnector connector={{ id: `${root.id}-split`, label: 'Members may also join', direction: 'down' }} />
+  <DiagramConnector connector={{ id: `${root.id}-split`, label: 'Optional membership paths', direction: 'down' }} />
   <ul class="diagram-branch-list" role="list">
     {
       branches.map((branch) => (

@@ -179,12 +179,52 @@ const committeeReports = connector('committees-report');
     border-color: var(--color-line-dark);
     background: var(--color-night-2);
   }
-  .org-tier-membership {
+  .org-tier-membership,
+  .dark .org-tier-membership {
     text-align: center;
-    border-top: 4px solid var(--org-line);
+    border-color: var(--color-navy-900);
+    background: var(--color-navy-900);
+    color: var(--color-sand);
   }
-  .org-panel-board {
-    border-top: 4px solid var(--color-gold);
+  .org-panel-board,
+  .dark .org-panel-board {
+    border-color: var(--color-harbor);
+    background: var(--color-harbor);
+    color: var(--color-sand);
+  }
+  .org-panel-committees,
+  .dark .org-panel-committees {
+    border-color: #3f6b57;
+    background: #3f6b57;
+    color: var(--color-sand);
+  }
+  .org-tier-membership .org-panel-title,
+  .org-panel-board .org-panel-title,
+  .org-panel-committees .org-panel-title,
+  .org-tier-membership .org-panel-title a,
+  .org-panel-board .org-panel-title a,
+  .org-panel-committees .org-panel-title a,
+  .dark .org-tier-membership .org-panel-title,
+  .dark .org-panel-board .org-panel-title,
+  .dark .org-panel-committees .org-panel-title,
+  .dark .org-tier-membership .org-panel-title a,
+  .dark .org-panel-board .org-panel-title a,
+  .dark .org-panel-committees .org-panel-title a {
+    color: var(--color-sand);
+  }
+  .org-tier-membership .org-panel-note,
+  .org-panel-board .org-panel-note,
+  .org-panel-committees .org-panel-note,
+  .org-panel-committees .org-panel-notes,
+  .dark .org-tier-membership .org-panel-note,
+  .dark .org-panel-board .org-panel-note,
+  .dark .org-panel-committees .org-panel-note,
+  .dark .org-panel-committees .org-panel-notes {
+    color: var(--color-sand);
+  }
+  .org-panel-committees .org-subgroup-title,
+  .dark .org-panel-committees .org-subgroup-title {
+    color: var(--color-sand);
   }
   .org-panel-special {
     margin-top: 1.5rem;
@@ -376,6 +416,29 @@ const committeeReports = connector('committees-report');
   @media (prefers-reduced-motion: reduce) {
     .org-node {
       transition: none;
+    }
+  }
+
+  @media print {
+    .org-tier-membership,
+    .org-panel-board,
+    .org-panel-committees {
+      background: white !important;
+      color: black !important;
+      border-color: #555 !important;
+    }
+    .org-tier-membership .org-panel-title,
+    .org-panel-board .org-panel-title,
+    .org-panel-committees .org-panel-title,
+    .org-tier-membership .org-panel-title a,
+    .org-panel-board .org-panel-title a,
+    .org-panel-committees .org-panel-title a,
+    .org-tier-membership .org-panel-note,
+    .org-panel-board .org-panel-note,
+    .org-panel-committees .org-panel-note,
+    .org-panel-committees .org-panel-notes,
+    .org-panel-committees .org-subgroup-title {
+      color: black !important;
     }
   }
 </style>

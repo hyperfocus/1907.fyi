@@ -90,15 +90,13 @@ export const writtenNewBusinessDiagram: DiagramDefinition & { steps: SequentialS
       title: 'Prepare a written proposal',
       description: 'A member documents an idea.',
       tone: 'navy',
-      nextLabel: 'Presented to the lodge',
     },
     {
       id: 'present',
       step: 2,
       title: 'Present under New Business',
       description: 'The proposal is referred to the Board of Officers.',
-      tone: 'navy',
-      nextLabel: 'Referred for Board consideration',
+      tone: 'harbor',
     },
     {
       id: 'board-considers',
@@ -106,7 +104,6 @@ export const writtenNewBusinessDiagram: DiagramDefinition & { steps: SequentialS
       title: 'Board considers the proposal',
       description: 'Investigates the details and requirements.',
       tone: 'harbor',
-      nextLabel: 'Board reports back',
     },
     {
       id: 'board-reports',
@@ -114,7 +111,6 @@ export const writtenNewBusinessDiagram: DiagramDefinition & { steps: SequentialS
       title: 'Board reports',
       description: 'At the next regular membership meeting.',
       tone: 'harbor',
-      nextLabel: 'Membership considers a decision if needed',
     },
     {
       id: 'membership-consideration',
@@ -147,7 +143,6 @@ export const membershipMeetingDiagram: DiagramDefinition & { steps: SequentialSt
       title: 'Opening and minutes',
       description: 'Review the previous meeting record.',
       tone: 'navy',
-      nextLabel: 'Next on the agenda',
     },
     {
       id: 'finances',
@@ -155,7 +150,6 @@ export const membershipMeetingDiagram: DiagramDefinition & { steps: SequentialSt
       title: 'Finances and bills',
       description: 'Financial information and proposed payments.',
       tone: 'navy',
-      nextLabel: 'Next on the agenda',
     },
     {
       id: 'correspondence',
@@ -163,7 +157,6 @@ export const membershipMeetingDiagram: DiagramDefinition & { steps: SequentialSt
       title: 'Correspondence and reports',
       description: 'Notices and committee updates.',
       tone: 'navy',
-      nextLabel: 'Next on the agenda',
     },
     {
       id: 'membership-board',
@@ -171,7 +164,6 @@ export const membershipMeetingDiagram: DiagramDefinition & { steps: SequentialSt
       title: 'Membership and Board business',
       description: 'Reports and matters brought before the lodge.',
       tone: 'harbor',
-      nextLabel: 'Next on the agenda',
     },
     {
       id: 'unfinished',
@@ -179,7 +171,6 @@ export const membershipMeetingDiagram: DiagramDefinition & { steps: SequentialSt
       title: 'Unfinished business',
       description: 'Return to matters still pending.',
       tone: 'navy',
-      nextLabel: 'Next on the agenda',
     },
     {
       id: 'new-business',
@@ -189,7 +180,6 @@ export const membershipMeetingDiagram: DiagramDefinition & { steps: SequentialSt
       tone: 'pine',
       highlight: true,
       href: '/meetings/written-new-business/',
-      nextLabel: 'Next on the agenda',
     },
     {
       id: 'closing',
@@ -361,14 +351,14 @@ export const oneMooseDiagram: DiagramDefinition & {
   chapter: {
     id: 'chapter',
     title: 'Women of the Moose',
-    description: 'Chapter #2230',
+    description: 'Lacey Chapter #2230',
     tone: 'pine',
     href: '/learn/women-of-the-moose/',
   },
   legion: {
     id: 'legion',
     title: 'Moose Legion',
-    description: 'Higher-degree program',
+    description: 'Higher-degree program. Legionnaires serve on the lodge committee.',
     tone: 'harbor',
     href: '/learn/moose-legion-membership/',
   },
@@ -405,15 +395,13 @@ export const volunteerParticipationDiagram: DiagramDefinition & {
       title: 'Find an opportunity',
       description: 'See what help is needed.',
       tone: 'navy',
-      nextLabel: 'Sign up when a commitment is needed',
     },
     {
       id: 'signup',
       step: 2,
       title: 'Sign up for a commitment when applicable',
       description: 'A sign-up is optional for some help and is not a record of hours.',
-      tone: 'navy',
-      nextLabel: 'Volunteer and help',
+      tone: 'harbor',
     },
     { id: 'help', step: 3, title: 'Volunteer and help', description: 'Do the work you agreed to do.', tone: 'pine' },
   ],

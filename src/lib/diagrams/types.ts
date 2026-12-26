@@ -27,7 +27,10 @@ export interface DiagramNodeData {
 
 export interface DiagramConnectorData {
   id: string;
-  label: string;
+  /** Visible relationship text. Omit when an arrow and numbered sequence already show the order. */
+  label?: string;
+  /** Accessible name when the connector has no visible label. */
+  srLabel?: string;
   direction?: 'down' | 'up' | 'across';
 }
 

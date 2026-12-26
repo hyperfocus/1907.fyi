@@ -51,7 +51,7 @@ Today women and men join the lodge on equal terms. The Chapter and Legion contin
 
 ## How the groups fit together
 
-The relationship diagram on this page shows the lodge, the optional Chapter and Legion memberships, and the Council of Higher Degrees. Those additional memberships are optional paths to service. They are not lodge departments, and they do not add votes in lodge business.
+The relationship diagram on this page shows the lodge, the optional Chapter and Legion memberships, and the Council of Higher Degrees. Eligible women may join the Chapter. Eligible men may join the Moose Legion. Those additional memberships are optional paths to service. They are not lodge departments, and they do not add votes in lodge business.
 
 ## Which membership do I need?
 

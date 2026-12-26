@@ -8,9 +8,10 @@ interface Props {
 const { connector } = Astro.props;
 const direction = connector.direction ?? 'down';
 const glyph = direction === 'up' ? '↑' : direction === 'across' ? '→' : '↓';
+const accessibleName = connector.label ?? connector.srLabel ?? (direction === 'up' ? 'Reports back' : direction === 'across' ? 'Related' : 'Next');
 ---
 
-<div class:list={['diagram-connector', `diagram-connector-${direction}`]} data-diagram-connector={connector.id}>
+<div class:list={['diagram-connector', `diagram-connector-${direction}`, !connector.label && 'diagram-connector-plain']} data-diagram-connector={connector.id}>
   <span class="diagram-arrow" aria-hidden="true">{glyph}</span>
-  <p class="diagram-connector-label">{connector.label}</p>
+  {connector.label ? <p class="diagram-connector-label">{connector.label}</p> : <span class="sr-only">{accessibleName}</span>}
 </div>

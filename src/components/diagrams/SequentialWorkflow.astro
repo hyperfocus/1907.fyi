@@ -18,7 +18,12 @@ const { steps, labelledBy } = Astro.props;
         <DiagramNode node={step} step={step.step} />
         {index < steps.length - 1 && (
           <DiagramConnector
-            connector={{ id: `${step.id}-next`, label: step.nextLabel ?? 'Next step', direction: 'down' }}
+            connector={{
+              id: `${step.id}-next`,
+              label: step.nextLabel,
+              srLabel: 'Next step',
+              direction: 'down',
+            }}
           />
         )}
       </li>

@@ -44,7 +44,9 @@ test.describe('educational diagrams', () => {
     await expect(written.locator('[data-diagram-node]')).toHaveCount(5);
     await expect(written).toContainText('A Board report does not guarantee approval or a vote on a particular date.');
     await expect(written.locator('[data-diagram-node="membership-consideration"]')).toHaveAttribute('data-tone', 'pine');
+    await expect(written.locator('.diagram-connector-label')).toHaveCount(0);
     await expect(page.getByRole('heading', { level: 2, name: 'The process at a glance' })).toBeVisible();
+    await expect(page.locator('article')).toContainText('The diagram above is the sequence.');
 
     await page.goto('/meetings/general-membership-meetings/');
     await expect(page.locator('[data-membership-meeting-schedule]')).toBeVisible();
@@ -52,6 +54,8 @@ test.describe('educational diagrams', () => {
     await expect(meeting).toContainText('grouped summary of the standard agenda');
     await expect(meeting.locator('[data-diagram-node]')).toHaveCount(7);
     await expect(meeting.getByRole('link', { name: 'New Business', exact: true })).toHaveAttribute('href', '/meetings/written-new-business/');
+    await expect(meeting).not.toContainText('Next on the agenda');
+    await expect(meeting.locator('.diagram-connector-label')).toHaveCount(0);
 
     await page.goto('/learn/committee-authority/');
     const decision = page.locator('[data-diagram="committee-decision"]');
@@ -74,7 +78,8 @@ test.describe('educational diagrams', () => {
     await page.goto('/learn/understanding-one-moose/');
     const moose = page.locator('[data-diagram="one-moose"]');
     await expect(moose).toContainText('Equal lodge membership rights');
-    await expect(moose).toContainText('Optional membership');
+    await expect(moose).toContainText('Eligible women may join');
+    await expect(moose).toContainText('Eligible men may join');
     await expect(moose).toContainText('do not provide extra votes');
     await expect(page.locator('.prose figure')).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Women of the Moose' }).first()).toBeVisible();
@@ -122,6 +127,40 @@ test.describe('educational diagrams', () => {
     await page.emulateMedia({ media: 'print' });
     await expect(page.locator('[data-diagram="written-new-business"]')).toBeVisible();
     await expect(page.locator('[data-diagram="written-new-business"] [data-diagram-sources]')).toContainText('§42.8');
+  });
+
+  test('linked diagram headings stay below the sticky header', async ({ page }) => {
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 1280, height: 900 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto('/meetings/written-new-business/#written-new-business-diagram');
+      const heading = page.locator('#written-new-business-diagram');
+      await expect(heading).toBeVisible();
+      const clear = await heading.evaluate((el) => {
+        const header = document.querySelector('header.sticky');
+        const headingBox = el.getBoundingClientRect();
+        const headerBox = header?.getBoundingClientRect();
+        return {
+          headingTop: headingBox.top,
+          headerBottom: headerBox?.bottom ?? 0,
+        };
+      });
+      expect(clear.headingTop, `${viewport.width}px`).toBeGreaterThanOrEqual(clear.headerBottom - 1);
+
+      await page.goto('/meetings/general-membership-meetings/#membership-meeting-diagram');
+      const meetingHeading = page.locator('#membership-meeting-diagram');
+      await expect(meetingHeading).toBeVisible();
+      const meetingClear = await meetingHeading.evaluate((el) => {
+        const header = document.querySelector('header.sticky');
+        return {
+          headingTop: el.getBoundingClientRect().top,
+          headerBottom: header?.getBoundingClientRect().bottom ?? 0,
+        };
+      });
+      expect(meetingClear.headingTop, `${viewport.width}px meeting`).toBeGreaterThanOrEqual(meetingClear.headerBottom - 1);
+    }
   });
 
   test('organization chart tracing still works with the governance notes', async ({ page }) => {
