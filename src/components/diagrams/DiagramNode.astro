@@ -1,0 +1,47 @@
+---
+import type { DiagramNodeData } from '../../lib/diagrams/types';
+
+interface Props {
+  node: DiagramNodeData;
+  as?: 'div' | 'li';
+  step?: number;
+  hideTitle?: boolean;
+}
+
+const { node, as: Tag = 'div', step, hideTitle = false } = Astro.props;
+const tone = node.tone ?? 'neutral';
+---
+
+<Tag
+  class:list={['diagram-node', `diagram-node-${tone}`, node.highlight && 'diagram-node-highlight']}
+  data-diagram-node={node.id}
+  data-tone={tone}
+>
+  {
+    (!hideTitle || step) && (
+      <p class="diagram-node-title">
+        {step && (
+          <>
+            <span class="diagram-step-number" aria-hidden="true">
+              {step}
+            </span>
+            <span class="sr-only">Step {step}. </span>
+          </>
+        )}
+        {!hideTitle && (node.href ? <a href={node.href}>{node.title}</a> : node.title)}
+      </p>
+    )
+  }
+  {node.note && <p class="diagram-node-note">{node.note}</p>}
+  {node.description && <p class="diagram-node-text">{node.description}</p>}
+  {
+    node.items && node.items.length > 0 && (
+      <ul class="diagram-node-list">
+        {node.items.map((item) => (
+          <li>{item}</li>
+        ))}
+      </ul>
+    )
+  }
+  <slot />
+</Tag>

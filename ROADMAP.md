@@ -4,6 +4,8 @@ The public site is a foundation: navigation, publishing rules, search, and an in
 
 **Public browsing stays available without authentication.** Sign-in is required only for write actions and for `/admin`.
 
+Educational diagrams for lodge governance, Written New Business, membership meetings, committee decisions, financial oversight, One Moose and volunteer participation are on the related guides. They are HTML and CSS figures driven by `src/lib/diagrams/`, not a separate content system.
+
 ## Next content, in order
 
 1. Confirm the current General Laws edition and keep the Resource Center link pointed at it.

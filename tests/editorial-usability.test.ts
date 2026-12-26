@@ -17,15 +17,10 @@ describe('written New Business', () => {
     expect(data.verifiedDate).toBe('2026-12-21');
   });
 
-  it('sets out the five stages in order', () => {
-    const steps = [...content.matchAll(/^\d\. \*\*(.+?)\*\*/gm)].map((match) => match[1]);
-    expect(steps).toEqual([
-      'Prepare the proposal in writing.',
-      'It is referred to the Board of Officers first.',
-      'The Board considers it.',
-      'The Board reports at the next regular lodge meeting.',
-      'The membership considers it, when a decision is needed.',
-    ]);
+  it('keeps the cited process without repeating the diagram as a second five-step list', () => {
+    expect(content).toContain('The diagram above is the sequence.');
+    expect(content).not.toMatch(/^\d\. \*\*Prepare the proposal in writing\.\*\*/m);
+    expect(content).toContain('/learn/written-new-business-quick-reference/');
   });
 
   it('cites the verified sources', () => {

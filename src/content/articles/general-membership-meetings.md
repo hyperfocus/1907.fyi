@@ -68,13 +68,7 @@ The General Laws require at least two regular membership meetings each month. Se
 
 The President normally chairs the meeting. If the President is absent, the Vice President is next in line. The General Laws specify who follows if both are absent.
 
-Here’s a short version of the **standard Moose agenda** from Moose International. The order on a particular night may vary.
-
-1. **Opening and minutes.** After the opening, members review the previous meeting’s minutes. Listen for anything that needs correcting.
-2. **Finances and reports.** You may hear a financial summary, bills for payment, notices, committee reports and news of members who need support. Listen for the difference between a report for information and a request for a decision.
-3. **Membership and Board business.** The standard agenda includes membership applications and the minutes of the officers’ meeting.
-4. **Unfinished and new business.** Members return to pending matters and hear new items, which are referred to the Board of Officers. If you have a new proposal, see [How do I bring an idea?](#how-do-i-bring-an-idea) below.
-5. **Closing.** There’s time for matters of general interest before the meeting closes. Listen for who will follow up and what help is needed.
+The diagram above is a grouped summary of the **standard Moose agenda** from Moose International. The order on a particular night may vary. Listen for anything in the minutes that needs correcting, and for the difference between a report for information and a request for a decision. If you have a new proposal, see [How do I bring an idea?](#how-do-i-bring-an-idea) below. After closing remarks, listen for who will follow up and what help is needed.
 
 For a more detailed overview and the official document, see [Meeting agendas](/meetings/meeting-agendas/).
 

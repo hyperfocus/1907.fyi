@@ -1,0 +1,15 @@
+---
+import { membershipMeetingDiagram as diagram } from '../../lib/diagrams/registry';
+import DiagramFigure from './DiagramFigure.astro';
+import SequentialWorkflow from './SequentialWorkflow.astro';
+---
+
+<DiagramFigure
+  id={diagram.id}
+  title={diagram.title}
+  caption={diagram.caption}
+  sources={diagram.sources}
+  related={diagram.related}
+>
+  <SequentialWorkflow steps={diagram.steps} labelledBy={`${diagram.id}-diagram`} />
+</DiagramFigure>

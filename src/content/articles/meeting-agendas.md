@@ -63,6 +63,8 @@ Moose International provides a standard general membership meeting agenda. The f
 | New Business | Written proposals for referral to the Board of Officers |
 | Good of the Order and closing | General remarks and the conclusion of the meeting |
 
+A visual summary of this grouped agenda is on [Your first general membership meeting](/meetings/general-membership-meetings/#membership-meeting-diagram).
+
 The official standard agenda includes the Treasurer's monthly financial summary at the second regular meeting of the month. It is an informational report; the agenda separately provides for motions on approved bills. See the official *Lodge General Membership Meeting Agenda*, printed p. 3 (PDF p. 5), and the Administrator's Manual, p. 11.
 
 [Open the official General Membership Meeting agenda](/resources/general-membership-meeting-agenda/).

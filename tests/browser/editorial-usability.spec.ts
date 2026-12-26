@@ -51,9 +51,10 @@ test.describe('editorial and navigation improvements', () => {
       }
     }
     await page.goto('/learn/understanding-one-moose/');
-    const cell = page.locator('.prose figure td').first();
-    await expect(cell).toHaveCSS('border-top-style', 'solid');
-    await expect(cell).toHaveCSS('text-align', 'center');
+    await expect(page.locator('[data-diagram="one-moose"]')).toBeVisible();
+    await expect(page.locator('.prose figure')).toHaveCount(0);
+    const dues = page.locator('.prose table').first();
+    await expect(dues).toBeVisible();
   });
 
   for (const width of [360, 390, 768, 1440]) {
@@ -102,9 +103,9 @@ test.describe('editorial and navigation improvements', () => {
     await expect(article).toContainText('ask the President or the Administrator');
     await expect(article).not.toContainText('awaiting confirmation');
     await expect(article).toContainText('does not send anything to the lodge');
-    const steps = page.locator('h2#the-process-at-a-glance + ol > li');
-    await expect(steps).toHaveCount(5);
-    await expect(steps.nth(1)).toContainText('referred to the Board of Officers first');
+    await expect(page.locator('[data-diagram="written-new-business"] [data-diagram-node]')).toHaveCount(5);
+    await expect(article).toContainText('first referred to the Board of Officers');
+    await expect(page.locator('h2#the-process-at-a-glance + ol')).toHaveCount(0);
   });
 
   test('the authority labels section is compact, explained and keyboard reachable', async ({ page }) => {

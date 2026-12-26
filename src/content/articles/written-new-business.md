@@ -47,11 +47,9 @@ New business is a proposal for the lodge to do something it has not already deci
 
 ## The process at a glance
 
-1. **Prepare the proposal in writing.** All new business presented to the lodge must be in writing (General Laws §42.8, p. 74).
-2. **It is referred to the Board of Officers first.** The General Laws say new business presented to the lodge is first referred to the Board of Officers (§42.8, p. 74). The order of business in the Official Administrator’s Manual for Moose Lodges lists “New Business (For referral to officers)” (February 2023, p. 11 of 92).
-3. **The Board considers it.** The Officers’ & Committeemen’s Handbook says the officers must carefully examine the merits of the matter and report back to the lodge (p. 16).
-4. **The Board reports at the next regular lodge meeting.** The General Laws require that report (§42.8, p. 74).
-5. **The membership considers it, when a decision is needed.** No decision of the officers binds the lodge until the lodge concurs (§42.2, p. 72). Some actions, such as contracts and certain purchases, need membership approval and sometimes a special meeting. See [What can a committee decide?](/learn/committee-authority/#4-matters-for-the-membership)
+The diagram above is the sequence. All new business presented to the lodge must be in writing and is first referred to the Board of Officers (General Laws §42.8, p. 74). The order of business in the Official Administrator’s Manual for Moose Lodges lists “New Business (For referral to officers)” (February 2023, p. 11 of 92). The Officers’ & Committeemen’s Handbook says the officers must carefully examine the merits of the matter and report back to the lodge (p. 16). The General Laws require that report at the next regular lodge meeting (§42.8, p. 74). No decision of the officers binds the lodge until the lodge concurs (§42.2, p. 72). Some actions, such as contracts and certain purchases, need membership approval and sometimes a special meeting. See [What can a committee decide?](/learn/committee-authority/#4-matters-for-the-membership)
+
+A printable checklist of the same process is on the [quick reference](/learn/written-new-business-quick-reference/).
 
 ## Referral comes before debate
 

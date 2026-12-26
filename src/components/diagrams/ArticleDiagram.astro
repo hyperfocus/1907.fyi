@@ -1,0 +1,22 @@
+---
+import CommitteeDecisionDiagram from './CommitteeDecisionDiagram.astro';
+import FinancialOversightDiagram from './FinancialOversightDiagram.astro';
+import MembershipMeetingDiagram from './MembershipMeetingDiagram.astro';
+import OneMooseDiagram from './OneMooseDiagram.astro';
+import VolunteerParticipationDiagram from './VolunteerParticipationDiagram.astro';
+import WrittenNewBusinessDiagram from './WrittenNewBusinessDiagram.astro';
+
+interface Props {
+  diagramId: string;
+}
+
+const { diagramId } = Astro.props;
+---
+
+{diagramId === 'written-new-business' && <WrittenNewBusinessDiagram />}
+{diagramId === 'membership-meeting' && <MembershipMeetingDiagram />}
+{diagramId === 'committee-decision' && <CommitteeDecisionDiagram />}
+{diagramId === 'financial-oversight' && <FinancialOversightDiagram />}
+{diagramId === 'financial-review' && <FinancialOversightDiagram variant="review" />}
+{diagramId === 'one-moose' && <OneMooseDiagram />}
+{diagramId === 'volunteer-participation' && <VolunteerParticipationDiagram hoursHref="#log-your-hours" />}
