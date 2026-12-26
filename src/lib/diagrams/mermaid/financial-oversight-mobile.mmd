@@ -1,0 +1,22 @@
+flowchart TB
+    subgraph Rec[Recordkeeping]
+        A1[Administrator] -->|Financial records| B[Treasurer]
+        B --> I[Weekly inspection]
+    end
+    subgraph Bills[Bill examination]
+        A2[Administrator] -->|Bills| C[Three Trustees]
+        C -->|Payment recommendations| G1[Membership]
+    end
+    subgraph Rev[Independent monthly review]
+        A3[Administrator] -->|Monthly records| D[Financial Review Committee]
+        D -->|Signed monthly findings| G2[Membership]
+    end
+    subgraph Rep[Financial report]
+        A4[Administrator] -->|Financial report| G3[Membership]
+    end
+    Rec ~~~ Bills
+    Bills ~~~ Rev
+    Rev ~~~ Rep
+    class A1,A2,A3,A4,G1,G2,G3 navy
+    class B,I,C harbor
+    class D pine

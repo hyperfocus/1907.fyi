@@ -1,7 +1,8 @@
 ---
 import { membershipMeetingDiagram as diagram } from '../../lib/diagrams/registry';
+import DiagramExplanation from './DiagramExplanation.astro';
 import DiagramFigure from './DiagramFigure.astro';
-import SequentialWorkflow from './SequentialWorkflow.astro';
+import FlowchartGraphic from './FlowchartGraphic.astro';
 ---
 
 <DiagramFigure
@@ -11,5 +12,10 @@ import SequentialWorkflow from './SequentialWorkflow.astro';
   sources={diagram.sources}
   related={diagram.related}
 >
-  <SequentialWorkflow steps={diagram.steps} labelledBy={`${diagram.id}-diagram`} />
+  <FlowchartGraphic id={diagram.id} alt={diagram.alt} />
+  <DiagramExplanation items={diagram.explanation}>
+    <p class="diagram-hours-link">
+      <a href="/meetings/written-new-business/">New Business</a>
+    </p>
+  </DiagramExplanation>
 </DiagramFigure>

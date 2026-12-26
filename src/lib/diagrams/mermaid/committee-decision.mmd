@@ -1,0 +1,13 @@
+flowchart TD
+    A{What does the<br/>committee want to do?}
+    A -->|Routine planning| B[Plan without<br/>committing resources]
+    A -->|Already<br/>authorized| C[Work within<br/>granted authority]
+    A -->|New or changed<br/>activity| D[Obtain required<br/>approvals]
+    D --> E{Additional authorization<br/>required?}
+    E -->|Yes| F[Follow applicable<br/>approval process]
+    E -->|No| G[Proceed once properly<br/>authorized]
+    class A,E amber
+    class B pine
+    class C harbor
+    class D,F amber
+    class G pine

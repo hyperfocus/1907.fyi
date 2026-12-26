@@ -103,7 +103,8 @@ test.describe('editorial and navigation improvements', () => {
     await expect(article).toContainText('ask the President or the Administrator');
     await expect(article).not.toContainText('awaiting confirmation');
     await expect(article).toContainText('does not send anything to the lodge');
-    await expect(page.locator('[data-diagram="written-new-business"] [data-diagram-node]')).toHaveCount(5);
+    await expect(page.locator('[data-diagram="written-new-business"] [data-diagram-graphic]')).toBeVisible();
+    await expect(page.locator('[data-diagram="written-new-business"]')).toContainText('Prepare a written proposal');
     await expect(article).toContainText('first referred to the Board of Officers');
     await expect(page.locator('h2#the-process-at-a-glance + ol')).toHaveCount(0);
   });

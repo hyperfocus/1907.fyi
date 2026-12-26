@@ -1,57 +1,25 @@
 ---
-import { financialOversightDiagram as diagram } from '../../lib/diagrams/registry';
-import DiagramConnector from './DiagramConnector.astro';
+import { financialOversightDiagram, financialReviewDiagram } from '../../lib/diagrams/registry';
+import DiagramExplanation from './DiagramExplanation.astro';
 import DiagramFigure from './DiagramFigure.astro';
-import DiagramNode from './DiagramNode.astro';
+import FlowchartGraphic from './FlowchartGraphic.astro';
 
 interface Props {
   variant?: 'full' | 'review';
 }
 
 const { variant = 'full' } = Astro.props;
+const diagram = variant === 'review' ? financialReviewDiagram : financialOversightDiagram;
 ---
 
-{
-  variant === 'full' ? (
-    <DiagramFigure
-      id={diagram.id}
-      title={diagram.title}
-      caption={diagram.caption}
-      sources={diagram.sources}
-      qualification={diagram.qualification}
-    >
-      <div class="diagram-finance">
-        <DiagramNode node={diagram.administrator} />
-        <DiagramConnector
-          connector={{ id: 'records-available', label: 'Records available for inspection and review', direction: 'down' }}
-        />
-        <div class="diagram-parallel" data-parallel-controls>
-          <p class="diagram-parallel-label">Parallel financial controls</p>
-          <DiagramNode node={diagram.treasurer} />
-          <DiagramNode node={diagram.trustees} />
-        </div>
-        <DiagramConnector
-          connector={{ id: 'separate-review', label: 'Separate monthly review, not an approval of the other officers’ work', direction: 'down' }}
-        />
-        <DiagramNode node={diagram.review} />
-        <DiagramConnector connector={{ id: 'findings-reported', label: 'Findings reported', direction: 'down' }} />
-        <DiagramNode node={diagram.meeting} />
-      </div>
-    </DiagramFigure>
-  ) : (
-    <DiagramFigure
-      id="financial-review"
-      title="Monthly Financial Review"
-      caption="The Financial Review Committee examines records and reports its findings. This is separate from the Administrator’s financial report."
-      sources={diagram.sources}
-      qualification={diagram.qualification}
-      related={[{ href: '/learn/lodge-finances/#financial-oversight-diagram', label: 'Lodge finances overview' }]}
-    >
-      <div class="diagram-finance">
-        <DiagramNode node={diagram.review} />
-        <DiagramConnector connector={{ id: 'findings-reported', label: 'Findings reported', direction: 'down' }} />
-        <DiagramNode node={diagram.meeting} />
-      </div>
-    </DiagramFigure>
-  )
-}
+<DiagramFigure
+  id={diagram.id}
+  title={diagram.title}
+  caption={diagram.caption}
+  sources={diagram.sources}
+  qualification={diagram.qualification}
+  related={diagram.related}
+>
+  <FlowchartGraphic id={diagram.id} alt={diagram.alt} />
+  <DiagramExplanation items={diagram.explanation} />
+</DiagramFigure>

@@ -1,8 +1,8 @@
 ---
 import { volunteerParticipationDiagram as diagram } from '../../lib/diagrams/registry';
-import DiagramConnector from './DiagramConnector.astro';
+import DiagramExplanation from './DiagramExplanation.astro';
 import DiagramFigure from './DiagramFigure.astro';
-import SequentialWorkflow from './SequentialWorkflow.astro';
+import FlowchartGraphic from './FlowchartGraphic.astro';
 
 interface Props {
   hoursHref?: string;
@@ -19,20 +19,9 @@ const { hoursHref = '#log-hours-title' } = Astro.props;
   qualification={diagram.qualification}
   related={diagram.related}
 >
-  <div class="diagram-systems">
-    <section class="diagram-system" aria-labelledby="diagram-system-site">
-      <h3 id="diagram-system-site" class="diagram-system-title">1907.fyi</h3>
-      <SequentialWorkflow steps={diagram.siteSteps} labelledBy="diagram-system-site" />
-    </section>
-    <DiagramConnector
-      connector={{ id: 'hours-external', label: 'Hours are reported outside 1907.fyi', direction: 'down' }}
-    />
-    <section class="diagram-system" aria-labelledby="diagram-system-moose">
-      <h3 id="diagram-system-moose" class="diagram-system-title">Moose International</h3>
-      <SequentialWorkflow steps={diagram.mooseSteps} labelledBy="diagram-system-moose" />
-      <p class="diagram-hours-link">
-        <a href={hoursHref}>Official volunteer-hours reporting</a>
-      </p>
-    </section>
-  </div>
+  <FlowchartGraphic id={diagram.id} alt={diagram.alt} />
+  <DiagramExplanation items={diagram.explanation} />
+  <p class="diagram-hours-link">
+    <a href={hoursHref}>Official volunteer-hours reporting</a>
+  </p>
 </DiagramFigure>

@@ -1,0 +1,15 @@
+flowchart TB
+    A[Lacey Moose Lodge #1907]
+    W[Eligible women]
+    B[Women of the Moose<br/>Chapter #2230]
+    M[Eligible men]
+    C[Moose Legion]
+    BW[Eligible degree holders]
+    CM[Eligible degree holders]
+    D[Council of Higher Degrees]
+    A --> W --> B --> BW --> D
+    B ~~~ M
+    A --> M --> C --> CM --> D
+    class A,D navy
+    class B,W,BW pine
+    class C,M,CM harbor

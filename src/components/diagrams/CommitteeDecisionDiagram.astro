@@ -1,7 +1,8 @@
 ---
 import { committeeDecisionDiagram as diagram } from '../../lib/diagrams/registry';
-import DecisionDiagram from './DecisionDiagram.astro';
+import DiagramExplanation from './DiagramExplanation.astro';
 import DiagramFigure from './DiagramFigure.astro';
+import FlowchartGraphic from './FlowchartGraphic.astro';
 ---
 
 <DiagramFigure
@@ -12,5 +13,6 @@ import DiagramFigure from './DiagramFigure.astro';
   qualification={diagram.qualification}
   related={diagram.related}
 >
-  <DecisionDiagram question={diagram.question} branches={diagram.branches} />
+  <FlowchartGraphic id={diagram.id} alt={diagram.alt} />
+  <DiagramExplanation items={diagram.explanation} />
 </DiagramFigure>

@@ -1,0 +1,36 @@
+---
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+interface Props {
+  id: string;
+  alt: string;
+}
+
+const { id, alt } = Astro.props;
+const directory = path.join(process.cwd(), 'src/generated/diagrams');
+const variants = [
+  { layout: 'mobile', theme: 'light' },
+  { layout: 'mobile', theme: 'dark' },
+  { layout: 'desktop', theme: 'light' },
+  { layout: 'desktop', theme: 'dark' },
+] as const;
+
+const graphics = variants.map((variant) => ({
+  ...variant,
+  svg: readFileSync(path.join(directory, `${id}-${variant.layout}-${variant.theme}.svg`), 'utf8'),
+}));
+---
+
+<div class="diagram-graphic" role="img" aria-label={alt} data-diagram-graphic={id}>
+  {
+    graphics.map((graphic) => (
+      <div
+        class:list={['diagram-svg', `diagram-svg-${graphic.layout}`, `diagram-svg-${graphic.theme}`]}
+        data-diagram-svg={`${graphic.layout}-${graphic.theme}`}
+        aria-hidden="true"
+        set:html={graphic.svg}
+      />
+    ))
+  }
+</div>

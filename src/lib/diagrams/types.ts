@@ -54,6 +54,8 @@ export interface DiagramDefinition {
   sources: DiagramSource[];
   qualification?: string;
   related?: DiagramLink[];
+  alt: string;
+  explanation: string[];
 }
 
 export interface ArticleDiagramBinding {

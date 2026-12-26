@@ -1,0 +1,13 @@
+flowchart TD
+    A[Prepare written proposal] --> B[Present under New Business]
+    B --> C[Board investigates]
+    C --> D[Board reports at next regular meeting]
+    D --> E{Membership decision required?}
+    E -->|Yes| F[Motion and discussion]
+    F --> G[Membership vote]
+    E -->|No| H[Follow applicable procedure]
+    G ~~~ H
+    class A navy
+    class B,C,D harbor
+    class E amber
+    class F,G,H pine

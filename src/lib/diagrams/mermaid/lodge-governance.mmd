@@ -1,0 +1,17 @@
+flowchart TD
+    M[Lodge Membership]
+    E[Elects applicable officers]
+    R[Receives reports and recommendations]
+    B[Board of Officers]
+    Considers[Considers lodge business]
+    P[President]
+    Appoints[Appoints committee chairs]
+    C[Committees]
+    Reports[Reports to the Board and membership]
+    M --> E --> B
+    B --> R --> M
+    B --> Considers --> P --> Appoints --> C --> Reports --> B
+    class M navy
+    class B,P harbor
+    class C pine
+    class E,R,Considers,Appoints,Reports activity

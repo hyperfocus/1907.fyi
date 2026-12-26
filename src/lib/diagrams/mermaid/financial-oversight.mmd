@@ -1,0 +1,12 @@
+flowchart TD
+    A[Administrator]
+    A -->|Financial records| B[Treasurer]
+    A -->|Bills| C[Three Trustees]
+    A -->|Monthly records| D[Financial Review Committee]
+    B --> E[Weekly inspection]
+    C -->|Payment recommendations| G[Membership]
+    D -->|Signed monthly findings| G
+    A -->|Financial report| G
+    class A,G navy
+    class B,C,E harbor
+    class D pine

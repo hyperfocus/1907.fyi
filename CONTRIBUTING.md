@@ -120,6 +120,10 @@ For a time-limited notice, use **Admin → Announcements**. Pin it for the homep
 - Preserve the security, publication and deployment safeguards in [AGENTS.md](AGENTS.md).
 - Scott retains final merge and deployment approval.
 
+## Educational diagrams
+
+Editable flowchart definitions live in `src/lib/diagrams/mermaid/`. After changing a definition, run `npm run diagrams` to regenerate the committed SVGs in `src/generated/diagrams/`. The renderer is a pinned development dependency. Do not load Mermaid in the browser or from a CDN.
+
 ## Checks before you open a pull request
 
 Run the targeted local checks that match the change. The commands below are the available suites:
