@@ -1062,8 +1062,10 @@
 
   .diagram-svg svg {
     display: block;
-    width: 100%;
+    width: auto;
+    max-width: 100%;
     height: auto;
+    margin-inline: auto;
     font-family: "Source Sans 3", sans-serif;
     font-size: 16px;
   }

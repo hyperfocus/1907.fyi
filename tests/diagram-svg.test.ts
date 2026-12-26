@@ -57,6 +57,31 @@ describe('generated educational diagram SVGs', () => {
     expect(committeeDesktop).toContain('Routine planning');
     const written = readFileSync(path.join(outputDir, 'written-new-business-desktop-light.svg'), 'utf8');
     expect(written).toContain('polygon');
-    expect(written).toContain('Membership decision required?');
+    expect(written).toContain('Membership decision');
+    expect(written).toContain('required?');
+  });
+
+  it('keeps multiline labels spaced and diagrams at intrinsic size', () => {
+    for (const file of files) {
+      const svg = readFileSync(path.join(outputDir, file), 'utf8');
+      expect(svg, file).not.toMatch(/\swidth="100%"/);
+      const fontSize = file.includes('-mobile-') ? 15 : 16;
+      for (const text of svg.matchAll(/<text[\s\S]*?<\/text>/g)) {
+        const tspans = [...text[0].matchAll(/<tspan[^>]*\sy="([^"]+)"/g)].map((match) => Number(match[1]));
+        for (let i = 1; i < tspans.length; i += 1) {
+          expect(tspans[i] - tspans[i - 1], file).toBeGreaterThanOrEqual(fontSize * 1.2);
+        }
+      }
+    }
+    const lodge = readFileSync(path.join(sourceDir, 'lodge-governance.mmd'), 'utf8');
+    expect(lodge).toContain('Elects applicable');
+    expect(lodge).toContain('Appoints committee');
+    expect(lodge).toContain('Considers lodge business');
+    expect(lodge).toContain('Reports to');
+    expect(lodge).toContain('B --- Considers');
+    expect(lodge).toContain('B --- P');
+    expect(lodge).not.toMatch(/Considers\s*-->\s*P/);
+    expect(lodge).not.toMatch(/Appoints\s*-->/);
+    expect(lodge).not.toMatch(/Elects applicable officers\]/);
   });
 });

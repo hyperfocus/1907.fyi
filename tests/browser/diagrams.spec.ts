@@ -21,6 +21,11 @@ async function expectVisibleFlowchart(page: Page, id: string) {
   const visibleSvg = graphic.locator('.diagram-svg').filter({ visible: true }).locator('svg');
   await expect(visibleSvg).toHaveCount(1);
   await expect(visibleSvg.locator('path.marker, polygon, rect').first()).toBeVisible();
+  const size = await visibleSvg.evaluate((svg) => ({
+    client: svg.getBoundingClientRect().width,
+    intrinsic: (svg as SVGSVGElement).viewBox.baseVal.width,
+  }));
+  expect(size.client, id).toBeLessThanOrEqual(size.intrinsic + 2);
 }
 
 const intended = [
@@ -53,7 +58,8 @@ test.describe('educational diagrams', () => {
     await expect(written.getByRole('heading', { name: 'Written New Business' })).toBeVisible();
     await expectVisibleFlowchart(page, 'written-new-business');
     await expect(written.locator('.diagram-svg').filter({ visible: true }).locator('polygon')).toHaveCount(1);
-    await expect(written).toContainText('Membership decision required?');
+    await expect(written).toContainText('Membership decision');
+    await expect(written).toContainText('required?');
     await expect(written).toContainText('A Board report does not guarantee approval or a vote on a particular date.');
     await expect(page.getByRole('heading', { level: 2, name: 'The process at a glance' })).toBeVisible();
     await expect(page.locator('article')).toContainText('The diagram above is the sequence.');
