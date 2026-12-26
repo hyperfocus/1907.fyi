@@ -1,6 +1,6 @@
 ---
 title: Editorial standards
-description: How 1907.fyi checks pages, labels authority, and keeps independent writing separate from official lodge announcements.
+description: How 1907.fyi uses AI, verifies sources, labels authority, and keeps independent writing separate from official lodge announcements.
 section: about
 category: policy
 tags:
@@ -8,8 +8,8 @@ tags:
   - standards
   - independence
 pubDate: "2026-12-16"
-updatedDate: "2026-12-22"
-verifiedDate: "2026-12-22"
+updatedDate: "2026-12-26"
+verifiedDate: "2026-12-26"
 author: 1907.fyi Editors
 draft: false
 authority: site-editorial
@@ -31,7 +31,17 @@ The site is edited independently of lodge leadership. It does not speak for the 
 
 **Official lodge announcements** are notices that an editor can tie to a lodge or Moose International source. They are labeled as official, and they are not published without that source.
 
-**Independent educational content** is written by the site’s editors. It is labeled as independent or as “About this website.” It can explain, point, and recommend. It cannot create a lodge rule.
+**Independent educational content** is prepared with AI under the direction of the site's editors. It is labeled as independent or as “About this website.” It can explain, point, and recommend. It cannot create a lodge rule.
+
+## Artificial intelligence and editorial review
+
+AI is used to research, draft and maintain the site's educational content. The people responsible for 1907.fyi remain accountable for what is published. AI-generated text is not a source of authority; an editor checks factual claims against the underlying documents or verified local information, retains citations and distinguishes requirements from recommendations.
+
+Muse helps identify community updates, events and volunteer requests. A finding is a lead for review, not an official announcement. Editors and authorized organizers check the source and possible duplicates, do not invent missing details or source links, and keep restricted source material private.
+
+Connected AI tools can prepare drafts within their authorized permissions. They cannot publish calendar events or volunteer opportunities. Publication and verification stay with the authorized website editor or volunteer organizer. The same sourcing, privacy, correction and election-neutrality standards apply regardless of how content was generated.
+
+See [Built with Artificial Intelligence](/about/) for how the project uses AI.
 
 ## Authority labels
 

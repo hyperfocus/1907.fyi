@@ -8,6 +8,16 @@ An independent educational and community resource for members of Lacey Moose Lod
 
 The site is a static Progressive Web App served by classic Firebase Hosting. Optional Google sign-in and Firestore power `/account/`, `/admin/`, live calendar events, and volunteer opportunities. Public educational pages stay readable without authentication. Pages that state a rule stay in draft until an editor has checked them against an official source.
 
+## Built with artificial intelligence
+
+1907.fyi is built entirely with AI under human direction, including its cloud infrastructure, application, design, security controls and educational content.
+
+- **ChatGPT** coordinates project planning, architecture, research, editorial work and engineering review.
+- **Cursor** implements application features, infrastructure, fixes and automated tests.
+- **Muse** helps identify community updates, events and volunteer requests for editorial review.
+
+AI-generated changes are reviewed through the existing contributor workflow. Human approval remains required for publication, merge and production deployment. Community-source findings are not automatically published. See the [About page](https://1907.fyi/about/), [editorial standards](https://1907.fyi/about/editorial-standards/) and [permanent AI governance policy](AGENTS.md#permanent-ai-governance-policy).
+
 ## Requirements
 
 - Node.js 22.12 or newer. This project pins Astro 7.3.8 because Astro 7.4 and later require a newer Node than 22.16. See [Architecture](docs/ARCHITECTURE.md).
