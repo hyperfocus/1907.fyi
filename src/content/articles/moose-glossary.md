@@ -11,8 +11,8 @@ tags:
   - meetings
   - membership
 pubDate: "2026-12-24"
-updatedDate: "2026-12-24"
-verifiedDate: "2026-12-24"
+updatedDate: "2026-12-26"
+verifiedDate: "2026-12-26"
 author: 1907.fyi Editors
 draft: false
 authority: moose-international
@@ -28,7 +28,11 @@ sources:
   - title: The General Laws, effective August 1, 2025
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
-    note: Chapters 30, 33–42, 43–48 and §50.8; lodge organization, officers, meetings, finances, social functions and endowment (printed pp. 49–98).
+    note: §§26.7–26.8, printed pp. 43–44; Chapters 30, 33–42, 43–48 and §50.8; lodge organization, officers, meetings, finances, social functions and endowment (printed pp. 49–98).
+  - title: Official Administrator’s Manual for Moose Lodges, February 2023
+    publisher: Moose International
+    url: https://www.mooseintl.org/wp-content/uploads/2023/04/Administrator-Manual-for-Moose-Lodges.pdf
+    note: Corporation Information and Filings, p. 63.
   - title: Women of the Moose Chapter General Laws, August 1, 2026
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2026/12/WOTM-General-Laws-2026.pdf
@@ -89,7 +93,11 @@ Read [Understanding One Moose](/learn/understanding-one-moose/), [Women of the M
 | Board of Officers | The lodge's executive governing body, with duties and authority defined by the General Laws. It is distinct from the voting membership assembled at a lodge meeting. |
 | President | The lodge's presiding officer, responsible for the duties assigned by the General Laws, including presiding over meetings. |
 | Administrator | The officer responsible for lodge administration, membership and financial records, correspondence and minutes, among other duties. |
-| Trustee | An elected lodge officer with responsibilities for lodge property and other duties assigned by the General Laws. |
+| Trustee | An elected lodge officer with responsibilities for lodge property and other duties assigned by the General Laws. In Lacey, the three Trustees serve staggered three-year terms. |
+| One Year Trustee | The Trustee in the final year of a staggered term at a three-Trustee lodge; chairs the Loss Prevention Committee. |
+| Corporate Secretary | The Administrator’s corporate title in an incorporated lodge. |
+| Board of Directors | The corporate title for the incorporated lodge’s Board of Officers. |
+| Certificate of Incorporation | The record establishing the corporation, distinct from lodge bylaws. |
 | Junior Past President (JPP) | The immediate past president serving in the role defined by the General Laws. |
 | Standing committee | A continuing committee with designated responsibilities, such as Activities, Moose Charities or Financial Review. |
 | Special committee | A committee created for a particular purpose or assignment, subject to applicable appointment and authorization procedures. |
@@ -97,7 +105,7 @@ Read [Understanding One Moose](/learn/understanding-one-moose/), [Women of the M
 | Financial Review Committee | The committee charged with reviewing the lodge's financial records and performing the oversight specified in the General Laws. |
 | Social Quarters Manager | The person assigned management duties for lodge Social Quarters under the applicable lodge and Moose International requirements. |
 
-Read [Board roles and duties](/learn/officer-responsibilities/), [Leadership directory](/learn/leadership-directory/), [Committee authority](/learn/committee-authority/) and [Financial review guide](/learn/financial-review-guide/).
+Read [Board roles and duties](/learn/officer-responsibilities/), [Leadership directory](/learn/leadership-directory/), [Committee authority](/learn/committee-authority/), [Financial review guide](/learn/financial-review-guide/) and [Lacey lodge history and corporate structure](/learn/lodge-history-and-corporate-structure/).
 
 ## Meetings and decision-making
 

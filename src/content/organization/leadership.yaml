@@ -82,9 +82,9 @@
   section: board
   roleId: trustees
   seats: [trustee-a, trustee-b, trustee-c]
-  description: Lacey has a three-Trustee structure. Trustees oversee property, conduct inventories, examine bills and recommend payment to the lodge, and serve on the Loss Prevention Committee. The One Year Trustee chairs that committee.
+  description: Lacey has three Trustees serving staggered three-year terms, with one term expiring each year. Trustees oversee property, inventory, bill review and Loss Prevention. The One Year Trustee chairs the Loss Prevention Committee.
   forMembers: lodge property, facility maintenance, safety and property-related concerns.
-  citation: General Laws §§40.1–40.3, printed pp. 69–70.
+  citation: General Laws §33.1, printed pp. 51–52; §§40.1–40.3, printed pp. 69–70.
   mooseUniversity: { label: Trustee — Moose University, url: 'https://mooseu.mooseintl.org/node/27' }
   links:
     - { label: Detailed responsibilities, href: /learn/officer-responsibilities/#trustees }

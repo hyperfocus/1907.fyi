@@ -9,7 +9,7 @@ tags:
 - minutes
 - manual
 pubDate: '2026-12-22'
-updatedDate: '2026-12-22'
+updatedDate: '2026-12-26'
 verifiedDate: '2026-12-22'
 author: 1907.fyi Editors
 draft: false
@@ -41,10 +41,11 @@ This February 2023 manual is a practical reference for the Administrator and oth
 | Financial reporting and budgets | Chapter 3, pp. 26–36 |
 | Finance and financial reviews | Chapter 4, pp. 37–47 |
 | Social Quarters administration | Chapter 5, pp. 48–54 |
+| Corporation information and filings | p. 63 |
 | Recordkeeping and reports | Chapter 8, pp. 79–83 |
 
 This is operational guidance. The current [General Laws](/resources/moose-international-general-laws/) control when the manual or its examples conflict with them.
 
 ## Related guides
 
-[Meeting minutes and records](/meetings/meeting-minutes/) · [Officer responsibilities](/learn/officer-responsibilities/) · [Financial Review Committee](/get-involved/committees/financial-review/)
+[Meeting minutes and records](/meetings/meeting-minutes/) · [Officer responsibilities](/learn/officer-responsibilities/) · [Financial Review Committee](/get-involved/committees/financial-review/) · [Lacey lodge history and corporate structure](/learn/lodge-history-and-corporate-structure/)

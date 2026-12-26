@@ -8,16 +8,14 @@ tags:
   - governance
   - understanding lodge officers
 pubDate: "2026-12-16"
-updatedDate: "2026-12-24"
-verifiedDate: "2026-12-21"
+updatedDate: "2026-12-26"
+verifiedDate: "2026-12-26"
 author: 1907.fyi Editors
 draft: false
 authority: moose-international
 authorityNotes:
   - level: moose-international
-    summary: The cited General Laws describe the officer responsibilities summarized here.
-  - level: lodge-bylaws
-    summary: Some duties depend on whether a lodge has three Trustees or one. Lacey Moose Lodge #1907 has three, and this page leads with that arrangement.
+    summary: The cited General Laws describe officer responsibilities and staggered Trustee terms. Lacey Moose Lodge #1907 has three Trustees. Corporate roles are explained in the Administrator’s Manual.
   - level: recommended-practice
     summary: The suggestions about where to direct questions are independent editorial guidance.
 featured: true
@@ -27,7 +25,11 @@ sources:
   - title: The General Laws, effective August 1, 2025
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
-    note: §§34.2–34.3, p. 58 • §§35.1–35.5, pp. 58–59 • §35.13, p. 62 • §36.1, p. 63 • §§36.3–36.10, pp. 64–67 • §§37.1–37.2, pp. 67–68 • §38.1, p. 68 • §§39.1–39.2, pp. 68–69 • §§40.1–40.3, pp. 69–70 (printed pages).
+    note: §33.1, pp. 51–52 • §§34.2–34.3, p. 58 • §§35.1–35.5, pp. 58–59 • §35.13, p. 62 • §36.1, p. 63 • §§36.3–36.10, pp. 64–67 • §§37.1–37.2, pp. 67–68 • §38.1, p. 68 • §§39.1–39.2, pp. 68–69 • §§40.1–40.3, pp. 69–70 • §46.1, p. 80 (printed pages).
+  - title: Official Administrator’s Manual for Moose Lodges, February 2023
+    publisher: Moose International
+    url: https://www.mooseintl.org/wp-content/uploads/2023/04/Administrator-Manual-for-Moose-Lodges.pdf
+    note: Corporation Information and Filings, p. 63.
 related:
   - leadership-directory
   - membership-rights-and-responsibilities
@@ -35,11 +37,16 @@ related:
   - committees
   - general-membership-meetings
   - lodge-finances
+  - lodge-history-and-corporate-structure
 ---
 
 Every lodge officer has duties set by the General Laws. Knowing them helps you see how decisions are made and who handles what. This page describes the offices. [Meet Lacey's current lodge leadership](/learn/leadership-directory/) for the current officeholders and role-specific Moose University links.
 
 Related pages: [What can I do as a lodge member?](/learn/membership-rights-and-responsibilities/), [What happens at a Board meeting?](/meetings/board-of-officers-meetings/), [Which committee fits my interests?](/get-involved/committees/), and [Your first general membership meeting](/meetings/general-membership-meetings/).
+
+## Corporate roles
+
+In an incorporated lodge, the Board of Officers is also its Board of Directors. The President, Vice President and Treasurer retain those corporate titles, and the Administrator serves as corporate Secretary; the remaining Board members are Directors (General Laws §46.1, p. 80; Administrator’s Manual, February 2023, p. 63). These are roles of the same Board, not a second board. Learn more in [Lacey’s history and corporate structure](/learn/lodge-history-and-corporate-structure/#the-lodge-as-a-corporation).
 
 ## President
 
@@ -76,6 +83,12 @@ The Chaplain visits members who are sick, disabled or in distress whenever possi
 ## Trustees
 
 Lacey Moose Lodge #1907 has three Trustees. They look after the lodge’s property and bills. They take an inventory of furniture, fixtures and other property at least once a year, examine bills and report their payment recommendations to the lodge, and serve on the Loss Prevention Committee, which inspects the facility each month. The One Year Trustee chairs that committee (§§40.1–40.3, pp. 69–70).
+
+### How the three terms work
+
+The three Trustees serve staggered three-year terms so that one term expires annually (General Laws §33.1, pp. 51–52). The One Year Trustee has one year remaining in the term, the Two Year Trustee has two years remaining, and the Three Year Trustee has three years remaining. These are stages of the staggered terms, not three different ordinary term lengths. All three have the same inventory and bill-review duties; the One Year Trustee also chairs Loss Prevention.
+
+The 1978 incorporation certificate records the first three Trustees with initial terms of one, two and three years. [Read the lodge’s incorporation history](/learn/lodge-history-and-corporate-structure/#three-trustees-from-the-beginning).
 
 Some lodges have a single Trustee instead. There, the Vice President and Chaplain join the Trustee in the inventory and the bill review (§§40.1–40.2, p. 69).
 

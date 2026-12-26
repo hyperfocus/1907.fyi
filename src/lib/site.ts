@@ -39,7 +39,7 @@ export interface NavItem {
 export const ourLodge = {
   href: '/our-lodge/',
   label: 'Our Lodge',
-  description: 'Meet Lacey’s leadership, explore board responsibilities and see how the Lodge, Chapter and Moose Legion work together.',
+  description: 'Discover Lacey’s history, meet its leadership, and explore how the Lodge, Chapter and Moose Legion work together.',
 };
 
 /** Desktop header and footer navigation. Labels match the mobile bottom bar and More menu. */
@@ -187,6 +187,11 @@ export const learningTopics: Topic[] = [
     slug: 'volunteer-hours',
     title: 'How to log your volunteer hours',
     summary: 'Why logging hours with Moose International matters, how to log them on the website or app, and which activity type to choose.',
+  },
+  {
+    slug: 'lodge-history-and-corporate-structure',
+    title: 'Lacey lodge history and corporate structure',
+    summary: 'The 1978 incorporation, original Trustees, state corporate filings and how corporate titles relate to lodge officer roles.',
   },
   {
     slug: 'organization',
@@ -406,6 +411,7 @@ export const learningTopicGroups: TopicGroup[] = [
     id: 'committees-officers',
     title: 'Committee & officer guidance',
     slugs: [
+      'lodge-history-and-corporate-structure',
       'organization',
       'leadership-directory',
       'officer-responsibilities',
@@ -521,8 +527,9 @@ export const newMemberEntry = {
 /** Curated links to existing guides, in reading order on the Our Lodge page. */
 export const lodgeGuides = [
   {
-    title: 'Leadership and the board',
+    title: 'History and leadership',
     links: [
+      { slug: 'lodge-history-and-corporate-structure', label: 'Lodge history and corporate structure' },
       { slug: 'leadership-directory', label: 'Leadership directory' },
       { slug: 'officer-responsibilities', label: 'Board roles and responsibilities' },
       { slug: 'organization', label: 'Organization chart' },
