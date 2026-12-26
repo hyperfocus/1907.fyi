@@ -8,7 +8,9 @@ import SourceKey from './SourceKey.astro';
 import Sources from './Sources.astro';
 import { authorityInfo } from '../lib/authority';
 import VolunteerHoursAction from './VolunteerHoursAction.astro';
+import ArticleDiagram from './diagrams/ArticleDiagram.astro';
 import { getArticles, type ArticleItem } from '../lib/content';
+import { diagramsForArticle } from '../lib/diagrams/registry';
 import { isQuickReference } from '../lib/site';
 import { freshnessNotice } from '../lib/freshness';
 import { sectionMeta } from '../lib/site';
@@ -36,13 +38,21 @@ const related = data.related.flatMap((slug) => {
 });
 const showLocalMeetingSchedule = article.slug === 'general-membership-meetings';
 const legendLevels = [...new Set(data.authorityNotes.map((note) => note.level))];
-const hasLead = Astro.slots.has('lead');
+const leadDiagrams = diagramsForArticle(article.slug, 'lead');
+const afterScheduleDiagrams = diagramsForArticle(article.slug, 'after-schedule');
+const afterBodyDiagrams = diagramsForArticle(article.slug, 'after-body');
+const diagramHeadings = [...leadDiagrams, ...afterScheduleDiagrams, ...afterBodyDiagrams].map((binding) => ({
+  depth: 2,
+  slug: `${binding.diagramId}-diagram`,
+  text: binding.heading,
+}));
+const showVolunteerHoursAction = data.officialAction === 'volunteer-hours';
+const hasLead = Astro.slots.has('lead') || leadDiagrams.length > 0 || showVolunteerHoursAction;
 const sourceKeyHeadings = data.sourceKey ? [{ depth: 2, slug: 'how-to-read-this-guide', text: 'How to read this guide' }] : [];
 const actionHeadingId = 'log-your-hours';
-const actionHeadings =
-  data.officialAction === 'volunteer-hours'
-    ? [{ depth: 2, slug: actionHeadingId, text: 'Log your hours with Moose International' }]
-    : [];
+const actionHeadings = showVolunteerHoursAction
+  ? [{ depth: 2, slug: actionHeadingId, text: 'Log your hours with Moose International' }]
+  : [];
 ---
 
 <DocumentLayout
@@ -61,7 +71,7 @@ const actionHeadings =
   updatedDate={data.updatedDate}
   verifiedDate={data.verifiedDate}
   notice={freshnessNotice(data.authority, data.verifiedDate)}
-  headings={[...leadHeadings, ...sourceKeyHeadings, ...actionHeadings, ...headings, ...appendixHeadings]}
+  headings={[...leadHeadings, ...actionHeadings, ...diagramHeadings, ...sourceKeyHeadings, ...headings, ...appendixHeadings]}
   hasSources={data.sources.length > 0}
   saveType="article"
   saveSourceId={article.slug}
@@ -70,19 +80,22 @@ const actionHeadings =
   {
     (hasLead || data.sourceKey) && (
       <div slot="lead">
-        {hasLead && <slot name="lead" />}
+        {Astro.slots.has('lead') && <slot name="lead" />}
+        {showVolunteerHoursAction && (
+          <div class:list={[Astro.slots.has('lead') && 'mt-8', 'max-w-3xl']}>
+            <VolunteerHoursAction variant="full" headingId={actionHeadingId} showGuideLink={false} />
+          </div>
+        )}
+        {leadDiagrams.map((binding) => (
+          <div class="mt-8">
+            <ArticleDiagram diagramId={binding.diagramId} />
+          </div>
+        ))}
         {data.sourceKey && (
           <div class={hasLead ? 'mt-8' : ''}>
             <SourceKey />
           </div>
         )}
-      </div>
-    )
-  }
-  {
-    !hasLead && data.officialAction === 'volunteer-hours' && (
-      <div slot="lead" class="max-w-3xl">
-        <VolunteerHoursAction variant="full" headingId={actionHeadingId} showGuideLink={false} />
       </div>
     )
   }
@@ -93,7 +106,21 @@ const actionHeadings =
       </div>
     )
   }
+  {
+    afterScheduleDiagrams.map((binding) => (
+      <div class="mb-8">
+        <ArticleDiagram diagramId={binding.diagramId} />
+      </div>
+    ))
+  }
   {taggedHtml !== undefined ? <Fragment set:html={taggedHtml} /> : <Content />}
+  {
+    afterBodyDiagrams.map((binding) => (
+      <div class="mt-8">
+        <ArticleDiagram diagramId={binding.diagramId} />
+      </div>
+    ))
+  }
   <Fragment slot="after">
     {Astro.slots.has('appendix') && <slot name="appendix" />}
     {

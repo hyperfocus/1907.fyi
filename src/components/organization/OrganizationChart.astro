@@ -8,6 +8,7 @@ import {
   type ChartConnector,
   type OrganizationModel,
 } from '../../lib/organization/model';
+import { lodgeGovernanceDiagram } from '../../lib/diagrams/registry';
 import ChartNode from './ChartNode.astro';
 
 interface Props {
@@ -38,12 +39,12 @@ const appoints = connector('president-appoints');
 const committeeReports = connector('committees-report');
 ---
 
-<div class="org-chart" data-org-chart>
+<div class="org-chart" data-org-chart data-diagram="lodge-governance">
   <section class="org-tier org-tier-membership" data-node="lodge-membership" aria-labelledby="chart-lodge-membership">
     <h3 id="chart-lodge-membership" class="org-panel-title">
-      <a href="#org-lodge-membership">{node('lodge-membership').name}</a>
+      <a href="#org-lodge-membership">{lodgeGovernanceDiagram.membership.title}</a>
     </h3>
-    <p class="org-panel-note">Active members vote on lodge business at meetings. No proxy or absentee votes.</p>
+    <p class="org-panel-note">{lodgeGovernanceDiagram.membership.description} Active members vote at meetings. No proxy or absentee votes.</p>
   </section>
 
   <div class="org-connector-pair">
@@ -66,7 +67,9 @@ const committeeReports = connector('committees-report');
     <h3 id="chart-board-of-officers" class="org-panel-title">
       <a href="#org-board-of-officers">{node('board-of-officers').name}</a>
     </h3>
-    <p class="org-panel-note">The elected officers and the Junior Past President. Meets at least twice a month.</p>
+    <p class="org-panel-note">
+      {lodgeGovernanceDiagram.board.description} {lodgeGovernanceDiagram.board.note} Meets at least twice a month.
+    </p>
     <ul class="org-grid org-grid-board" role="list">
       {
         boardIds.map((id) => (
@@ -99,9 +102,11 @@ const committeeReports = connector('committees-report');
       <h3 id="chart-standing-committees" class="org-panel-title">
         <a href="#org-standing-committees">{node('standing-committees').name}</a>
       </h3>
+      <p class="org-panel-note">{lodgeGovernanceDiagram.committees.description}</p>
       <ul class="org-panel-notes" role="list">
         <li data-relationship="president-appoints-committee-chairs">The President appoints the chairs unless the General Laws name one.</li>
         {panelNotes.map((relation) => <li data-relationship={relation.id}>{relation.label}.</li>)}
+        <li>{lodgeGovernanceDiagram.committees.note}</li>
       </ul>
       <h4 class="org-subgroup-title">Membership set by the General Laws</h4>
       <ul class="org-grid" role="list">
@@ -125,6 +130,18 @@ const committeeReports = connector('committees-report');
       <ChartNode node={node('local-groups')} chips={chipsFor('local-groups')} note="None listed" />
     </ul>
   </section>
+
+  <p class="org-governance-note">{lodgeGovernanceDiagram.qualification}</p>
+  <p class="org-governance-sources" data-diagram-sources>
+    Sources:{' '}
+    {lodgeGovernanceDiagram.sources.map((source, index) => (
+      <>
+        {index > 0 && '; '}
+        {source.href ? <a href={source.href}>{source.text}</a> : source.text}
+      </>
+    ))}
+    .
+  </p>
 </div>
 
 <style is:global>
@@ -133,6 +150,21 @@ const committeeReports = connector('committees-report');
     display: grid;
     gap: 0;
     overflow-wrap: anywhere;
+  }
+  .org-governance-note,
+  .org-governance-sources {
+    margin-top: 1rem;
+    font-size: 0.95rem;
+    color: var(--color-muted);
+  }
+  .dark .org-governance-note,
+  .dark .org-governance-sources {
+    color: var(--color-mist);
+  }
+  .org-governance-sources a {
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
   .dark .org-chart {
     --org-line: var(--color-sand);

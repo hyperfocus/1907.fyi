@@ -1,0 +1,54 @@
+---
+import type { DiagramLink, DiagramSource } from '../../lib/diagrams/types';
+
+interface Props {
+  id: string;
+  title: string;
+  caption: string;
+  sources: DiagramSource[];
+  qualification?: string;
+  related?: DiagramLink[];
+}
+
+const { id, title, caption, sources, qualification, related = [] } = Astro.props;
+const headingId = `${id}-diagram`;
+---
+
+<figure class="diagram" data-diagram={id} aria-labelledby={headingId}>
+  <figcaption class="diagram-caption">
+    <h2 id={headingId} class="diagram-title">{title}</h2>
+    <p>{caption}</p>
+  </figcaption>
+  <div class="diagram-body">
+    <slot />
+  </div>
+  {
+    qualification && (
+      <p class="diagram-qualification" data-diagram-qualification>
+        {qualification}
+      </p>
+    )
+  }
+  {
+    related.length > 0 && (
+      <p class="diagram-related">
+        {related.map((item, index) => (
+          <>
+            {index > 0 && ' · '}
+            <a href={item.href}>{item.label}</a>
+          </>
+        ))}
+      </p>
+    )
+  }
+  <p class="diagram-sources" data-diagram-sources>
+    Sources:{' '}
+    {sources.map((source, index) => (
+      <>
+        {index > 0 && '; '}
+        {source.href ? <a href={source.href}>{source.text}</a> : source.text}
+      </>
+    ))}
+    .
+  </p>
+</figure>

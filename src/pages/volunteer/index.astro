@@ -1,5 +1,6 @@
 ---
 import VolunteerHoursAction from '../../components/VolunteerHoursAction.astro';
+import VolunteerParticipationDiagram from '../../components/diagrams/VolunteerParticipationDiagram.astro';
 import SectionLayout from '../../layouts/SectionLayout.astro';
 import { shareSkillsInvitation, shareSkillsLabel } from '../../lib/site';
 import { getCommittees } from '../../lib/organization/model';
@@ -61,6 +62,10 @@ const standingLabels = (await getCommittees()).map((item) => ({ id: item.id, nam
     <button type="button" class="btn btn-secondary mt-4" data-board-load-more hidden>Load more opportunities</button>
     <noscript><p class="mt-4">Live opportunities need JavaScript. The calendar lists the same items.</p></noscript>
   </section>
+
+  <div class="mt-12">
+    <VolunteerParticipationDiagram hoursHref="#log-hours-title" />
+  </div>
 
   <section class="mt-12 max-w-3xl" aria-labelledby="ways-title" data-participation-ways>
     <h2 id="ways-title" class="font-sans text-2xl text-navy-900 dark:text-fog">Volunteering, committees and appointments</h2>

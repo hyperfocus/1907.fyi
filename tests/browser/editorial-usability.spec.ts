@@ -51,9 +51,10 @@ test.describe('editorial and navigation improvements', () => {
       }
     }
     await page.goto('/learn/understanding-one-moose/');
-    const cell = page.locator('.prose figure td').first();
-    await expect(cell).toHaveCSS('border-top-style', 'solid');
-    await expect(cell).toHaveCSS('text-align', 'center');
+    await expect(page.locator('[data-diagram="one-moose"]')).toBeVisible();
+    await expect(page.locator('.prose figure')).toHaveCount(0);
+    const dues = page.locator('.prose table').first();
+    await expect(dues).toBeVisible();
   });
 
   for (const width of [360, 390, 768, 1440]) {

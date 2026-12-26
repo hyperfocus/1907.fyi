@@ -1,0 +1,16 @@
+---
+import { committeeDecisionDiagram as diagram } from '../../lib/diagrams/registry';
+import DecisionDiagram from './DecisionDiagram.astro';
+import DiagramFigure from './DiagramFigure.astro';
+---
+
+<DiagramFigure
+  id={diagram.id}
+  title={diagram.title}
+  caption={diagram.caption}
+  sources={diagram.sources}
+  qualification={diagram.qualification}
+  related={diagram.related}
+>
+  <DecisionDiagram question={diagram.question} branches={diagram.branches} />
+</DiagramFigure>

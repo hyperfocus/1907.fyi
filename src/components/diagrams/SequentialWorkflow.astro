@@ -1,0 +1,27 @@
+---
+import type { SequentialStepData } from '../../lib/diagrams/types';
+import DiagramConnector from './DiagramConnector.astro';
+import DiagramNode from './DiagramNode.astro';
+
+interface Props {
+  steps: SequentialStepData[];
+  labelledBy: string;
+}
+
+const { steps, labelledBy } = Astro.props;
+---
+
+<ol class="diagram-sequence" aria-labelledby={labelledBy}>
+  {
+    steps.map((step, index) => (
+      <li class="diagram-sequence-item">
+        <DiagramNode node={step} step={step.step} />
+        {index < steps.length - 1 && (
+          <DiagramConnector
+            connector={{ id: `${step.id}-next`, label: step.nextLabel ?? 'Next step', direction: 'down' }}
+          />
+        )}
+      </li>
+    ))
+  }
+</ol>

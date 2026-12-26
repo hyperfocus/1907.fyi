@@ -1,0 +1,30 @@
+---
+import type { DiagramBranchData } from '../../lib/diagrams/types';
+import DiagramConnector from './DiagramConnector.astro';
+import DiagramNode from './DiagramNode.astro';
+
+interface Props {
+  question: string;
+  branches: DiagramBranchData[];
+}
+
+const { question, branches } = Astro.props;
+---
+
+<div class="diagram-decision">
+  <DiagramNode node={{ id: 'decision-question', title: question, tone: 'navy' }} />
+  <DiagramConnector connector={{ id: 'decision-routes', label: 'Three possible routes', direction: 'down' }} />
+  <ul class="diagram-decision-list" role="list">
+    {
+      branches.map((branch) => (
+        <li class="diagram-decision-item" data-route={branch.id} data-tone={branch.tone}>
+          <p class="diagram-branch-label">{branch.label}</p>
+          <DiagramNode node={branch.node} hideTitle={branch.node.title === branch.label} />
+          <p class="diagram-outcome">
+            <span class="diagram-outcome-label">Outcome:</span> {branch.outcome}
+          </p>
+        </li>
+      ))
+    }
+  </ul>
+</div>

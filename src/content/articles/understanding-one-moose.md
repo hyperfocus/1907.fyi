@@ -51,19 +51,7 @@ Today women and men join the lodge on equal terms. The Chapter and Legion contin
 
 ## How the groups fit together
 
-<figure>
-  <figcaption><strong>One lodge, two optional paths to service</strong></figcaption>
-  <div class="overflow-x-auto">
-    <table>
-      <thead><tr><th colspan="2">Lacey Lodge #1907 · shared meetings and decisions</th></tr></thead>
-      <tbody>
-        <tr><td>↓ Women may join</td><td>↓ Men may join</td></tr>
-        <tr><td><a href="/learn/women-of-the-moose/">Women of the Moose</a><br />Lacey Chapter #2230</td><td><a href="/learn/moose-legion-membership/">Moose Legion</a><br />Legionnaires serve on the lodge committee</td></tr>
-        <tr><td colspan="2">↓ Degree holders from both programs can serve together in a <a href="/learn/higher-degrees-and-recognition/">Council of Higher Degrees</a>.</td></tr>
-      </tbody>
-    </table>
-  </div>
-</figure>
+The relationship diagram on this page shows the lodge, the optional Chapter and Legion memberships, and the Council of Higher Degrees. Those additional memberships are optional paths to service. They are not lodge departments, and they do not add votes in lodge business.
 
 ## Which membership do I need?
 

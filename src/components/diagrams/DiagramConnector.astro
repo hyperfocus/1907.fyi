@@ -1,0 +1,16 @@
+---
+import type { DiagramConnectorData } from '../../lib/diagrams/types';
+
+interface Props {
+  connector: DiagramConnectorData;
+}
+
+const { connector } = Astro.props;
+const direction = connector.direction ?? 'down';
+const glyph = direction === 'up' ? '↑' : direction === 'across' ? '→' : '↓';
+---
+
+<div class:list={['diagram-connector', `diagram-connector-${direction}`]} data-diagram-connector={connector.id}>
+  <span class="diagram-arrow" aria-hidden="true">{glyph}</span>
+  <p class="diagram-connector-label">{connector.label}</p>
+</div>
