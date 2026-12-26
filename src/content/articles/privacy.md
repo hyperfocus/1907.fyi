@@ -1,14 +1,14 @@
 ---
 title: Privacy Policy
-description: How 1907.fyi uses Google account information, manages volunteer records and attendance, optional skills profiles, organizer search and invitations, notifications, and privacy requests.
+description: How 1907.fyi handles account and volunteer data, attendance, skills profiles and invitations, notifications, connected AI tools, community sources, and privacy requests.
 section: about
 category: policy
 tags:
   - privacy
   - data
 pubDate: "2026-12-16"
-updatedDate: "2026-12-22"
-verifiedDate: "2026-12-22"
+updatedDate: "2026-12-26"
+verifiedDate: "2026-12-26"
 author: 1907.fyi Editors
 draft: false
 authority: site-editorial
@@ -80,6 +80,22 @@ If you allow push, Firebase Cloud Messaging issues a token for this site in this
 A scheduled worker reads your volunteer registrations, your attendance records and saved calendar items to prepare reminder jobs. After an organizer records that you attended, it may send one optional note that you can record your hours with Moose International if the activity can be reported. That category is off unless you turn it on. You cannot create those jobs from the browser. When a reminder is due, we may add an inbox item on My 1907 and, if you opted into push, send a short title, message, and link to this site. Quiet hours delay a notice until the quiet period ends. They do not delete it.
 
 Notices that match this site’s election-content check are not delivered. Reminders are a convenience. They are not an official lodge channel, and a missed or delayed notice can happen.
+
+## Connected AI tools (optional)
+
+Authorized website users may choose to connect ChatGPT to 1907.fyi through Connected apps. You sign in on 1907.fyi and approve the specific permissions requested. Calendar permissions are separate from volunteer permissions: event publishers may approve calendar access, volunteer organizers may approve volunteer access, and administrators may approve both. Read-only access can be granted without draft-writing access. Volunteer tools are available only when that integration has been activated and the corresponding permissions have been approved.
+
+The connection can return calendar or volunteer listing details and, with the matching draft permission, unpublished drafts to ChatGPT. It can create or revise private drafts and request website review in your name. It cannot publish, register or cancel volunteers. The connection does not grant access to member profiles, rosters, member contact details, attendance, skills profiles or volunteer hours. It does not receive your Google or Firebase credentials. As with other site changes, we record draft changes and their authorization in the history.
+
+We store the website account ID, connected app identity, approved permissions, connection dates, last use, expiry and revocation information in a separate authorization database. Authorization codes and access and refresh tokens are stored as hashes rather than reusable secrets. The connector uses a separate technical identity tied to your account and requires your current website permissions. Connections expire and can be disconnected at [Connected apps](/account/connected-apps/); website administrators can also review and revoke connections. Revoking access stops further calls, but a call already in progress may finish. Connection records may remain after expiry or revocation for review. Disconnecting does not erase drafts, audit records or information already shared with ChatGPT.
+
+ChatGPT is operated by OpenAI. Information you enter in ChatGPT and information returned by an authorized connection may be processed there as part of the conversation. Its handling and retention depend on your ChatGPT account, workspace terms and settings, which 1907.fyi does not control. See [OpenAI's Privacy Policy](https://openai.com/policies/privacy-policy/) and your applicable account or workspace terms. Avoid entering confidential lodge records, member personal information or credentials in AI conversations.
+
+## Community sources and AI-assisted updates
+
+Muse helps identify events, volunteer requests and other updates from community sources that the project is authorized to use. These findings are reviewed before publication. Access to a restricted group does not make its posts or member information public.
+
+For volunteer requests prepared from restricted Facebook sources, the source link and any private source notes belong in the private draft record, not the public source link or description. An authorized volunteer organizer must confirm the restricted source before the opportunity can leave draft status. AI tools cannot give that confirmation. Only the necessary, verified event or opportunity details may be published; private group material and unnecessary personal information must not be republished.
 
 ## Service providers and activity records
 
