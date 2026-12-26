@@ -1042,9 +1042,62 @@
   .diagram {
     display: grid;
     gap: 0.7rem;
-    max-width: 48rem;
+    max-width: 52rem;
     margin-block: 0.5rem 1.25rem;
     overflow-wrap: anywhere;
+  }
+
+  .diagram-graphic {
+    overflow-x: auto;
+    max-width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 0.9rem;
+    background: var(--bg);
+    padding: 0.55rem;
+  }
+
+  .diagram-svg {
+    display: none;
+  }
+
+  .diagram-svg svg {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    margin-inline: auto;
+    font-family: "Source Sans 3", sans-serif;
+    font-size: 16px;
+  }
+
+  .diagram-svg-mobile svg {
+    font-size: 15px;
+  }
+
+  .diagram-svg-mobile.diagram-svg-light {
+    display: block;
+  }
+
+  @media (max-width: 63.99rem) {
+    .diagram-svg-desktop {
+      display: none !important;
+    }
+  }
+
+  .dark .diagram-svg-light {
+    display: none;
+  }
+
+  .dark .diagram-svg-mobile.diagram-svg-dark {
+    display: block;
+  }
+
+  .diagram-explanation {
+    margin: 0;
+    padding-left: 1.2rem;
+    display: grid;
+    gap: 0.2rem;
+    font-size: 1rem;
   }
 
   .diagram-title {
@@ -1314,7 +1367,23 @@
     }
   }
 
-  @media (min-width: 48rem) {
+  @media (min-width: 64rem) {
+    .diagram-svg-mobile {
+      display: none !important;
+    }
+
+    .diagram-svg-desktop.diagram-svg-light {
+      display: block;
+    }
+
+    .dark .diagram-svg-desktop.diagram-svg-light {
+      display: none;
+    }
+
+    .dark .diagram-svg-desktop.diagram-svg-dark {
+      display: block;
+    }
+
     .diagram-sequence {
       gap: 0.15rem;
     }
@@ -1395,8 +1464,23 @@
   .prose tr,
   .prose figure,
   .diagram,
-  .diagram-node {
+  .diagram-node,
+  .diagram-graphic {
     break-inside: avoid;
+  }
+
+  .diagram-svg-dark,
+  .diagram-svg-mobile {
+    display: none !important;
+  }
+
+  .diagram-svg-desktop.diagram-svg-light {
+    display: block !important;
+  }
+
+  .diagram-graphic {
+    background: white !important;
+    border-color: #555 !important;
   }
 
   .diagram-node,

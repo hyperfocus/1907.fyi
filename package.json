@@ -21,7 +21,8 @@
     "test:all": "npm test && npm run test:rules && npm run test:browser",
     "test:links": "node scripts/validate-links.mjs",
     "emulators": "firebase emulators:start --only auth,firestore,storage --project demo-1907-fyi",
-    "icons": "node scripts/generate-icons.mjs"
+    "icons": "node scripts/generate-icons.mjs",
+    "diagrams": "node scripts/generate-diagrams.mjs"
   },
   "dependencies": {
     "@astrojs/check": "0.9.12",
@@ -41,6 +42,7 @@
     "firebase-tools": "^15.40.0",
     "globals": "^17.15.0",
     "gray-matter": "^4.0.3",
+    "mermaid": "13.0.0",
     "opentype.js": "^1.3.4",
     "pagefind": "^1.6.0",
     "sharp": "^0.35.6",

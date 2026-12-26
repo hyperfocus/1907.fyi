@@ -1,0 +1,12 @@
+---
+interface Props {
+  items: string[];
+}
+
+const { items } = Astro.props;
+---
+
+<ul class="diagram-explanation" data-diagram-explanation>
+  {items.map((item) => <li>{item}</li>)}
+</ul>
+<slot />

@@ -29,6 +29,13 @@ export const lodgeGovernanceDiagram: DiagramDefinition & {
     'Membership participates, votes and approves lodge business. The Board of Officers carries Board responsibilities. Committees plan, recommend and carry out authorized work. Not every Board position is chosen in the same way.',
   qualification:
     'The Junior Past President serves by past service. The Administrator serves on satisfactory service. The President appoints committee chairs unless the General Laws name one. Committees report to the Board and the lodge.',
+  alt: 'Lodge membership elects applicable officers. The Board of Officers receives reports, considers lodge business, and works with the President, who appoints committee chairs. Committees report to the Board and membership.',
+  explanation: [
+    'Lodge membership elects applicable officers and receives reports and recommendations.',
+    'The Board of Officers considers lodge business.',
+    'The President appoints committee chairs, subject to the governing rules.',
+    'Committees report to the Board and the membership.',
+  ],
   sources: [
     { ...generalLaws, text: 'General Laws, August 2025, §§35.5, 42.1–42.2' },
     { ...handbook, text: 'Officers’ & Committeemen’s Handbook, pp. 25–26' },
@@ -75,6 +82,13 @@ export const writtenNewBusinessDiagram: DiagramDefinition & { steps: SequentialS
   title: 'Written New Business',
   caption: 'A written proposal is referred to the Board of Officers before the membership considers it.',
   qualification: 'A Board report does not guarantee approval or a vote on a particular date.',
+  alt: 'A written proposal is presented under New Business, investigated by the Board, and reported at the next regular meeting. If a membership decision is required, the lodge considers a motion and votes. Otherwise the applicable procedure is followed.',
+  explanation: [
+    'Prepare a written proposal and present it under New Business.',
+    'The Board investigates and reports at the next regular meeting.',
+    'If a membership decision is required, the proposal proceeds by motion, discussion and vote.',
+    'If a membership decision is not required, follow the applicable procedure.',
+  ],
   sources: [
     { ...generalLaws, text: 'General Laws, August 2025, §42.8, p. 74' },
     { ...handbook, text: 'Officers’ & Committeemen’s Handbook, pp. 17–18' },
@@ -136,6 +150,13 @@ export const membershipMeetingDiagram: DiagramDefinition & { steps: SequentialSt
     { ...generalLaws, text: 'General Laws §42.8' },
   ],
   related: [{ href: '/meetings/written-new-business/', label: 'Written New Business guide' }],
+  alt: 'A grouped membership-meeting timeline from opening and minutes through finances, correspondence, membership and Board business, unfinished business, New Business referred to the Board, and Good of the Order and closing.',
+  explanation: [
+    'Opening and minutes, then finances and bills, then correspondence and reports.',
+    'Membership and Board business, then unfinished business.',
+    'New Business is highlighted because written proposals are referred to the Board.',
+    'Good of the Order and closing complete the grouped summary.',
+  ],
   steps: [
     {
       id: 'opening',
@@ -209,6 +230,14 @@ export const committeeDecisionDiagram: DiagramDefinition & {
     { href: '/learn/committee-startup-guide/', label: 'Committee Startup Guide' },
   ],
   question: 'What does the committee want to do?',
+  alt: 'Decision tree: routine planning can proceed without committing resources; already authorized work stays within granted authority; a new or changed activity needs required approvals, then follows the applicable approval process if additional authorization is required.',
+  explanation: [
+    'What does the committee want to do?',
+    'Routine planning: plan without committing resources.',
+    'Already authorized: work within granted authority.',
+    'New or changed activity: obtain required approvals.',
+    'If additional authorization is required, follow the applicable approval process. Otherwise proceed once properly authorized.',
+  ],
   branches: [
     {
       id: 'routine',
@@ -262,6 +291,14 @@ export const financialOversightDiagram: DiagramDefinition & {
     'Financial duties are shared. The Treasurer and the Trustees are parallel controls, not consecutive steps. The Financial Review Committee performs its own review.',
   qualification:
     'Not every bill follows an identical approval process. Reviewing a transaction does not authorize it. The Administrator’s financial report is distinct from the Financial Review Committee’s findings.',
+  alt: 'Relationship diagram of lodge financial oversight: the Administrator keeps records; the Treasurer inspects weekly; the Three Trustees examine bills; the Financial Review Committee reports signed monthly findings; membership receives those reports. These are parallel responsibilities, not consecutive approval steps.',
+  explanation: [
+    'Recordkeeping: the Administrator maintains financial records for the Treasurer.',
+    'Weekly inspection: the Treasurer inspects those records.',
+    'Bill examination: the Three Trustees examine bills and recommend payment to the membership.',
+    'Independent monthly review: the Financial Review Committee reports signed monthly findings. All three sign the report, completed within ten days of the close of the preceding month’s business.',
+    'Reporting: the Administrator’s financial report to the membership is distinct from that review.',
+  ],
   sources: [{ ...generalLaws, text: 'General Laws, August 2025, §§35.7, 36.3–36.4, 38.1, 40.2 and 43.5' }],
   administrator: {
     id: 'administrator',
@@ -309,6 +346,13 @@ export const financialReviewDiagram: DiagramDefinition & {
   caption:
     'The Financial Review Committee examines records and reports its findings. This is separate from the Administrator’s financial report.',
   qualification: financialOversightDiagram.qualification,
+  alt: 'The Financial Review Committee examines the Administrator’s monthly records and reports signed findings to the membership meeting. This review is separate from the Administrator’s financial report.',
+  explanation: [
+    'Three committee members perform the monthly review.',
+    'All three sign the report.',
+    'Report completed within ten days of the close of the preceding month’s business.',
+    'The signed findings go to the membership meeting. A review is not financial approval.',
+  ],
   sources: financialOversightDiagram.sources,
   related: [{ href: '/learn/lodge-finances/#financial-oversight-diagram', label: 'Lodge finances overview' }],
   review: financialOversightDiagram.review,
@@ -326,6 +370,13 @@ export const oneMooseDiagram: DiagramDefinition & {
   caption: 'Eligible degree holders from both programs can serve together through a Council of Higher Degrees.',
   qualification:
     'These are membership relationships and optional paths to service. Additional memberships do not provide extra votes in lodge business. The Chapter and Legion are not organizational departments reporting to the lodge.',
+  alt: 'Lacey Moose Lodge #1907 connects eligible women to Women of the Moose Chapter #2230 and eligible men to the Moose Legion. Eligible degree holders from either path may serve on a Council of Higher Degrees. These are optional memberships, not lodge departments.',
+  explanation: [
+    'Equal lodge membership rights for women and men.',
+    'Eligible women may join Women of the Moose, Lacey Chapter #2230.',
+    'Eligible men may join the Moose Legion.',
+    'Eligible degree holders from both programs can serve together through a Council of Higher Degrees.',
+  ],
   sources: [
     { ...generalLaws, text: 'The General Laws, August 1, 2025, Article VI, §§33.5 and 42.1' },
     {
@@ -380,6 +431,13 @@ export const volunteerParticipationDiagram: DiagramDefinition & {
   caption: 'Finding and doing the work, then reporting hours, happen in two systems.',
   qualification:
     'Members can volunteer without signing up on 1907.fyi. A committee seat is not required. 1907.fyi does not record, submit or confirm official Moose International volunteer hours.',
+  alt: '1907.fyi helps members find an opportunity and sign up when applicable. After volunteer work, members report actual eligible hours in My Membership Record or the Moose Membership app. Signing up on 1907.fyi is not required to volunteer or report hours.',
+  explanation: [
+    '1907.fyi: find an opportunity and sign up when applicable.',
+    'Perform the volunteer work.',
+    'Moose International: report actual eligible volunteer hours in My Membership Record or the official app.',
+    'Signing up on 1907.fyi is not required to volunteer or to report qualifying hours.',
+  ],
   sources: [
     {
       text: '2026 Fraternal Recognition Program — Volunteer Hours',

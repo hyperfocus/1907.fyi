@@ -1,0 +1,11 @@
+flowchart TD
+    A[Opening and minutes] --> B[Finances and bills]
+    B --> C[Correspondence and reports]
+    C --> D[Membership and Board business]
+    D --> E[Unfinished business]
+    E --> F[New Business]
+    F --> G[Good of the Order and closing]
+    F -->|Referred to the Board| R[Board of Officers]
+    class A,B,C,E,G navy
+    class D,R harbor
+    class F pine

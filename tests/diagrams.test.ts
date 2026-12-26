@@ -83,8 +83,9 @@ describe('educational diagram registry', () => {
     expect(oneMooseDiagram.qualification).toMatch(/not organizational departments/);
     expect(oneMooseDiagram.chapter.description).toMatch(/Lacey Chapter #2230/);
     expect(oneMooseDiagram.legion.description).toMatch(/Legionnaires serve on the lodge committee/);
-    expect(read('src/components/diagrams/OneMooseDiagram.astro')).toContain('Eligible women may join');
-    expect(read('src/components/diagrams/OneMooseDiagram.astro')).toContain('Eligible men may join');
+    expect(oneMooseDiagram.explanation.join(' ')).toContain('Eligible women may join');
+    expect(oneMooseDiagram.explanation.join(' ')).toContain('Eligible men may join');
+    expect(read('src/components/diagrams/OneMooseDiagram.astro')).toContain('FlowchartGraphic');
     expect(read('src/content/articles/understanding-one-moose.md')).not.toContain('<figure>');
     expect(read('src/content/articles/understanding-one-moose.md')).toContain('Eligible women may join the Chapter');
     expect(read('src/content/articles/understanding-one-moose.md')).toContain('Which membership do I need?');
@@ -111,6 +112,7 @@ describe('educational diagram registry', () => {
     expect(articlePage).toContain('ArticleDiagram');
     expect(read('src/pages/volunteer/index.astro')).toContain('VolunteerParticipationDiagram');
     expect(read('src/components/organization/OrganizationChart.astro')).toContain('data-diagram="lodge-governance"');
+    expect(read('src/components/organization/OrganizationExplorer.astro')).toContain('LodgeGovernanceOverview');
     expect(read('src/content/articles/meeting-agendas.md')).toContain('/meetings/general-membership-meetings/#membership-meeting-diagram');
   });
 });

@@ -1,7 +1,8 @@
 ---
 import { oneMooseDiagram as diagram } from '../../lib/diagrams/registry';
-import BranchDiagram from './BranchDiagram.astro';
+import DiagramExplanation from './DiagramExplanation.astro';
 import DiagramFigure from './DiagramFigure.astro';
+import FlowchartGraphic from './FlowchartGraphic.astro';
 ---
 
 <DiagramFigure
@@ -12,12 +13,6 @@ import DiagramFigure from './DiagramFigure.astro';
   qualification={diagram.qualification}
   related={diagram.related}
 >
-  <BranchDiagram
-    root={diagram.lodge}
-    branches={[
-      { id: 'chapter-path', label: 'Eligible women may join', node: diagram.chapter },
-      { id: 'legion-path', label: 'Eligible men may join', node: diagram.legion },
-    ]}
-    join={diagram.council}
-  />
+  <FlowchartGraphic id={diagram.id} alt={diagram.alt} />
+  <DiagramExplanation items={diagram.explanation} />
 </DiagramFigure>

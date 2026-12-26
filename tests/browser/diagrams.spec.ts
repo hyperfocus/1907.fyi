@@ -15,6 +15,19 @@ async function expectReadableDiagram(page: Page, id: string) {
   expect(clipped, id).toBe(false);
 }
 
+async function expectVisibleFlowchart(page: Page, id: string) {
+  const graphic = page.locator(`[data-diagram="${id}"] [data-diagram-graphic="${id}"], [data-governance-overview] [data-diagram-graphic="${id}"]`).first();
+  await expect(graphic).toBeVisible();
+  const visibleSvg = graphic.locator('.diagram-svg').filter({ visible: true }).locator('svg');
+  await expect(visibleSvg).toHaveCount(1);
+  await expect(visibleSvg.locator('path.marker, polygon, rect').first()).toBeVisible();
+  const size = await visibleSvg.evaluate((svg) => ({
+    client: svg.getBoundingClientRect().width,
+    intrinsic: (svg as SVGSVGElement).viewBox.baseVal.width,
+  }));
+  expect(size.client, id).toBeLessThanOrEqual(size.intrinsic + 2);
+}
+
 const intended = [
   { path: '/learn/organization/', id: 'lodge-governance' },
   { path: '/meetings/written-new-business/', id: 'written-new-business' },
@@ -31,6 +44,8 @@ test.describe('educational diagrams', () => {
   test('each diagram renders on its intended page with sources and relationships', async ({ page }) => {
     await page.goto('/learn/organization/');
     await expect(page.locator('[data-diagram="lodge-governance"]')).toBeVisible();
+    await expectVisibleFlowchart(page, 'lodge-governance');
+    await expect(page.locator('[data-governance-overview]')).toContainText('The President appoints committee chairs');
     await expect(page.locator('[data-org-chart]')).toContainText('Participates, votes and approves lodge business');
     await expect(page.locator('[data-org-chart]')).toContainText('Not every position is elected in the same manner');
     await expect(page.locator('[data-org-chart]')).toContainText('Plan, recommend and carry out authorized work');
@@ -41,10 +56,11 @@ test.describe('educational diagrams', () => {
     await page.goto('/meetings/written-new-business/');
     const written = page.locator('[data-diagram="written-new-business"]');
     await expect(written.getByRole('heading', { name: 'Written New Business' })).toBeVisible();
-    await expect(written.locator('[data-diagram-node]')).toHaveCount(5);
+    await expectVisibleFlowchart(page, 'written-new-business');
+    await expect(written.locator('.diagram-svg').filter({ visible: true }).locator('polygon')).toHaveCount(1);
+    await expect(written).toContainText('Membership decision');
+    await expect(written).toContainText('required?');
     await expect(written).toContainText('A Board report does not guarantee approval or a vote on a particular date.');
-    await expect(written.locator('[data-diagram-node="membership-consideration"]')).toHaveAttribute('data-tone', 'pine');
-    await expect(written.locator('.diagram-connector-label')).toHaveCount(0);
     await expect(page.getByRole('heading', { level: 2, name: 'The process at a glance' })).toBeVisible();
     await expect(page.locator('article')).toContainText('The diagram above is the sequence.');
 
@@ -52,31 +68,38 @@ test.describe('educational diagrams', () => {
     await expect(page.locator('[data-membership-meeting-schedule]')).toBeVisible();
     const meeting = page.locator('[data-diagram="membership-meeting"]');
     await expect(meeting).toContainText('grouped summary of the standard agenda');
-    await expect(meeting.locator('[data-diagram-node]')).toHaveCount(7);
+    await expectVisibleFlowchart(page, 'membership-meeting');
     await expect(meeting.getByRole('link', { name: 'New Business', exact: true })).toHaveAttribute('href', '/meetings/written-new-business/');
     await expect(meeting).not.toContainText('Next on the agenda');
-    await expect(meeting.locator('.diagram-connector-label')).toHaveCount(0);
 
     await page.goto('/learn/committee-authority/');
     const decision = page.locator('[data-diagram="committee-decision"]');
     await expect(decision).toContainText('What does the committee want to do?');
-    await expect(decision.locator('[data-route]')).toHaveCount(3);
+    await expectVisibleFlowchart(page, 'committee-decision');
+    await expect(decision).toContainText('Routine planning');
+    await expect(decision).toContainText('Already authorized');
+    await expect(decision).toContainText('New or changed activity');
     await expect(decision).toContainText('approved operating plan');
     await expect(page.locator('table')).toContainText('Buying personal property or equipment over $10,000');
 
     await page.goto('/learn/lodge-finances/');
     const finance = page.locator('[data-diagram="financial-oversight"]');
-    await expect(finance.locator('[data-parallel-controls]')).toContainText('Treasurer');
-    await expect(finance.locator('[data-parallel-controls]')).toContainText('Three Trustees');
-    await expect(finance).toContainText('separate monthly review');
+    await expectVisibleFlowchart(page, 'financial-oversight');
+    await expect(finance).toContainText('Treasurer');
+    await expect(finance).toContainText('Three Trustees');
+    await expect(finance).toContainText('performs its own review');
+    await expect(finance).toContainText('Independent monthly review');
     await expect(finance).toContainText('Administrator’s financial report is distinct');
+    await expect(finance).toContainText('All three sign the report');
 
     await page.goto('/learn/financial-review-guide/');
     await expect(page.locator('[data-diagram="financial-review"]')).toContainText('All three sign the report');
+    await expect(page.locator('[data-diagram="financial-review"]')).toContainText('within ten days');
     await expect(page.locator('[data-diagram="financial-oversight"]')).toHaveCount(0);
 
     await page.goto('/learn/understanding-one-moose/');
     const moose = page.locator('[data-diagram="one-moose"]');
+    await expectVisibleFlowchart(page, 'one-moose');
     await expect(moose).toContainText('Equal lodge membership rights');
     await expect(moose).toContainText('Eligible women may join');
     await expect(moose).toContainText('Eligible men may join');
@@ -89,6 +112,7 @@ test.describe('educational diagrams', () => {
     const diagram = page.locator('[data-diagram="volunteer-participation"]');
     await expect(board).toBeVisible();
     await expect(diagram).toBeVisible();
+    await expectVisibleFlowchart(page, 'volunteer-participation');
     const order = await page.evaluate(() => {
       const live = document.querySelector('[data-volunteer-board]');
       const figure = document.querySelector('[data-diagram="volunteer-participation"]');
@@ -96,6 +120,7 @@ test.describe('educational diagrams', () => {
     });
     expect(order).toBeTruthy();
     await expect(diagram).toContainText('1907.fyi does not record, submit or confirm official Moose International volunteer hours.');
+    await expect(diagram).toContainText('Signing up on 1907.fyi is not required');
     await expect(page.locator('[data-volunteer-hours-action]')).toHaveCount(1);
 
     await page.goto('/learn/volunteer-hours/');

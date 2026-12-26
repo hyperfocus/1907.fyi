@@ -1,0 +1,14 @@
+---
+import { lodgeGovernanceDiagram as diagram } from '../../lib/diagrams/registry';
+import DiagramExplanation from './DiagramExplanation.astro';
+import FlowchartGraphic from './FlowchartGraphic.astro';
+---
+
+<figure class="diagram" data-governance-overview aria-labelledby="lodge-governance-overview">
+  <figcaption class="diagram-caption">
+    <h3 id="lodge-governance-overview" class="diagram-title">Lodge governance overview</h3>
+    <p>{diagram.caption}</p>
+  </figcaption>
+  <FlowchartGraphic id={diagram.id} alt={diagram.alt} />
+  <DiagramExplanation items={diagram.explanation} />
+</figure>
