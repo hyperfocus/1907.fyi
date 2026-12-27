@@ -22,6 +22,15 @@ async function start(overrides = {}) {
 const form = (values: Record<string, string>) => new URLSearchParams(values).toString();
 
 describe('auth service HTTP', () => {
+  it('exposes a non-sensitive build identifier on /health', async () => {
+    const { port } = await start();
+    const response = await send(port, { path: '/health', host: HOST });
+    expect(response.status).toBe(200);
+    expect(response.json()).toMatchObject({ ok: true });
+    expect(response.json()).toHaveProperty('commit');
+    expect(response.json()).toHaveProperty('revision');
+  });
+
   it('serves authorization server metadata and refuses unknown hosts', async () => {
     const { port } = await start();
     const metadata = await send(port, { path: '/.well-known/oauth-authorization-server', host: HOST });
