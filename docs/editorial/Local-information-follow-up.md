@@ -4,7 +4,7 @@ Internal editorial inventory. This file lives in `docs/` and is not published.
 
 1907.fyi publishes useful information, not its internal research backlog. This file holds the few local facts that are still genuinely outstanding, plus the local context editors already have, so nobody asks for it again. Before adding an item, check the published site, `docs/`, the cited sources and the established context below.
 
-Last reviewed: 22 December 2026 (leadership directory editorial review).
+Last reviewed: 26 December 2026 (incorporation and corporate records).
 
 ## Established local context
 
@@ -12,8 +12,9 @@ These points are settled. Do not request them again or reopen accurate pages tha
 
 | Subject | Established context | How the site uses it |
 | --- | --- | --- |
-| Trustees | Lacey Moose Lodge #1907 has three Trustees. | Officer duties, quorum, the Loss Prevention Committee and the organization chart lead with the three-Trustee rules. The one-Trustee alternative stays only where it helps explain the General Laws. |
-| Governing rules and local policies | Lacey has not implemented or written separate local bylaws, rules, policies or procedures. Moose International is the governing source. | Do not imply locally authored rules, repeatedly request them or publish caveats about their absence. Describe the applicable Moose International rules directly, including where they allocate authority to lodge officers or the membership. Do not invent decisions, procedures or exemptions. Preserve established local operational facts. |
+| Trustees | Lacey Moose Lodge #1907 has three Trustees. The 1978 certificate’s clause Fourth documents the three founding Trustees and their initial staggered one-, two- and three-year terms. | Officer duties, quorum, Loss Prevention and the organization chart lead with the three-Trustee rules. The current three-year staggered terms come from General Laws §33.1, not from an assumption about a current officeholder. |
+| Corporate records | New Jersey corporation no. 100063758; original 1978 certificate and 2025 and 2026 annual reports, reviewed December 26, 2026. | Historical facts and corporate roles in the lodge history guide. Do not publish original scans or unredacted transcriptions, residential addresses, signatures or annual-report personal data. |
+| Governing rules and local policies | Lacey has not implemented or written separate local bylaws, rules, policies or procedures. Moose International is the governing source for fraternal rules. The incorporation certificate is separate from bylaws and does not replace them. | Do not imply locally authored rules, repeatedly request them or publish caveats about their absence. Describe the applicable Moose International rules directly, including where they allocate authority to lodge officers or the membership. Do not invent decisions, procedures or exemptions. Preserve established local operational facts. |
 | Membership meetings | The schedule is already documented on the site (`MembershipMeetingSchedule`). | Keep it as is; do not duplicate it or reopen it. |
 | Written New Business | Open to members, under the procedure in the General Laws. | `/meetings/written-new-business/` explains the process from Moose International documents and keeps the template. No invented deadline, address, email or recipient. |
 | Social Quarters | Governed by Moose International’s *Rules and Regulations for Private Social Quarters Operation* (revised August 2025). | `/learn/social-quarters/` and the `social-quarters-rules` resource. Rules 9, 13 and 14 leave minors, hours and dress code to the Board of Officers; do not invent the Board’s choices. |
@@ -51,3 +52,11 @@ Moose Charities lists Lacey Chapter #2230 separately from Lodge #1907 in its 202
 - Add the Chapter schedule and authorized leadership roster when supplied.
 - Confirm the Legion jurisdiction, officers, dues and meeting details separately from the lodge committee schedule.
 - Check for reconciliation of the international overview’s six-month or sponsorship language with the 2026 Legion Code §6.1. The article follows the Code.
+
+## Corporate-record source review · 2026-12-26
+
+- Original state document: six-page scan supplied December 26, 2026 (certificate, acknowledgment/filing material and two annual reports); independently compared pp. 1–2 and 5–6 with the supplied transcription, `Lacey_Moose_1907_Corporate_Records_Transcription.docx`. Keep source copies outside git; citations identify the documents and pages rather than inventing public record URLs.
+- Certificate clauses First–Fifth establish the original legal name, nonprofit purpose supporting Mooseheart and Moosehaven, location in Lacey Township, founding Trustee terms and original resident agent. The exact day/month of incorporation is not established by the readable certificate; do not infer a lodge institution date from it.
+- New Jersey annual reports printed December 17, 2026 show corporation no. 100063758 and filing dates May 28, 2025 and May 15, 2026. They do not establish the current roster, vacancy status, term assignments, tax-exempt status or good standing. Do not use the filed names to update the live leadership directory.
+- General Laws, August 2025, §§26.7–26.8 (pp. 43–44), §33.1 (pp. 51–52), §§40.1–40.3 (pp. 69–70) and §46.1 (p. 80), plus the February 2023 Administrator’s Manual, p. 63, supply current fraternal requirements and corporate title guidance. The 1978 certificate’s reference to historical New Jersey Title 15 is not current legal analysis. Do not infer current compliance, later amendments or the existence of an adopted local bylaws document from the supplied state records. The General Laws’ separate bylaws requirement is not waived by the absence of local bylaws.
+- Preserve the existing stable Trustee directory seat keys and private operational records. The current assignments of One Year, Two Year and Three Year Trustee positions remain unestablished. This editorial batch makes no roster, authorization, or operational changes.

@@ -7,8 +7,8 @@ tags:
 - meetings
 - board of officers meetings
 pubDate: '2026-12-16'
-updatedDate: '2026-12-22'
-verifiedDate: '2026-12-22'
+updatedDate: "2026-12-26"
+verifiedDate: "2026-12-26"
 author: 1907.fyi Editors
 draft: false
 authority: moose-international
@@ -22,12 +22,17 @@ sources:
 - title: The General Laws, effective August 1, 2025
   publisher: Moose International
   url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
-  note: §42.2, pp. 71–72 • §42.6, p. 73 (printed pages).
+  note: §42.2, pp. 71–72 • §42.6, p. 73 • §46.1, p. 80 (printed pages).
 - title: Lodge Board of Officers Meeting Agenda, effective May 1, 2021
   publisher: Moose International
   url: https://www.mooseintl.org/wp-content/uploads/2021/03/Lodge-Board-of-Officers.pdf
   note: 'PDF p. 2: standard meeting agenda and executive-session explanation.'
+- title: Official Administrator’s Manual for Moose Lodges, February 2023
+  publisher: Moose International
+  url: https://www.mooseintl.org/wp-content/uploads/2023/04/Administrator-Manual-for-Moose-Lodges.pdf
+  note: Corporation Information and Filings, p. 63.
 related:
+- lodge-history-and-corporate-structure
 - meeting-minutes
 - committees
 - meeting-agendas
@@ -36,6 +41,8 @@ related:
 ---
 
 The elected officers and Junior Past President meet as a Board at least twice a month. Members must receive advance notice of the days and times of regular Board meetings.
+
+The same Board serves as the Board of Directors of the incorporated lodge. Its corporate titles are explained in [Lacey’s corporate structure](/learn/lodge-history-and-corporate-structure/#the-lodge-as-a-corporation) (General Laws §46.1, p. 80; Administrator’s Manual, February 2023, p. 63). The meeting rules below are the General Laws rules for Board of Officers meetings.
 
 ## Can I attend or speak?
 

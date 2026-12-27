@@ -162,7 +162,7 @@
       - { source: general-laws-2025, section: '33.1', pages: '51–52' }
   termVariants:
     - model: three-trustees
-      text: Three Trustees serve three-year terms, arranged so that one term expires each year.
+      text: Three Trustees serve staggered three-year terms, with one expiring each year. The One Year, Two Year and Three Year Trustee designations describe how many years remain in their terms.
       cite:
         - { source: general-laws-2025, section: '33.1', pages: '52' }
     - model: one-trustee

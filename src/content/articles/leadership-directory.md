@@ -5,8 +5,8 @@ section: learning
 category: officers
 tags: [leadership, board of officers, officer directory, trustee, social quarters manager, moose university]
 pubDate: '2026-12-22'
-updatedDate: "2026-12-23"
-verifiedDate: '2026-12-22'
+updatedDate: "2026-12-26"
+verifiedDate: "2026-12-26"
 author: 1907.fyi Editors
 draft: false
 authority: site-editorial
@@ -22,7 +22,7 @@ sources:
   - title: The General Laws, effective August 1, 2025
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2025/07/Aug-2025-General-Laws.pdf
-    note: '§§33.1, 34.2–34.3, 35.1–35.5, 36.1–36.10, 37.1–37.2, 38.1, 39.1–39.2, 40.1–40.3, 41.1–41.5 and 42.2; printed pp. 51–52, 58–72.'
+    note: '§§33.1, 34.2–34.3, 35.1–35.5, 36.1–36.10, 37.1–37.2, 38.1, 39.1–39.2, 40.1–40.3, 41.1–41.5, 42.2 and 46.1; printed pp. 51–52, 58–72, 80.'
   - title: Organizational Roles & Course Pathways
     publisher: Moose University, Moose International
     url: https://mooseu.mooseintl.org/pathways
@@ -55,8 +55,16 @@ sources:
     publisher: Moose International
     url: https://www.mooseintl.org/wp-content/uploads/2025/08/2025-Social-Quarters-Rules-Regulations.pdf
     note: One-page operating rules.
-related: [organization, officer-responsibilities, officer-training, board-of-officers-meetings, committees, social-quarters]
+  - title: Official Administrator’s Manual for Moose Lodges, February 2023
+    publisher: Moose International
+    url: https://www.mooseintl.org/wp-content/uploads/2023/04/Administrator-Manual-for-Moose-Lodges.pdf
+    note: Corporation Information and Filings, p. 63.
+related: [organization, officer-responsibilities, officer-training, board-of-officers-meetings, committees, social-quarters, lodge-history-and-corporate-structure]
 ---
+
+## Trustee terms and corporate roles
+
+Lacey’s three Trustees serve staggered three-year terms, one expiring each year. The One Year Trustee chairs Loss Prevention (§§33.1 and 40.3, pp. 51–52 and 70). The additional descriptions of Trustee terms and corporate titles in the [lodge history and corporate structure guide](/learn/lodge-history-and-corporate-structure/) explain the offices, not the assignments of specific people. Corporate filings use titles such as Secretary for the Administrator; see General Laws §46.1 and the Administrator’s Manual, February 2023, p. 63.
 
 ## Appointed officer roles
 
