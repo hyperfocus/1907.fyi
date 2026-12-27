@@ -2,13 +2,13 @@
 
 `services/mcp` lets authorized website members work with the 1907.fyi calendar and volunteer opportunities from ChatGPT: search, prepare drafts, edit drafts and ask for review. Publication, registration, cancellation and deletion stay on the website. An editor reviews calendar drafts in `/admin/calendar/`. A volunteer organizer reviews volunteer drafts in `/admin/volunteers/`.
 
-**Status:** implemented and tested; not provisioned or deployed. Nothing in this document has been run against project `fyi-7fa4a`. Every step under [Setup](#setup-scott-only) needs Scott's explicit approval: it creates billable Cloud Run services and a Firestore database, grants IAM, and exposes a public endpoint. The design and the decisions behind it are in [proposals/chatgpt-mcp-calendar.md](proposals/chatgpt-mcp-calendar.md).
+**Status:** implemented and tested; not provisioned or deployed. Nothing in this document has been run against project `fyi-7fa4a`. Every step under [Setup](#setup-scott-only) needs Scott's explicit approval: it creates billable Cloud Run services and a Firestore database, grants IAM, and exposes a public endpoint. The design and the decisions behind it are in [proposals/chatgpt-mcp-calendar.md](proposals/chatgpt-mcp-calendar.md). The calendar search fix and authorization review are in [MCP-calendar-security.md](MCP-calendar-security.md).
 
 ## What the connector can and cannot do
 
 | Tool | Scope | Effect |
 | --- | --- | --- |
-| `search_calendar` | `calendar.read` | Lists published and cancelled occurrences in a date range (at most 400 days), with optional text and category filters. With `includeDrafts` (which needs the draft scope) it also lists drafts, each with the `version` needed to edit it. |
+| `search_calendar` | `calendar.read` | Lists published and cancelled events that have an actual occurrence in the inclusive date range (at most 400 days), with optional text and category filters. Recurring series with no occurrence in that range are omitted, and `count` is taken after that filter. With `includeDrafts` (which needs the draft scope) it also lists drafts, each with the `version` needed to edit it. |
 | `create_event_draft` | `calendar.draft` | Creates a private draft from the dates and times the member supplied. Requires an `idempotencyKey`. Refuses near-duplicates unless `confirmDistinct` is true. |
 | `update_event_draft` | `calendar.draft` | Changes a draft. Requires the `expectedVersion` last seen and an `idempotencyKey`. Refuses published, cancelled and archived events. |
 | `request_publication` | `calendar.draft` | Marks a draft as needing review, runs the publication checklist and returns the editor link. Does not publish. |
@@ -17,7 +17,7 @@
 | `update_volunteer_draft` | `volunteer.draft` | Changes a volunteer draft. Requires `expectedVersion` and an `idempotencyKey`. Refuses published, cancelled, completed and archived opportunities. |
 | `request_volunteer_review` | `volunteer.draft` | Marks a volunteer draft as needing review, returns the organizer link and checklist. Does not publish, register volunteers, or release a restricted source. |
 
-Calendar results include `https://1907.fyi/admin/calendar/?edit=<eventId>`. Volunteer results include `https://1907.fyi/admin/volunteers/?edit=<opportunityId>`.
+Draft create, update and publication-review responses include `https://1907.fyi/admin/calendar/?edit=<eventId>`. Search returns that review link only for drafts, and only when the connection has `calendar.draft`. Published and cancelled search hits omit it. Volunteer results include `https://1907.fyi/admin/volunteers/?edit=<opportunityId>`.
 
 The connector never infers dates, times or volunteer capacities. A missing start date, volunteer count or service scope is an input error, and the server instructions tell ChatGPT to ask rather than guess. It cannot publish, register or cancel volunteers, change a published opportunity, or create a separate calendar event for a volunteer opportunity. Published volunteer opportunities already appear on the calendar. It cannot read member records, rosters, skills profiles, contact information, attendance, individual hours, announcements, or anything outside the scopes granted. It never receives a member's Google or Firebase credentials.
 

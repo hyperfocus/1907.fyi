@@ -1,17 +1,25 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import type { CalendarEventDoc } from '../../../../src/lib/events/types';
 import {
   buildDraft,
   createEventId,
+  createInputShape,
   draftFieldShape,
+  eventOccursInRange,
   findPossibleDuplicates,
+  occurrenceDates,
+  occurrencesInRange,
   publicationChecklist,
   reviewUrl,
   searchInputShape,
+  searchReviewUrl,
   settleDeniedUpdate,
   ToolFailure,
   updateAuditId,
+  updateInputShape,
 } from './calendar.js';
+import { SCOPES } from '../config.js';
 
 const base = {
   title: 'Pancake breakfast',
@@ -157,6 +165,114 @@ describe('duplicates and idempotency', () => {
       eventDoc({ id: 'series', title: 'Saturday pancake breakfast', startDate: '2027-02-06', repeats: 'monthly', repeatUntil: '2027-12-31' }),
     ];
     expect(findPossibleDuplicates(events, draft).map((event) => event.id)).toEqual(['same', 'series']);
+  });
+});
+
+describe('recurring event search', () => {
+  const firstTuesday = eventDoc({
+    id: 'gmm-first',
+    title: 'General Membership Meeting',
+    description: 'First Tuesday membership meeting.',
+    category: 'official',
+    origin: 'lodge-official',
+    startDate: '2027-01-05',
+    repeats: 'monthly-weekday',
+    repeatUntil: '2027-12-31',
+    weekday: 2,
+    ordinalWeek: 1,
+    status: 'published',
+  });
+  const thirdTuesday = eventDoc({
+    id: 'gmm-third',
+    title: 'General Membership Meeting',
+    description: 'Third Tuesday membership meeting.',
+    category: 'official',
+    origin: 'lodge-official',
+    startDate: '2027-01-19',
+    repeats: 'monthly-weekday',
+    repeatUntil: '2027-12-31',
+    weekday: 2,
+    ordinalWeek: 3,
+    status: 'published',
+  });
+
+  it('keeps membership meetings only on their actual February 2027 dates', () => {
+    expect(occurrencesInRange(firstTuesday, '2027-02-02', '2027-02-02')).toEqual(['2027-02-02']);
+    expect(occurrencesInRange(thirdTuesday, '2027-02-02', '2027-02-02')).toEqual([]);
+    expect(eventOccursInRange(firstTuesday, '2027-02-03', '2027-02-03')).toBe(false);
+    expect(eventOccursInRange(thirdTuesday, '2027-02-03', '2027-02-03')).toBe(false);
+    expect(occurrencesInRange(thirdTuesday, '2027-02-16', '2027-02-16')).toEqual(['2027-02-16']);
+    expect(occurrencesInRange(firstTuesday, '2027-02-16', '2027-02-16')).toEqual([]);
+    expect(eventOccursInRange(firstTuesday, '2027-02-26', '2027-02-26')).toBe(false);
+    expect(eventOccursInRange(thirdTuesday, '2027-02-26', '2027-02-26')).toBe(false);
+  });
+
+  it('handles weekly, monthly, last-weekday, exceptions, boundaries and Eastern calendar dates', () => {
+    const weekly = eventDoc({
+      id: 'weekly',
+      startDate: '2027-03-07',
+      repeats: 'weekly',
+      repeatUntil: '2027-03-28',
+      exceptionDates: ['2027-03-21'],
+    });
+    expect(occurrencesInRange(weekly, '2027-03-14', '2027-03-14')).toEqual(['2027-03-14']);
+    expect(eventOccursInRange(weekly, '2027-03-21', '2027-03-21')).toBe(false);
+    expect(occurrencesInRange(weekly, '2027-03-28', '2027-03-28')).toEqual(['2027-03-28']);
+    expect(eventOccursInRange(weekly, '2027-03-29', '2027-03-29')).toBe(false);
+
+    const monthly = eventDoc({ id: 'monthly', startDate: '2027-01-31', repeats: 'monthly', repeatUntil: '2027-04-30' });
+    expect(occurrenceDates(monthly)).toEqual(['2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30']);
+    expect(eventOccursInRange(monthly, '2027-02-27', '2027-02-27')).toBe(false);
+
+    const lastTuesday = eventDoc({
+      id: 'last-tue',
+      startDate: '2027-01-26',
+      repeats: 'monthly-weekday',
+      repeatUntil: '2027-03-31',
+      weekday: 2,
+      ordinalWeek: -1,
+    });
+    expect(occurrencesInRange(lastTuesday, '2027-02-23', '2027-02-23')).toEqual(['2027-02-23']);
+    expect(eventOccursInRange(lastTuesday, '2027-02-16', '2027-02-16')).toBe(false);
+
+    const dstWeek = eventDoc({ id: 'dst', startDate: '2027-10-31', repeats: 'weekly', repeatUntil: '2027-11-14' });
+    expect(occurrenceDates(dstWeek)).toEqual(['2027-10-31', '2027-11-07', '2027-11-14']);
+  });
+
+  it('includes a one-time multi-day event on an interior date and keeps the occurrence start', () => {
+    const retreat = eventDoc({ id: 'retreat', startDate: '2027-02-01', endDate: '2027-02-05', repeats: 'none' });
+    expect(eventOccursInRange(retreat, '2027-02-03', '2027-02-03')).toBe(true);
+    expect(occurrencesInRange(retreat, '2027-02-03', '2027-02-03')).toEqual(['2027-02-01']);
+    expect(eventOccursInRange(retreat, '2027-02-06', '2027-02-06')).toBe(false);
+  });
+
+  it('still expands a long weekly series past the website display cap', () => {
+    const series = eventDoc({ id: 'long-weekly', startDate: '2026-01-04', repeats: 'weekly', repeatUntil: '2027-12-26' });
+    expect(occurrenceDates(series).length).toBeGreaterThan(52);
+    expect(occurrencesInRange(series, '2027-02-07', '2027-02-07')).toEqual(['2027-02-07']);
+  });
+});
+
+describe('search review links and write schemas', () => {
+  it('returns a review URL only for drafts on a draft-capable connection', () => {
+    const draftEvent = eventDoc({ status: 'draft' });
+    const published = eventDoc({ status: 'published' });
+    expect(searchReviewUrl({ siteOrigin: 'https://1907.fyi', scopes: [SCOPES.read, SCOPES.draft] }, draftEvent)).toBe(
+      'https://1907.fyi/admin/calendar/?edit=evt-1',
+    );
+    expect(searchReviewUrl({ siteOrigin: 'https://1907.fyi', scopes: [SCOPES.read] }, draftEvent)).toBeNull();
+    expect(searchReviewUrl({ siteOrigin: 'https://1907.fyi', scopes: [SCOPES.read, SCOPES.draft] }, published)).toBeNull();
+  });
+
+  it('rejects unsupported write fields and a verified status', () => {
+    const created = z.object(createInputShape).safeParse({ ...base, idempotencyKey: 'create-key-1', status: 'published' });
+    expect(created.success).toBe(true);
+    if (created.success) expect(created.data).not.toHaveProperty('status');
+    expect(z.object(createInputShape).safeParse({ ...base, idempotencyKey: 'create-key-1', verificationStatus: 'verified' }).success).toBe(false);
+    expect(updateInputShape.changes.safeParse({ title: 'Updated breakfast title', status: 'published' }).success).toBe(false);
+    expect(draftFieldShape.verificationStatus.safeParse('verified').success).toBe(false);
+    expect(updateInputShape.changes.safeParse({ verificationStatus: 'verified' }).success).toBe(false);
+    expect(updateInputShape.changes.safeParse({ cancellationNotice: 'Cancelled' }).success).toBe(false);
   });
 });
 

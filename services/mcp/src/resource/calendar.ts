@@ -1,6 +1,6 @@
 import { doc, getDoc, serverTimestamp, type Firestore } from 'firebase/firestore';
 import { z } from 'zod';
-import { expandDates } from '../../../../src/lib/calendar';
+import { expandRecurrence } from '../../../../src/lib/events/recurrence';
 import {
   commitCalendarMutation,
   listCalendarEvents,
@@ -285,21 +285,57 @@ function fieldsFromEvent(event: CalendarEventDoc): DraftFields {
   };
 }
 
+/** Search can cover 400 days, and a long-running series must still expand past the website's 52-date display cap. */
+export const SEARCH_EXPANSION_LIMIT = 2000;
+
 function eventSpanEnd(event: CalendarEventDoc): string {
   return event.repeats !== 'none' && event.repeatUntil ? event.repeatUntil : (event.endDate ?? event.startDate);
 }
 
-function occurrenceDates(event: CalendarEventDoc): string[] {
-  return expandDates(event.startDate, event.repeats, event.repeatUntil ?? undefined, {
-    weekday: event.weekday ?? undefined,
-    ordinalWeek: event.ordinalWeek ?? undefined,
+/** Occurrence start dates using America/New_York calendar days, exceptions, and the stored recurrence rule. */
+export function occurrenceDates(event: CalendarEventDoc): string[] {
+  return expandRecurrence({
+    startDate: event.startDate,
+    repeats: event.repeats,
+    repeatUntil: event.repeatUntil,
+    weekday: event.weekday,
+    ordinalWeek: event.ordinalWeek,
     exceptionDates: event.exceptionDates ?? [],
+    limit: SEARCH_EXPANSION_LIMIT,
   });
+}
+
+function occurrenceSpanEnd(event: CalendarEventDoc, occurrenceStart: string): string {
+  if (event.repeats !== 'none') return occurrenceStart;
+  return event.endDate && event.endDate > occurrenceStart ? event.endDate : occurrenceStart;
+}
+
+/** True when an occurrence start, or a one-time multi-day span, overlaps the inclusive range. */
+export function occurrenceOverlapsRange(event: CalendarEventDoc, occurrenceStart: string, from: string, to: string): boolean {
+  return occurrenceStart <= to && occurrenceSpanEnd(event, occurrenceStart) >= from;
+}
+
+/** Occurrence starts that actually fall in the requested inclusive range. */
+export function occurrencesInRange(event: CalendarEventDoc, from: string, to: string): string[] {
+  return occurrenceDates(event).filter((date) => occurrenceOverlapsRange(event, date, from, to));
+}
+
+export function eventOccursInRange(event: CalendarEventDoc, from: string, to: string): boolean {
+  if (event.startDate > to || eventSpanEnd(event) < from) return false;
+  return occurrencesInRange(event, from, to).length > 0;
+}
+
+/** Review links are useful only for drafts the connection is allowed to edit. */
+export function searchReviewUrl(ctx: Pick<ToolContext, 'siteOrigin' | 'scopes'>, event: CalendarEventDoc): string | null {
+  if (!ctx.scopes.includes(SCOPES.draft) || event.status !== 'draft') return null;
+  return reviewUrl(ctx, event.id);
 }
 
 function summarize(ctx: ToolContext, event: CalendarEventDoc, extra: { version?: string; from?: string; to?: string } = {}) {
   const dates = occurrenceDates(event);
-  const inRange = dates.filter((date) => (!extra.from || date >= extra.from) && (!extra.to || date <= extra.to));
+  const inRange = extra.from && extra.to
+    ? occurrencesInRange(event, extra.from, extra.to)
+    : dates.filter((date) => (!extra.from || date >= extra.from) && (!extra.to || date <= extra.to));
   const isPublic = event.status === 'published' || event.status === 'cancelled';
   return {
     id: event.id,
@@ -326,11 +362,11 @@ function summarize(ctx: ToolContext, event: CalendarEventDoc, extra: { version?:
     sourceAttribution: event.sourceAttribution ?? null,
     cancellationNotice: event.status === 'cancelled' ? (event.cancellationNotice ?? null) : null,
     occurrences: inRange,
-    occurrencesTruncated: event.repeats !== 'none' && dates.length >= 24 && (dates.at(-1) ?? '') < (extra.to ?? ''),
+    occurrencesTruncated: event.repeats !== 'none' && dates.length >= SEARCH_EXPANSION_LIMIT && (dates.at(-1) ?? '') < (extra.to ?? eventSpanEnd(event)),
     version: extra.version ?? null,
     editableByChatGPT: event.status === 'draft',
     publicUrl: isPublic ? `${ctx.siteOrigin}${eventDetailHref(event.id)}` : null,
-    reviewUrl: reviewUrl(ctx, event.id),
+    reviewUrl: searchReviewUrl(ctx, event),
   };
 }
 
@@ -362,7 +398,7 @@ export async function searchCalendar(ctx: ToolContext, input: z.infer<z.ZodObjec
   const events = await guarded(() => listCalendarEvents(ctx.db, statuses));
   const query = input.query?.trim().toLowerCase();
   const matches = events
-    .filter((event) => event.startDate <= input.to && eventSpanEnd(event) >= input.from)
+    .filter((event) => eventOccursInRange(event, input.from, input.to))
     .filter((event) => !input.categories?.length || input.categories.includes(event.category))
     .filter((event) => !query || [event.title, event.description, event.location ?? ''].some((text) => text.toLowerCase().includes(query)))
     .filter((event) => !looksLikeElectionContent(event.title, event.description, event.location, event.cancellationNotice))
