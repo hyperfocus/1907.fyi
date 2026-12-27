@@ -9,6 +9,7 @@ import {
 } from '@modelcontextprotocol/server';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { supportedScopes, type McpConfig } from '../config.js';
+import { sendHealth } from '../shared/health.js';
 import { clientIp, hostGuard, securityHeaders } from '../shared/http.js';
 import { RateLimiter } from '../shared/rate-limit.js';
 import type { ToolContext } from './calendar.js';
@@ -49,9 +50,9 @@ export function createResourceApp({ config, introspect, sessions, allowedOrigins
   app.use(securityHeaders);
   app.use(hostGuard([resourceUrl.host]));
 
-  app.get('/healthz', (_req, res) => {
-    res.json({ ok: true });
-  });
+  // Cloud Run does not forward `/healthz` to the container. `/health` is the reachable diagnostic.
+  app.get('/health', sendHealth);
+  app.get('/healthz', sendHealth);
 
   const metadata = (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'public, max-age=300');

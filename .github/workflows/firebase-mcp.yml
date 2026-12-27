@@ -103,6 +103,9 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    # A skipped job or a superseded in-lock skip leaves this empty, so callers cannot mistake job success for a deploy.
+    outputs:
+      deployed: ${{ steps.deploy.outputs.deployed }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -141,6 +144,7 @@ jobs:
           echo "image=${IMAGE}" >> "${GITHUB_OUTPUT}"
 
       - name: Deploy Cloud Run services
+        id: deploy
         if: steps.fresh.outputs.fresh == 'true'
         env:
           MCP_KILL_SWITCH_VAR: ${{ vars.MCP_KILL_SWITCH }}
@@ -154,7 +158,7 @@ jobs:
           WRITES="false"
           if [ "${MCP_WRITES_ENABLED_VAR:-}" = "true" ]; then WRITES="true"; fi
           ACCOUNT_DOMAIN="${FIREBASE_PROJECT_ID}.iam.gserviceaccount.com"
-          COMMON="GOOGLE_CLOUD_PROJECT=${FIREBASE_PROJECT_ID},MCP_ISSUER=${MCP_ISSUER},MCP_RESOURCE=${MCP_RESOURCE},MCP_SITE_ORIGIN=${MCP_SITE_ORIGIN},MCP_KILL_SWITCH=${KILL}"
+          COMMON="GOOGLE_CLOUD_PROJECT=${FIREBASE_PROJECT_ID},MCP_ISSUER=${MCP_ISSUER},MCP_RESOURCE=${MCP_RESOURCE},MCP_SITE_ORIGIN=${MCP_SITE_ORIGIN},MCP_KILL_SWITCH=${KILL},MCP_BUILD_SHA=${GITHUB_SHA}"
 
           # Limits match services/mcp/cloudrun.mcp-auth.yaml. Deploys never change invoker IAM: run.developer
           # cannot, and public access is a one-time decision by Scott (docs/MCP.md).
@@ -197,4 +201,27 @@ jobs:
             URL="$(gcloud run services describe "${SERVICE}" --project "${FIREBASE_PROJECT_ID}" --region "${MCP_REGION}" --format 'value(status.url)')"
             echo "${SERVICE}: ${URL}"
           done
-          echo "Deployed kill_switch=${KILL} writes=${WRITES}"
+          echo "Deployed kill_switch=${KILL} writes=${WRITES} commit=${GITHUB_SHA}"
+          echo "deployed=true" >> "${GITHUB_OUTPUT}"
+
+  report:
+    needs: [test, deploy]
+    if: github.ref == 'refs/heads/main' && always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Record whether production MCP was updated
+        env:
+          MCP_DEPLOY_RESULT: ${{ needs.deploy.result }}
+          MCP_DEPLOYED: ${{ needs.deploy.outputs.deployed }}
+        run: |
+          set -euo pipefail
+          echo "MCP test: ${{ needs.test.result }}"
+          echo "MCP deploy job: ${MCP_DEPLOY_RESULT}"
+          echo "MCP deployed output: ${MCP_DEPLOYED}"
+          echo "Commit: ${GITHUB_SHA}"
+          node scripts/mcp-deploy-report.mjs

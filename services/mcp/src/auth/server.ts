@@ -1,5 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import type { McpConfig } from '../config.js';
+import { sendHealth } from '../shared/health.js';
 import { bearerToken, clientIp, hostGuard, securityHeaders } from '../shared/http.js';
 import { RateLimiter } from '../shared/rate-limit.js';
 import { OAuthError, type OAuthService } from './oauth.js';
@@ -52,9 +53,8 @@ export function createAuthApp({ config, oauth, verifyServiceToken }: AuthAppOpti
     next();
   };
 
-  app.get('/healthz', (_req, res) => {
-    res.json({ ok: true });
-  });
+  app.get('/health', sendHealth);
+  app.get('/healthz', sendHealth);
 
   app.get('/.well-known/oauth-authorization-server', (_req, res) => {
     res.setHeader('Cache-Control', 'public, max-age=300');

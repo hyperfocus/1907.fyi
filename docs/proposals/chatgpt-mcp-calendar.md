@@ -1,6 +1,6 @@
 # Proposal: private 1907.fyi MCP service for ChatGPT (calendar)
 
-**Status:** the architecture was approved for implementation, and the first increment (phases 1 and 2, publication option A) is implemented in `services/mcp`, `firestore.rules` and the website's `/account/connected-apps/` pages. Nothing is provisioned or deployed. Provisioning, the public endpoint and any deploy still need Scott's explicit approval under [AGENTS.md](../../AGENTS.md), because the Blaze approval covers only the notification stack in [NOTIFICATIONS.md](../NOTIFICATIONS.md). Operations, setup, cost and account requirements are in [MCP.md](../MCP.md).
+**Status:** the architecture was approved for implementation, and the first increment (phases 1 and 2, publication option A) is implemented in `services/mcp`, `firestore.rules` and the website's `/account/connected-apps/` pages. The Cloud Run services and ChatGPT endpoint are now provisioned independently of Hosting. Further project, DNS or IAM changes still need Scott's explicit approval under [AGENTS.md](../../AGENTS.md). Operations, setup, cost and account requirements are in [MCP.md](../MCP.md).
 
 ## As implemented
 

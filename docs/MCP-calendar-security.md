@@ -105,7 +105,7 @@ Volunteer tools are out of scope for this change. They keep their own scopes.
 
 ## Remaining risks and limitations
 
-- MCP is still documented as not provisioned. Live Cloud Run, production Firestore and a real ChatGPT connector were **unable to verify** in this change.
+- The search fix landed on `main` in PR #63, but the production MCP Cloud Run service was not updated by that merge. See [MCP-production-recurrence.md](MCP-production-recurrence.md).
 - Rate limits are per Cloud Run instance. Two instances double the documented ceiling.
 - A revocation that lands during an in-flight write can still let that one write finish. The next call fails.
 - Search expansion is capped at 2,000 generated dates. A pathological series longer than that sets `occurrencesTruncated`.

@@ -2,7 +2,7 @@
 
 `services/mcp` lets authorized website members work with the 1907.fyi calendar and volunteer opportunities from ChatGPT: search, prepare drafts, edit drafts and ask for review. Publication, registration, cancellation and deletion stay on the website. An editor reviews calendar drafts in `/admin/calendar/`. A volunteer organizer reviews volunteer drafts in `/admin/volunteers/`.
 
-**Status:** implemented and tested; not provisioned or deployed. Nothing in this document has been run against project `fyi-7fa4a`. Every step under [Setup](#setup-scott-only) needs Scott's explicit approval: it creates billable Cloud Run services and a Firestore database, grants IAM, and exposes a public endpoint. The design and the decisions behind it are in [proposals/chatgpt-mcp-calendar.md](proposals/chatgpt-mcp-calendar.md). The calendar search fix and authorization review are in [MCP-calendar-security.md](MCP-calendar-security.md).
+**Status:** provisioned on project `fyi-7fa4a`. ChatGPT calls `https://mcp-314903008502.us-central1.run.app/mcp`. Hosting releases do not update that Cloud Run service. A push to `main` deploys MCP only when `MCP_DEPLOY_ENABLED` is `true`; otherwise dispatch **Firebase MCP** on `main`. Confirm a production update from the deploy job's `deployed=true` output, not from a successful job result. `GET /health` returns `{ ok, commit, revision }` with no secrets. Cloud Run does not forward `/healthz` to the container. Setup still needs Scott's explicit approval for any new project, DNS or IAM change. The design is in [proposals/chatgpt-mcp-calendar.md](proposals/chatgpt-mcp-calendar.md). Search, authorization and the skipped production deploy after PR #63 are in [MCP-calendar-security.md](MCP-calendar-security.md) and [MCP-production-recurrence.md](MCP-production-recurrence.md).
 
 ## What the connector can and cannot do
 
@@ -248,7 +248,7 @@ Check them privately with your own identity:
 
 ```powershell
 $t = gcloud auth print-identity-token
-curl.exe -H "Authorization: Bearer $t" https://mcp-auth-314903008502.us-central1.run.app/healthz
+curl.exe -H "Authorization: Bearer $t" https://mcp-auth-314903008502.us-central1.run.app/health
 curl.exe -H "Authorization: Bearer $t" https://mcp-314903008502.us-central1.run.app/.well-known/oauth-protected-resource/mcp
 ```
 

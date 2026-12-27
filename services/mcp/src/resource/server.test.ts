@@ -40,6 +40,24 @@ async function mcpClient(resource: string, token: string) {
 }
 
 describe('MCP resource service HTTP', () => {
+  it('exposes a non-sensitive build identifier on /health', async () => {
+    const previous = process.env.MCP_BUILD_SHA;
+    process.env.MCP_BUILD_SHA = 'a5e2571dcfe2b32f21307ddd4dc906898d049f1b';
+    try {
+      const { port, host } = await start();
+      const response = await send(port, { path: '/health', host });
+      expect(response.status).toBe(200);
+      expect(response.json()).toEqual({
+        ok: true,
+        commit: 'a5e2571dcfe2b32f21307ddd4dc906898d049f1b',
+        revision: null,
+      });
+    } finally {
+      if (previous === undefined) delete process.env.MCP_BUILD_SHA;
+      else process.env.MCP_BUILD_SHA = previous;
+    }
+  });
+
   it('publishes protected resource metadata that names the authorization server', async () => {
     const { port, host, resource } = await start();
     for (const path of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']) {

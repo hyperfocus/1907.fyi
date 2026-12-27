@@ -426,6 +426,54 @@ describe.skipIf(!AUTH_HOST || !FIRESTORE_HOST)('MCP calendar end to end (emulato
     expect(feb16.events.map((event: { id: string }) => event.id)).toEqual(['gmm-third-tuesday']);
     expect(feb16.events[0].occurrences).toEqual(['2027-02-16']);
     expect((await on('2027-02-26')).count).toBe(0);
+
+    await db.doc('calendarEvents/music-night').set({
+      title: 'Lodge music night',
+      description: 'Draft music event for the social quarters.',
+      category: 'social',
+      origin: 'independent',
+      startDate: '2027-02-26',
+      endDate: null,
+      timeKnown: false,
+      startTime: null,
+      endTime: null,
+      location: 'Social quarters',
+      timezone: 'America/New_York',
+      repeats: 'none',
+      repeatUntil: null,
+      weekday: null,
+      ordinalWeek: null,
+      exceptionDates: [],
+      status: 'draft',
+      cancellationNotice: null,
+      demonstration: false,
+      sourceUrl: null,
+      sourceType: 'member-report',
+      verificationStatus: 'unverified',
+      verifiedDate: null,
+      groupId: null,
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    });
+    await db.doc('calendarEventPrivate/music-night').set({
+      eventId: 'music-night',
+      createdByUid: MEMBER,
+      updatedByUid: MEMBER,
+      lastAuditId: 'audit-music-night',
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    });
+
+    const publishedOnly = await call('search_calendar', { from: '2027-02-26', to: '2027-02-26' });
+    expect(errorOf(publishedOnly)).toBeNull();
+    expect(publishedOnly.structuredContent).toMatchObject({ count: 0, events: [] });
+
+    const withDrafts = await call('search_calendar', { from: '2027-02-26', to: '2027-02-26', includeDrafts: true });
+    expect(errorOf(withDrafts)).toBeNull();
+    expect(withDrafts.structuredContent!.count).toBe(1);
+    expect(withDrafts.structuredContent!.events.map((event: { id: string; occurrences: string[] }) => [event.id, event.occurrences])).toEqual([
+      ['music-night', ['2027-02-26']],
+    ]);
   });
 
   it('does not replay a cached create after draft writes are turned off', async () => {

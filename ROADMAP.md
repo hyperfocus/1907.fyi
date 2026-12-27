@@ -359,7 +359,7 @@ Evaluated with the One Moose editorial batch. Neither change is scheduled; each 
 
 #### ChatGPT calendar connector (implemented, awaiting approval to provision)
 
-`services/mcp` lets administrators and event publishers search the calendar and prepare drafts from ChatGPT, with publication left to the website editor. It is built and tested but not provisioned. Its Cloud Run services, the `mcp-auth` Firestore database and the public endpoint are outside the current Blaze approval and need Scott's explicit approval before the setup in [docs/MCP.md](docs/MCP.md) is run. In-chat publication (option B in the [proposal](docs/proposals/chatgpt-mcp-calendar.md)) and any capability beyond the calendar are not scheduled.
+`services/mcp` lets administrators and event publishers search the calendar and prepare drafts from ChatGPT, with publication left to the website editor. Volunteer search and volunteer drafts use separate scopes. The Cloud Run services and ChatGPT endpoint are provisioned independently of Hosting; a website release does not update MCP. Further IAM, DNS or project changes still need Scott's explicit approval. Details are in [docs/MCP.md](docs/MCP.md). In-chat publication (option B in the [proposal](docs/proposals/chatgpt-mcp-calendar.md)) is not scheduled.
 
 #### Database-backed operational data
 
