@@ -378,6 +378,66 @@ describe.skipIf(!AUTH_HOST || !FIRESTORE_HOST)('MCP calendar end to end (emulato
     expect((await db.doc(`calendarEvents/${eventId}`).get()).get('title')).toBe(draft.title);
   });
 
+  it('searches membership meetings only on their actual occurrence dates', async () => {
+    const published = (id: string, ordinalWeek: 1 | 3, startDate: string) =>
+      db.doc(`calendarEvents/${id}`).set({
+        title: 'General Membership Meeting',
+        description: 'Regular membership meeting of the lodge.',
+        category: 'official',
+        origin: 'lodge-official',
+        startDate,
+        endDate: null,
+        timeKnown: true,
+        startTime: '19:30',
+        endTime: '21:00',
+        location: 'Lodge hall',
+        timezone: 'America/New_York',
+        repeats: 'monthly-weekday',
+        repeatUntil: '2027-12-31',
+        weekday: 2,
+        ordinalWeek,
+        exceptionDates: [],
+        status: 'published',
+        cancellationNotice: null,
+        demonstration: false,
+        sourceUrl: 'https://example.com/notice',
+        sourceType: 'lodge-notice',
+        verificationStatus: 'verified',
+        verifiedDate: '2026-12-16',
+        groupId: null,
+        createdAt: Timestamp.now(),
+        updatedAt: Timestamp.now(),
+      });
+    await published('gmm-first-tuesday', 1, '2027-01-05');
+    await published('gmm-third-tuesday', 3, '2027-01-19');
+
+    const on = async (day: string) => {
+      const result = await call('search_calendar', { from: day, to: day, query: 'General Membership Meeting' });
+      expect(errorOf(result)).toBeNull();
+      return result.structuredContent!;
+    };
+    const feb2 = await on('2027-02-02');
+    expect(feb2.count).toBe(1);
+    expect(feb2.events.map((event: { id: string; occurrences: string[]; reviewUrl: string | null }) => [event.id, event.occurrences, event.reviewUrl])).toEqual([
+      ['gmm-first-tuesday', ['2027-02-02'], null],
+    ]);
+    expect((await on('2027-02-03')).count).toBe(0);
+    const feb16 = await on('2027-02-16');
+    expect(feb16.events.map((event: { id: string }) => event.id)).toEqual(['gmm-third-tuesday']);
+    expect(feb16.events[0].occurrences).toEqual(['2027-02-16']);
+    expect((await on('2027-02-26')).count).toBe(0);
+  });
+
+  it('does not replay a cached create after draft writes are turned off', async () => {
+    try {
+      await setControl({ enabled: true, writesEnabled: false });
+      const replay = await call('create_event_draft', { ...draft, idempotencyKey: 'e2e-create-0001' });
+      expect(errorOf(replay)).toBe('permission_denied');
+    } finally {
+      await setControl({ enabled: true, writesEnabled: true });
+    }
+  });
+
   it('refuses election content before anything is written', async () => {
     const before = (await db.collection('calendarEvents').get()).size;
     const result = await call('create_event_draft', { ...draft, title: 'Candidate forum', startDate: '2027-05-01', idempotencyKey: 'e2e-election-0001' });

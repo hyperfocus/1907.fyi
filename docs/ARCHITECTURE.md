@@ -445,7 +445,7 @@ Preview and pull-request workflows do not deploy this service and do not send re
 
 ## ChatGPT connector (MCP)
 
-`services/mcp` lets administrators and event publishers search the calendar and prepare drafts from ChatGPT, and lets administrators and volunteer organizers do the same for volunteer opportunities. Calendar permission and volunteer permission stay independent. It is implemented but not provisioned or deployed; provisioning needs Scott's approval. Details, setup and cost are in [MCP.md](MCP.md).
+`services/mcp` lets administrators and event publishers search the calendar and prepare drafts from ChatGPT, and lets administrators and volunteer organizers do the same for volunteer opportunities. Calendar permission and volunteer permission stay independent. It is implemented but not provisioned or deployed; provisioning needs Scott's approval. Details, setup and cost are in [MCP.md](MCP.md). Calendar search returns only events with an occurrence in the requested range. The calendar security review is in [MCP-calendar-security.md](MCP-calendar-security.md).
 
 - Two Cloud Run services from one image: `mcp-auth` (OAuth 2.1 with PKCE, opaque hashed tokens in the separate `mcp-auth` Firestore database) and `mcp` (MCP Streamable HTTP tools). Neither uses the Admin SDK for calendar or volunteer data.
 - The tool service signs a custom token for the synthetic uid `mcp_<memberUid>` and uses the Firebase client SDK, so every calendar and volunteer read and write is evaluated by `firestore.rules` against the member's current role, the connection's scopes and the `mcpSettings/control` switches.

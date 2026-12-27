@@ -10,6 +10,8 @@ export interface RecurrenceInput {
   weekday?: Weekday | null;
   ordinalWeek?: OrdinalWeek | null;
   exceptionDates?: readonly string[];
+  /** Maximum dates to generate. Defaults to 52 so the website calendar stays bounded. */
+  limit?: number;
 }
 
 /** Nth weekday of a calendar month (1–4 or -1 for last). */
@@ -31,12 +33,18 @@ export function nthWeekdayOfMonth(year: number, monthIndex: number, weekday: Wee
   return toIsoDate(candidate);
 }
 
-function monthlyWeekdaySeries(startDate: string, weekday: Weekday, ordinal: OrdinalWeek, repeatUntil: string): string[] {
+function monthlyWeekdaySeries(
+  startDate: string,
+  weekday: Weekday,
+  ordinal: OrdinalWeek,
+  repeatUntil: string,
+  limit: number,
+): string[] {
   const [startYear, startMonth] = startDate.split('-').map(Number);
   const dates: string[] = [];
   let year = startYear;
   let monthIndex = startMonth - 1;
-  while (dates.length < expansionLimit) {
+  while (dates.length < limit) {
     const iso = nthWeekdayOfMonth(year, monthIndex, weekday, ordinal);
     if (iso >= startDate && iso <= repeatUntil) dates.push(iso);
     if (iso > repeatUntil && dates.length > 0) break;
@@ -60,6 +68,7 @@ function monthlyWeekdaySeries(startDate: string, weekday: Weekday, ordinal: Ordi
 export function expandRecurrence(input: RecurrenceInput): string[] {
   const { startDate, repeats, repeatUntil, weekday, ordinalWeek, exceptionDates = [] } = input;
   const skipped = new Set(exceptionDates);
+  const limit = input.limit ?? expansionLimit;
   let dates: string[];
 
   if (repeats === 'none' || !repeatUntil) {
@@ -67,7 +76,7 @@ export function expandRecurrence(input: RecurrenceInput): string[] {
   } else if (repeats === 'weekly') {
     dates = [startDate];
     let step = 1;
-    while (dates.length < expansionLimit) {
+    while (dates.length < limit) {
       const cursor = addDays(startDate, 7 * step);
       if (cursor > repeatUntil) break;
       dates.push(cursor);
@@ -76,7 +85,7 @@ export function expandRecurrence(input: RecurrenceInput): string[] {
   } else if (repeats === 'monthly') {
     dates = [startDate];
     let step = 1;
-    while (dates.length < expansionLimit) {
+    while (dates.length < limit) {
       const cursor = addMonths(startDate, step);
       if (cursor > repeatUntil) break;
       dates.push(cursor);
@@ -86,7 +95,7 @@ export function expandRecurrence(input: RecurrenceInput): string[] {
     if (weekday == null || ordinalWeek == null) {
       throw new Error('monthly-weekday recurrence requires weekday and ordinalWeek');
     }
-    dates = monthlyWeekdaySeries(startDate, weekday, ordinalWeek, repeatUntil);
+    dates = monthlyWeekdaySeries(startDate, weekday, ordinalWeek, repeatUntil, limit);
     if (!dates.includes(startDate) && startDate <= repeatUntil) {
       // Ensure the series anchor is included when it matches the rule
       const [y, m] = startDate.split('-').map(Number);

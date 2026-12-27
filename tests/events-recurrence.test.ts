@@ -26,6 +26,16 @@ describe('ordinal weekday recurrence', () => {
     expect(dates).toEqual(['2027-01-05', '2027-03-02']);
   });
 
+  it('keeps the default expansion bounded and can generate a longer search series', () => {
+    const input = {
+      startDate: '2026-01-04',
+      repeats: 'weekly' as const,
+      repeatUntil: '2027-12-26',
+    };
+    expect(expandRecurrence(input)).toHaveLength(52);
+    expect(expandRecurrence({ ...input, limit: 2000 }).length).toBeGreaterThan(52);
+  });
+
   it('routes monthly-weekday through expandDates', () => {
     expect(
       expandDates('2027-01-05', 'monthly-weekday', '2027-02-28', {

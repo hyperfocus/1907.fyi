@@ -63,6 +63,20 @@ describe('MCP resource service HTTP', () => {
     }
   });
 
+  it('refuses an expired or inactive token', async () => {
+    const { port, host } = await start({
+      introspect: () => async () => ({ active: false }),
+    });
+    const response = await send(port, {
+      method: 'POST',
+      path: '/mcp',
+      host,
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer mcpat_expired' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    });
+    expect(response.status).toBe(401);
+  });
+
   it('refuses a token issued for a different resource', async () => {
     const other: IntrospectionResult = {
       active: true,
