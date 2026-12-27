@@ -103,6 +103,9 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    # A skipped job or a superseded in-lock skip leaves this empty, so callers cannot mistake job success for a deploy.
+    outputs:
+      deployed: ${{ steps.deploy.outputs.deployed }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -141,6 +144,7 @@ jobs:
           echo "image=${IMAGE}" >> "${GITHUB_OUTPUT}"
 
       - name: Deploy Cloud Run services
+        id: deploy
         if: steps.fresh.outputs.fresh == 'true'
         env:
           MCP_KILL_SWITCH_VAR: ${{ vars.MCP_KILL_SWITCH }}
@@ -198,6 +202,7 @@ jobs:
             echo "${SERVICE}: ${URL}"
           done
           echo "Deployed kill_switch=${KILL} writes=${WRITES} commit=${GITHUB_SHA}"
+          echo "deployed=true" >> "${GITHUB_OUTPUT}"
 
   report:
     needs: [test, deploy]
@@ -206,15 +211,17 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
       - name: Record whether production MCP was updated
+        env:
+          MCP_DEPLOY_RESULT: ${{ needs.deploy.result }}
+          MCP_DEPLOYED: ${{ needs.deploy.outputs.deployed }}
         run: |
           set -euo pipefail
           echo "MCP test: ${{ needs.test.result }}"
-          echo "MCP deploy: ${{ needs.deploy.result }}"
+          echo "MCP deploy job: ${MCP_DEPLOY_RESULT}"
+          echo "MCP deployed output: ${MCP_DEPLOYED}"
           echo "Commit: ${GITHUB_SHA}"
-          if [ "${{ needs.deploy.result }}" = "success" ]; then
-            echo "Production MCP Cloud Run was updated from this commit."
-          else
-            echo "Production MCP Cloud Run was not updated. A successful Hosting release does not deploy the ChatGPT connector."
-            echo "A push to main deploys MCP only when MCP_DEPLOY_ENABLED is true. Otherwise dispatch Firebase MCP on main."
-          fi
+          node scripts/mcp-deploy-report.mjs

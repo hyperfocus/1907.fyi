@@ -43,7 +43,7 @@ The live plugin counts match the undeployed span-overlap search, not the code on
 
 - Keep the search fix on `main`. Recurrence tests now also call `search_calendar` and the emulator MCP handler, including a 26 February draft that appears only when `includeDrafts` is authorized.
 - Expose `GET /health` with `ok`, optional commit SHA from `MCP_BUILD_SHA`, and Cloud Run `K_REVISION`. The deploy workflow sets `MCP_BUILD_SHA` to the git commit.
-- Record in the Firebase MCP workflow whether production Cloud Run was actually updated.
+- Record in the Firebase MCP workflow whether production Cloud Run was actually updated. The report uses the deploy job's `deployed=true` output, which is written only after both Cloud Run services finish. A superseded release that skips inside the deploy lock is reported as skipped, even if the deploy job succeeded.
 
 ## Remaining production step
 

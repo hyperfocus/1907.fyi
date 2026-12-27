@@ -334,7 +334,9 @@ describe('firebase hosting prep', () => {
     expect(workflow).toContain("vars.MCP_PRODUCTION_DEPLOY == 'true'");
     expect(workflow).toContain("vars.MCP_DEPLOY_ENABLED == 'true'");
     expect(workflow).toContain('MCP_BUILD_SHA=${GITHUB_SHA}');
-    expect(workflow).toContain('Production MCP Cloud Run was not updated');
+    expect(workflow).toContain('deployed: ${{ steps.deploy.outputs.deployed }}');
+    expect(workflow).toContain('node scripts/mcp-deploy-report.mjs');
+    expect(workflow).not.toContain('needs.deploy.result }}" = "success"');
     expect(workflow).toContain('queue: max');
     expect(workflow).toContain('cancel-in-progress: false');
     expect(workflow.match(/release-freshness\.mjs/g)?.length).toBe(2);

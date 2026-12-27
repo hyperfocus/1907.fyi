@@ -18,6 +18,7 @@ const verify = read('verify.yml');
 const hosting = read('firebase-hosting.yml');
 const deployFirestore = read('deploy-firestore.yml');
 const notifications = read('firebase-notifications.yml');
+const mcp = read('firebase-mcp.yml');
 
 /** Text of one top-level job, from its key to the next job key. */
 function jobSlice(workflow: string, job: string): string {
@@ -729,6 +730,11 @@ describe('release freshness before production mutations', () => {
       () => jobSlice(notifications, 'deploy'),
       ['Set up gcloud', 'Build and push container', 'Deploy Cloud Run'],
     ],
+    [
+      'MCP Cloud Run',
+      () => jobSlice(mcp, 'deploy'),
+      ['Set up gcloud', 'Build and push container', 'Deploy Cloud Run services'],
+    ],
   ])('re-checks freshness inside the %s lock before authenticating', (_label, job, mutations) => {
     const text = job();
     const freshness = text.indexOf('node scripts/release-freshness.mjs');
@@ -912,7 +918,7 @@ describe('deploy queue ordering: concurrent merges and delayed promotion', () =>
   });
 
   it('keeps the in-lock freshness check before authentication in every queued deploy job', () => {
-    for (const job of [jobSlice(deployFirestore, 'deploy'), jobSlice(hosting, 'production'), jobSlice(notifications, 'deploy')]) {
+    for (const job of [jobSlice(deployFirestore, 'deploy'), jobSlice(hosting, 'production'), jobSlice(notifications, 'deploy'), jobSlice(mcp, 'deploy')]) {
       const freshness = job.indexOf('node scripts/release-freshness.mjs');
       expect(freshness).toBeGreaterThan(0);
       expect(job.indexOf('google-github-actions/auth@v3')).toBeGreaterThan(freshness);
