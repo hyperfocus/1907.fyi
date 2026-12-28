@@ -55,13 +55,13 @@ ChatGPT ──OAuth 2.1 + PKCE──▶ mcp-auth (mcp-auth-runtime)
 1. ChatGPT reads the protected-resource metadata from the MCP endpoint, then the authorization-server metadata.
 2. ChatGPT identifies itself with its Client ID Metadata Document, `https://chatgpt.com/oauth/client.json`. The authorization server fetches only allowlisted client ids (redirects refused, 5-second timeout, 64 KB cap), accepts the document only if it lists public-client token exchange (`none`), and keeps only allowlisted redirect URIs (`https://chatgpt.com/connector_platform_oauth_redirect`).
 3. `/authorize` stores a 10-minute request and sends the browser to `https://1907.fyi/account/connected-apps/authorize/#request=…`. The request id is in the fragment, so it never reaches server logs.
-4. The member signs in with Google on 1907.fyi. The page sends the member's Firebase ID token to `mcp-auth`, which verifies it, reads the member's role from `users/{uid}` with that same token, and shows who is asking and what each scope allows. Administrators, event publishers and volunteer organizers can approve the scopes their role can use. Approval needs a sign-in from the last 24 hours. The member can narrow the request to read-only.
+4. The member signs in with Google on 1907.fyi. The page sends the member's Firebase ID token to `mcp-auth`, which verifies it, reads the member's role from `users/{uid}` with that same token, and shows who is asking and what each scope allows. Administrators, event publishers and volunteer organizers can approve the scopes their role can use. Approval needs a sign-in from the last 24 hours. The member can narrow the request to read-only. If the client metadata lists the `refresh_token` grant, consent also offers **Stay connected** even when ChatGPT omitted `offline_access`. The member can uncheck that option and approve a 15-minute connection only.
 5. `mcp-auth` issues a one-time code bound to the PKCE S256 challenge, client and redirect URI, and ChatGPT exchanges it for tokens.
 
 ### Tokens and revocation
 
 - Access and refresh tokens are opaque random strings. Only SHA-256 hashes are stored.
-- Access tokens last 15 minutes. Refresh tokens rotate on every use and expire after 30 days unused. A grant ends after 90 days regardless.
+- Access tokens last 15 minutes. A refresh token is issued only when the member approved **Stay connected** (`offline_access`). Refresh tokens rotate on every use and expire after 30 days unused. A grant ends after 90 days regardless. Offering `offline_access` does not add calendar or volunteer permissions.
 - Reusing an authorization code or a rotated refresh token revokes the whole grant (replay protection).
 - A new approval from the same member for the same client revokes the earlier grant.
 - Members see and disconnect their connections at `/account/connected-apps/`. Administrators can list and disconnect anyone's. ChatGPT can also call `/revoke` (RFC 7009).

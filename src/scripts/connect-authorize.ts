@@ -3,6 +3,7 @@ import {
   ConnectedAppsError,
   connectedAppsAvailable,
   decideConnectionRequest,
+  approvedConnectionScopes,
   describeConnectionRequest,
   requestIdFromLocation,
   safeClientRedirect,
@@ -31,23 +32,28 @@ function setBusy(busy: boolean) {
 function renderScopes(request: ConnectionRequest) {
   const list = root!.querySelector<HTMLElement>('[data-connect-scopes]')!;
   list.replaceChildren(
-    ...request.scopes.map((scope) => {
-      const item = document.createElement('li');
-      item.className = 'rounded-xl border border-line px-4 py-3 dark:border-line-dark';
-      const title = document.createElement('p');
-      title.className = 'font-bold';
-      title.textContent = scopeLabels[scope]?.title ?? scope;
-      const detail = document.createElement('p');
-      detail.className = 'mt-1 text-sm text-muted dark:text-mist';
-      detail.textContent = scopeLabels[scope]?.detail ?? '';
-      item.append(title, detail);
-      return item;
-    }),
+    ...request.scopes
+      .filter((scope) => scope !== 'offline_access')
+      .map((scope) => {
+        const item = document.createElement('li');
+        item.className = 'rounded-xl border border-line px-4 py-3 dark:border-line-dark';
+        const title = document.createElement('p');
+        title.className = 'font-bold';
+        title.textContent = scopeLabels[scope]?.title ?? scope;
+        const detail = document.createElement('p');
+        detail.className = 'mt-1 text-sm text-muted dark:text-mist';
+        detail.textContent = scopeLabels[scope]?.detail ?? '';
+        item.append(title, detail);
+        return item;
+      }),
   );
   const canNarrow =
     (request.scopes.includes('calendar.draft') && request.scopes.includes('calendar.read')) ||
     (request.scopes.includes('volunteer.draft') && request.scopes.includes('volunteer.read'));
   root!.querySelector<HTMLElement>('[data-connect-read-only-option]')?.toggleAttribute('hidden', !canNarrow);
+  const stayConnected = root!.querySelector<HTMLInputElement>('[data-connect-stay-connected]');
+  if (stayConnected) stayConnected.checked = true;
+  root!.querySelector<HTMLElement>('[data-connect-stay-connected-option]')?.toggleAttribute('hidden', !request.scopes.includes('offline_access'));
 }
 
 function messageFor(error: unknown): string {
@@ -70,11 +76,9 @@ if (root && connectedAppsAvailable()) {
     setBusy(true);
     setStatus(approve ? 'Connecting…' : 'Declining…');
     try {
-      const readOnly = root.querySelector<HTMLInputElement>('[data-connect-read-only]')?.checked;
-      const scopes =
-        approve && readOnly && described
-          ? described.scopes.filter((scope) => scope !== 'calendar.draft' && scope !== 'volunteer.draft')
-          : undefined;
+      const readOnly = root.querySelector<HTMLInputElement>('[data-connect-read-only]')?.checked === true;
+      const stayConnected = root.querySelector<HTMLInputElement>('[data-connect-stay-connected]')?.checked !== false;
+      const scopes = approve && described ? approvedConnectionScopes(described.scopes, { readOnly, stayConnected }) : undefined;
       const { redirect } = await decideConnectionRequest(await user.getIdToken(), request, approve, scopes);
       const target = safeClientRedirect(redirect);
       if (!target) throw new ConnectedAppsError('error', 'The app returned an unexpected address. Close this window and try again.');

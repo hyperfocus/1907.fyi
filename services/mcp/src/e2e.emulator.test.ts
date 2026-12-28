@@ -128,7 +128,14 @@ describe.skipIf(!AUTH_HOST || !FIRESTORE_HOST)('MCP calendar end to end (emulato
     const clients = new ClientResolver({
       allowedClientIds: authConfig.allowedClientIds,
       allowedRedirectUris: authConfig.allowedRedirectUris,
-      localDocuments: { [CHATGPT_CLIENT]: { client_id: CHATGPT_CLIENT, client_name: 'ChatGPT', redirect_uris: [CHATGPT_REDIRECT] } },
+      localDocuments: {
+        [CHATGPT_CLIENT]: {
+          client_id: CHATGPT_CLIENT,
+          client_name: 'ChatGPT',
+          redirect_uris: [CHATGPT_REDIRECT],
+          grant_types: ['authorization_code', 'refresh_token'],
+        },
+      },
     });
     const oauth = new OAuthService(authConfig, new FirestoreAuthStore(authDb), clients, new FirebaseMemberVerifier(admin, PROJECT));
     authServer.use(createAuthApp({ config: authConfig, oauth }));

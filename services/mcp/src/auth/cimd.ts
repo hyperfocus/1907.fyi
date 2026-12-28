@@ -7,6 +7,7 @@ const clientDocumentSchema = z.object({
   redirect_uris: z.array(z.string()).min(1).max(20),
   token_endpoint_auth_method: z.string().optional(),
   token_endpoint_auth_methods_supported: z.array(z.string()).max(20).optional(),
+  grant_types: z.array(z.string()).max(20).optional(),
 });
 
 /**
@@ -23,6 +24,8 @@ export interface ResolvedClient {
   clientId: string;
   clientName: string;
   redirectUris: string[];
+  /** True only when the client metadata lists the refresh_token grant. */
+  supportsRefresh: boolean;
 }
 
 export type ClientFetcher = (url: string) => Promise<unknown>;
@@ -87,6 +90,7 @@ export class ClientResolver {
       clientId,
       clientName: parsed.data.client_name?.trim() || new URL(clientId).hostname,
       redirectUris: parsed.data.redirect_uris.filter((uri) => this.options.allowedRedirectUris.includes(uri)),
+      supportsRefresh: parsed.data.grant_types?.includes('refresh_token') === true,
     };
     this.cache.set(clientId, { client, fetchedAt: now });
     return client;

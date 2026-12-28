@@ -34,6 +34,18 @@ export const scopeLabels: Record<string, { title: string; detail: string }> = {
   },
 };
 
+/** Applies the consent checkboxes without adding calendar or volunteer permissions. */
+export function approvedConnectionScopes(
+  scopes: string[],
+  options: { readOnly?: boolean; stayConnected?: boolean } = {},
+): string[] {
+  return scopes.filter((scope) => {
+    if (options.readOnly && (scope === 'calendar.draft' || scope === 'volunteer.draft')) return false;
+    if (options.stayConnected === false && scope === 'offline_access') return false;
+    return true;
+  });
+}
+
 export interface ConnectionRequest {
   clientName: string;
   clientId: string;

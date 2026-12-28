@@ -64,6 +64,15 @@ const available = connectedAppsAvailable();
         <span>Allow reading only. The app can search, but cannot create or edit drafts.</span>
       </label>
 
+      <label class="mt-4 flex items-start gap-3" hidden data-connect-stay-connected-option>
+        <input type="checkbox" class="mt-1 h-5 w-5" data-connect-stay-connected checked />
+        <span>
+          <span class="font-bold">Stay connected.</span>
+          ChatGPT can renew access without asking you to approve again, until you disconnect or the connection expires.
+          Uncheck this to approve a 15-minute connection only.
+        </span>
+      </label>
+
       <div class="mt-6 flex flex-wrap gap-3">
         <button type="button" class="btn btn-primary" data-connect-approve>Allow</button>
         <button type="button" class="btn btn-secondary" data-connect-deny>Decline</button>

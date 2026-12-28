@@ -135,12 +135,14 @@ export class OAuthService {
     const clientId = query.client_id ?? '';
     const redirectUri = query.redirect_uri ?? '';
     let clientName: string;
+    let supportsRefresh: boolean;
     try {
       const client = await this.clients.resolve(clientId);
       if (!redirectUri || !client.redirectUris.includes(redirectUri)) {
         return { kind: 'error', status: 400, message: 'The redirect address is not registered for this client.' };
       }
       clientName = client.clientName;
+      supportsRefresh = client.supportsRefresh;
     } catch (error) {
       const message = error instanceof ClientResolutionError ? error.message : 'The client could not be verified.';
       return { kind: 'error', status: 400, message };
@@ -163,6 +165,10 @@ export class OAuthService {
 
     const requestId = newSecret('mcpreq');
     const now = this.now();
+    const scopes = normalizeScopes(query.scope);
+    // RFC 6749 leaves refresh-token issuance to the authorization server. If this client can refresh
+    // and omitted offline_access, offer Stay connected on consent instead of issuing a hidden token.
+    if (supportsRefresh && !scopes.includes(SCOPES.offline)) scopes.push(SCOPES.offline);
     await this.store.saveRequest({
       idHash: sha256Hex(requestId),
       clientId,
@@ -170,7 +176,7 @@ export class OAuthService {
       redirectUri,
       state,
       codeChallenge: query.code_challenge!,
-      scopes: normalizeScopes(query.scope),
+      scopes,
       resource: this.config.resource,
       createdAt: now,
       expiresAt: now + REQUEST_TTL_MS,
