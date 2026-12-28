@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { McpConfig } from '../config.js';
 import { listen, send } from '../http-testing.js';
 import { connect, oauthHarness } from '../testing.js';
-import type { IntrospectionResult, Introspector } from './introspection.js';
+import { createIntrospector, type IntrospectionResult, type Introspector } from './introspection.js';
 import { createResourceApp } from './server.js';
 import type { SessionProvider } from './session.js';
 
@@ -94,6 +94,81 @@ describe('MCP resource service HTTP', () => {
     });
     expect(response.status).toBe(401);
     expect(String(response.headers['www-authenticate'])).toContain('invalid_token');
+  });
+
+  it('returns 503 without a challenge when introspection stays malformed', async () => {
+    const running = await listen();
+    closers.push(running.close);
+    const resource = `http://127.0.0.1:${running.port}/mcp`;
+    const harness = oauthHarness({ role: 'resource', resource });
+    const fetchImpl = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    running.use(
+      createResourceApp({
+        config: harness.config,
+        introspect: createIntrospector(harness.config, fetchImpl as unknown as typeof fetch, {
+          attempts: 2,
+          retryDelayMs: 0,
+          sleep: async () => undefined,
+        }),
+        sessions: noSessions,
+      }),
+    );
+    const response = await send(running.port, {
+      method: 'POST',
+      path: '/mcp',
+      host: `127.0.0.1:${running.port}`,
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: 'Bearer mcpat_live',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    });
+    expect(response.status).toBe(503);
+    expect(response.json()).toMatchObject({ error: 'temporarily_unavailable' });
+    expect(response.headers['www-authenticate']).toBeUndefined();
+    expect(response.headers['retry-after']).toBe('2');
+  });
+
+  it('retries a malformed introspection response and then accepts the original token', async () => {
+    const running = await listen();
+    closers.push(running.close);
+    const resource = `http://127.0.0.1:${running.port}/mcp`;
+    const harness = oauthHarness({ role: 'resource', resource });
+    const { tokens } = await connect(harness);
+    let calls = 0;
+    const fetchImpl = async () => {
+      calls += 1;
+      if (calls === 1) return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify(await harness.oauth.introspect(tokens.access_token)), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    running.use(
+      createResourceApp({
+        config: harness.config,
+        introspect: createIntrospector(harness.config, fetchImpl as unknown as typeof fetch, {
+          attempts: 2,
+          retryDelayMs: 0,
+          sleep: async () => undefined,
+        }),
+        sessions: noSessions,
+      }),
+    );
+    const response = await send(running.port, {
+      method: 'POST',
+      path: '/mcp',
+      host: `127.0.0.1:${running.port}`,
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${tokens.access_token}`,
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    });
+    expect(response.status).toBe(200);
+    expect(calls).toBe(2);
   });
 
   it('does not challenge reauthentication when introspection is temporarily unavailable', async () => {

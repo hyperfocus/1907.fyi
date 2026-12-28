@@ -50,6 +50,7 @@ Token persistence, refresh rotation and permission checks were reviewed in code 
 ## Remediation
 
 - Treat only a judged token failure as HTTP 401. Timeouts, network errors and non-success introspection responses return HTTP 503 `temporarily_unavailable` with `Retry-After: 2` and no `WWW-Authenticate` challenge.
+- Validate every successful `/introspect` body before using it. `active: false` remains an inactive token. An active token must include boolean `active: true` plus `grantId`, `memberUid` and a finite `exp`. Invalid JSON, null, arrays, empty objects, a missing or non-boolean `active` field, and missing or incorrectly typed required claims are `invalid_response`. Those failures retry once and then return HTTP 503, never a login challenge, and never grant access.
 - Wait up to 15 seconds for introspection, retry once, and share one in-flight Google identity-token client across concurrent requests.
 - Share one in-flight Firebase session when concurrent tool calls first open the same grant.
 - Log structured outcomes and durations for `/mcp` authentication, `/introspect` and `/token`. Logs still omit tokens, codes and event bodies.
@@ -61,11 +62,12 @@ Token persistence, refresh rotation and permission checks were reviewed in code 
 Recorded after the code change on this branch. GitHub Actions remains the authoritative full regression.
 
 - `npm run typecheck --prefix services/mcp`: passed
-- `npm test --prefix services/mcp`: 91 passed, including the new introspection retry, timeout and false-challenge tests
+- `npm test --prefix services/mcp`: 106 passed, including introspection retry, timeout, false-challenge tests, and fail-closed validation of malformed HTTP 200 `/introspect` bodies
 - `npm test`: 922 passed
 - `npm run lint`: passed
 - `npm run check`: 0 errors
 - MCP calendar and volunteer emulator tests: 27 passed when the hook timeout was raised for this slow workstation. The default `npm run test:mcp` timed out in the calendar `beforeAll` on both this branch and unmodified `main`, so that local timeout is a workstation limit rather than a regression.
+- Follow-up validation of malformed `/introspect` HTTP 200 bodies: `npm run typecheck --prefix services/mcp` passed; `npm test --prefix services/mcp` passed 106 tests; calendar recurrence and volunteer helper tests passed. A later `npm run test:mcp` on this workstation failed with a JavaScript heap out-of-memory error, so GitHub Actions remains the authoritative emulator run.
 - `tests/rules/mcp-calendar.test.ts`: 17 passed
 - `tests/rules/mcp-volunteer.test.ts`: 12 passed
 

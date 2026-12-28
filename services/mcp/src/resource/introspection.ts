@@ -48,6 +48,52 @@ function failureReason(error: unknown): IntrospectionFailureReason {
   return 'network';
 }
 
+function invalidResponse(status?: number): never {
+  throw new IntrospectionUnavailableError('Introspection returned a response that could not be used.', 'invalid_response', status);
+}
+
+function requiredClaim(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+/**
+ * RFC 7662 requires a boolean `active` field. An active token also needs the claims `/mcp` uses to
+ * authorize the member. A missing or malformed field is not a verdict that the token is inactive.
+ */
+export function parseIntrospectionResult(value: unknown, status?: number): IntrospectionResult {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) invalidResponse(status);
+  const record = value as Record<string, unknown>;
+  if (record.active === false) return { active: false };
+  if (record.active !== true) invalidResponse(status);
+  if (!requiredClaim(record.grantId) || !requiredClaim(record.memberUid)) invalidResponse(status);
+  if (typeof record.exp !== 'number' || !Number.isFinite(record.exp)) invalidResponse(status);
+
+  const result: IntrospectionResult = {
+    active: true,
+    grantId: record.grantId,
+    memberUid: record.memberUid,
+    exp: record.exp,
+  };
+  if (record.clientId !== undefined) {
+    if (typeof record.clientId !== 'string') invalidResponse(status);
+    result.clientId = record.clientId;
+  }
+  if (record.scopes !== undefined) {
+    if (!Array.isArray(record.scopes) || !record.scopes.every((scope) => typeof scope === 'string')) invalidResponse(status);
+    result.scopes = record.scopes;
+  }
+  if (record.resource !== undefined) {
+    if (typeof record.resource !== 'string') invalidResponse(status);
+    try {
+      new URL(record.resource);
+    } catch {
+      invalidResponse(status);
+    }
+    result.resource = record.resource;
+  }
+  return result;
+}
+
 /**
  * Asks the authorization service about a token on every MCP request, so a revoked connection or a
  * flipped kill switch takes effect immediately. The call carries a Google identity token for this
@@ -109,11 +155,13 @@ export function createIntrospector(
     if (!response.ok) {
       throw new IntrospectionUnavailableError(`Introspection failed with ${response.status}`, 'http', response.status);
     }
+    let body: unknown;
     try {
-      return (await response.json()) as IntrospectionResult;
+      body = await response.json();
     } catch {
       throw new IntrospectionUnavailableError('Introspection returned a response that was not JSON.', 'invalid_response', response.status);
     }
+    return parseIntrospectionResult(body, response.status);
   }
 
   return async (token) => {
