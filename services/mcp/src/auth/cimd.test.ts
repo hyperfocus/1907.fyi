@@ -29,7 +29,7 @@ function resolver(document: unknown, fetched: string[] = []) {
 describe('client ID metadata documents', () => {
   it("accepts ChatGPT's published document, which allows public-client token exchange", async () => {
     const client = await resolver(chatgptDocument).resolve(CHATGPT_CLIENT);
-    expect(client).toEqual({ clientId: CHATGPT_CLIENT, clientName: 'ChatGPT', redirectUris: [CHATGPT_REDIRECT] });
+    expect(client).toEqual({ clientId: CHATGPT_CLIENT, clientName: 'ChatGPT', redirectUris: [CHATGPT_REDIRECT], supportsRefresh: true });
   });
 
   it('never fetches a client id outside the allowlist', async () => {

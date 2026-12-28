@@ -1,6 +1,7 @@
 import { McpServer, type AuthInfo, type CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { SCOPES } from '../config.js';
+import { diagnostic, errorKind } from '../shared/diagnostics.js';
 import {
   createEventDraft,
   createInputShape,
@@ -81,7 +82,7 @@ export function buildMcpServer(authInfo: AuthInfo | undefined, env: ToolEnvironm
       if (error instanceof z.ZodError) {
         return failure(new ToolFailure('invalid_input', error.issues.map((issue) => issue.message).join('; ')), env);
       }
-      console.error('tool failed', error instanceof Error ? error.message : error);
+      diagnostic('tool_failed', { error: errorKind(error) }, 'ERROR');
       return { isError: true, content: [{ type: 'text', text: '1907.fyi could not be reached. Try again shortly.' }] };
     }
   };

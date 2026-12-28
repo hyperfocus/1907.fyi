@@ -7,6 +7,7 @@ const clientDocumentSchema = z.object({
   redirect_uris: z.array(z.string()).min(1).max(20),
   token_endpoint_auth_method: z.string().optional(),
   token_endpoint_auth_methods_supported: z.array(z.string()).max(20).optional(),
+  grant_types: z.unknown().optional(),
 });
 
 /**
@@ -23,6 +24,7 @@ export interface ResolvedClient {
   clientId: string;
   clientName: string;
   redirectUris: string[];
+  supportsRefresh?: boolean;
 }
 
 export type ClientFetcher = (url: string) => Promise<unknown>;
@@ -50,6 +52,7 @@ export class ClientResolutionError extends Error {}
  */
 export class ClientResolver {
   private readonly cache = new Map<string, { client: ResolvedClient; fetchedAt: number }>();
+  private readonly pending = new Map<string, Promise<ResolvedClient>>();
 
   constructor(
     private readonly options: {
@@ -70,6 +73,16 @@ export class ClientResolver {
     const cached = this.cache.get(clientId);
     if (cached && now - cached.fetchedAt < (this.options.cacheMs ?? 3600_000)) return cached.client;
 
+    const existing = this.pending.get(clientId);
+    if (existing) return existing;
+    const loading = this.load(clientId, now).finally(() => {
+      this.pending.delete(clientId);
+    });
+    this.pending.set(clientId, loading);
+    return loading;
+  }
+
+  private async load(clientId: string, now: number): Promise<ResolvedClient> {
     let raw: unknown;
     const local = this.options.localDocuments?.[clientId];
     try {
@@ -87,6 +100,7 @@ export class ClientResolver {
       clientId,
       clientName: parsed.data.client_name?.trim() || new URL(clientId).hostname,
       redirectUris: parsed.data.redirect_uris.filter((uri) => this.options.allowedRedirectUris.includes(uri)),
+      supportsRefresh: Array.isArray(parsed.data.grant_types) && parsed.data.grant_types.includes('refresh_token'),
     };
     this.cache.set(clientId, { client, fetchedAt: now });
     return client;

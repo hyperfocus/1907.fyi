@@ -19,6 +19,11 @@ export interface MemberVerifier {
 }
 
 export class MemberVerificationError extends Error {}
+export class MemberVerificationUnavailableError extends Error {
+  constructor() {
+    super('Your 1907.fyi account could not be checked right now. Try again shortly.');
+  }
+}
 
 export function canUseCalendarConnector(role: string | null): boolean {
   return role !== null && (CALENDAR_ROLES as readonly string[]).includes(role);
@@ -59,23 +64,31 @@ export class FirebaseMemberVerifier implements MemberVerifier {
     let decoded;
     try {
       decoded = await getAuth(this.app).verifyIdToken(idToken);
-    } catch {
+    } catch (error) {
+      const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined;
+      if (code === 'auth/internal-error' || code === 'auth/network-request-failed' || code === 'auth/quota-exceeded') {
+        throw new MemberVerificationUnavailableError();
+      }
       throw new MemberVerificationError('Your 1907.fyi sign-in could not be verified. Sign in again.');
     }
     if (decoded.firebase?.sign_in_provider === 'custom' || decoded.uid.startsWith('mcp_') || decoded.mcp) {
       throw new MemberVerificationError('Connected apps cannot approve other connections.');
     }
     const url = `${this.firestoreBase}/v1/projects/${encodeURIComponent(this.projectId)}/databases/(default)/documents/users/${encodeURIComponent(decoded.uid)}`;
-    const response = await fetch(url, {
-      headers: { authorization: `Bearer ${idToken}` },
-      signal: AbortSignal.timeout(5000),
-    });
     let role: string | null = null;
-    if (response.ok) {
-      const body = (await response.json()) as { fields?: { role?: { stringValue?: string } } };
-      role = body.fields?.role?.stringValue ?? null;
-    } else if (response.status !== 404 && response.status !== 403) {
-      throw new MemberVerificationError('Your 1907.fyi role could not be checked. Try again.');
+    try {
+      const response = await fetch(url, {
+        headers: { authorization: `Bearer ${idToken}` },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (response.ok) {
+        const body = (await response.json()) as { fields?: { role?: { stringValue?: string } } };
+        role = body.fields?.role?.stringValue ?? null;
+      } else if (response.status !== 404 && response.status !== 403) {
+        throw new MemberVerificationUnavailableError();
+      }
+    } catch {
+      throw new MemberVerificationUnavailableError();
     }
     return { uid: decoded.uid, role, authTime: decoded.auth_time };
   }

@@ -2,7 +2,7 @@
 
 `services/mcp` lets authorized website members work with the 1907.fyi calendar and volunteer opportunities from ChatGPT: search, prepare drafts, edit drafts and ask for review. Publication, registration, cancellation and deletion stay on the website. An editor reviews calendar drafts in `/admin/calendar/`. A volunteer organizer reviews volunteer drafts in `/admin/volunteers/`.
 
-**Status:** provisioned on project `fyi-7fa4a`. ChatGPT calls `https://mcp-314903008502.us-central1.run.app/mcp`. Hosting releases do not update that Cloud Run service. A push to `main` deploys MCP only when `MCP_DEPLOY_ENABLED` is `true`; otherwise dispatch **Firebase MCP** on `main`. Confirm a production update from the deploy job's `deployed=true` output, not from a successful job result. `GET /health` returns `{ ok, commit, revision }` with no secrets. Cloud Run does not forward `/healthz` to the container. Setup still needs Scott's explicit approval for any new project, DNS or IAM change. The design is in [proposals/chatgpt-mcp-calendar.md](proposals/chatgpt-mcp-calendar.md). Search, authorization and the skipped production deploy after PR #63 are in [MCP-calendar-security.md](MCP-calendar-security.md) and [MCP-production-recurrence.md](MCP-production-recurrence.md).
+**Status:** provisioned on project `fyi-7fa4a`. ChatGPT calls `https://mcp-314903008502.us-central1.run.app/mcp`. Hosting releases do not update that Cloud Run service. A push to `main` deploys MCP only when `MCP_DEPLOY_ENABLED` is `true`; otherwise dispatch **Firebase MCP** on `main`. Confirm a production update from the deploy job's `deployed=true` output, not from a successful job result. `GET /health` returns `{ ok, commit, revision }` with no secrets. Cloud Run does not forward `/healthz` to the container. Setup still needs Scott's explicit approval for any new project, DNS or IAM change. The design is in [proposals/chatgpt-mcp-calendar.md](proposals/chatgpt-mcp-calendar.md). Search, authorization and the skipped production deploy after PR #63 are in [MCP-calendar-security.md](MCP-calendar-security.md) and [MCP-production-recurrence.md](MCP-production-recurrence.md). Repeated ChatGPT sign-in prompts after that deploy are in [MCP-auth-resilience.md](MCP-auth-resilience.md).
 
 ## What the connector can and cannot do
 
@@ -62,10 +62,12 @@ ChatGPT ──OAuth 2.1 + PKCE──▶ mcp-auth (mcp-auth-runtime)
 
 - Access and refresh tokens are opaque random strings. Only SHA-256 hashes are stored.
 - Access tokens last 15 minutes. Refresh tokens rotate on every use and expire after 30 days unused. A grant ends after 90 days regardless.
+- The authorization server advertises `offline_access`. When the client's metadata lists the `refresh_token` grant, the consent request includes `offline_access` even if the client omitted it, so the member can approve a persistent connection. The member can still decline that permission. Protected-resource metadata lists only the calendar and volunteer scopes.
+- A missing, expired, revoked or inactive access token is a 401 challenge. A timeout, cold start, or other failure to reach the authorization service is a 503 with `Retry-After` and no `WWW-Authenticate` header, so ChatGPT can retry with the same token.
 - Reusing an authorization code or a rotated refresh token revokes the whole grant (replay protection).
 - A new approval from the same member for the same client revokes the earlier grant.
 - Members see and disconnect their connections at `/account/connected-apps/`. Administrators can list and disconnect anyone's. ChatGPT can also call `/revoke` (RFC 7009).
-- The MCP service introspects every request with no cache, so a disconnect takes effect on the next call.
+- The MCP service introspects every request with no cache, so a disconnect takes effect on the next call. Introspection waits long enough for a cold authorization service and retries one transient failure.
 
 ### Acting as the member
 
@@ -98,7 +100,7 @@ So a removed role, a disabled switch or a revoked scope fails the next call in t
   - `mcpSettings/control.enabled` and `.writesEnabled` in the default database. Missing means disabled. Read by the rules on every request.
   - `MCP_WRITES_ENABLED` defaults to `false`.
 - **Rate limits** (per instance, in memory): 60 requests a minute per IP on the auth service (30 on token and revoke); 120 per IP and 60 per connection on the MCP service. With `max-instances 2` the fleet-wide ceiling is twice those figures.
-- **Request hygiene:** strict `Host` checks (421 otherwise), `Origin` allowlists, 8 KB bodies on the auth API, `no-store` and `nosniff` headers, and no tokens or event bodies in logs.
+- **Request hygiene:** strict `Host` checks (421 otherwise), `Origin` allowlists, 8 KB bodies on the auth API, `no-store` and `nosniff` headers, and no tokens or event bodies in logs. Structured diagnostic events record route, status, duration, first request on an instance, and a classified error kind.
 - **Website:** the consent and connected-apps pages live under `/account/`, are `noindex`, are excluded from the service worker and are served `no-store`. They follow only `https://chatgpt.com` redirects. The Hosting CSP lists the issuer in `connect-src`.
 
 ### IAM boundaries

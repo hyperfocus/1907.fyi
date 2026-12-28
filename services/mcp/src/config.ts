@@ -148,3 +148,6 @@ export const supportedScopes = [
   SCOPES.volunteerDraft,
   SCOPES.offline,
 ] as const;
+
+/** Resource scopes only. Refresh tokens are an authorization-server concern, not a resource requirement. */
+export const resourceScopes = [SCOPES.read, SCOPES.draft, SCOPES.volunteerRead, SCOPES.volunteerDraft] as const;

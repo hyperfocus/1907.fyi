@@ -1,45 +1,19 @@
-import { initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
-import { ClientResolver } from './auth/cimd.js';
-import { FirestoreAuthStore } from './auth/firestore-store.js';
-import { FirebaseMemberVerifier } from './auth/member.js';
-import { OAuthService } from './auth/oauth.js';
-import { createAuthApp } from './auth/server.js';
-import { loadConfig, type McpConfig } from './config.js';
-import { createIntrospector } from './resource/introspection.js';
-import { createResourceApp } from './resource/server.js';
-import { FirebaseSessionProvider } from './resource/session.js';
-
-function authApp(config: McpConfig) {
-  const admin = initializeApp({ projectId: config.projectId }, 'mcp-auth');
-  const store = new FirestoreAuthStore(getFirestore(admin, config.authDatabaseId));
-  const clients = new ClientResolver({
-    allowedClientIds: config.allowedClientIds,
-    allowedRedirectUris: config.allowedRedirectUris,
-    localDocuments: config.localClientDocuments,
-  });
-  const oauth = new OAuthService(config, store, clients, new FirebaseMemberVerifier(admin, config.projectId));
-  return createAuthApp({ config, oauth });
-}
-
-function resourceApp(config: McpConfig) {
-  // The signer account holds no roles; this service may only sign as it (iam.serviceAccountTokenCreator).
-  const admin = initializeApp(
-    config.signerServiceAccount
-      ? { projectId: config.projectId, serviceAccountId: config.signerServiceAccount }
-      : { projectId: config.projectId },
-    'mcp-signer',
-  );
-  const sessions = new FirebaseSessionProvider(admin, { apiKey: config.firebaseApiKey, projectId: config.projectId });
-  return createResourceApp({ config, introspect: createIntrospector(config), sessions });
-}
+import { loadConfig } from './config.js';
+import { healthPayload } from './shared/health.js';
 
 const config = loadConfig();
-const app = config.role === 'auth' ? authApp(config) : resourceApp(config);
+// Each Cloud Run service loads only the code for its own role.
+const { createApp } = config.role === 'auth' ? await import('./auth-entry.js') : await import('./resource-entry.js');
+const app = createApp(config);
 app.listen(config.port, () => {
   console.log(
     JSON.stringify({
+      severity: 'INFO',
       message: `1907.fyi MCP ${config.role} service listening`,
+      event: 'mcp_service_started',
+      startupMs: Math.round(process.uptime() * 1000),
+      commit: healthPayload().commit,
+      revision: healthPayload().revision,
       port: config.port,
       killSwitch: config.killSwitch,
       writesEnabled: config.writesEnabled,

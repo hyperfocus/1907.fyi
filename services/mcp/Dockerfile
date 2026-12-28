@@ -19,7 +19,7 @@ ENV PORT=8080
 COPY services/mcp/package.json services/mcp/package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 # Only the service entry point. The emulator-only Inspector harness (dist/local.js) stays out of the image.
-COPY --from=build /repo/services/mcp/dist/index.js /repo/services/mcp/dist/index.js.map ./dist/
+COPY --from=build /repo/services/mcp/dist/index.js /repo/services/mcp/dist/index.js.map /repo/services/mcp/dist/auth-entry.js /repo/services/mcp/dist/auth-entry.js.map /repo/services/mcp/dist/resource-entry.js /repo/services/mcp/dist/resource-entry.js.map ./dist/
 USER node
 EXPOSE 8080
 CMD ["node", "--enable-source-maps", "dist/index.js"]

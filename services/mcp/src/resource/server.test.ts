@@ -65,7 +65,7 @@ describe('MCP resource service HTTP', () => {
       expect(response.json()).toMatchObject({
         resource,
         authorization_servers: ['https://auth.example.test'],
-        scopes_supported: ['calendar.read', 'calendar.draft', 'volunteer.read', 'volunteer.draft', 'offline_access'],
+        scopes_supported: ['calendar.read', 'calendar.draft', 'volunteer.read', 'volunteer.draft'],
       });
     }
   });
