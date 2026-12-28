@@ -13,7 +13,7 @@ import { sendHealth } from '../shared/health.js';
 import { clientIp, hostGuard, securityHeaders } from '../shared/http.js';
 import { RateLimiter } from '../shared/rate-limit.js';
 import type { ToolContext } from './calendar.js';
-import type { Introspector } from './introspection.js';
+import { IntrospectionUnavailableError, type Introspector } from './introspection.js';
 import type { McpPrincipal, SessionProvider } from './session.js';
 import { buildMcpServer } from './tools.js';
 
@@ -101,6 +101,7 @@ export function createResourceApp({ config, introspect, sessions, allowedOrigins
       return;
     }
     let authInfo: AuthInfo;
+    const started = Date.now();
     try {
       authInfo = await verifyBearerToken(req.headers.authorization, {
         verifier,
@@ -108,9 +109,28 @@ export function createResourceApp({ config, introspect, sessions, allowedOrigins
         resourceMetadataUrl: metadataUrl,
       });
     } catch (error) {
-      if (!(error instanceof OAuthError)) console.error('token verification failed', error instanceof Error ? error.message : error);
-      const challenge = error instanceof OAuthError ? error : new OAuthError(OAuthErrorCode.InvalidToken, 'The token could not be verified.');
-      await writeWebResponse(res, bearerAuthChallengeResponse(challenge, { resourceMetadataUrl: metadataUrl }));
+      // Only a judged token failure is an authentication challenge. A timeout, 5xx or network error
+      // while asking mcp-auth is not evidence that the member needs to sign in again.
+      if (error instanceof OAuthError) {
+        console.log(JSON.stringify({ message: 'mcp auth', outcome: 'challenge', durationMs: Date.now() - started, code: error.code }));
+        await writeWebResponse(res, bearerAuthChallengeResponse(error, { resourceMetadataUrl: metadataUrl }));
+        return;
+      }
+      const reason = error instanceof IntrospectionUnavailableError ? error.reason : 'unavailable';
+      console.error(
+        JSON.stringify({
+          message: 'mcp auth',
+          outcome: 'unavailable',
+          durationMs: Date.now() - started,
+          reason,
+          detail: error instanceof Error ? error.message : 'token verification failed',
+        }),
+      );
+      res.setHeader('Retry-After', '2');
+      res.status(503).json({
+        error: 'temporarily_unavailable',
+        error_description: 'The 1907.fyi connector could not verify the connection. Retry shortly.',
+      });
       return;
     }
     const principal = principalOf(authInfo);

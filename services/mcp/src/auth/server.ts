@@ -75,9 +75,20 @@ export function createAuthApp({ config, oauth, verifyServiceToken }: AuthAppOpti
   const form = express.urlencoded({ extended: false, limit: '16kb', parameterLimit: 20 });
 
   app.post('/token', limit(tokenLimiter), form, async (req, res) => {
+    const started = Date.now();
     try {
       res.json(await oauth.token(stringRecord(req.body)));
+      console.log(JSON.stringify({ message: 'mcp-auth token', outcome: 'issued', durationMs: Date.now() - started, grantType: req.body?.grant_type ?? null }));
     } catch (error) {
+      console.log(
+        JSON.stringify({
+          message: 'mcp-auth token',
+          outcome: 'refused',
+          durationMs: Date.now() - started,
+          grantType: typeof req.body?.grant_type === 'string' ? req.body.grant_type : null,
+          code: error instanceof OAuthError ? error.code : 'server_error',
+        }),
+      );
       sendOAuthError(res, error);
     }
   });
@@ -103,10 +114,20 @@ export function createAuthApp({ config, oauth, verifyServiceToken }: AuthAppOpti
       return;
     }
     const token = typeof req.body?.token === 'string' ? req.body.token : '';
+    const started = Date.now();
     try {
-      res.json(await oauth.introspect(token));
+      const result = await oauth.introspect(token);
+      console.log(JSON.stringify({ message: 'mcp-auth introspect', outcome: result.active ? 'active' : 'inactive', durationMs: Date.now() - started }));
+      res.json(result);
     } catch (error) {
-      console.error('introspect failed', error instanceof Error ? error.message : error);
+      console.error(
+        JSON.stringify({
+          message: 'mcp-auth introspect',
+          outcome: 'unavailable',
+          durationMs: Date.now() - started,
+          detail: error instanceof Error ? error.message : 'introspect failed',
+        }),
+      );
       res.status(503).json({ active: false });
     }
   });
