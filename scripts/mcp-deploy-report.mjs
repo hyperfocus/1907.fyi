@@ -45,6 +45,10 @@ function main() {
   if (verdict.status === 'skipped') {
     console.log('A push to main deploys MCP only when MCP_DEPLOY_ENABLED is true. Otherwise dispatch Firebase MCP on main.');
     console.log('A superseded release can also skip Cloud Run inside the deploy lock while the deploy job still succeeds.');
+    console.log(`::warning title=MCP Cloud Run not updated::${verdict.message} Confirm GET /health on mcp and mcp-auth before treating ChatGPT as running this commit.`);
+  }
+  if (verdict.status === 'failed-or-partial') {
+    console.log(`::error title=MCP Cloud Run deploy incomplete::${verdict.message}`);
   }
 }
 

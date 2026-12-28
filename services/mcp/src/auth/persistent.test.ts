@@ -107,6 +107,62 @@ describe('persistent ChatGPT authorization', () => {
     expect((await restarted.introspect(renewed.access_token)).active).toBe(false);
   });
 
+  it('cannot renew an access-only grant after the 15-minute access token expires', async () => {
+    const harness = oauthHarness();
+    const { verifier, requestId } = await authorizeWithoutOfflineAccess(harness);
+    const redirect = await harness.oauth.decide(requestId, 'publisher-token', {
+      approve: true,
+      scopes: ['calendar.read', 'calendar.draft'],
+    });
+    const tokens = await harness.oauth.token({
+      grant_type: 'authorization_code',
+      code: new URL(redirect).searchParams.get('code') ?? '',
+      redirect_uri: CHATGPT_REDIRECT,
+      client_id: CHATGPT_CLIENT,
+      code_verifier: verifier,
+      resource: harness.config.resource,
+    });
+    expect(tokens.refresh_token).toBeUndefined();
+    harness.clock.advance(16 * 60 * 1000);
+    expect((await harness.oauth.introspect(tokens.access_token)).active).toBe(false);
+    await expect(
+      harness.oauth.token({ grant_type: 'refresh_token', refresh_token: tokens.access_token, client_id: CHATGPT_CLIENT }),
+    ).rejects.toMatchObject({ code: 'invalid_grant' });
+  });
+
+  it('renews access across three consecutive refresh cycles', async () => {
+    const harness = oauthHarness();
+    let current = (await connect(harness)).tokens;
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+      harness.clock.advance(16 * 60 * 1000);
+      expect((await harness.oauth.introspect(current.access_token)).active).toBe(false);
+      const renewed = await harness.oauth.token({
+        grant_type: 'refresh_token',
+        refresh_token: current.refresh_token,
+        client_id: CHATGPT_CLIENT,
+      });
+      expect(renewed.refresh_token).not.toBe(current.refresh_token);
+      expect((await harness.oauth.introspect(renewed.access_token)).active).toBe(true);
+      current = renewed;
+    }
+  });
+
+  it('revokes the grant when two callers refresh the same token at once', async () => {
+    const harness = oauthHarness();
+    const { tokens } = await connect(harness);
+    const results = await Promise.allSettled([
+      harness.oauth.token({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: CHATGPT_CLIENT }),
+      harness.oauth.token({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: CHATGPT_CLIENT }),
+    ]);
+    const fulfilled = results.filter((result) => result.status === 'fulfilled');
+    const rejected = results.filter((result) => result.status === 'rejected');
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    const winner = fulfilled[0];
+    if (winner.status !== 'fulfilled') throw new Error('expected one refresh to succeed');
+    expect((await harness.oauth.introspect(winner.value.access_token)).active).toBe(false);
+  });
+
   it('keeps a stored grant across idle time shorter than the refresh lifetime', async () => {
     const harness = oauthHarness();
     const { tokens } = await connect(harness);

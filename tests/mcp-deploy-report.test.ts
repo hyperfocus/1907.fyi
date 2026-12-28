@@ -40,4 +40,10 @@ describe('MCP production deploy reporting', () => {
     expect(report).toContain('node scripts/mcp-deploy-report.mjs');
     expect(report).not.toContain('needs.deploy.result }}" = "success"');
   });
+
+  it('warns in GitHub Actions when a successful workflow skipped the Cloud Run update', () => {
+    const report = readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'mcp-deploy-report.mjs'), 'utf8');
+    expect(report).toContain('::warning title=MCP Cloud Run not updated::');
+    expect(report).toContain('Confirm GET /health on mcp and mcp-auth before treating ChatGPT as running this commit.');
+  });
 });
