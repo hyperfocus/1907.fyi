@@ -252,6 +252,17 @@ describe.skipIf(!AUTH_HOST || !FIRESTORE_HOST)('MCP calendar end to end (emulato
     expect((await db.collection('calendarEvents').get()).size).toBe(2);
   });
 
+  it('serves concurrent calendar searches after one sign-in', async () => {
+    const [first, second] = await Promise.all([
+      call('search_calendar', { from: '2027-04-01', to: '2027-04-30', includeDrafts: true }),
+      call('search_calendar', { from: '2027-04-10', to: '2027-04-10', includeDrafts: true }),
+    ]);
+    expect(errorOf(first)).toBeNull();
+    expect(errorOf(second)).toBeNull();
+    expect(first.structuredContent!.events.some((event: { id: string }) => event.id === eventId)).toBe(true);
+    expect(second.structuredContent!.events.some((event: { id: string }) => event.id === eventId)).toBe(true);
+  });
+
   it('searches drafts with the version needed to edit them', async () => {
     const result = await call('search_calendar', { from: '2027-04-01', to: '2027-04-30', includeDrafts: true });
     expect(errorOf(result)).toBeNull();

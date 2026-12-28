@@ -93,6 +93,39 @@ describe('MCP resource service HTTP', () => {
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
     });
     expect(response.status).toBe(401);
+    expect(String(response.headers['www-authenticate'])).toContain('invalid_token');
+  });
+
+  it('does not challenge reauthentication when introspection is temporarily unavailable', async () => {
+    const { port, host } = await start({
+      introspect: () => async () => {
+        throw new Error('Introspection failed with 503');
+      },
+    });
+    const response = await send(port, {
+      method: 'POST',
+      path: '/mcp',
+      host,
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer mcpat_live' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    });
+    expect(response.status).toBe(503);
+    expect(response.json()).toMatchObject({ error: 'temporarily_unavailable' });
+    expect(response.headers['www-authenticate']).toBeUndefined();
+    expect(response.headers['retry-after']).toBe('2');
+  });
+
+  it('accepts concurrent requests that share one valid token', async () => {
+    const { harness, port, host } = await start();
+    const { tokens } = await connect(harness);
+    const headers = {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      authorization: `Bearer ${tokens.access_token}`,
+    };
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    const responses = await Promise.all([1, 2, 3].map(() => send(port, { method: 'POST', path: '/mcp', host, headers, body })));
+    expect(responses.map((response) => response.status)).toEqual([200, 200, 200]);
   });
 
   it('refuses a token issued for a different resource', async () => {

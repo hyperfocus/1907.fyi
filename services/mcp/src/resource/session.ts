@@ -41,6 +41,7 @@ export function mcpUid(memberUid: string): string {
  */
 export class FirebaseSessionProvider implements SessionProvider {
   private readonly entries = new Map<string, Entry>();
+  private readonly pending = new Map<string, Promise<Firestore>>();
 
   constructor(
     private readonly adminApp: App,
@@ -57,6 +58,19 @@ export class FirebaseSessionProvider implements SessionProvider {
       existing.lastUsed = this.now();
       return existing.ready;
     }
+    const inflight = this.pending.get(key);
+    if (inflight) return inflight;
+
+    const started = this.open(principal, key, scopes);
+    this.pending.set(key, started);
+    try {
+      return await started;
+    } finally {
+      this.pending.delete(key);
+    }
+  }
+
+  private async open(principal: McpPrincipal, key: string, scopes: string[]): Promise<Firestore> {
     const app = initializeClientApp(
       { apiKey: this.clientConfig.apiKey, projectId: this.clientConfig.projectId, authDomain: `${this.clientConfig.projectId}.firebaseapp.com` },
       `mcp-${key}`,
