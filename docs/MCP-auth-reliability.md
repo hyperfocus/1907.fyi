@@ -1,6 +1,6 @@
 # MCP authentication reliability
 
-This note is the authoritative record of repeated ChatGPT sign-in prompts after production MCP testing of [PR #63](https://github.com/hyperfocus/1907.fyi/pull/63) and [PR #64](https://github.com/hyperfocus/1907.fyi/pull/64). It consolidates the evidence from [PR #65](https://github.com/hyperfocus/1907.fyi/pull/65) and [PR #66](https://github.com/hyperfocus/1907.fyi/pull/66). It does not change calendar or volunteer records.
+This note is the authoritative record of repeated ChatGPT sign-in prompts after production MCP testing of [PR #63](https://github.com/hyperfocus/1907.fyi/pull/63) and [PR #64](https://github.com/hyperfocus/1907.fyi/pull/64). It consolidates the evidence from [PR #65](https://github.com/hyperfocus/1907.fyi/pull/65) and [PR #66](https://github.com/hyperfocus/1907.fyi/pull/66), and the later production check after those pull requests merged. It does not change calendar or volunteer records.
 
 ## Observed production behaviour
 
@@ -135,6 +135,63 @@ Persistent-authentication update on this branch:
 - `npm run test:mcp` was not completed locally for the same workstation memory limit. GitHub Actions remains the authoritative emulator run.
 
 The emulator runs use `demo-1907-fyi` only. No production records are read or written.
+
+## After PR #65 and PR #66 merged
+
+[PR #65](https://github.com/hyperfocus/1907.fyi/pull/65) and [PR #66](https://github.com/hyperfocus/1907.fyi/pull/66) merged to `main` on 28 December 2026. The Hosting workflow for the PR #66 merge promoted the website, including the **Stay connected** consent markup. The Firebase MCP workflows for both merges finished successfully, but the Cloud Run deploy job was skipped. `MCP_DEPLOY_ENABLED` is unset, and neither merge dispatched **Firebase MCP**.
+
+A later production check on 28 December 2026 found ChatGPT still calling the 27 December Cloud Run revisions.
+
+| Item | Value |
+| --- | --- |
+| `main` after PR #66 | `eeeac1ffb5fff5f53989f310d665e6c5a685a987` |
+| MCP commit still serving ChatGPT | `e9cde5ce5f49bb34037b8c8363edbd0094410c24` |
+| Cloud Run `mcp` | revision `mcp-00006-rrj`, 100% traffic, created 2026-12-27 18:28 UTC |
+| Cloud Run `mcp-auth` | revision `mcp-auth-00006-5pd`, 100% traffic, created 2026-12-27 18:27 UTC |
+| Image | `us-central1-docker.pkg.dev/fyi-7fa4a/mcp/service:e9cde5ce5f49bb34037b8c8363edbd0094410c24` |
+| `GET /health` | both services returned commit `e9cde5c` and those revision names |
+| Firebase MCP after PR #65 | run `52339155824`, deploy job skipped, `deployed` empty |
+| Firebase MCP after PR #66 | run `52347718635`, deploy job skipped, `deployed` empty |
+| Hosting after PR #66 | production release succeeded; live consent HTML includes **Stay connected** |
+| Scaling | still min instances 0, max 2 |
+
+Hosting and Cloud Run were therefore on different commits. The website could show the new consent control. `mcp-auth` was still the 27 December authorization server.
+
+### Latest connection
+
+Cloud Run request logs, application startup logs and `mcp-auth` Firestore metadata were read again on 28 December 2026. Token hashes, authorization codes, PKCE values, state values and member identifiers were not copied into this note.
+
+ChatGPT disconnected at 17:30:44 UTC (`POST /revoke`, HTTP 200, 6.436 s, `mcp-auth` cold start). It then started a new authorization:
+
+| Time (UTC) | Event | Result |
+| --- | --- | --- |
+| 17:31:03 | `GET /authorize` | HTTP 302. Requested scope `volunteer.draft calendar.draft calendar.read volunteer.read`. `offline_access` omitted. |
+| 17:31:08 | consent describe | HTTP 200 |
+| 17:31:15 | consent decide | HTTP 200. New grant created. |
+| 17:31:16 | `POST /token` | HTTP 200 in 0.364 s |
+| 17:31:47 | first `POST /mcp` | HTTP 200 in 6.561 s after `mcp` cold start |
+| 17:31:52 | `/introspect` | HTTP 200 in 0.357 s |
+| 17:32:00 | three further `POST /mcp` calls | HTTP 200 in 0.222–0.339 s |
+
+The grant stored `calendar.read`, `calendar.draft`, `volunteer.read` and `volunteer.draft`. It did not store `offline_access`. The matching token records contain one access token, expiring at 17:46:16 UTC, and no refresh token. The grant remained unrevoked during this check.
+
+That authorization server issues a refresh token only when the grant includes `offline_access`. On `e9cde5c`, `/authorize` keeps the scopes ChatGPT requested. It does not add `offline_access` when ChatGPT omitted it. The live consent page shows **Stay connected** only when the described request includes `offline_access`. Because production `mcp-auth` did not add that scope, the new Hosting consent control could not put `offline_access` onto this grant.
+
+No later `POST /token` reached `mcp-auth`. ChatGPT did not attempt a refresh exchange, which matches a connection that never received a refresh token. Refresh rotation, replay revocation and token-endpoint cold start therefore did not cause this grant to fail. The grant was not revoked for refresh-token reuse.
+
+After 17:32:00 UTC, Cloud Run received no further `POST /mcp` calls in the sampled window. Later `GET /mcp` requests at 17:40, 17:55 and 18:28 UTC returned HTTP 401 without a matching `/introspect` call; those requests carried no usable bearer token. The reported later calendar failure, including a 17.8-second first attempt and a retry that stayed unresolved, did not arrive as a `POST /mcp` or `POST /token` on these services.
+
+The earlier PR #65 defect is also still live on these revisions: introspection still uses a 5-second timeout, and a timeout is still classified by the 27 December resource server. That defect was not the cause of the 17:31 connection, which succeeded. It remains unfixed in production until Cloud Run is updated.
+
+### Confirmed root cause
+
+The remaining production authentication failure is that the merged PR #65 and PR #66 Cloud Run changes were not deployed. ChatGPT still authorized against `e9cde5c`. That server issued a 15-minute access token and no refresh token after ChatGPT again omitted `offline_access`. The Hosting release made the new consent page available, but it could not change the authorization server.
+
+The previous fixes did not completely resolve production because a successful merge and a successful Hosting release do not update `mcp` or `mcp-auth`. The Firebase MCP report already distinguished a skipped deploy from `deployed=true`. This check adds a GitHub Actions warning when that skip happens, and it records that `GET /health` is the production confirmation.
+
+No Cloud Run code change is required beyond deploying the already merged `main` commit. After that deploy, the existing connection still has no refresh token. A new reconnect is required so consent can offer **Stay connected** and the authorization server can issue a refresh token. Do not revoke the current grant, change scaling, or treat a Hosting release as the MCP update.
+
+If a later production connection still fails after Cloud Run reports the merged commit, collect a new log trace before changing refresh, replay or token lifetime.
 
 ## Cost
 
