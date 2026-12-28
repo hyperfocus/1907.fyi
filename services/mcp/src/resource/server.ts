@@ -8,8 +8,7 @@ import {
   type AuthInfo,
 } from '@modelcontextprotocol/server';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { resourceScopes, type McpConfig } from '../config.js';
-import { annotate, diagnostic, errorKind, requestDiagnostics } from '../shared/diagnostics.js';
+import { supportedScopes, type McpConfig } from '../config.js';
 import { sendHealth } from '../shared/health.js';
 import { clientIp, hostGuard, securityHeaders } from '../shared/http.js';
 import { RateLimiter } from '../shared/rate-limit.js';
@@ -48,7 +47,6 @@ export function createResourceApp({ config, introspect, sessions, allowedOrigins
 
   const app = express();
   app.disable('x-powered-by');
-  app.use(requestDiagnostics('resource'));
   app.use(securityHeaders);
   app.use(hostGuard([resourceUrl.host]));
 
@@ -61,7 +59,7 @@ export function createResourceApp({ config, introspect, sessions, allowedOrigins
     res.json({
       resource: config.resource,
       authorization_servers: [config.issuer],
-      scopes_supported: [...resourceScopes],
+      scopes_supported: [...supportedScopes],
       bearer_methods_supported: ['header'],
       resource_name: '1907.fyi calendar and volunteers',
       resource_documentation: `${config.siteOrigin}/account/connected-apps/`,
@@ -89,7 +87,6 @@ export function createResourceApp({ config, introspect, sessions, allowedOrigins
 
   const guard = async (req: Request, res: Response, next: NextFunction) => {
     if (config.killSwitch) {
-      res.setHeader('Retry-After', '60');
       res.status(503).json({ error: 'temporarily_unavailable', error_description: 'The 1907.fyi connector is turned off.' });
       return;
     }
@@ -104,6 +101,7 @@ export function createResourceApp({ config, introspect, sessions, allowedOrigins
       return;
     }
     let authInfo: AuthInfo;
+    const started = Date.now();
     try {
       authInfo = await verifyBearerToken(req.headers.authorization, {
         verifier,
@@ -111,23 +109,30 @@ export function createResourceApp({ config, introspect, sessions, allowedOrigins
         resourceMetadataUrl: metadataUrl,
       });
     } catch (error) {
-      if (error instanceof OAuthError && (error.code === OAuthErrorCode.InvalidToken || error.code === OAuthErrorCode.InsufficientScope)) {
-        annotate(res, { auth: req.headers.authorization ? 'rejected' : 'missing' });
+      // Only a judged token failure is an authentication challenge. A timeout, 5xx or network error
+      // while asking mcp-auth is not evidence that the member needs to sign in again.
+      if (error instanceof OAuthError) {
+        console.log(JSON.stringify({ message: 'mcp auth', outcome: 'challenge', durationMs: Date.now() - started, code: error.code }));
         await writeWebResponse(res, bearerAuthChallengeResponse(error, { resourceMetadataUrl: metadataUrl }));
         return;
       }
-      // Fail closed without asking the member to sign in again when verification itself failed.
-      const reason = error instanceof IntrospectionUnavailableError ? error.reason : errorKind(error);
-      annotate(res, { auth: 'unavailable', reason });
-      diagnostic('token_verification_unavailable', { ...((res.locals.diagnostic as Record<string, string | number | boolean | null> | undefined) ?? {}), reason }, 'WARNING');
-      res.setHeader('Retry-After', reason === 'connector_disabled' ? '60' : '5');
+      const reason = error instanceof IntrospectionUnavailableError ? error.reason : 'unavailable';
+      console.error(
+        JSON.stringify({
+          message: 'mcp auth',
+          outcome: 'unavailable',
+          durationMs: Date.now() - started,
+          reason,
+          detail: error instanceof Error ? error.message : 'token verification failed',
+        }),
+      );
+      res.setHeader('Retry-After', '2');
       res.status(503).json({
         error: 'temporarily_unavailable',
-        error_description: '1907.fyi could not verify the connection right now. Retry with the same authorization.',
+        error_description: 'The 1907.fyi connector could not verify the connection. Retry shortly.',
       });
       return;
     }
-    annotate(res, { auth: 'accepted' });
     const principal = principalOf(authInfo);
     if (!principal || !grantLimiter.take(principal.grantId)) {
       res.setHeader('Retry-After', '60');

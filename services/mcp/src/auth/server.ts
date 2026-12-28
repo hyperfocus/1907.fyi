@@ -1,11 +1,10 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import type { McpConfig } from '../config.js';
-import { annotate, diagnostic, errorKind, requestDiagnostics } from '../shared/diagnostics.js';
 import { sendHealth } from '../shared/health.js';
 import { bearerToken, clientIp, hostGuard, securityHeaders } from '../shared/http.js';
 import { RateLimiter } from '../shared/rate-limit.js';
 import { OAuthError, type OAuthService } from './oauth.js';
-import { authorizeServiceCaller, ServiceVerificationUnavailableError, type ServiceTokenVerifier } from './service-auth.js';
+import { authorizeServiceCaller, type ServiceTokenVerifier } from './service-auth.js';
 
 function stringRecord(input: unknown): Record<string, string | undefined> {
   const out: Record<string, string | undefined> = {};
@@ -18,13 +17,11 @@ function stringRecord(input: unknown): Record<string, string | undefined> {
 
 function sendOAuthError(res: Response, error: unknown): void {
   if (error instanceof OAuthError) {
-    annotate(res, { oauthError: error.code });
     if (error.status === 401 && error.code === 'invalid_client') res.setHeader('WWW-Authenticate', 'Bearer');
-    if (error.status === 503) res.setHeader('Retry-After', '5');
     res.status(error.status).json({ error: error.code, error_description: error.message });
     return;
   }
-  diagnostic('auth_request_failed', { error: errorKind(error) }, 'ERROR');
+  console.error('mcp-auth error', error instanceof Error ? error.message : error);
   res.status(500).json({ error: 'server_error', error_description: 'Something went wrong.' });
 }
 
@@ -42,7 +39,6 @@ export function createAuthApp({ config, oauth, verifyServiceToken }: AuthAppOpti
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', false);
-  app.use(requestDiagnostics('auth'));
   app.use(securityHeaders);
   app.use(hostGuard([new URL(config.issuer).host]));
 
@@ -67,26 +63,32 @@ export function createAuthApp({ config, oauth, verifyServiceToken }: AuthAppOpti
 
   app.get('/authorize', limit(ipLimiter), async (req, res) => {
     try {
-      const query = stringRecord(req.query);
-      const outcome = await oauth.authorize(query);
-      annotate(res, { offlineAccessRequested: (query.scope ?? '').split(/\s+/).includes('offline_access') });
+      const outcome = await oauth.authorize(stringRecord(req.query));
       if (outcome.kind === 'redirect') res.redirect(302, outcome.location);
       else plainError(res, outcome.status, outcome.message);
     } catch (error) {
-      diagnostic('authorize_failed', { error: errorKind(error) }, 'ERROR');
-      res.setHeader('Retry-After', '5');
-      plainError(res, 503, 'the request could not be started. Try again shortly.');
+      console.error('authorize failed', error instanceof Error ? error.message : error);
+      plainError(res, 500, 'the request could not be started.');
     }
   });
 
   const form = express.urlencoded({ extended: false, limit: '16kb', parameterLimit: 20 });
 
   app.post('/token', limit(tokenLimiter), form, async (req, res) => {
+    const started = Date.now();
     try {
-      const tokens = await oauth.token(stringRecord(req.body));
-      annotate(res, { refreshTokenIssued: Boolean(tokens.refresh_token) });
-      res.json(tokens);
+      res.json(await oauth.token(stringRecord(req.body)));
+      console.log(JSON.stringify({ message: 'mcp-auth token', outcome: 'issued', durationMs: Date.now() - started, grantType: req.body?.grant_type ?? null }));
     } catch (error) {
+      console.log(
+        JSON.stringify({
+          message: 'mcp-auth token',
+          outcome: 'refused',
+          durationMs: Date.now() - started,
+          grantType: typeof req.body?.grant_type === 'string' ? req.body.grant_type : null,
+          code: error instanceof OAuthError ? error.code : 'server_error',
+        }),
+      );
       sendOAuthError(res, error);
     }
   });
@@ -101,43 +103,32 @@ export function createAuthApp({ config, oauth, verifyServiceToken }: AuthAppOpti
   });
 
   app.post('/introspect', express.json({ limit: '4kb' }), async (req, res) => {
-    let allowed: boolean;
-    try {
-      allowed = await authorizeServiceCaller({
-        authorization: req.headers.authorization,
-        localSecret: req.header('x-mcp-introspection-secret') ?? undefined,
-        config,
-        verify: verifyServiceToken,
-      });
-    } catch (error) {
-      if (!(error instanceof ServiceVerificationUnavailableError)) {
-        diagnostic('service_verification_failed', { error: errorKind(error) }, 'ERROR');
-      }
-      annotate(res, { auth: 'service_unavailable' });
-      res.setHeader('Retry-After', '5');
-      res.status(503).json({ error: 'temporarily_unavailable' });
-      return;
-    }
+    const allowed = await authorizeServiceCaller({
+      authorization: req.headers.authorization,
+      localSecret: req.header('x-mcp-introspection-secret') ?? undefined,
+      config,
+      verify: verifyServiceToken,
+    });
     if (!allowed) {
-      annotate(res, { auth: 'service_rejected' });
       res.status(401).json({ error: 'unauthorized' });
       return;
     }
     const token = typeof req.body?.token === 'string' ? req.body.token : '';
+    const started = Date.now();
     try {
       const result = await oauth.introspect(token);
-      if (!result.active && !(await oauth.available())) {
-        annotate(res, { auth: 'connector_disabled' });
-        res.setHeader('Retry-After', '60');
-        res.status(503).json({ error: 'temporarily_unavailable', connectorDisabled: true });
-        return;
-      }
-      annotate(res, { auth: result.active ? 'accepted' : 'rejected' });
+      console.log(JSON.stringify({ message: 'mcp-auth introspect', outcome: result.active ? 'active' : 'inactive', durationMs: Date.now() - started }));
       res.json(result);
     } catch (error) {
-      diagnostic('introspection_store_failed', { error: errorKind(error) }, 'ERROR');
-      res.setHeader('Retry-After', '5');
-      res.status(503).json({ error: 'temporarily_unavailable' });
+      console.error(
+        JSON.stringify({
+          message: 'mcp-auth introspect',
+          outcome: 'unavailable',
+          durationMs: Date.now() - started,
+          detail: error instanceof Error ? error.message : 'introspect failed',
+        }),
+      );
+      res.status(503).json({ active: false });
     }
   });
 
@@ -214,19 +205,6 @@ export function createAuthApp({ config, oauth, verifyServiceToken }: AuthAppOpti
   app.use('/api', api);
   app.use((_req, res) => {
     res.status(404).json({ error: 'not_found' });
-  });
-  app.use((error: unknown, _req: Request, res: Response, next: NextFunction) => {
-    if (res.headersSent) {
-      next(error);
-      return;
-    }
-    const status = error && typeof error === 'object' ? (error as { status?: unknown }).status : undefined;
-    const safeStatus = typeof status === 'number' && status >= 400 && status < 500 ? status : 500;
-    diagnostic('auth_http_error', { status: safeStatus, error: errorKind(error) }, safeStatus >= 500 ? 'ERROR' : 'WARNING');
-    res.status(safeStatus).json({
-      error: safeStatus >= 500 ? 'server_error' : 'invalid_request',
-      error_description: safeStatus >= 500 ? 'Something went wrong.' : 'The request could not be read.',
-    });
   });
   return app;
 }

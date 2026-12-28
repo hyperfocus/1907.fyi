@@ -128,7 +128,14 @@ describe.skipIf(!AUTH_HOST || !FIRESTORE_HOST)('MCP calendar end to end (emulato
     const clients = new ClientResolver({
       allowedClientIds: authConfig.allowedClientIds,
       allowedRedirectUris: authConfig.allowedRedirectUris,
-      localDocuments: { [CHATGPT_CLIENT]: { client_id: CHATGPT_CLIENT, client_name: 'ChatGPT', redirect_uris: [CHATGPT_REDIRECT] } },
+      localDocuments: {
+        [CHATGPT_CLIENT]: {
+          client_id: CHATGPT_CLIENT,
+          client_name: 'ChatGPT',
+          redirect_uris: [CHATGPT_REDIRECT],
+          grant_types: ['authorization_code', 'refresh_token'],
+        },
+      },
     });
     const oauth = new OAuthService(authConfig, new FirestoreAuthStore(authDb), clients, new FirebaseMemberVerifier(admin, PROJECT));
     authServer.use(createAuthApp({ config: authConfig, oauth }));
@@ -250,6 +257,17 @@ describe.skipIf(!AUTH_HOST || !FIRESTORE_HOST)('MCP calendar end to end (emulato
     const confirmed = await call('create_event_draft', { ...similar, confirmDistinct: true });
     expect(confirmed.structuredContent).toMatchObject({ created: true });
     expect((await db.collection('calendarEvents').get()).size).toBe(2);
+  });
+
+  it('serves concurrent calendar searches after one sign-in', async () => {
+    const [first, second] = await Promise.all([
+      call('search_calendar', { from: '2027-04-01', to: '2027-04-30', includeDrafts: true }),
+      call('search_calendar', { from: '2027-04-10', to: '2027-04-10', includeDrafts: true }),
+    ]);
+    expect(errorOf(first)).toBeNull();
+    expect(errorOf(second)).toBeNull();
+    expect(first.structuredContent!.events.some((event: { id: string }) => event.id === eventId)).toBe(true);
+    expect(second.structuredContent!.events.some((event: { id: string }) => event.id === eventId)).toBe(true);
   });
 
   it('searches drafts with the version needed to edit them', async () => {

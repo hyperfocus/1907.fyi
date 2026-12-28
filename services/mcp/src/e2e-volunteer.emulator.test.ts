@@ -133,7 +133,14 @@ describe.skipIf(!AUTH_HOST || !FIRESTORE_HOST)('MCP volunteer end to end (emulat
     const clients = new ClientResolver({
       allowedClientIds: authConfig.allowedClientIds,
       allowedRedirectUris: authConfig.allowedRedirectUris,
-      localDocuments: { [CHATGPT_CLIENT]: { client_id: CHATGPT_CLIENT, client_name: 'ChatGPT', redirect_uris: [CHATGPT_REDIRECT] } },
+      localDocuments: {
+        [CHATGPT_CLIENT]: {
+          client_id: CHATGPT_CLIENT,
+          client_name: 'ChatGPT',
+          redirect_uris: [CHATGPT_REDIRECT],
+          grant_types: ['authorization_code', 'refresh_token'],
+        },
+      },
     });
     const oauth = new OAuthService(authConfig, new FirestoreAuthStore(authDb), clients, new FirebaseMemberVerifier(admin, PROJECT));
     authServer.use(createAuthApp({ config: authConfig, oauth }));
@@ -194,6 +201,12 @@ describe.skipIf(!AUTH_HOST || !FIRESTORE_HOST)('MCP volunteer end to end (emulat
   let opportunityId: string;
   let version: string;
 
+  it('lists volunteer drafts only when the connection asks for them', async () => {
+    const hidden = await call('search_volunteer_opportunities', { from: '2027-04-01', to: '2027-04-30' });
+    expect(errorOf(hidden)).toBeNull();
+    expect(hidden.structuredContent?.opportunities).toEqual([]);
+  });
+
   it('creates a private volunteer draft and refuses a missing capacity', async () => {
     const missing = await call('create_volunteer_draft', {
       title: draft.title,
@@ -219,6 +232,14 @@ describe.skipIf(!AUTH_HOST || !FIRESTORE_HOST)('MCP volunteer end to end (emulat
     expect(priv).toMatchObject({ createdByUid: MEMBER, sourceNote: draft.sourceNote, sourceReleaseConfirmed: false });
     expect((await db.doc(`volunteerAudits/${opportunityId}`).get()).data()).toMatchObject({ via: 'mcp', byUid: MEMBER, previousAuditId: null });
     expect((await db.collection('calendarEvents').get()).size).toBe(0);
+
+    const listed = await call('search_volunteer_opportunities', { from: '2027-04-01', to: '2027-04-30', includeDrafts: true });
+    expect(errorOf(listed)).toBeNull();
+    expect(listed.structuredContent?.opportunities).toEqual(
+      expect.arrayContaining([expect.objectContaining({ opportunityId, status: 'draft', version })]),
+    );
+    const publishedOnly = await call('search_volunteer_opportunities', { from: '2027-04-01', to: '2027-04-30' });
+    expect(publishedOnly.structuredContent?.opportunities).toEqual([]);
   });
 
   it('replays a retry and flags a near-duplicate', async () => {

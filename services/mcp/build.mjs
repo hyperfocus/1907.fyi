@@ -5,22 +5,7 @@
 import { build } from 'esbuild';
 
 await build({
-  entryPoints: {
-    index: 'src/index.ts',
-    'auth-entry': 'src/auth-entry.ts',
-    'resource-entry': 'src/resource-entry.ts',
-    local: 'scripts/local.ts',
-  },
-  plugins: [
-    {
-      name: 'separate-service-roles',
-      setup(builder) {
-        builder.onResolve({ filter: /^\.\/(auth|resource)-entry\.js$/ }, (args) => {
-          if (args.kind === 'dynamic-import') return { path: args.path, external: true };
-        });
-      },
-    },
-  ],
+  entryPoints: { index: 'src/index.ts', local: 'scripts/local.ts' },
   outdir: 'dist',
   bundle: true,
   platform: 'node',

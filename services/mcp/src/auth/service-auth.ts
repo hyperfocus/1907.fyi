@@ -3,43 +3,10 @@ import { safeEqual } from '../shared/crypto.js';
 
 export type ServiceTokenVerifier = (token: string, audience: string, email: string) => Promise<boolean>;
 
-export class ServiceVerificationUnavailableError extends Error {
-  constructor() {
-    super('Service identity verification is temporarily unavailable.');
-  }
-}
-
-let googleClient: Promise<import('google-auth-library').OAuth2Client> | null = null;
-
-/** Reuses the client so Google's signing certificates are cached only for their published lifetime. */
-function getGoogleClient() {
-  if (!googleClient) {
-    const loading = import('google-auth-library').then(({ OAuth2Client }) => new OAuth2Client());
-    googleClient = loading;
-    loading.catch(() => {
-      if (googleClient === loading) googleClient = null;
-    });
-  }
-  return googleClient;
-}
-
 /** Verifies a Google-signed OIDC identity token for one service account and audience. */
 export const verifyGoogleServiceToken: ServiceTokenVerifier = async (token, audience, email) => {
-  let client;
-  try {
-    client = await getGoogleClient();
-  } catch {
-    throw new ServiceVerificationUnavailableError();
-  }
-  let ticket;
-  try {
-    ticket = await client.verifyIdToken({ idToken: token, audience });
-  } catch (error) {
-    if (error instanceof Error && error.message.startsWith('Failed to retrieve verification certificates:')) {
-      throw new ServiceVerificationUnavailableError();
-    }
-    throw error;
-  }
+  const { OAuth2Client } = await import('google-auth-library');
+  const ticket = await new OAuth2Client().verifyIdToken({ idToken: token, audience });
   const payload = ticket.getPayload();
   if (!payload) return false;
   if (payload.iss !== 'https://accounts.google.com' && payload.iss !== 'accounts.google.com') return false;
@@ -64,8 +31,7 @@ export async function authorizeServiceCaller(input: {
   if (!token || !config.resourceServiceAccount) return false;
   try {
     return await (input.verify ?? verifyGoogleServiceToken)(token, config.issuer, config.resourceServiceAccount);
-  } catch (error) {
-    if (error instanceof ServiceVerificationUnavailableError) throw error;
+  } catch {
     return false;
   }
 }

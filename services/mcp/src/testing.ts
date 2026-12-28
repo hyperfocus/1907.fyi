@@ -63,7 +63,7 @@ export class Clock {
   }
 }
 
-export function oauthHarness(overrides: Partial<McpConfig> = {}) {
+export function oauthHarness(overrides: Partial<McpConfig> = {}, clientDocument: Record<string, unknown> = {}) {
   const config = testConfig(overrides);
   const store = new MemoryAuthStore();
   const members = new FakeMembers();
@@ -71,14 +71,21 @@ export function oauthHarness(overrides: Partial<McpConfig> = {}) {
   const clients = new ClientResolver({
     allowedClientIds: config.allowedClientIds,
     allowedRedirectUris: config.allowedRedirectUris,
-    fetcher: async (url) => ({ client_id: url, client_name: 'ChatGPT', redirect_uris: [CHATGPT_REDIRECT], token_endpoint_auth_method: 'none' }),
+    fetcher: async (url) => ({
+      client_id: url,
+      client_name: 'ChatGPT',
+      redirect_uris: [CHATGPT_REDIRECT],
+      token_endpoint_auth_method: 'none',
+      grant_types: ['authorization_code', 'refresh_token'],
+      ...clientDocument,
+    }),
     now: clock.now,
   });
   const oauth = new OAuthService(config, store, clients, members, clock.now);
   members.add('publisher-token', { uid: 'user-publisher', role: 'event-publisher', authTime: Math.floor(clock.value / 1000) });
   members.add('admin-token', { uid: 'user-admin', role: 'administrator', authTime: Math.floor(clock.value / 1000) });
   members.add('member-token', { uid: 'user-member', role: 'member', authTime: Math.floor(clock.value / 1000) });
-  return { config, store, members, clock, oauth };
+  return { config, store, members, clock, clients, oauth };
 }
 
 export function authorizeQuery(challenge: string, extra: Record<string, string> = {}) {

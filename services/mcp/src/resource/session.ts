@@ -4,7 +4,6 @@ import { connectFirestoreEmulator, initializeFirestore, type Firestore } from 'f
 import type { App } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { sha256Hex } from '../shared/crypto.js';
-import { diagnostic, errorKind } from '../shared/diagnostics.js';
 
 export interface McpPrincipal {
   memberUid: string;
@@ -42,8 +41,7 @@ export function mcpUid(memberUid: string): string {
  */
 export class FirebaseSessionProvider implements SessionProvider {
   private readonly entries = new Map<string, Entry>();
-  private readonly dropping = new WeakMap<Entry, Promise<void>>();
-  private readonly deleting = new Map<string, Promise<void>>();
+  private readonly pending = new Map<string, Promise<Firestore>>();
 
   constructor(
     private readonly adminApp: App,
@@ -55,18 +53,28 @@ export class FirebaseSessionProvider implements SessionProvider {
     await this.sweep();
     const scopes = [...principal.scopes].sort();
     const key = sha256Hex(`${principal.grantId}\n${principal.memberUid}\n${scopes.join(' ')}`).slice(0, 24);
-    // The Firebase app name is derived from the key, so finish deleting the previous app first.
-    while (this.deleting.has(key)) await this.deleting.get(key);
     const existing = this.entries.get(key);
     if (existing) {
       existing.lastUsed = this.now();
       return existing.ready;
     }
+    const inflight = this.pending.get(key);
+    if (inflight) return inflight;
+
+    const started = this.open(principal, key, scopes);
+    this.pending.set(key, started);
+    try {
+      return await started;
+    } finally {
+      this.pending.delete(key);
+    }
+  }
+
+  private async open(principal: McpPrincipal, key: string, scopes: string[]): Promise<Firestore> {
     const app = initializeClientApp(
       { apiKey: this.clientConfig.apiKey, projectId: this.clientConfig.projectId, authDomain: `${this.clientConfig.projectId}.firebaseapp.com` },
       `mcp-${key}`,
     );
-    const begin = performance.now();
     const ready = (async () => {
       const auth = initializeAuth(app, { persistence: inMemoryPersistence });
       const db = initializeFirestore(app, {});
@@ -85,19 +93,13 @@ export class FirebaseSessionProvider implements SessionProvider {
     })();
     const entry: Entry = { key, grantId: principal.grantId, app, ready, lastUsed: this.now() };
     this.entries.set(key, entry);
-    const shared = ready.then(
-      (db) => {
-        diagnostic('member_session_initialized', { durationMs: Math.round(performance.now() - begin) });
-        return db;
-      },
-      async (error: unknown) => {
-        diagnostic('member_session_initialization_failed', { durationMs: Math.round(performance.now() - begin), error: errorKind(error) }, 'WARNING');
-        await this.drop(entry);
-        throw error;
-      },
-    );
-    entry.ready = shared;
-    return shared;
+    try {
+      return await ready;
+    } catch (error) {
+      this.entries.delete(key);
+      await deleteApp(app).catch(() => undefined);
+      throw error;
+    }
   }
 
   async evict(grantId: string): Promise<void> {
@@ -106,19 +108,9 @@ export class FirebaseSessionProvider implements SessionProvider {
     }
   }
 
-  private drop(entry: Entry): Promise<void> {
-    const previous = this.dropping.get(entry);
-    if (previous) return previous;
-    if (this.entries.get(entry.key) === entry) this.entries.delete(entry.key);
-    const deletion = Promise.resolve()
-      .then(() => deleteApp(entry.app))
-      .catch(() => undefined)
-      .then(() => {
-        if (this.deleting.get(entry.key) === deletion) this.deleting.delete(entry.key);
-      });
-    this.dropping.set(entry, deletion);
-    this.deleting.set(entry.key, deletion);
-    return deletion;
+  private async drop(entry: Entry): Promise<void> {
+    this.entries.delete(entry.key);
+    await deleteApp(entry.app).catch(() => undefined);
   }
 
   private async sweep(): Promise<void> {
