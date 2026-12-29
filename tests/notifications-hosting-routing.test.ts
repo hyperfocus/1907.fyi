@@ -5,13 +5,31 @@ import {
   NOTIFICATION_TEST_PUSH_REWRITES,
   applyNotificationHostingRewrites,
 } from '../scripts/apply-notifications-hosting-rewrites.mjs';
+import {
+  validateApprovedRewriteTemplate,
+  validateNotificationHostingRewrites,
+} from '../scripts/notifications-hosting-rewrites.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
+
+function hostingFixture(rewrites?: unknown[]) {
+  return {
+    hosting: {
+      site: 'fyi-7fa4a',
+      trailingSlash: true,
+      redirects: [{ source: '/elections', destination: '/learn/how-members-may-discuss-lodge-elections/', type: 301 }],
+      headers: [{ source: '**', headers: [{ key: 'Cache-Control', value: 'no-cache' }] }],
+      ...(rewrites ? { rewrites } : {}),
+    },
+  };
+}
 
 describe('notification Hosting routing and private Cloud Run', () => {
   const firebaseJson = JSON.parse(readFileSync(path.join(root, 'firebase.json'), 'utf8')) as {
     hosting: {
       trailingSlash: boolean;
+      redirects: unknown[];
+      headers: unknown[];
       rewrites?: Array<{ source?: string; run?: { serviceId?: string; region?: string } }>;
     };
   };
@@ -21,22 +39,85 @@ describe('notification Hosting routing and private Cloud Run', () => {
   const client = readFileSync(path.join(root, 'src', 'lib', 'firebase', 'notification-test.ts'), 'utf8');
   const processor = readFileSync(path.join(root, 'services', 'notifications', 'src', 'index.ts'), 'utf8');
 
-  it('keeps live Hosting deployable until Cloud Run service notifications exists', () => {
+  it('accepts the live firebase.json whether notification rewrites are absent or fully applied', () => {
     expect(firebaseJson.hosting.trailingSlash).toBe(true);
-    expect(firebaseJson.hosting.rewrites ?? []).toEqual([]);
-    expect(JSON.stringify(firebaseJson)).not.toContain('"run"');
+    expect(validateApprovedRewriteTemplate(prepared)).toEqual(prepared);
+    const verdict = validateNotificationHostingRewrites(firebaseJson.hosting.rewrites);
+    expect(['pre-provisioning', 'post-provisioning']).toContain(verdict.state);
+    if (verdict.state === 'pre-provisioning') {
+      expect((firebaseJson.hosting.rewrites ?? []).filter((rewrite) => rewrite.run?.serviceId === 'notifications')).toEqual(
+        [],
+      );
+    } else {
+      expect(firebaseJson.hosting.rewrites).toEqual(expect.arrayContaining(prepared));
+    }
   });
 
-  it('prepares only the current-device test path for the private notifications service', () => {
-    expect(prepared).toEqual([
-      { source: '/notifications/v1/test-push', run: { serviceId: 'notifications', region: 'us-central1' } },
-      { source: '/notifications/v1/test-push/', run: { serviceId: 'notifications', region: 'us-central1' } },
-    ]);
+  it('accepts a post-provisioning config that also keeps unrelated Hosting rewrites', () => {
+    const applied = applyNotificationHostingRewrites(
+      hostingFixture([{ source: '/legacy/**', destination: '/index.html' }]),
+    );
+    expect(validateNotificationHostingRewrites(applied.hosting.rewrites)).toEqual({ state: 'post-provisioning' });
+    expect(applied.hosting.rewrites).toEqual([...prepared, { source: '/legacy/**', destination: '/index.html' }]);
+  });
+
+  it('rejects incorrect destinations, unauthorized endpoints, partial configs, and duplicates', () => {
+    expect(() =>
+      validateNotificationHostingRewrites([
+        { source: '/notifications/v1/test-push', run: { serviceId: 'mcp', region: 'us-central1' } },
+        prepared[1],
+      ]),
+    ).toThrow(/notifications in us-central1/);
+    expect(() =>
+      validateNotificationHostingRewrites([
+        prepared[0],
+        { source: '/notifications/v1/test-push/', run: { serviceId: 'notifications', region: 'us-east1' } },
+      ]),
+    ).toThrow(/notifications in us-central1/);
+    expect(() =>
+      validateNotificationHostingRewrites([
+        ...prepared,
+        { source: '/notifications/v1/tick', run: { serviceId: 'notifications', region: 'us-central1' } },
+      ]),
+    ).toThrow(/Unauthorized notification Hosting rewrite/);
+    expect(() =>
+      validateNotificationHostingRewrites([
+        ...prepared,
+        { source: '/health', run: { serviceId: 'notifications', region: 'us-central1' } },
+      ]),
+    ).toThrow(/Unauthorized notification Hosting rewrite/);
+    expect(() => validateNotificationHostingRewrites([prepared[0]])).toThrow(/both approved test-push paths/);
+    expect(() => validateNotificationHostingRewrites([prepared[0], prepared[0], prepared[1]])).toThrow(
+      /Duplicate notification Hosting rewrite/,
+    );
+  });
+
+  it('preserves unrelated rewrites and other Hosting settings, and stays idempotent', () => {
+    const original = hostingFixture([{ source: '/app/**', destination: '/index.html' }]);
+    const first = applyNotificationHostingRewrites(structuredClone(original));
+    expect(first.hosting.site).toBe('fyi-7fa4a');
+    expect(first.hosting.redirects).toEqual(original.hosting.redirects);
+    expect(first.hosting.headers).toEqual(original.hosting.headers);
+    expect(first.hosting.rewrites).toEqual([...prepared, { source: '/app/**', destination: '/index.html' }]);
+
+    const second = applyNotificationHostingRewrites(structuredClone(first));
+    expect(second).toEqual(first);
     expect(NOTIFICATION_TEST_PUSH_REWRITES).toEqual(prepared);
-    expect(JSON.stringify(prepared)).not.toContain('/v1/tick');
-    expect(JSON.stringify(prepared)).not.toContain('/health');
-    const applied = applyNotificationHostingRewrites({ hosting: { trailingSlash: true } });
-    expect(applied.hosting.rewrites).toEqual(prepared);
+  });
+
+  it('detects conflicting notification routes instead of overwriting them', () => {
+    expect(() =>
+      applyNotificationHostingRewrites(
+        hostingFixture([
+          { source: '/notifications/v1/test-push', run: { serviceId: 'mcp', region: 'us-central1' } },
+        ]),
+      ),
+    ).toThrow(/Conflicting notification Hosting rewrite destination/);
+    expect(() =>
+      applyNotificationHostingRewrites(
+        hostingFixture([{ source: '/v1/tick', run: { serviceId: 'notifications', region: 'us-central1' } }]),
+      ),
+    ).toThrow(/Conflicting notification Hosting rewrite/);
   });
 
   it('forwards the Hosting path and keeps the scheduler route off Hosting', () => {
@@ -46,6 +127,8 @@ describe('notification Hosting routing and private Cloud Run', () => {
     expect(processor).not.toContain("'/notifications/v1/tick'");
     expect(client).toContain("fetch('/notifications/v1/test-push/'");
     expect(client).toContain('X-1907-Firebase-Authorization');
+    expect(JSON.stringify(prepared)).not.toContain('/v1/tick');
+    expect(JSON.stringify(prepared)).not.toContain('/health');
   });
 
   it('keeps Cloud Run private and grants Hosting invoker only after the service exists', () => {
