@@ -21,10 +21,12 @@ export async function sendCurrentDeviceTestNotification(deviceId: string): Promi
   const idToken = await user.getIdToken();
   let response: Response;
   try {
-    response = await fetch('/notifications/v1/test-push', {
+    // Trailing slash matches Hosting trailingSlash so the POST is not redirected.
+    response = await fetch('/notifications/v1/test-push/', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${idToken}`,
+        'X-1907-Firebase-Authorization': `Bearer ${idToken}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ deviceId }),

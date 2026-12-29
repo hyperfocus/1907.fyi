@@ -105,9 +105,11 @@ describe('tick authentication', () => {
     if (!address || typeof address === 'string') throw new Error('expected a TCP port');
     const base = `http://127.0.0.1:${address.port}`;
 
-    const health = await fetch(`${base}/healthz`);
+    const health = await fetch(`${base}/health`);
     expect(health.status).toBe(200);
-    expect(await health.json()).toEqual({ ok: true });
+    expect(await health.json()).toEqual({ ok: true, commit: null, revision: null });
+    const reserved = await fetch(`${base}/healthz`);
+    expect(reserved.status).toBe(200);
 
     const denied = await fetch(`${base}/v1/tick`, { method: 'POST' });
     expect(denied.status).toBe(401);

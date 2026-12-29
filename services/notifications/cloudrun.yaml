@@ -12,7 +12,9 @@ metadata:
     app: notifications
   annotations:
     # Cloud Scheduler is not on the project VPC, so ingress is all.
-    # IAM still requires the scheduler service account (no allUsers).
+    # IAM still requires authentication (no allUsers). Scheduler and Hosting
+    # each receive roles/run.invoker on this service only. Tick still requires
+    # the scheduler OIDC token.
     run.googleapis.com/ingress: all
 spec:
   template:

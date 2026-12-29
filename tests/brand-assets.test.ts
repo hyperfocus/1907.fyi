@@ -297,6 +297,9 @@ describe('firebase hosting prep', () => {
     expect(workflow).toContain('--max-instances 2');
     expect(workflow).toContain('--cpu-throttling');
     expect(workflow).toContain('firebase-notifications-live');
+    expect(workflow).toContain('deployed=true');
+    expect(workflow).toContain('scripts/notifications-deploy-report.mjs');
+    expect(workflow).toContain('NOTIFICATIONS_BUILD_SHA');
 
     const verify = readFileSync(path.join(root, '.github', 'workflows', 'verify.yml'), 'utf8');
     expect(verify).toContain('services/notifications');

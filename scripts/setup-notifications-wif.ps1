@@ -24,6 +24,9 @@
   - notifications-scheduler — Cloud Scheduler OIDC invoker
       roles/run.invoker on the Cloud Run service only (not project-wide)
       No Workload Identity binding.
+  - Firebase Hosting service agent — Hosting rewrite invoker for the test-push path
+      roles/run.invoker on the Cloud Run service only (not project-wide)
+      Bound only after the Cloud Run service exists. Never allUsers.
 
   WIF pool github-actions-notifications, provider github-notifications.
   Attribute condition: .github/workflows/firebase-notifications.yml on main
@@ -33,8 +36,10 @@
   The script also creates the Artifact Registry repository and a cleanup policy
   that keeps the 10 newest images and deletes versions older than 30 days.
   When the Cloud Run service already exists, it binds the scheduler invoker and
-  creates the scheduler job paused. It never resumes a paused job and never
-  deploys a container.
+  the Firebase Hosting service agent, refuses allUsers, and creates the
+  scheduler job paused. It never resumes a paused job and never deploys a
+  container. Hosting cannot rewrite to a missing Cloud Run service, so the
+  first gated dry-run deploy must happen before the Hosting rewrite can ship.
 
   This script does NOT deploy Cloud Run, change DNS, create a Firebase project,
   or set NOTIFICATIONS_PRODUCTION_DEPLOY. Automated contributors must not execute it.
@@ -157,7 +162,8 @@ $apis = @(
   'fcm.googleapis.com',
   'run.googleapis.com',
   'cloudscheduler.googleapis.com',
-  'artifactregistry.googleapis.com'
+  'artifactregistry.googleapis.com',
+  'firebasehosting.googleapis.com'
 )
 
 $cleanupPolicy = @"
@@ -189,7 +195,9 @@ Write-Host "  Deploy project IAM:      $($deployProjectRoles -join ', ')"
 Write-Host "  Deploy repo IAM:         roles/artifactregistry.writer on ${RepositoryId} (${Region})"
 Write-Host "  Deploy act-as:           roles/iam.serviceAccountUser on $runtimeSaEmail"
 Write-Host "  Scheduler IAM:           roles/run.invoker on Cloud Run service $ServiceName only"
+Write-Host "  Hosting IAM:             roles/run.invoker for service-${ProjectNumber}@gcp-sa-firebasehosting.iam.gserviceaccount.com on $ServiceName only"
 Write-Host "  Image cleanup:           keep last $KeepImageCount; delete versions older than 30 days"
+Write-Host "  Cost controls:           min instances 0, max 2, 5-minute ticks, target about `$5/month, `$23 budget alert"
 Write-Host ''
 Write-Host 'Required GitHub repository variables'
 Write-Host '  Set by this script (identity only):'
@@ -380,7 +388,18 @@ finally {
   Remove-Item -LiteralPath $policyFile -ErrorAction SilentlyContinue
 }
 
-Write-Host 'Binding scheduler invoker when the Cloud Run service exists...'
+$hostingSaEmail = "service-$ProjectNumber@gcp-sa-firebasehosting.iam.gserviceaccount.com"
+
+Write-Host 'Ensuring the Firebase Hosting service identity exists...'
+& gcloud services identity create --service firebasehosting.googleapis.com --project $ProjectId --quiet
+if ($LASTEXITCODE -ne 0) {
+  Write-Host "  Could not create the Hosting service identity automatically. Bind invoker after it exists: $hostingSaEmail"
+}
+else {
+  Write-Host "  Hosting service identity ready: $hostingSaEmail"
+}
+
+Write-Host 'Binding scheduler and Hosting invokers when the Cloud Run service exists...'
 $serviceUrl = ''
 if (Test-GCloudResource @(
     'run', 'services', 'describe', $ServiceName,
@@ -395,12 +414,29 @@ if (Test-GCloudResource @(
     '--role', 'roles/run.invoker',
     '--quiet'
   )
+  Invoke-GCloud @(
+    'run', 'services', 'add-iam-policy-binding', $ServiceName,
+    '--project', $ProjectId,
+    '--region', $Region,
+    '--member', "serviceAccount:$hostingSaEmail",
+    '--role', 'roles/run.invoker',
+    '--quiet'
+  )
+  $iamPolicy = (& gcloud run services get-iam-policy $ServiceName --project $ProjectId --region $Region --format json)
+  if ($LASTEXITCODE -ne 0) {
+    throw "Unable to read IAM policy for Cloud Run service $ServiceName"
+  }
+  if ($iamPolicy -match 'allUsers|allAuthenticatedUsers') {
+    throw "Cloud Run service $ServiceName must stay private. Remove allUsers and allAuthenticatedUsers."
+  }
   $serviceUrl = (& gcloud run services describe $ServiceName --project $ProjectId --region $Region --format 'value(status.url)').Trim()
 }
 else {
   Write-Host "  Cloud Run service $ServiceName is not deployed yet."
-  Write-Host '  After the first gated deploy, re-run this script to bind roles/run.invoker and create the paused scheduler job.'
+  Write-Host '  After the first gated dry-run deploy, re-run this script to bind roles/run.invoker for the scheduler and Hosting service agent, then create the paused scheduler job.'
   Write-Host "  gcloud run services add-iam-policy-binding $ServiceName --project $ProjectId --region $Region --member serviceAccount:$schedulerSaEmail --role roles/run.invoker"
+  Write-Host "  gcloud run services add-iam-policy-binding $ServiceName --project $ProjectId --region $Region --member serviceAccount:$hostingSaEmail --role roles/run.invoker"
+  Write-Host '  Do not grant allUsers. Hosting rewrite deploy fails until this service exists.'
 }
 
 if ($serviceUrl) {
@@ -469,3 +505,5 @@ Write-Host ''
 Write-Host 'Setup complete. This did not deploy Cloud Run and did not enable production sends.'
 Write-Host "Provider: $providerResource"
 Write-Host 'Scott still sets NOTIFICATIONS_PRODUCTION_DEPLOY and NOTIFICATIONS_DRY_RUN. See docs/NOTIFICATIONS.md.'
+Write-Host 'Confirm the Cloud Billing budget alert at $23. This script does not create or change budgets.'
+Write-Host 'Do not send a membership-wide notification. Acceptance stays limited to Scott''s current device after live delivery is approved.'

@@ -437,13 +437,13 @@ Cloud Scheduler calls `POST /v1/tick` with an OIDC token for `notifications-sche
 3. Fans out visible pinned announcements through `announcementDispatch`. That path does not change announcement `status`.
 4. Claims due work and writes an inbox row. When `pushOptIn` is true, it sends an FCM payload of title, body, and a same-origin href. A dry run does neither (see below).
 5. Reconciles calendar and volunteer drafts and, when the matching administrative category is on, notifies currently authorized reviewers with a link to the review page.
-6. Accepts `POST /v1/test-push` for the signed-in member’s current enrolled device only. The route never returns an FCM token and never targets another account.
+6. Accepts `POST /v1/test-push` and Hosting `POST /notifications/v1/test-push` for the signed-in member’s current enrolled device only. The route never returns an FCM token and never targets another account. `GET /health` reports the deployed commit and Cloud Run revision.
 
 Quiet hours use `America/New_York`. A notice inside the window waits until the window ends. It is not dropped. Election-pattern title or body is suppressed and is never written to an inbox.
 
 Dry run (`NOTIFICATIONS_DRY_RUN` or `notificationOps/control.dryRun`) runs the same steps against an in-memory copy-on-write overlay of Firestore. It reads live preferences, sources, devices, and queue state. It writes only `notificationDryRuns/*`, which holds simulated deliveries, simulated `reminderWork` and `announcementDispatch` changes, and dry-run cursors. It does not reconcile into, claim, finish, or recover leases on live `reminderWork`. It does not touch `announcementDispatch`, `notificationDeliveries`, inbox rows, or the cursors on `notificationOps/control`. FCM is not called. Production deploys stay in dry run until Scott sets `NOTIFICATIONS_DRY_RUN` to `false`. Details are in `services/notifications/README.md`.
 
-Preview and pull-request workflows do not deploy this service and do not send real notifications. The deploy workflow is `workflow_dispatch` plus a main-branch push that changes `services/notifications/**` or the workflow file. Editorial-only merges do not run it. Cloud Run deploy runs only when `NOTIFICATIONS_PRODUCTION_DEPLOY` is `true` and the WIF variables are present. A main-branch push also requires `NOTIFICATIONS_DEPLOY_ENABLED=true`.
+Preview and pull-request workflows do not deploy this service and do not send real notifications. The deploy workflow is `workflow_dispatch` plus a main-branch push that changes `services/notifications/**`, the workflow file, or the deploy-report script. Editorial-only merges do not run it. Cloud Run deploy runs only when `NOTIFICATIONS_PRODUCTION_DEPLOY` is `true` and the WIF variables are present. A main-branch push also requires `NOTIFICATIONS_DEPLOY_ENABLED=true`. A successful Hosting release does not update this service. Confirm `deployed=true` and `GET /health`.
 
 ## ChatGPT connector (MCP)
 

@@ -206,7 +206,7 @@ describe('current-device test push', () => {
         sendCurrentDeviceTest({
           db,
           fcm,
-          config: config(),
+          config: config({ dryRun: true }),
           ...input,
           verifyIdToken: async () => ({ uid: 'scott' }),
         }),
@@ -222,6 +222,21 @@ describe('current-device test push', () => {
       body: JSON.stringify({ deviceId: DEVICE }),
     });
     expect(denied.status).toBe(401);
+
+    const hostingPath = await fetch(`http://127.0.0.1:${address.port}/notifications/v1/test-push/`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer google-identity-token',
+        'X-1907-Firebase-Authorization': 'Bearer scott-token',
+      },
+      body: JSON.stringify({ deviceId: DEVICE }),
+    });
+    expect(hostingPath.status).toBe(503);
+    expect(((await hostingPath.json()) as { error?: string }).error).toBe('dry_run');
+
+    const tickViaHosting = await fetch(`http://127.0.0.1:${address.port}/notifications/v1/tick`, { method: 'POST' });
+    expect(tickViaHosting.status).toBe(404);
     await Promise.all(servers.map((item) => new Promise((resolve) => item.close(() => resolve(undefined)))));
   });
 });

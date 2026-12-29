@@ -4,6 +4,8 @@ import { authorizeTick, type TokenVerifier } from './auth.js';
 import { loadConfig, type NotificationsConfig } from './config.js';
 import { createAdminNotificationDb } from './firestore.js';
 import { createFcmAdapter } from './fcm.js';
+import { healthPayload } from './health.js';
+import { selectMemberAuthorization } from './member-auth.js';
 import { runTick, type TickSummary } from './processor.js';
 import { sendCurrentDeviceTest } from './test-push.js';
 
@@ -18,6 +20,17 @@ export type AppOptions = {
   }) => Promise<{ status: number; body: Record<string, unknown> }>;
 };
 
+const TEST_PUSH_PATHS = [
+  '/v1/test-push',
+  '/v1/test-push/',
+  '/notifications/v1/test-push',
+  '/notifications/v1/test-push/',
+];
+
+function sendHealth(_req: Request, res: Response): void {
+  res.status(200).json(healthPayload());
+}
+
 export function createApp(options: AppOptions): Express {
   const app = express();
   app.disable('x-powered-by');
@@ -30,9 +43,9 @@ export function createApp(options: AppOptions): Express {
     next(error);
   });
 
-  app.get('/healthz', (_req, res) => {
-    res.status(200).json({ ok: true });
-  });
+  // Cloud Run does not forward `/healthz` to the container. `/health` is the reachable diagnostic.
+  app.get('/health', sendHealth);
+  app.get('/healthz', sendHealth);
 
   app.post('/v1/tick', async (req, res) => {
     const allowed = await authorizeTick({
@@ -54,14 +67,18 @@ export function createApp(options: AppOptions): Express {
     }
   });
 
-  app.post('/v1/test-push', async (req, res) => {
+  const handleTestPush = async (req: Request, res: Response) => {
     if (!options.sendTestPush) {
       res.status(503).json({ error: 'unavailable', message: 'Test delivery is not configured.' });
       return;
     }
     try {
       const result = await options.sendTestPush({
-        authorization: req.get('authorization') ?? undefined,
+        authorization: selectMemberAuthorization({
+          authorization: req.get('authorization') ?? undefined,
+          forwardedAuthorization: req.get('x-forwarded-authorization') ?? undefined,
+          firebaseAuthorization: req.get('x-1907-firebase-authorization') ?? undefined,
+        }),
         origin: req.get('origin') ?? undefined,
         deviceId: req.body?.deviceId,
       });
@@ -69,7 +86,10 @@ export function createApp(options: AppOptions): Express {
     } catch {
       res.status(500).json({ ok: false, accepted: false, error: 'delivery_failed', message: 'The test notification could not be sent.' });
     }
-  });
+  };
+  for (const path of TEST_PUSH_PATHS) {
+    app.post(path, handleTestPush);
+  }
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'not found' });
