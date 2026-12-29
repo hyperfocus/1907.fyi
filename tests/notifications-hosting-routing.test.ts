@@ -105,6 +105,35 @@ describe('notification Hosting routing and private Cloud Run', () => {
     expect(NOTIFICATION_TEST_PUSH_REWRITES).toEqual(prepared);
   });
 
+  it('applies the approved rewrite to a clone of live firebase.json without changing other Hosting behavior', () => {
+    const live = JSON.parse(readFileSync(path.join(root, 'firebase.json'), 'utf8')) as {
+      hosting: {
+        redirects: unknown[];
+        headers: unknown[];
+        ignore: unknown[];
+        trailingSlash: boolean;
+        cleanUrls: boolean;
+        rewrites?: unknown[];
+      };
+    };
+    const pre = validateNotificationHostingRewrites(live.hosting.rewrites);
+    expect(['pre-provisioning', 'post-provisioning']).toContain(pre.state);
+
+    const applied = applyNotificationHostingRewrites(structuredClone(live));
+    expect(validateNotificationHostingRewrites(applied.hosting.rewrites)).toEqual({ state: 'post-provisioning' });
+    expect(applied.hosting.redirects).toEqual(live.hosting.redirects);
+    expect(applied.hosting.headers).toEqual(live.hosting.headers);
+    expect(applied.hosting.ignore).toEqual(live.hosting.ignore);
+    expect(applied.hosting.trailingSlash).toBe(live.hosting.trailingSlash);
+    expect(applied.hosting.cleanUrls).toBe(live.hosting.cleanUrls);
+    expect(applied.hosting.rewrites).toEqual(
+      expect.arrayContaining(prepared),
+    );
+
+    const again = applyNotificationHostingRewrites(structuredClone(applied));
+    expect(again).toEqual(applied);
+  });
+
   it('detects conflicting notification routes instead of overwriting them', () => {
     expect(() =>
       applyNotificationHostingRewrites(
