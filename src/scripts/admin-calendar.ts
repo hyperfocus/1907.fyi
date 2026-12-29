@@ -192,6 +192,7 @@ function fillForm(event: CalendarEventDoc | null) {
   el<HTMLSelectElement>('ev-status').value = data.status;
   el<HTMLTextAreaElement>('ev-cancelNotice').value = data.cancellationNotice;
   el<HTMLInputElement>('ev-sourceUrl').value = data.sourceUrl;
+  paintOriginalEventLink(data.sourceUrl);
   el<HTMLSelectElement>('ev-sourceType').value = data.sourceType;
   el<HTMLSelectElement>('ev-sourceMedium').value = data.sourceMedium;
   el<HTMLInputElement>('ev-sourceAttribution').value = data.sourceAttribution;
@@ -320,9 +321,40 @@ function previewText(data: ReturnType<typeof readForm>): string {
     .join('\n\n');
 }
 
+function publicHttpUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function paintOriginalEventLink(sourceUrl: string | null | undefined) {
+  const link = document.getElementById('ev-source-original');
+  if (!(link instanceof HTMLAnchorElement)) return;
+  const href = publicHttpUrl(sourceUrl);
+  if (!href) {
+    link.hidden = true;
+    link.removeAttribute('href');
+    return;
+  }
+  link.hidden = false;
+  link.href = href;
+}
+
 function renderEventList(events: CalendarEventDoc[], selectedId: string | null, selectedIds: Set<string>) {
   const list = el<HTMLElement>('calendar-event-list');
   list.replaceChildren();
+  const summary = document.getElementById('calendar-draft-summary');
+  const drafts = events.filter((event) => event.status === 'draft');
+  if (summary) {
+    summary.hidden = drafts.length === 0;
+    summary.textContent =
+      drafts.length === 1 ? '1 draft is waiting for review.' : `${drafts.length} drafts are waiting for review.`;
+  }
   if (events.length === 0) {
     const empty = document.createElement('p');
     empty.className = 'text-muted dark:text-mist';
@@ -330,10 +362,17 @@ function renderEventList(events: CalendarEventDoc[], selectedId: string | null, 
     list.appendChild(empty);
     return;
   }
-  for (const event of events) {
+  const ordered = [...events].sort((a, b) => {
+    if (a.status === 'draft' && b.status !== 'draft') return -1;
+    if (b.status === 'draft' && a.status !== 'draft') return 1;
+    return 0;
+  });
+  for (const event of ordered) {
     const row = document.createElement('div');
     const active = event.id === selectedId ? 'border-navy-800 dark:border-sand' : 'border-line dark:border-line-dark';
-    row.className = `flex items-start gap-2 rounded-lg border ${active} p-2`;
+    const draftMark = event.status === 'draft' ? ' bg-cream dark:bg-night-2' : '';
+    row.className = `flex items-start gap-2 rounded-lg border ${active}${draftMark} p-2`;
+    if (event.status === 'draft') row.setAttribute('data-pending-draft', 'true');
 
     const check = document.createElement('input');
     check.type = 'checkbox';
@@ -351,12 +390,29 @@ function renderEventList(events: CalendarEventDoc[], selectedId: string | null, 
     title.textContent = event.title;
     const meta = document.createElement('span');
     meta.className = 'mt-1 block text-sm font-normal text-muted dark:text-mist';
-    meta.textContent = `${event.startDate} · ${event.status} · ${event.origin}`;
+    meta.textContent =
+      event.status === 'draft'
+        ? `${event.startDate} · Draft waiting for review · ${event.origin}`
+        : `${event.startDate} · ${event.status} · ${event.origin}`;
     button.appendChild(title);
     button.appendChild(meta);
 
+    const details = document.createElement('div');
+    details.className = 'min-w-0 flex-1';
+    details.appendChild(button);
+    const sourceHref = publicHttpUrl(event.sourceUrl);
+    if (sourceHref) {
+      const source = document.createElement('a');
+      source.href = sourceHref;
+      source.target = '_blank';
+      source.rel = 'noopener noreferrer';
+      source.className = 'mt-1 inline-flex text-sm font-bold underline-offset-4 hover:underline';
+      source.textContent = 'View original event';
+      details.appendChild(source);
+    }
+
     row.appendChild(check);
-    row.appendChild(button);
+    row.appendChild(details);
     list.appendChild(row);
   }
 }
@@ -651,6 +707,9 @@ export function initAdminCalendarPage() {
     el<HTMLSelectElement>('ev-origin').addEventListener('change', syncAll);
     el<HTMLSelectElement>('ev-category').addEventListener('change', syncAll);
     el<HTMLSelectElement>('ev-sourceMedium').addEventListener('change', syncAll);
+    el<HTMLInputElement>('ev-sourceUrl').addEventListener('input', () => {
+      paintOriginalEventLink(el<HTMLInputElement>('ev-sourceUrl').value);
+    });
     void loadLocalGroupOptions(el<HTMLSelectElement>('ev-groupId'));
 
     el<HTMLElement>('calendar-event-list').addEventListener('change', (event) => {

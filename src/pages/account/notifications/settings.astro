@@ -5,7 +5,8 @@ import { isFirebaseConfigured } from '../../../lib/firebase/config';
 import { categoryLabels, reminderOffsetLabels } from '../../../lib/notifications/labels';
 import { electionEditorialPolicy } from '../../../lib/site';
 import {
-  NOTIFICATION_CATEGORIES,
+  ADMIN_NOTIFICATION_CATEGORIES,
+  MEMBER_NOTIFICATION_CATEGORIES,
   REMINDER_OFFSETS,
   isTimedCategory,
 } from '../../../lib/notifications/types';
@@ -89,7 +90,7 @@ const configured = isFirebaseConfigured();
         <fieldset class="grid gap-6">
           <legend class="font-sans text-xl font-bold text-navy-900 dark:text-fog">Categories</legend>
           {
-            NOTIFICATION_CATEGORIES.map((category) => (
+            MEMBER_NOTIFICATION_CATEGORIES.map((category) => (
               <div class="rounded-2xl border border-line px-4 py-4 dark:border-line-dark">
                 <label class="flex items-start gap-3">
                   <input type="checkbox" name={`cat-${category}-enabled`} class="mt-1" />
@@ -112,6 +113,26 @@ const configured = isFirebaseConfigured();
                     </p>
                   </div>
                 )}
+              </div>
+            ))
+          }
+        </fieldset>
+
+        <fieldset class="grid gap-6" data-notification-admin-prefs hidden>
+          <legend class="font-sans text-xl font-bold text-navy-900 dark:text-fog">Administrative notifications</legend>
+          <p class="text-sm text-muted dark:text-mist">
+            These notices go only to reviewers who can open the matching admin page. They include a link to the draft
+            and never send unpublished details to other members.
+          </p>
+          {
+            ADMIN_NOTIFICATION_CATEGORIES.map((category) => (
+              <div class="rounded-2xl border border-line px-4 py-4 dark:border-line-dark" data-admin-category={category}>
+                <label class="flex items-start gap-3">
+                  <input type="checkbox" name={`cat-${category}-enabled`} class="mt-1" />
+                  <span>
+                    <span class="font-bold">{categoryLabels[category]}</span>
+                  </span>
+                </label>
               </div>
             ))
           }
@@ -141,6 +162,13 @@ const configured = isFirebaseConfigured();
           <button type="button" class="btn" data-notification-enable-push>Enable push on this device</button>
           <button type="button" class="btn btn-secondary" data-notification-disable-push>Turn off push opt-in</button>
         </div>
+        <p class="mt-4 text-sm text-muted dark:text-mist" data-notification-device-eligibility>
+          Checking whether this device is registered for push…
+        </p>
+        <div class="mt-3">
+          <button type="button" class="btn btn-secondary" data-notification-test-push>Send test notification</button>
+        </div>
+        <p class="mt-3 text-sm" role="status" data-notification-test-status></p>
         <h4 class="mt-6 font-bold">Registered devices</h4>
         <ul class="mt-3 grid gap-2" data-notification-devices></ul>
       </section>

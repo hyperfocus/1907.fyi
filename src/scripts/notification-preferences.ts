@@ -22,6 +22,9 @@ import {
 } from '../lib/firebase/notification-session';
 import { isFirebaseConfigured } from '../lib/firebase/config';
 import { subscribeToAuthSession, type AuthSession } from '../lib/firebase/session';
+import { sendCurrentDeviceTestNotification, currentDeviceIdFromToken } from '../lib/firebase/notification-test';
+import { canManageCalendarEvents, canManageVolunteers } from '../lib/access';
+import type { SiteRole } from '../lib/access';
 import { operationalMutationsAllowed } from '../lib/firebase/write-env';
 import { isIosHomeScreenRequired } from '../lib/notifications/devices';
 import { categoryLabels, reminderOffsetLabels } from '../lib/notifications/labels';
@@ -83,16 +86,36 @@ export function initNotificationPreferences(): void {
   const enablePush = el<HTMLButtonElement>('[data-notification-enable-push]');
   const disablePush = el<HTMLButtonElement>('[data-notification-disable-push]');
   const resetBtn = el<HTMLButtonElement>('[data-notification-prefs-reset]');
+  const adminPrefs = el<HTMLElement>('[data-notification-admin-prefs]');
+  const eligibility = el<HTMLElement>('[data-notification-device-eligibility]');
+  const testPush = el<HTMLButtonElement>('[data-notification-test-push]');
+  const testStatus = el<HTMLElement>('[data-notification-test-status]');
 
   let authGeneration = 0;
   /** Bumped on account change and after local saves so in-flight loads cannot wipe the form. */
   let loadGeneration = 0;
   let actorUid: string | null = null;
+  let actorRole: SiteRole | null = null;
   let prefs = defaultNotificationPreferences();
   const lock = new OperationLock();
 
   const setStatus = (message: string) => {
     if (status) status.textContent = message;
+  };
+
+  const paintAdminSection = () => {
+    if (!adminPrefs) return;
+    const calendar = canManageCalendarEvents(actorRole);
+    const volunteers = canManageVolunteers(actorRole);
+    adminPrefs.hidden = !(calendar || volunteers);
+    for (const node of adminPrefs.querySelectorAll<HTMLElement>('[data-admin-category]')) {
+      const category = node.getAttribute('data-admin-category');
+      node.hidden = category === 'calendarDraftReviews' ? !calendar : category === 'volunteerDraftReviews' ? !volunteers : true;
+    }
+  };
+
+  const setTestStatus = (message: string) => {
+    if (testStatus) testStatus.textContent = message;
   };
 
   const readForm = (): NotificationPreferences => {
@@ -108,6 +131,10 @@ export function initNotificationPreferences(): void {
     );
 
     for (const category of NOTIFICATION_CATEGORIES) {
+      if (category === 'deviceTest') {
+        next.categories.deviceTest = { enabled: true };
+        continue;
+      }
       const enabled = Boolean(
         form?.querySelector<HTMLInputElement>(`[name="cat-${category}-enabled"]`)?.checked,
       );
@@ -153,6 +180,53 @@ export function initNotificationPreferences(): void {
           if (box) box.checked = selected.has(offset);
         }
       }
+    }
+  };
+
+  const paintEligibility = async (uid: string, expected: number) => {
+    if (!eligibility) return;
+    try {
+      const supported = await isWebPushSupported();
+      if (expected !== authGeneration || actorUid !== uid) return;
+      if (!supported) {
+        eligibility.textContent = 'This browser cannot receive push notifications.';
+        return;
+      }
+      const permission = typeof Notification === 'undefined' ? 'denied' : Notification.permission;
+      if (permission !== 'granted') {
+        eligibility.textContent =
+          permission === 'denied'
+            ? 'Browser notification permission is blocked. Allow notifications for 1907.fyi in site settings, then enable push.'
+            : 'This device is not registered yet. Choose Enable push on this device.';
+        return;
+      }
+      const token = await getFcmRegistrationToken().catch(() => null);
+      if (expected !== authGeneration || actorUid !== uid) return;
+      if (!token) {
+        eligibility.textContent = 'This device is not registered for push. Enable push on this device, then send a test.';
+        return;
+      }
+      const deviceId = await currentDeviceIdFromToken(token);
+      const devices = await listNotificationDevices(uid);
+      if (expected !== authGeneration || actorUid !== uid) return;
+      const current = devices.find((device) => device.id === deviceId);
+      if (!current) {
+        eligibility.textContent = 'This device is not registered for push. Enable push on this device, then send a test.';
+        return;
+      }
+      if (!current.enabled) {
+        eligibility.textContent = 'This device is registered but turned off. Enable it below, then send a test.';
+        return;
+      }
+      if (!prefs.masterEnabled || !prefs.pushOptIn) {
+        eligibility.textContent =
+          'This device is registered. Turn on notifications and browser push, save preferences, then send a test.';
+        return;
+      }
+      eligibility.textContent = 'This device is registered and eligible to receive push notifications.';
+    } catch {
+      if (expected !== authGeneration || actorUid !== uid) return;
+      eligibility.textContent = 'Could not confirm whether this device is registered for push.';
     }
   };
 
@@ -355,6 +429,7 @@ export function initNotificationPreferences(): void {
       await saveNotificationPreferences(enrollmentUid, prefs);
       if (enrollmentGen !== authGeneration || actorUid !== enrollmentUid) return;
       await paintDevices(enrollmentUid, enrollmentGen);
+      await paintEligibility(enrollmentUid, enrollmentGen);
       notify('Push notifications enabled for this device.');
     });
   });
@@ -386,12 +461,40 @@ export function initNotificationPreferences(): void {
       if (disableGen !== authGeneration || actorUid !== disableUid) return;
       resetMessagingClient();
       await paintDevices(disableUid, disableGen);
+      await paintEligibility(disableUid, disableGen);
       notify('Push opt-in turned off for this account. Disable individual devices below if needed.');
+    });
+  });
+
+  testPush?.addEventListener('click', () => {
+    const testUid = actorUid;
+    const testGen = authGeneration;
+    if (!testUid) {
+      setTestStatus('Sign in to send a test notification.');
+      return;
+    }
+    void lock.run(async () => {
+      if (testGen !== authGeneration || actorUid !== testUid) return;
+      setTestStatus('Sending a genuine push request to this device…');
+      const token = await getFcmRegistrationToken().catch(() => null);
+      if (testGen !== authGeneration || actorUid !== testUid) return;
+      if (!token) {
+        setTestStatus('This device is not registered for push. Enable push on this device, then try again.');
+        return;
+      }
+      const deviceId = await currentDeviceIdFromToken(token);
+      const result = await sendCurrentDeviceTestNotification(deviceId);
+      if (testGen !== authGeneration || actorUid !== testUid) return;
+      setTestStatus(result.message);
+      notify(result.message, result.accepted ? 'info' : 'error');
+      await paintEligibility(testUid, testGen);
     });
   });
 
   const apply = (session: AuthSession) => {
     const sessionUid = session.user?.uid ?? null;
+    actorRole = session.role;
+    paintAdminSection();
 
     // Profile snapshot refreshes re-emit the same uid. Do not wipe the form or
     // clear a just-saved status unless the signed-in account actually changed.
@@ -410,9 +513,13 @@ export function initNotificationPreferences(): void {
     prefs = defaultNotificationPreferences();
     paintForm(prefs);
     if (devicesList) devicesList.replaceChildren();
+    if (eligibility) eligibility.textContent = 'Checking whether this device is registered for push…';
+    setTestStatus('');
 
     if (!sessionUid) {
       actorUid = null;
+      actorRole = null;
+      paintAdminSection();
       setStatus('Sign in to manage notification preferences.');
       return;
     }
@@ -428,6 +535,10 @@ export function initNotificationPreferences(): void {
         prefs = loaded;
         paintForm(prefs);
         await paintDevices(sessionUid, expectedAuth);
+        if (expectedAuth !== authGeneration || expectedLoad !== loadGeneration || actorUid !== sessionUid) {
+          return;
+        }
+        await paintEligibility(sessionUid, expectedAuth);
         if (expectedAuth !== authGeneration || expectedLoad !== loadGeneration || actorUid !== sessionUid) {
           return;
         }

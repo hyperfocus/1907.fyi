@@ -1,6 +1,8 @@
 import {
   blockedCopy,
   cancellationCopy,
+  calendarReviewHref,
+  draftReviewCopy,
   eventHref,
   hoursReportCopy,
   hoursReportHref,
@@ -8,6 +10,7 @@ import {
   reminderCopy,
   scheduleChangeCopy,
   volunteerHref,
+  volunteerReviewHref,
   announcementHref,
   calendarSavedItemId,
 } from './copy.js';
@@ -29,6 +32,7 @@ import {
 } from './shared/types.js';
 import { clampText, toDate } from './time.js';
 import { allows, loadPrefs } from './work.js';
+import { loadRole, roleCanReview } from './roles.js';
 
 const MAX_PUSH_ATTEMPTS = 3;
 
@@ -462,6 +466,13 @@ async function liveNotice(
     sourceType: 'volunteer' as Notice['sourceType'],
   };
 
+  if (input.type === 'calendar_draft_review') {
+    return liveCalendarDraft(db, input, base);
+  }
+  if (input.type === 'volunteer_draft_review') {
+    return liveVolunteerDraft(db, input, base);
+  }
+
   if (input.type === 'important_announcement') {
     const doc = await db.get(`announcements/${input.sourceId}`);
     if (!doc || doc.data.pinned !== true || doc.data.status !== 'published') return { action: 'cancel' };
@@ -492,6 +503,52 @@ async function liveNotice(
     return liveVolunteer(db, input, base);
   }
   return liveEvent(db, input, base);
+}
+
+async function liveCalendarDraft(
+  db: NotificationDb,
+  input: { uid: string; sourceId: string },
+  base: Notice,
+): Promise<Live> {
+  const role = await loadRole(db, input.uid);
+  if (!roleCanReview(role, 'calendar')) return { action: 'cancel' };
+  const event = await db.get(`calendarEvents/${input.sourceId}`);
+  if (!event || event.data.demonstration === true || event.data.status !== 'draft') return { action: 'cancel' };
+  const title = publicTitle(event.data.title) || 'Calendar draft';
+  const copy = draftReviewCopy('calendar', title);
+  const notice: Notice = {
+    ...base,
+    sourceType: 'calendar',
+    title: copy.title,
+    body: copy.body,
+    href: calendarReviewHref(input.sourceId),
+  };
+  if (blockedCopy(title, str(event.data.description), copy.body)) return { action: 'suppress', notice, start: null };
+  return { action: 'send', notice, start: null };
+}
+
+async function liveVolunteerDraft(
+  db: NotificationDb,
+  input: { uid: string; sourceId: string },
+  base: Notice,
+): Promise<Live> {
+  const role = await loadRole(db, input.uid);
+  if (!roleCanReview(role, 'volunteer')) return { action: 'cancel' };
+  const opportunity = await db.get(`volunteerOpportunities/${input.sourceId}`);
+  if (!opportunity || opportunity.data.demonstration === true || opportunity.data.status !== 'draft') {
+    return { action: 'cancel' };
+  }
+  const title = publicTitle(opportunity.data.title) || 'Volunteer draft';
+  const copy = draftReviewCopy('volunteer', title);
+  const notice: Notice = {
+    ...base,
+    sourceType: 'volunteer',
+    title: copy.title,
+    body: copy.body,
+    href: volunteerReviewHref(input.sourceId),
+  };
+  if (blockedCopy(title, str(opportunity.data.description), copy.body)) return { action: 'suppress', notice, start: null };
+  return { action: 'send', notice, start: null };
 }
 
 async function liveVolunteer(

@@ -22,6 +22,14 @@ export function announcementHref(id: string): string | null {
   return sanitizeNotificationHref(`/updates/announcement/?id=${encodeURIComponent(id)}`);
 }
 
+export function calendarReviewHref(id: string): string | null {
+  return sanitizeNotificationHref(`/admin/calendar/?edit=${encodeURIComponent(id)}`);
+}
+
+export function volunteerReviewHref(id: string): string | null {
+  return sanitizeNotificationHref(`/admin/volunteers/?edit=${encodeURIComponent(id)}`);
+}
+
 /** Matches savedItemDocumentId in src/lib/saved/types.ts for calendar bookmarks. */
 export function calendarSavedItemId(sourceId: string, occurrenceId: string | null): string {
   return occurrenceId ? `calendar_${sourceId}_${occurrenceId}` : `calendar_${sourceId}`;
@@ -68,6 +76,19 @@ export function hoursReportCopy(title: string): { title: string; body: string } 
       `Thanks for helping with ${title}. If this activity can be reported, you can record the hours you worked with Moose International. Whether it counts, and which activity type applies, may need confirmation.`,
       320,
     ),
+  };
+}
+
+export function draftReviewCopy(kind: 'calendar' | 'volunteer', title: string): { title: string; body: string } {
+  if (kind === 'calendar') {
+    return {
+      title: 'Calendar draft ready for review',
+      body: clampText(`${title} is waiting for editorial review.`, 320),
+    };
+  }
+  return {
+    title: 'Volunteer draft ready for review',
+    body: clampText(`${title} is waiting for organizer review.`, 320),
   };
 }
 

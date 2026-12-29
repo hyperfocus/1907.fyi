@@ -6,6 +6,30 @@ Scott approved the Firebase **Blaze** plan for this stack on project `fyi-7fa4a`
 
 **Confirmed as of this increment:** Blaze is active, Firestore is in `nam5`, and the required Google Cloud APIs listed below have been enabled. Service accounts, WIF, Artifact Registry, Cloud Run, and Cloud Scheduler jobs are still not provisioned until Scott runs the setup script.
 
+## Production investigation (29 December 2026)
+
+Inspected live Google Cloud, GitHub, Hosting, and Firestore. A successful Hosting workflow is not evidence that a notification processor exists.
+
+| Check | Production result |
+| --- | --- |
+| Cloud Run services | `mcp` and `mcp-auth` only. Service `notifications` is absent. |
+| Cloud Scheduler | No jobs in `us-central1`. `notifications-tick` does not exist. |
+| Service accounts | No `notifications-runtime`, `notifications-deploy`, or `notifications-scheduler`. |
+| Workload Identity | Pools `github-actions`, `github-actions-mcp`, and `github-actions-firestore` only. `github-actions-notifications` is absent. |
+| Artifact Registry | Repository `mcp` only. Repository `notifications` is absent. |
+| GitHub notification gates | `NOTIFICATIONS_PRODUCTION_DEPLOY`, `NOTIFICATIONS_DEPLOY_ENABLED`, `GCP_NOTIFICATIONS_WORKLOAD_IDENTITY_PROVIDER`, and the notifications service-account variables are unset. |
+| `PUBLIC_FIREBASE_VAPID_KEY` | Set. Production `messaging` script includes the public key. |
+| `/firebase-sw-config.json` and `/sw.js` | Both served. The worker imports Firebase Messaging and listens for `1907:FCM_CONFIG`. |
+| `notificationOps/control` | Missing. |
+| `reminderWork`, `notificationDeliveries`, `notificationDryRuns`, `announcementDispatch` | Empty. |
+| Privileged account preferences | Master notifications on, push opt-in on, quiet hours off. Preferences last written 18 December 2026. |
+| Device enrollment | One enabled Windows device with a stored registration, last seen 18 December 2026. Token value was not recorded here. |
+| Inbox | Empty for that account. |
+
+**Root cause:** Scott has never received a 1907.fyi notification because the delivery worker was never provisioned. The website can save preferences and register a browser, but nothing writes inbox rows or calls Firebase Cloud Messaging. Hosting deploys, including the 28 December 2026 release after PR #67, do not create or update this missing Cloud Run service.
+
+Do not send a production acceptance push until Scott provisions the stack, completes a dry-run tick, and approves live delivery. The acceptance test below is limited to Scott’s enrolled device.
+
 Automated contributors must not run `scripts/setup-notifications-wif.ps1`, create service accounts, or deploy Cloud Run. Scott retains provisioning approval.
 
 ## Region
@@ -28,7 +52,8 @@ Firestore nam5
 Firebase Cloud Messaging --> the member's existing service worker
 ```
 
-- One HTTP service: `GET /healthz`, `POST /v1/tick`. Scheduler is the only production caller.
+- HTTP service: `GET /healthz`, scheduler-only `POST /v1/tick`, and member `POST /v1/test-push`. Scheduler remains the only caller of `/v1/tick`. The test route requires a Firebase ID token, sends only to the caller’s current enrolled device, and never returns an FCM token.
+- After the Cloud Run service exists, Hosting may rewrite `/notifications/v1/test-push` to that service. Keep Cloud Run `--no-allow-unauthenticated`. Grant `roles/run.invoker` to the Firebase Hosting service agent only after Scott approves that binding. Do not grant `allUsers`.
 - Production auth is a Google OIDC bearer token for a `*.gserviceaccount.com` identity. Set `NOTIFICATIONS_OIDC_AUDIENCE` to the Cloud Run service URL and `NOTIFICATIONS_OIDC_EMAIL` to `notifications-scheduler@fyi-7fa4a.iam.gserviceaccount.com`.
 - The runtime uses Application Default Credentials. Do not put a service-account JSON key in the image, the repository, or GitHub.
 - Each tick is capped (`MAX_DELIVERIES_PER_TICK` default 50, `MAX_RECONCILE_BATCH` default 40, `LEASE_SECONDS` default 90). A claimed row carries an expiring lease so a second worker cannot send it.
@@ -57,6 +82,7 @@ Browser security rules are in `firestore.rules`. The Cloud Run service uses the 
 | `notificationDryRuns/{id}` | **All client read/write denied.** | Simulation-only rows from dry-run ticks. Never blocks a later live send. |
 | `notificationOps/control` | **All client read/write denied.** | Kill switch, dry run, batch caps, reconcile cursors (`{ seconds, nanoseconds, path, child }` maps). |
 | `announcementDispatch/{announcementId}` | **All client read/write denied.** | Pinned-announcement fan-out cursor, dry-run cursor, and short-lived claim lease. |
+| `notificationTestLimits/{uid}` | **All client read/write denied.** | Per-account rate limit for current-device test pushes. |
 
 `reminderWork` document id (deterministic, from `reminderWorkDocumentId`):
 
@@ -64,9 +90,9 @@ Browser security rules are in `firestore.rules`. The Cloud Run service uses the 
 {uid}_{type}_{sourceId}[_{occurrenceId}][_{offset}]
 ```
 
-Types: `volunteer_reminder`, `event_reminder`, `important_announcement`, `volunteer_cancellation`, `event_cancellation`, `schedule_change`, `volunteer_hours_report`.
+Types: `volunteer_reminder`, `event_reminder`, `important_announcement`, `volunteer_cancellation`, `event_cancellation`, `schedule_change`, `volunteer_hours_report`, `calendar_draft_review`, `volunteer_draft_review`, `device_test`.
 
-Categories: `volunteerCommitments`, `savedCalendarEvents`, `importantAnnouncements`, `volunteerCancellations`, `savedEventCancellations`, `materialScheduleChanges`, `volunteerHoursReporting` (milestone 4B; off by default, and optional in stored preferences so documents saved before it remain valid and read as off).
+Categories: `volunteerCommitments`, `savedCalendarEvents`, `importantAnnouncements`, `volunteerCancellations`, `savedEventCancellations`, `materialScheduleChanges`, `volunteerHoursReporting` (milestone 4B; off by default, and optional in stored preferences so documents saved before it remain valid and read as off), `calendarDraftReviews` and `volunteerDraftReviews` (off by default, optional in older preference documents, and shown only to authorized reviewers), `deviceTest` (internal; used by the current-device test).
 
 Timed offsets, at most four per category: `15m`, `30m`, `1h`, `2h`, `1d`, `2d`, `1w`. Defaults are `1d` and `1h` for volunteer commitments, and `1d` and `2h` for saved calendar events.
 
@@ -75,6 +101,8 @@ Statuses: `pending`, `claimed`, `done`, `cancelled`.
 ## How `reminderWork` is created
 
 Clients cannot create jobs. `match /reminderWork/{workId}` is `allow read, write: if false`. Inbox creates are also `allow create: if false`.
+
+Administrative review notices use the same queue. A new calendar draft notifies `event-publisher` and `administrator` accounts that enabled `calendarDraftReviews`. A new volunteer draft notifies `volunteer-organizer` and `administrator` accounts that enabled `volunteerDraftReviews`. The work id is `{uid}_{type}_{sourceId}`, so a later tick does not send a second notice for the same draft. Delivery re-reads the reviewer’s current role and the draft status. Members never receive unpublished titles.
 
 The Cloud Run reconciler creates jobs:
 
@@ -448,6 +476,20 @@ The script is idempotent. It creates or reuses the three service accounts and th
 9. Resume `notifications-tick` only after a dry-run tick in the Cloud Run logs shows `dryRun: true` and no FCM send.
 10. Set `NOTIFICATIONS_DRY_RUN` to `false` and deploy again only when that dry run looks right. Real inbox rows and pushes start on later ticks.
 11. Set `NOTIFICATIONS_DEPLOY_ENABLED` to `true` only if pushes to `main` should deploy this service. Manual `workflow_dispatch` does not need that variable.
+12. After the Cloud Run service exists, add a Hosting rewrite from `/notifications/v1/test-push` to service `notifications` in `us-central1`, and grant the Firebase Hosting service agent `roles/run.invoker` on that service. Keep `--no-allow-unauthenticated`. Preview channels must not send test pushes; the processor rejects preview origins.
+
+## Controlled production acceptance (Scott’s device only)
+
+Do this only after provisioning, a reviewed dry-run tick, and Scott’s approval to turn dry run off. Do not send to other members.
+
+1. On Scott’s Android phone, open `https://1907.fyi/account/notifications/settings/`, enable push, and confirm the page says the current device is registered and eligible.
+2. Leave master notifications and browser push on. Turn on any administrative category under test.
+3. Tap **Send test notification**. Confirm the page reports that the delivery request was accepted, without claiming the phone displayed it.
+4. Confirm the inbox at `/account/notifications/` contains the test row, and confirm Android shows the system notification.
+5. Create one calendar draft and one volunteer draft. After the next scheduler tick, confirm only authorized reviewer accounts receive the review notice, and that the notice opens the matching admin page.
+6. If any step fails, leave dry run or the kill switch available. Do not broaden the test to the membership.
+
+A Hosting or GitHub Actions success after these steps still does not prove Cloud Run was updated. Confirm the `notifications` revision, image digest, and a successful `notifications-tick` execution.
 
 `gcloud` details live in `scripts/setup-notifications-wif.ps1`. Prefer the script to a hand-typed binding so the WIF condition stays the string from `scripts/wif-attribute-condition.mjs`.
 

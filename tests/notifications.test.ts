@@ -65,6 +65,21 @@ describe('notification preferences', () => {
     expect(chosen.pushOptIn).toBe(false);
     expect(preferencesWritePayload(chosen).categories).toMatchObject({ volunteerHoursReporting: { enabled: true } });
   });
+
+  it('keeps administrative review categories off until a reviewer turns them on', () => {
+    expect(defaultNotificationPreferences().categories.calendarDraftReviews).toEqual({ enabled: false });
+    expect(defaultNotificationPreferences().categories.volunteerDraftReviews).toEqual({ enabled: false });
+    const older = parseNotificationPreferences({
+      masterEnabled: true,
+      categories: { volunteerCommitments: { enabled: true, offsets: ['1d'] } },
+    });
+    expect(categoryAllowsDelivery(older, 'calendarDraftReviews')).toBe(false);
+    const chosen = parseNotificationPreferences({
+      masterEnabled: true,
+      categories: { calendarDraftReviews: { enabled: true } },
+    });
+    expect(categoryAllowsDelivery(chosen, 'calendarDraftReviews')).toBe(true);
+  });
 });
 
 describe('quiet hours', () => {

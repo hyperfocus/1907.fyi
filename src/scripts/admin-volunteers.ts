@@ -615,7 +615,9 @@ function renderOpportunityList(opportunities: VolunteerOpportunityDoc[], selecte
   }
   for (const item of opportunities) {
     const active = item.id === selectedId ? 'border-navy-800 dark:border-sand' : 'border-line dark:border-line-dark';
-    const button = h('button', `btn btn-secondary min-w-0 !justify-start text-left border ${active}`);
+    const draftMark = item.status === 'draft' ? ' bg-cream dark:bg-night-2' : '';
+    const button = h('button', `btn btn-secondary min-w-0 !justify-start text-left border ${active}${draftMark}`);
+    if (item.status === 'draft') button.setAttribute('data-pending-draft', 'true');
     button.type = 'button';
     button.setAttribute('data-opportunity-id', item.id);
     button.appendChild(h('span', 'font-bold text-navy-900 dark:text-fog', item.title));
@@ -623,7 +625,7 @@ function renderOpportunityList(opportunities: VolunteerOpportunityDoc[], selecte
       h(
         'span',
         'mt-1 block text-sm font-normal text-muted dark:text-mist',
-        `${item.seriesId ? `${weekdayName(item.startDate).slice(0, 3)} ` : ''}${item.startDate} · ${statusLabel(item.status)} · ${item.confirmedCount}/${item.volunteersRequested}${item.seriesId ? ' · Repeating' : ''}`,
+        `${item.seriesId ? `${weekdayName(item.startDate).slice(0, 3)} ` : ''}${item.startDate} · ${item.status === 'draft' ? 'Draft waiting for review' : statusLabel(item.status)} · ${item.confirmedCount}/${item.volunteersRequested}${item.seriesId ? ' · Repeating' : ''}`,
       ),
     );
     list.appendChild(button);
@@ -1661,6 +1663,8 @@ export function initAdminVolunteersPage() {
         await refreshRoster(null);
         await refreshAudits(null);
         setStatus('Ready. Drafts stay private until published.');
+        const requested = new URLSearchParams(location.search).get('edit');
+        if (requested) await select(requested);
         await showInterruptedSeries();
       } catch (error) {
         setStatus(`Could not load opportunities (${humanizeError(error)}).`, true);

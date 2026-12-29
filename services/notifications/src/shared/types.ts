@@ -9,7 +9,7 @@ export type ReminderOffset = (typeof REMINDER_OFFSETS)[number];
 
 export const MAX_REMINDER_OFFSETS = 4;
 
-export const NOTIFICATION_CATEGORIES = [
+export const MEMBER_NOTIFICATION_CATEGORIES = [
   'volunteerCommitments',
   'savedCalendarEvents',
   'importantAnnouncements',
@@ -17,6 +17,16 @@ export const NOTIFICATION_CATEGORIES = [
   'savedEventCancellations',
   'materialScheduleChanges',
   'volunteerHoursReporting',
+] as const;
+export type MemberNotificationCategory = (typeof MEMBER_NOTIFICATION_CATEGORIES)[number];
+
+export const ADMIN_NOTIFICATION_CATEGORIES = ['calendarDraftReviews', 'volunteerDraftReviews'] as const;
+export type AdminNotificationCategory = (typeof ADMIN_NOTIFICATION_CATEGORIES)[number];
+
+export const NOTIFICATION_CATEGORIES = [
+  ...MEMBER_NOTIFICATION_CATEGORIES,
+  ...ADMIN_NOTIFICATION_CATEGORIES,
+  'deviceTest',
 ] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 
@@ -32,6 +42,9 @@ export const NOTIFICATION_TYPES = [
   'schedule_change',
   /** One optional note after an organizer records that a member attended a volunteer date. */
   'volunteer_hours_report',
+  'calendar_draft_review',
+  'volunteer_draft_review',
+  'device_test',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -178,7 +191,21 @@ export function categoryForType(type: NotificationType): NotificationCategory {
       return 'materialScheduleChanges';
     case 'volunteer_hours_report':
       return 'volunteerHoursReporting';
+    case 'calendar_draft_review':
+      return 'calendarDraftReviews';
+    case 'volunteer_draft_review':
+      return 'volunteerDraftReviews';
+    case 'device_test':
+      return 'deviceTest';
   }
+}
+
+export function isAdminNotificationCategory(value: NotificationCategory): value is AdminNotificationCategory {
+  return (ADMIN_NOTIFICATION_CATEGORIES as readonly string[]).includes(value);
+}
+
+export function isMemberNotificationCategory(value: NotificationCategory): value is MemberNotificationCategory {
+  return (MEMBER_NOTIFICATION_CATEGORIES as readonly string[]).includes(value);
 }
 
 export function reminderOffsetMinutes(offset: ReminderOffset): number {
