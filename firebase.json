@@ -55,22 +55,6 @@
         "type": 301
       }
     ],
-    "rewrites": [
-      {
-        "source": "/notifications/v1/test-push",
-        "run": {
-          "serviceId": "notifications",
-          "region": "us-central1"
-        }
-      },
-      {
-        "source": "/notifications/v1/test-push/",
-        "run": {
-          "serviceId": "notifications",
-          "region": "us-central1"
-        }
-      }
-    ],
     "headers": [
       {
         "source": "**",

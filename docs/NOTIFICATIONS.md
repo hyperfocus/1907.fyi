@@ -11,7 +11,7 @@ Scott approved the Firebase **Blaze** plan for this stack on project `fyi-7fa4a`
 **Completed in the repository (this pull request):**
 
 - Idempotent setup script covering APIs, three service accounts, least-privilege IAM, WIF, Artifact Registry cleanup, paused scheduler, GitHub identity variables, Hosting invoker binding after the service exists, and a private-service check.
-- Hosting rewrite for `/notifications/v1/test-push` only, processor acceptance of the forwarded path, Firebase ID token selection when Authorization is replaced, device isolation, and rate limiting.
+- Prepared Hosting rewrite for `/notifications/v1/test-push` only, kept out of live `firebase.json` until Cloud Run service `notifications` exists. Processor acceptance of the forwarded path, Firebase ID token selection when Authorization is replaced, device isolation, and rate limiting.
 - Deploy reporting that distinguishes skipped, failed, and completed processor deploys, plus `GET /health` provenance.
 - Integration tests for routing, authentication headers, device isolation, and deploy configuration.
 
@@ -20,7 +20,7 @@ Scott approved the Firebase **Blaze** plan for this stack on project `fyi-7fa4a`
 - Run `scripts/setup-notifications-wif.ps1` after reviewing `-WhatIf`.
 - Set `NOTIFICATIONS_DRY_RUN=true` and `NOTIFICATIONS_PRODUCTION_DEPLOY=true`, then dispatch **Firebase Notifications** on `main` for the first dry-run deploy.
 - Re-run the setup script to bind invokers and create the paused scheduler job.
-- Deploy Hosting only after Cloud Run service `notifications` exists. A Hosting rewrite to a missing service fails the Hosting deploy.
+- After Cloud Run service `notifications` exists, apply the prepared rewrite with `node scripts/apply-notifications-hosting-rewrites.mjs` and deploy Hosting. A rewrite to a missing service fails Hosting preview and production deploy. PR #68 preview failed with that 400 until the live rewrite was deferred.
 - Confirm the `$23` budget alert. This workstation could not list billing budgets.
 
 **Requires Scott’s approval:**
@@ -78,8 +78,8 @@ Firebase Cloud Messaging --> the member's existing service worker
 ```
 
 - HTTP service: `GET /health` (and `/healthz` locally), scheduler-only `POST /v1/tick`, and member `POST /v1/test-push` plus the Hosting path `POST /notifications/v1/test-push`. `GET /health` returns `{ ok, commit, revision }` with no secrets. Cloud Run does not forward `/healthz` to the container. Scheduler remains the only caller of `/v1/tick`. The test route requires a Firebase ID token, sends only to the caller’s current enrolled device, and never returns an FCM token.
-- Hosting rewrites only `/notifications/v1/test-push` and `/notifications/v1/test-push/` to Cloud Run service `notifications` in `us-central1`. The rewrite forwards the original path. `/v1/tick` and `/health` are not rewritten. Keep Cloud Run `--no-allow-unauthenticated`. After the service exists, the setup script grants `roles/run.invoker` to `notifications-scheduler` and to the Firebase Hosting service agent `service-314903008502@gcp-sa-firebasehosting.iam.gserviceaccount.com`. Do not grant `allUsers`.
-- The browser sends the Firebase ID token in `Authorization` and `X-1907-Firebase-Authorization`. The processor prefers the dedicated header, then `X-Forwarded-Authorization`, then `Authorization` unless that value is a Google identity token. Hosting deploy fails if Cloud Run service `notifications` does not exist, so provision and complete the first dry-run deploy before a Hosting release that includes the rewrite.
+- The prepared Hosting rewrite in `scripts/notifications-hosting-rewrites.json` targets only `/notifications/v1/test-push` and `/notifications/v1/test-push/` on Cloud Run service `notifications` in `us-central1`. The rewrite forwards the original path. `/v1/tick` and `/health` are not rewritten. Keep Cloud Run `--no-allow-unauthenticated`. After the service exists, the setup script grants `roles/run.invoker` to `notifications-scheduler` and to the Firebase Hosting service agent `service-314903008502@gcp-sa-firebasehosting.iam.gserviceaccount.com`. Do not grant `allUsers`.
+- The browser sends the Firebase ID token in `Authorization` and `X-1907-Firebase-Authorization`. The processor prefers the dedicated header, then `X-Forwarded-Authorization`, then `Authorization` unless that value is a Google identity token. Live `firebase.json` must not include the Cloud Run rewrite until the service exists, because Hosting preview and production deploy fail with `Cloud Run service notifications does not exist`. Apply the prepared rewrite only after the first dry-run deploy.
 - Production auth is a Google OIDC bearer token for a `*.gserviceaccount.com` identity. Set `NOTIFICATIONS_OIDC_AUDIENCE` to the Cloud Run service URL and `NOTIFICATIONS_OIDC_EMAIL` to `notifications-scheduler@fyi-7fa4a.iam.gserviceaccount.com`.
 - The runtime uses Application Default Credentials. Do not put a service-account JSON key in the image, the repository, or GitHub.
 - Each tick is capped (`MAX_DELIVERIES_PER_TICK` default 50, `MAX_RECONCILE_BATCH` default 40, `LEASE_SECONDS` default 90). A claimed row carries an expiring lease so a second worker cannot send it.
@@ -503,7 +503,7 @@ The script is idempotent. It creates or reuses the three service accounts and th
 7. When it is time to deploy a dry-run revision, set `NOTIFICATIONS_PRODUCTION_DEPLOY` to `true` and run **Firebase Notifications** → **Run workflow** on `main`. Confirm the report job says `completed`, the log shows the commit and revision, `GET /health` returns that same commit and revision, and the service has min instances 0, max 2, 1 CPU, 512Mi, timeout 60s, `--no-allow-unauthenticated`, and `NOTIFICATIONS_DRY_RUN=true`.
 8. If the script could not bind invokers or create the scheduler job because the service did not exist yet, run the script once more. Confirm scheduler and Hosting invoker bindings, confirm `allUsers` is absent, and leave the new job paused.
 9. Resume `notifications-tick` only after a dry-run tick in the Cloud Run logs shows `dryRun: true` and no FCM send. Keep dry run on.
-10. After the Cloud Run service exists and the Hosting invoker is bound, deploy Hosting so `/notifications/v1/test-push/` rewrites to the processor. Confirm the scheduler path is not rewritten. Preview channels must not send test pushes; the processor rejects preview origins.
+10. After the Cloud Run service exists and the Hosting invoker is bound, run `node scripts/apply-notifications-hosting-rewrites.mjs`, commit that `firebase.json` change, and deploy Hosting so `/notifications/v1/test-push/` rewrites to the processor. Confirm the scheduler path is not rewritten. Preview channels must not send test pushes; the processor rejects preview origins.
 11. Set `NOTIFICATIONS_DRY_RUN` to `false` and deploy again only after Scott approves live delivery. Real inbox rows and pushes start on later ticks.
 12. Set `NOTIFICATIONS_DEPLOY_ENABLED` to `true` only if pushes to `main` should deploy this service. Manual `workflow_dispatch` does not need that variable.
 
