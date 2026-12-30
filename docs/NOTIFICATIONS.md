@@ -4,33 +4,31 @@ Optional inbox reminders and browser push for signed-in members. The public site
 
 Scott approved the Firebase **Blaze** plan for this stack on project `fyi-7fa4a` (number `314903008502`). Approved products: Firebase Cloud Messaging, Cloud Run, Cloud Scheduler, Firestore, Artifact Registry, and the existing GitHub Actions Workload Identity Federation pattern. Target budget is about **$5 per month**. Hosting can keep the path in [DEPLOYMENT.md](DEPLOYMENT.md).
 
-**Confirmed as of this increment:** Blaze is active, Firestore is in `nam5`, and the required Google Cloud APIs listed below are enabled. Production identities, WIF, Artifact Registry, the dry-run Cloud Run service, and paused `notifications-tick` now exist. Live delivery, the Hosting test-push rewrite, and the Android acceptance push are still gated. See [Production activation](#production-activation-30-december-2026).
+**Confirmed as of this increment:** Blaze is active, Firestore is in `nam5`, and the required Google Cloud APIs listed below are enabled. Production identities, WIF, Artifact Registry, both dry-run Cloud Run services, and paused `notifications-tick` now exist. `firebase.json` includes the two approved test-push rewrites. Live delivery and the Android acceptance push are still gated. See [Production activation](#production-activation-30-december-2026).
 
 ## Readiness status
 
 **Completed in production (30 December 2026):**
 
 - Runtime, deploy, and scheduler service accounts; WIF pool `github-actions-notifications`; Artifact Registry `notifications`; GitHub identity variables.
-- Dry-run Cloud Run revision from merge commit `56c3505`, private invoker IAM for `notifications-scheduler`, and paused job `notifications-tick`.
+- Private processor `notifications` and member API `notifications-api`, both deployed in dry run from merge commit `e28cdb5` (PR #69). Only `notifications-scheduler` can invoke the processor.
+- Unauthenticated invocation of `notifications-api` only, granted by the guarded setup script after Scott approved it.
+- The `$23` monthly budget alert, confirmed on the billing account.
 - Cloud Scheduler service agent `roles/iam.serviceAccountTokenCreator` on `notifications-scheduler` only. Without that binding, Scheduler accepted `RunJob` and never reached Cloud Run.
 - One dry-run tick: `POST /v1/tick` HTTP 200, `dryRun: true`, `delivered: 0`, live `reminderWork` / inbox / `notificationDeliveries` unchanged, FCM not used.
 
-**Still blocked:**
+**Still open:**
 
-- Firebase Hosting has no service agent in this project. Official Hosting Cloud Run docs require the rewritten service to allow unauthenticated invocations. The private processor cannot be that target, because Cloud Run IAM is per service and `/v1/tick` must stay private. The selected design is a second Cloud Run service, `notifications-api`, that serves only authenticated member test-push routes. Live `firebase.json` still has no rewrite until that service exists after merge and deploy. `POST https://1907.fyi/notifications/v1/test-push/` currently returns the site 404.
-- Live delivery remains off (`NOTIFICATIONS_DRY_RUN=true`). The only enrolled production device is a Windows browser last seen 18 December 2026. Scott’s Android device is not enrolled. Account-level `pushOptIn` is not device enrollment.
-- `NOTIFICATIONS_DEPLOY_ENABLED` is unset, so a later `main` push does not automatically deploy the processor. Manual dispatch on `main` still works.
-- The `$23` budget alert is still unconfirmed. Cloud Billing Budget API is not enabled on `fyi-7fa4a`.
+- Live delivery is off (`NOTIFICATIONS_DRY_RUN=true`) and `notifications-tick` is paused.
+- The only enrolled production device is a Windows browser last seen 18 December 2026. Scott’s Android device is not enrolled. Account-level `pushOptIn` is not device enrollment.
+- `NOTIFICATIONS_DEPLOY_ENABLED` is unset, so a later `main` push does not automatically deploy these services. Manual dispatch on `main` works.
 
 **Requires Scott’s approval:**
 
-- Allowing unauthenticated Cloud Run invocations on `notifications-api` only (`scripts/setup-notifications-wif.ps1 -AllowMemberApiPublicInvoker`). The private processor stays `--no-allow-unauthenticated`.
-- Merging PR #69, then deploying both Cloud Run services from `main`.
-- Applying the Hosting rewrite after `notifications-api` exists.
+- Merging the Hosting rewrite.
 - Enabling live delivery (`NOTIFICATIONS_DRY_RUN=false`).
 - Sending the genuine test push to Scott’s current Android device.
 - Setting `NOTIFICATIONS_DEPLOY_ENABLED=true` for automatic deploys after qualifying `main` merges.
-- Enabling Cloud Billing Budget API or creating the `$23` alert.
 
 ## Production investigation (29 December 2026)
 
@@ -76,6 +74,20 @@ Scott approved production provisioning after PR #68 merged as `56c3505`. The pro
 | Inbox | Empty. |
 | Live delivery | Off. Scheduler paused. |
 | Recheck 30 December 2026 02:16 UTC | Authenticated `GET /health` still reports commit `56c3505` and revision `notifications-00002-jlp`. Unauthenticated `/health` and `/v1/tick` remain 403. Processor IAM is scheduler invoker only. Composite and field indexes used by the processor are READY. Resume/run/pause produced `POST /v1/tick` HTTP 200 from `Google-Cloud-Scheduler` in 4.11s. `notificationDryRuns/control` last run `2026-12-30T02:16:02Z`, `dryRun: true`, `delivered: 0`. Live `reminderWork`, inbox, and `notificationDeliveries` stayed empty. No Cloud Run error logs. Hosting test-push remains 404. `notifications-api` is not deployed yet. |
+
+### Split-service deployment (30 December 2026, 16:26 UTC)
+
+Scott approved the dry-run deploy and public invocation of the member API after PR #69 merged as `e28cdb5`. This table supersedes the earlier rows where they differ.
+
+| Check | Production result |
+| --- | --- |
+| Deploy | [Firebase Notifications run 52791114074](https://github.com/hyperfocus/1907.fyi/actions/runs/52791114074), report `completed`, dry run on. |
+| Image | Both services run `processor@sha256:1e4eb6eecb8a8c05079aa3fc5eb0847493b77873e3da68f36a96c3b47c92b207`, commit `e28cdb59d25ef6ee0d9c853caab488ef843ab1ac`. |
+| `notifications` | Revision `notifications-00004-rdf`, mode `processor`. Invoker is `notifications-scheduler` only. Unauthenticated `/health` and `/v1/tick` return 403. Test-push paths return 404. |
+| `notifications-api` | Revision `notifications-api-00001-fml`, mode `member`. Created private, then made public by `-AllowMemberApiPublicInvoker` after the `-WhatIf` check passed. All `/v1/tick` paths return 404. Unauthenticated test-push returns 401. |
+| Scheduler OIDC | One resume/run/pause at 16:28 UTC: `POST /v1/tick` HTTP 200 from `Google-Cloud-Scheduler` in 2.62s, `dryRun: true`, `delivered: 0`. A project administrator’s identity token was rejected with 401. The job is paused. |
+| Firestore | All 52 declared composite indexes and the field overrides are READY. `reminderWork`, `announcementDispatch`, inbox, and `notificationDeliveries` are empty. |
+| Budget | Cloud Billing Budget API enabled. “$23 Monthly Budget Alert” already existed and covers the whole billing account, with alerts at 50%, 90%, 100%, and 150%. |
 
 Rollback remains the kill switch, pause, and previous Cloud Run revision in [Rollback and emergency disable](#rollback-and-emergency-disable). Subsequent processor deploys still require `NOTIFICATIONS_PRODUCTION_DEPLOY=true` and either a manual `main` dispatch or `NOTIFICATIONS_DEPLOY_ENABLED=true`. Hosting deploys do not update Cloud Run.
 
