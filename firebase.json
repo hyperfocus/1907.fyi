@@ -28,6 +28,10 @@
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**", "**/gha-creds-*.json"],
     "trailingSlash": true,
     "cleanUrls": true,
+    "rewrites": [
+      { "source": "/notifications/v1/test-push", "run": { "serviceId": "notifications-api", "region": "us-central1" } },
+      { "source": "/notifications/v1/test-push/", "run": { "serviceId": "notifications-api", "region": "us-central1" } }
+    ],
     "redirects": [
       {
         "source": "/elections",
