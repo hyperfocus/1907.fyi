@@ -1,8 +1,9 @@
-# Cloud Run service shape for the notification processor.
+# Cloud Run service shape for the private notification processor.
 # Region: us-central1 (Firestore is nam5). Request-based billing: CPU only during requests.
 # Do not set CPU always-allocated (that is --no-cpu-throttling / instance-based billing).
 # Min instances stay 0. Preview and pull requests must not deploy this service.
 # CI flags in .github/workflows/firebase-notifications.yml must match these limits.
+# The same image also deploys as notifications-api with NOTIFICATIONS_HTTP_MODE=member.
 # See docs/NOTIFICATIONS.md.
 apiVersion: serving.knative.dev/v1
 kind: Service
@@ -12,9 +13,9 @@ metadata:
     app: notifications
   annotations:
     # Cloud Scheduler is not on the project VPC, so ingress is all.
-    # IAM still requires authentication (no allUsers). Scheduler and Hosting
-    # each receive roles/run.invoker on this service only. Tick still requires
-    # the scheduler OIDC token.
+    # IAM still requires authentication (no allUsers). Scheduler receives
+    # roles/run.invoker on this service only. Tick still requires the
+    # scheduler OIDC token. Hosting must not rewrite to this service.
     run.googleapis.com/ingress: all
 spec:
   template:
@@ -40,6 +41,11 @@ spec:
           env:
             - name: REGION
               value: us-central1
+            # Required. The container does not start when this is missing or is not processor or member.
+            - name: NOTIFICATIONS_HTTP_MODE
+              value: processor
+            # The deploy workflow also sets NOTIFICATIONS_OIDC_AUDIENCE and NOTIFICATIONS_OIDC_EMAIL.
+            # Every tick is rejected until both are present.
             # Safe default. Scott sets NOTIFICATIONS_DRY_RUN=false only after a reviewed tick.
             - name: NOTIFICATIONS_DRY_RUN
               value: "true"

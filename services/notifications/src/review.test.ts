@@ -18,6 +18,7 @@ function config(): NotificationsConfig {
     leaseSeconds: 90,
     region: '',
     authMode: 'test',
+    httpMode: 'combined',
     testSecret: 'test-secret',
     oidcAudience: null,
     oidcEmail: null,

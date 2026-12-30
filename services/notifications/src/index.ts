@@ -17,6 +17,7 @@ export type AppOptions = {
     authorization: string | undefined;
     origin: string | undefined;
     deviceId: unknown;
+    requestId: unknown;
   }) => Promise<{ status: number; body: Record<string, unknown> }>;
 };
 
@@ -27,11 +28,15 @@ const TEST_PUSH_PATHS = [
   '/notifications/v1/test-push/',
 ];
 
-function sendHealth(_req: Request, res: Response): void {
-  res.status(200).json(healthPayload());
-}
-
 export function createApp(options: AppOptions): Express {
+  const { httpMode, authMode } = options.config;
+  const combined = httpMode === 'combined' && authMode === 'test';
+  const serveProcessor = httpMode === 'processor' || combined;
+  const serveMember = httpMode === 'member' || combined;
+  if (!serveProcessor && !serveMember) {
+    throw new Error('Refusing to start without a valid NOTIFICATIONS_HTTP_MODE for this environment.');
+  }
+
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '16kb', strict: false }));
@@ -43,29 +48,34 @@ export function createApp(options: AppOptions): Express {
     next(error);
   });
 
+  const sendHealth = (_req: Request, res: Response) => {
+    res.status(200).json(healthPayload(httpMode));
+  };
   // Cloud Run does not forward `/healthz` to the container. `/health` is the reachable diagnostic.
   app.get('/health', sendHealth);
   app.get('/healthz', sendHealth);
 
-  app.post('/v1/tick', async (req, res) => {
-    const allowed = await authorizeTick({
-      authorization: req.get('authorization') ?? undefined,
-      testSecretHeader: req.get('x-notification-test-secret') ?? undefined,
-      config: options.config,
-      ...(options.verifyOidc ? { verifyOidc: options.verifyOidc } : {}),
+  if (serveProcessor) {
+    app.post('/v1/tick', async (req, res) => {
+      const allowed = await authorizeTick({
+        authorization: req.get('authorization') ?? undefined,
+        testSecretHeader: req.get('x-notification-test-secret') ?? undefined,
+        config: options.config,
+        ...(options.verifyOidc ? { verifyOidc: options.verifyOidc } : {}),
+      });
+      if (!allowed) {
+        res.status(401).json({ error: 'unauthorized' });
+        return;
+      }
+      try {
+        const summary = await options.runTick();
+        res.status(200).json(summary);
+      } catch (error) {
+        console.error('notification tick failed', error instanceof Error ? error.name : 'error');
+        res.status(500).json({ error: 'tick failed' });
+      }
     });
-    if (!allowed) {
-      res.status(401).json({ error: 'unauthorized' });
-      return;
-    }
-    try {
-      const summary = await options.runTick();
-      res.status(200).json(summary);
-    } catch (error) {
-      console.error('notification tick failed', error instanceof Error ? error.name : 'error');
-      res.status(500).json({ error: 'tick failed' });
-    }
-  });
+  }
 
   const handleTestPush = async (req: Request, res: Response) => {
     if (!options.sendTestPush) {
@@ -81,14 +91,17 @@ export function createApp(options: AppOptions): Express {
         }),
         origin: req.get('origin') ?? undefined,
         deviceId: req.body?.deviceId,
+        requestId: req.body?.requestId,
       });
       res.status(result.status).json(result.body);
     } catch {
       res.status(500).json({ ok: false, accepted: false, error: 'delivery_failed', message: 'The test notification could not be sent.' });
     }
   };
-  for (const path of TEST_PUSH_PATHS) {
-    app.post(path, handleTestPush);
+  if (serveMember) {
+    for (const path of TEST_PUSH_PATHS) {
+      app.post(path, handleTestPush);
+    }
   }
 
   app.use((_req, res) => {
@@ -97,8 +110,8 @@ export function createApp(options: AppOptions): Express {
   return app;
 }
 
-export function start(): void {
-  const config = loadConfig();
+export function start(env: NodeJS.ProcessEnv = process.env): void {
+  const config = loadConfig(env);
   const db = createAdminNotificationDb(config);
   const fcm = createFcmAdapter();
   const app = createApp({
@@ -107,7 +120,10 @@ export function start(): void {
     sendTestPush: (input) => sendCurrentDeviceTest({ db, fcm, config, ...input }),
   });
   app.listen(config.port, '0.0.0.0', () => {
-    console.log(`notification processor listening on ${config.port}`);
+    console.log(`notification ${config.httpMode} service listening on ${config.port}`);
+    if (config.httpMode === 'processor' && (!config.oidcAudience || !config.oidcEmail)) {
+      console.error('scheduler OIDC audience or identity is not configured; every tick will be rejected');
+    }
   });
 }
 

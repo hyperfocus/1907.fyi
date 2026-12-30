@@ -45,9 +45,11 @@ describe('notification Hosting routing and private Cloud Run', () => {
     const verdict = validateNotificationHostingRewrites(firebaseJson.hosting.rewrites);
     expect(['pre-provisioning', 'post-provisioning']).toContain(verdict.state);
     if (verdict.state === 'pre-provisioning') {
-      expect((firebaseJson.hosting.rewrites ?? []).filter((rewrite) => rewrite.run?.serviceId === 'notifications')).toEqual(
-        [],
-      );
+      expect(
+        (firebaseJson.hosting.rewrites ?? []).filter(
+          (rewrite) => rewrite.run?.serviceId === 'notifications' || rewrite.run?.serviceId === 'notifications-api',
+        ),
+      ).toEqual([]);
     } else {
       expect(firebaseJson.hosting.rewrites).toEqual(expect.arrayContaining(prepared));
     }
@@ -67,23 +69,23 @@ describe('notification Hosting routing and private Cloud Run', () => {
         { source: '/notifications/v1/test-push', run: { serviceId: 'mcp', region: 'us-central1' } },
         prepared[1],
       ]),
-    ).toThrow(/notifications in us-central1/);
+    ).toThrow(/notifications-api in us-central1/);
     expect(() =>
       validateNotificationHostingRewrites([
         prepared[0],
-        { source: '/notifications/v1/test-push/', run: { serviceId: 'notifications', region: 'us-east1' } },
+        { source: '/notifications/v1/test-push/', run: { serviceId: 'notifications-api', region: 'us-east1' } },
       ]),
-    ).toThrow(/notifications in us-central1/);
+    ).toThrow(/notifications-api in us-central1/);
     expect(() =>
       validateNotificationHostingRewrites([
         ...prepared,
-        { source: '/notifications/v1/tick', run: { serviceId: 'notifications', region: 'us-central1' } },
+        { source: '/notifications/v1/tick', run: { serviceId: 'notifications-api', region: 'us-central1' } },
       ]),
     ).toThrow(/Unauthorized notification Hosting rewrite/);
     expect(() =>
       validateNotificationHostingRewrites([
         ...prepared,
-        { source: '/health', run: { serviceId: 'notifications', region: 'us-central1' } },
+        { source: '/health', run: { serviceId: 'notifications-api', region: 'us-central1' } },
       ]),
     ).toThrow(/Unauthorized notification Hosting rewrite/);
     expect(() => validateNotificationHostingRewrites([prepared[0]])).toThrow(/both approved test-push paths/);
@@ -144,7 +146,7 @@ describe('notification Hosting routing and private Cloud Run', () => {
     ).toThrow(/Conflicting notification Hosting rewrite destination/);
     expect(() =>
       applyNotificationHostingRewrites(
-        hostingFixture([{ source: '/v1/tick', run: { serviceId: 'notifications', region: 'us-central1' } }]),
+        hostingFixture([{ source: '/v1/tick', run: { serviceId: 'notifications-api', region: 'us-central1' } }]),
       ),
     ).toThrow(/Conflicting notification Hosting rewrite/);
   });
@@ -153,21 +155,36 @@ describe('notification Hosting routing and private Cloud Run', () => {
     expect(processor).toContain("'/notifications/v1/test-push'");
     expect(processor).toContain("'/notifications/v1/test-push/'");
     expect(processor).toContain("app.post('/v1/tick'");
+    expect(processor).toContain("httpMode === 'processor' || combined");
+    expect(processor).toContain("httpMode === 'member' || combined");
     expect(processor).not.toContain("'/notifications/v1/tick'");
     expect(client).toContain("fetch('/notifications/v1/test-push/'");
     expect(client).toContain('X-1907-Firebase-Authorization');
+    expect(client).toContain('requestId: crypto.randomUUID()');
+    expect(JSON.stringify(prepared)).toContain('notifications-api');
     expect(JSON.stringify(prepared)).not.toContain('/v1/tick');
     expect(JSON.stringify(prepared)).not.toContain('/health');
   });
 
-  it('keeps Cloud Run private and grants Hosting invoker only after the service exists', () => {
+  it('keeps the processor private and deploys a separate member test-push service', () => {
     expect(workflow).toContain('--no-allow-unauthenticated');
-    expect(workflow).not.toContain('--allow-unauthenticated');
-    expect(workflow).toContain('allUsers and allAuthenticatedUsers are not allowed');
+    expect(workflow).toContain('NOTIFICATIONS_HTTP_MODE=processor');
+    expect(workflow).toContain('NOTIFICATIONS_HTTP_MODE=member');
+    expect(workflow).toContain('NOTIFICATIONS_API_SERVICE: notifications-api');
+    expect(workflow).toContain('node scripts/notifications-exposure-guard.mjs processor --require-mode');
+    const processorDeploy = workflow.slice(
+      workflow.indexOf('gcloud run deploy "${NOTIFICATIONS_SERVICE}"'),
+      workflow.indexOf('gcloud run deploy "${NOTIFICATIONS_API_SERVICE}"'),
+    );
+    expect(processorDeploy).toMatch(/(^|\s)--no-allow-unauthenticated(\s|$)/m);
+    expect(processorDeploy).not.toMatch(/(^|\s)--allow-unauthenticated(\s|$)/m);
     expect(setup).toContain('gcp-sa-firebasehosting.iam.gserviceaccount.com');
     expect(setup).toContain('roles/run.invoker');
+    expect(setup).toContain('roles/iam.serviceAccountTokenCreator');
     expect(setup).toContain('must stay private');
-    expect(setup).toContain('Do not grant allUsers');
+    expect(setup).toContain('Do not grant allUsers on the private processor');
+    expect(setup).toContain('AllowMemberApiPublicInvoker');
+    expect(setup).toContain('notifications-api');
     expect(setup).toContain('never deploys a');
   });
 });

@@ -88,6 +88,10 @@ export function initNotificationPreferences(): void {
   const resetBtn = el<HTMLButtonElement>('[data-notification-prefs-reset]');
   const adminPrefs = el<HTMLElement>('[data-notification-admin-prefs]');
   const eligibility = el<HTMLElement>('[data-notification-device-eligibility]');
+  const accountState = el<HTMLElement>('[data-notification-account-state]');
+  const permissionState = el<HTMLElement>('[data-notification-permission-state]');
+  const deviceState = el<HTMLElement>('[data-notification-device-state]');
+  const androidHint = el<HTMLElement>('[data-notification-android-hint]');
   const testPush = el<HTMLButtonElement>('[data-notification-test-push]');
   const testStatus = el<HTMLElement>('[data-notification-test-status]');
 
@@ -184,26 +188,57 @@ export function initNotificationPreferences(): void {
   };
 
   const paintEligibility = async (uid: string, expected: number) => {
-    if (!eligibility) return;
+    const setAccount = (message: string) => {
+      if (accountState) accountState.textContent = message;
+    };
+    const setPermission = (message: string) => {
+      if (permissionState) permissionState.textContent = message;
+    };
+    const setDevice = (message: string) => {
+      if (deviceState) deviceState.textContent = message;
+    };
+    const setEligible = (message: string) => {
+      if (eligibility) eligibility.textContent = message;
+    };
+
+    setAccount(
+      !prefs.masterEnabled
+        ? 'Master notifications are off for this account.'
+        : prefs.pushOptIn
+          ? 'This account allows browser push. That preference does not register a device.'
+          : 'This account has not allowed browser push yet. Saving that preference still requires device registration.',
+    );
+
     try {
       const supported = await isWebPushSupported();
       if (expected !== authGeneration || actorUid !== uid) return;
+      if (androidHint) {
+        androidHint.hidden = !/Android/i.test(navigator.userAgent);
+      }
       if (!supported) {
-        eligibility.textContent = 'This browser cannot receive push notifications.';
+        setPermission('This browser cannot receive push notifications.');
+        setDevice('This device cannot register for push.');
+        setEligible('This device is not eligible for push delivery.');
         return;
       }
       const permission = typeof Notification === 'undefined' ? 'denied' : Notification.permission;
-      if (permission !== 'granted') {
-        eligibility.textContent =
-          permission === 'denied'
+      setPermission(
+        permission === 'granted'
+          ? 'This browser has allowed notifications for 1907.fyi.'
+          : permission === 'denied'
             ? 'Browser notification permission is blocked. Allow notifications for 1907.fyi in site settings, then enable push.'
-            : 'This device is not registered yet. Choose Enable push on this device.';
+            : 'This browser has not allowed notifications yet. Choose Enable push on this device.',
+      );
+      if (permission !== 'granted') {
+        setDevice('This device is not registered yet.');
+        setEligible('This device is not eligible until it is registered and account push is allowed.');
         return;
       }
       const token = await getFcmRegistrationToken().catch(() => null);
       if (expected !== authGeneration || actorUid !== uid) return;
       if (!token) {
-        eligibility.textContent = 'This device is not registered for push. Enable push on this device, then send a test.';
+        setDevice('This device is not registered for push. Enable push on this device, then send a test.');
+        setEligible('This device is not eligible until it is registered.');
         return;
       }
       const deviceId = await currentDeviceIdFromToken(token);
@@ -211,22 +246,24 @@ export function initNotificationPreferences(): void {
       if (expected !== authGeneration || actorUid !== uid) return;
       const current = devices.find((device) => device.id === deviceId);
       if (!current) {
-        eligibility.textContent = 'This device is not registered for push. Enable push on this device, then send a test.';
+        setDevice('This device is not registered for push. Enable push on this device, then send a test.');
+        setEligible('This device is not eligible until it is registered.');
         return;
       }
       if (!current.enabled) {
-        eligibility.textContent = 'This device is registered but turned off. Enable it below, then send a test.';
+        setDevice('This device is registered but turned off. Enable it below, then send a test.');
+        setEligible('This device is not eligible while its registration is turned off.');
         return;
       }
+      setDevice('This device is registered for push.');
       if (!prefs.masterEnabled || !prefs.pushOptIn) {
-        eligibility.textContent =
-          'This device is registered. Turn on notifications and browser push, save preferences, then send a test.';
+        setEligible('This device is registered. Turn on notifications and browser push, save preferences, then send a test.');
         return;
       }
-      eligibility.textContent = 'This device is registered and eligible to receive push notifications.';
+      setEligible('This device is registered and eligible to receive push notifications.');
     } catch {
       if (expected !== authGeneration || actorUid !== uid) return;
-      eligibility.textContent = 'Could not confirm whether this device is registered for push.';
+      setEligible('Could not confirm whether this device is registered for push.');
     }
   };
 
@@ -338,6 +375,7 @@ export function initNotificationPreferences(): void {
         loadGeneration += 1;
         prefs = saved;
         paintForm(prefs);
+        await paintEligibility(saveUid, saveGen);
         setStatus('Preferences saved.');
         notify('Notification preferences saved.');
       } catch (error) {
@@ -376,6 +414,7 @@ export function initNotificationPreferences(): void {
       if (resetGen !== authGeneration || actorUid !== resetUid) return;
       prefs = restored;
       paintForm(prefs);
+      await paintEligibility(resetUid, resetGen);
       setStatus('Defaults restored.');
       notify('Notification preferences reset to defaults.');
     });
@@ -513,8 +552,11 @@ export function initNotificationPreferences(): void {
     prefs = defaultNotificationPreferences();
     paintForm(prefs);
     if (devicesList) devicesList.replaceChildren();
-    if (eligibility) eligibility.textContent = 'Checking whether this device is registered for push…';
-    setTestStatus('');
+    if (eligibility) eligibility.textContent = 'Checking whether this device is eligible for push…';
+    if (accountState) accountState.textContent = 'Checking account preferences…';
+    if (permissionState) permissionState.textContent = 'Checking browser permission…';
+    if (deviceState) deviceState.textContent = 'Checking whether this device is registered…';
+    setTestStatus('No test notification has been sent from this page yet.');
 
     if (!sessionUid) {
       actorUid = null;

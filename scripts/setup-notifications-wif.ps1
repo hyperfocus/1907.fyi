@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.0
+#Requires -Version 7.0
 <#
 .SYNOPSIS
   Idempotent Google Cloud + GitHub setup for the notification processor.
@@ -23,10 +23,16 @@
         (so Cloud Run can run as the runtime identity)
   - notifications-scheduler — Cloud Scheduler OIDC invoker
       roles/run.invoker on the Cloud Run service only (not project-wide)
+      Cloud Scheduler service agent gets roles/iam.serviceAccountTokenCreator
+        on this account only, so Scheduler can mint the OIDC token.
       No Workload Identity binding.
-  - Firebase Hosting service agent — Hosting rewrite invoker for the test-push path
-      roles/run.invoker on the Cloud Run service only (not project-wide)
-      Bound only after the Cloud Run service exists. Never allUsers.
+  - Firebase Hosting rewrite caller — Hosting has no Google service agent in
+      this project (service-PROJECT_NUMBER@gcp-sa-firebasehosting does not exist,
+      and firebasehosting.googleapis.com is not a valid identity producer).
+      Official Hosting rewrites require unauthenticated Cloud Run invocations.
+      Keep Cloud Run service notifications private. Public invoker is allowed
+      only on notifications-api, and only after -AllowMemberApiPublicInvoker.
+      That member service never serves /v1/tick.
 
   WIF pool github-actions-notifications, provider github-notifications.
   Attribute condition: .github/workflows/firebase-notifications.yml on main
@@ -35,17 +41,29 @@
 
   The script also creates the Artifact Registry repository and a cleanup policy
   that keeps the 10 newest images and deletes versions older than 30 days.
-  When the Cloud Run service already exists, it binds the scheduler invoker and
-  the Firebase Hosting service agent, refuses allUsers, and creates the
-  scheduler job paused. It never resumes a paused job and never deploys a
-  container. Hosting cannot rewrite to a missing Cloud Run service, so the
-  first gated dry-run deploy must happen before the Hosting rewrite can ship.
+  When the Cloud Run processor already exists, it binds the scheduler invoker,
+  refuses allUsers on notifications, and creates the scheduler job paused.
+  When notifications-api exists, it grants allUsers invoker on that service
+  only if -AllowMemberApiPublicInvoker is set. With that switch, every check in
+  scripts/notifications-exposure-guard.mjs must pass before this script changes
+  anything: approved service names, a private processor, member mode on every
+  serving revision, the reviewed image, and a live probe that finds no /v1/tick.
+  The checks run again just before the grant and after it. A failure after the
+  grant removes a binding this run added. It never resumes a paused job
+  and never deploys a container. Hosting cannot rewrite to a missing Cloud Run
+  service, so the member API deploy must happen before the Hosting rewrite can ship.
+  `gcloud scheduler jobs run` requires the job to be ENABLED.
 
   This script does NOT deploy Cloud Run, change DNS, create a Firebase project,
   or set NOTIFICATIONS_PRODUCTION_DEPLOY. Automated contributors must not execute it.
 
 .EXAMPLE
   pwsh -File scripts/setup-notifications-wif.ps1 -WhatIf
+
+.EXAMPLE
+  pwsh -File scripts/setup-notifications-wif.ps1 -AllowMemberApiPublicInvoker -WhatIf
+
+  Runs the read-only public invocation checks and changes nothing.
 
 .EXAMPLE
   pwsh -File scripts/setup-notifications-wif.ps1 -PrintAttributeCondition
@@ -65,7 +83,9 @@ param(
   [string] $ProviderId = 'github-notifications',
   [string] $RepositoryId = 'notifications',
   [string] $ServiceName = 'notifications',
+  [string] $ApiServiceName = 'notifications-api',
   [string] $SchedulerJobId = 'notifications-tick',
+  [switch] $AllowMemberApiPublicInvoker,
   [int] $KeepImageCount = 10,
   [switch] $SkipGitHubVariables,
   [switch] $PrintAttributeCondition
@@ -93,6 +113,15 @@ function Test-GCloudResource {
   param([Parameter(Mandatory = $true)][string[]] $Args)
   & gcloud @Args 1>$null 2>$null
   return ($LASTEXITCODE -eq 0)
+}
+
+# Read-only. Throws unless scripts/notifications-exposure-guard.mjs accepts the current state.
+function Invoke-ExposureGuard {
+  param([Parameter(Mandatory = $true)][string[]] $GuardArgs)
+  & node (Join-Path $PSScriptRoot 'notifications-exposure-guard.mjs') @GuardArgs
+  if ($LASTEXITCODE -ne 0) {
+    throw "Notification exposure check refused: $($GuardArgs -join ' ')"
+  }
 }
 
 function Get-NotificationsWifCondition {
@@ -125,8 +154,16 @@ if ($PrintAttributeCondition) {
 }
 
 Assert-Command gcloud
+Assert-Command node
 if (-not $SkipGitHubVariables) {
   Assert-Command gh
+}
+Invoke-ExposureGuard @('targets', '--processor', $ServiceName, '--api', $ApiServiceName)
+if ($AllowMemberApiPublicInvoker) {
+  Assert-Command git
+  if ($ProjectId -cne 'fyi-7fa4a' -or $Region -cne 'us-central1') {
+    throw 'Public invocation is approved only for notifications-api in fyi-7fa4a, us-central1.'
+  }
 }
 
 $runtimeSaEmail = "$RuntimeServiceAccountId@$ProjectId.iam.gserviceaccount.com"
@@ -195,7 +232,10 @@ Write-Host "  Deploy project IAM:      $($deployProjectRoles -join ', ')"
 Write-Host "  Deploy repo IAM:         roles/artifactregistry.writer on ${RepositoryId} (${Region})"
 Write-Host "  Deploy act-as:           roles/iam.serviceAccountUser on $runtimeSaEmail"
 Write-Host "  Scheduler IAM:           roles/run.invoker on Cloud Run service $ServiceName only"
-Write-Host "  Hosting IAM:             roles/run.invoker for service-${ProjectNumber}@gcp-sa-firebasehosting.iam.gserviceaccount.com on $ServiceName only"
+Write-Host "  Scheduler token mint:    roles/iam.serviceAccountTokenCreator for service-${ProjectNumber}@gcp-sa-cloudscheduler.iam.gserviceaccount.com on $schedulerSaEmail only"
+Write-Host "  Processor IAM:           private. $ServiceName never grants allUsers. Scheduler invoker only."
+Write-Host "  Member API IAM:          $ApiServiceName may grant allUsers invoker only with -AllowMemberApiPublicInvoker"
+Write-Host "  Hosting IAM:             classic Hosting has no service agent in this project; rewrite targets $ApiServiceName"
 Write-Host "  Image cleanup:           keep last $KeepImageCount; delete versions older than 30 days"
 Write-Host "  Cost controls:           min instances 0, max 2, 5-minute ticks, target about `$5/month, `$23 budget alert"
 Write-Host ''
@@ -220,6 +260,11 @@ Write-Host ''
 Write-Host 'Artifact Registry cleanup policy:'
 Write-Host $cleanupPolicy
 Write-Host ''
+
+if ($AllowMemberApiPublicInvoker) {
+  Write-Host 'Checking that notifications-api is safe to make public. Nothing has been changed yet...'
+  Invoke-ExposureGuard @('member-api', '--probe', 'identity')
+}
 
 if (-not $PSCmdlet.ShouldProcess($ProjectId, 'Configure notification WIF, Artifact Registry, and paused scheduler')) {
   Write-Host 'Dry run only (-WhatIf / confirmation declined). Re-run without -WhatIf after approval.'
@@ -282,6 +327,16 @@ Invoke-GCloud @(
   '--project', $ProjectId,
   '--role', 'roles/iam.serviceAccountUser',
   '--member', "serviceAccount:$deploySaEmail",
+  '--quiet'
+)
+
+$schedulerAgentEmail = "service-$ProjectNumber@gcp-sa-cloudscheduler.iam.gserviceaccount.com"
+Write-Host 'Allowing the Cloud Scheduler service agent to mint OIDC tokens for the scheduler account...'
+Invoke-GCloud @(
+  'iam', 'service-accounts', 'add-iam-policy-binding', $schedulerSaEmail,
+  '--project', $ProjectId,
+  '--role', 'roles/iam.serviceAccountTokenCreator',
+  '--member', "serviceAccount:$schedulerAgentEmail",
   '--quiet'
 )
 
@@ -390,16 +445,21 @@ finally {
 
 $hostingSaEmail = "service-$ProjectNumber@gcp-sa-firebasehosting.iam.gserviceaccount.com"
 
-Write-Host 'Ensuring the Firebase Hosting service identity exists...'
-& gcloud services identity create --service firebasehosting.googleapis.com --project $ProjectId --quiet
-if ($LASTEXITCODE -ne 0) {
-  Write-Host "  Could not create the Hosting service identity automatically. Bind invoker after it exists: $hostingSaEmail"
-}
-else {
+Write-Host 'Checking whether a Firebase Hosting service identity exists...'
+$hostingIdentityPresent = Test-GCloudResource @(
+  'iam', 'service-accounts', 'describe', $hostingSaEmail,
+  '--project', $ProjectId
+)
+if ($hostingIdentityPresent) {
   Write-Host "  Hosting service identity ready: $hostingSaEmail"
 }
+else {
+  Write-Host "  Hosting service identity is absent: $hostingSaEmail"
+  Write-Host '  firebasehosting.googleapis.com is not a service-identity producer in this project.'
+  Write-Host '  Scheduler setup continues. Do not grant allUsers on the private processor.'
+}
 
-Write-Host 'Binding scheduler and Hosting invokers when the Cloud Run service exists...'
+Write-Host 'Binding scheduler invoker when the private Cloud Run processor exists...'
 $serviceUrl = ''
 if (Test-GCloudResource @(
     'run', 'services', 'describe', $ServiceName,
@@ -414,29 +474,77 @@ if (Test-GCloudResource @(
     '--role', 'roles/run.invoker',
     '--quiet'
   )
-  Invoke-GCloud @(
-    'run', 'services', 'add-iam-policy-binding', $ServiceName,
-    '--project', $ProjectId,
-    '--region', $Region,
-    '--member', "serviceAccount:$hostingSaEmail",
-    '--role', 'roles/run.invoker',
-    '--quiet'
-  )
-  $iamPolicy = (& gcloud run services get-iam-policy $ServiceName --project $ProjectId --region $Region --format json)
-  if ($LASTEXITCODE -ne 0) {
-    throw "Unable to read IAM policy for Cloud Run service $ServiceName"
+  if ($hostingIdentityPresent) {
+    Write-Host "  Hosting identity $hostingSaEmail exists, but Hosting rewrites cannot pass IAM tokens."
+    Write-Host '  Leaving the private processor unbound from Hosting. Test-push uses notifications-api.'
   }
-  if ($iamPolicy -match 'allUsers|allAuthenticatedUsers') {
-    throw "Cloud Run service $ServiceName must stay private. Remove allUsers and allAuthenticatedUsers."
+  else {
+    Write-Host '  Skipped Hosting invoker bind because the Hosting service identity does not exist.'
   }
+  # The processor must stay private. This throws when it is not.
+  Invoke-ExposureGuard @('processor')
   $serviceUrl = (& gcloud run services describe $ServiceName --project $ProjectId --region $Region --format 'value(status.url)').Trim()
 }
 else {
   Write-Host "  Cloud Run service $ServiceName is not deployed yet."
-  Write-Host '  After the first gated dry-run deploy, re-run this script to bind roles/run.invoker for the scheduler and Hosting service agent, then create the paused scheduler job.'
+  Write-Host '  After the first gated dry-run deploy, re-run this script to bind roles/run.invoker for the scheduler, then create the paused scheduler job.'
   Write-Host "  gcloud run services add-iam-policy-binding $ServiceName --project $ProjectId --region $Region --member serviceAccount:$schedulerSaEmail --role roles/run.invoker"
-  Write-Host "  gcloud run services add-iam-policy-binding $ServiceName --project $ProjectId --region $Region --member serviceAccount:$hostingSaEmail --role roles/run.invoker"
-  Write-Host '  Do not grant allUsers. Hosting rewrite deploy fails until this service exists.'
+  Write-Host '  Do not grant allUsers on the private processor. Hosting rewrite deploy fails until notifications-api exists.'
+}
+
+Write-Host 'Checking the member test-push Cloud Run service...'
+if (Test-GCloudResource @(
+    'run', 'services', 'describe', $ApiServiceName,
+    '--project', $ProjectId,
+    '--region', $Region
+  )) {
+  $apiIam = (& gcloud run services get-iam-policy $ApiServiceName --project $ProjectId --region $Region --format json)
+  if ($LASTEXITCODE -ne 0) {
+    throw "Unable to read IAM policy for Cloud Run service $ApiServiceName"
+  }
+  if ($apiIam -match 'allAuthenticatedUsers') {
+    throw "Cloud Run service $ApiServiceName must not grant allAuthenticatedUsers."
+  }
+  $apiIsPublic = [bool]($apiIam -match 'allUsers')
+  if ($AllowMemberApiPublicInvoker) {
+    # Earlier steps take time, so check again immediately before the grant.
+    Invoke-ExposureGuard @('member-api', '--probe', 'identity')
+    $publicInvokerArgs = @(
+      $ApiServiceName,
+      '--project', $ProjectId,
+      '--region', $Region,
+      '--member', 'allUsers',
+      '--role', 'roles/run.invoker',
+      '--quiet'
+    )
+    if (-not $apiIsPublic) {
+      Invoke-GCloud (@('run', 'services', 'add-iam-policy-binding') + $publicInvokerArgs)
+    }
+    try {
+      # Re-reads both IAM policies: the processor must still be private and only the member API public.
+      Invoke-ExposureGuard @('member-api', '--require-public', '--probe', 'identity')
+    }
+    catch {
+      if (-not $apiIsPublic) {
+        Write-Host "  Removing the allUsers binding this run added to $ApiServiceName..."
+        Invoke-GCloud (@('run', 'services', 'remove-iam-policy-binding') + $publicInvokerArgs)
+      }
+      throw
+    }
+    Write-Host "  $ApiServiceName is the only public notification service. Application auth still requires a Firebase ID token."
+  }
+  elseif (-not $apiIsPublic) {
+    Write-Host "  $ApiServiceName is still private. Official Hosting rewrites need unauthenticated Cloud Run invocations."
+    Write-Host '  After Scott approves that IAM change, re-run with -AllowMemberApiPublicInvoker.'
+  }
+  else {
+    Invoke-ExposureGuard @('member-api')
+    Write-Host "  $ApiServiceName already allows unauthenticated Cloud Run invocations. Application auth remains required."
+  }
+}
+else {
+  Write-Host "  Cloud Run service $ApiServiceName is not deployed yet."
+  Write-Host '  After the gated deploy creates it, re-run this script. Hosting rewrite cannot ship until that service exists.'
 }
 
 if ($serviceUrl) {

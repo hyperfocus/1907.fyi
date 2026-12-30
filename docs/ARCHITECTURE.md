@@ -2,7 +2,7 @@
 
 1907.fyi is a static site served by classic Firebase Hosting. The browser is the client for pages. Firebase Authentication and Firestore provide member accounts and authorization for the administrative foundation. Public browsing does not require authentication.
 
-Notification delivery is a separate worker. After Scott provisions the remaining IAM and deploys it, Cloud Run in `us-central1` runs `services/notifications` when Cloud Scheduler calls `POST /v1/tick`. The worker reads Firestore (`nam5`) with the Admin SDK and may send Firebase Cloud Messaging. It does not render the site. Hosting preview does not deploy it. Blaze is active for that stack (FCM, Cloud Run, Cloud Scheduler, Firestore, Artifact Registry, and the existing GitHub Actions identity); required APIs are enabled. Details, cost, and the kill switch are in [NOTIFICATIONS.md](NOTIFICATIONS.md). Hosting stays on the classic path in [DEPLOYMENT.md](DEPLOYMENT.md).
+Notification delivery is a separate worker. Cloud Run in `us-central1` runs private `notifications` when Cloud Scheduler calls `POST /v1/tick`. A second Cloud Run service, `notifications-api`, uses the same image for Firebase-authenticated current-device test push behind Hosting. The worker reads Firestore (`nam5`) with the Admin SDK and may send Firebase Cloud Messaging. It does not render the site. Hosting preview does not deploy it. Blaze is active for that stack (FCM, Cloud Run, Cloud Scheduler, Firestore, Artifact Registry, and the existing GitHub Actions identity). Production currently keeps dry run on and `notifications-tick` paused. Details, cost, and the kill switch are in [NOTIFICATIONS.md](NOTIFICATIONS.md). Hosting stays on the classic path in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Stack
 
@@ -437,7 +437,7 @@ Cloud Scheduler calls `POST /v1/tick` with an OIDC token for `notifications-sche
 3. Fans out visible pinned announcements through `announcementDispatch`. That path does not change announcement `status`.
 4. Claims due work and writes an inbox row. When `pushOptIn` is true, it sends an FCM payload of title, body, and a same-origin href. A dry run does neither (see below).
 5. Reconciles calendar and volunteer drafts and, when the matching administrative category is on, notifies currently authorized reviewers with a link to the review page.
-6. Accepts `POST /v1/test-push` and Hosting `POST /notifications/v1/test-push` for the signed-in member’s current enrolled device only. The route never returns an FCM token and never targets another account. `GET /health` reports the deployed commit and Cloud Run revision.
+6. On `notifications-api`, accepts `POST /v1/test-push` and Hosting `POST /notifications/v1/test-push` for the signed-in member’s current enrolled device only. The route never returns an FCM token and never targets another account. The private processor does not serve that route. `GET /health` reports the deployed commit, Cloud Run revision, and service mode. The service does not start without a valid mode.
 
 Quiet hours use `America/New_York`. A notice inside the window waits until the window ends. It is not dropped. Election-pattern title or body is suppressed and is never written to an inbox.
 

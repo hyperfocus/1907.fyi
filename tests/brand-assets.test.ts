@@ -293,6 +293,8 @@ describe('firebase hosting prep', () => {
     expect(workflow).not.toContain('us-east1');
     expect(workflow).toContain('npm ci && npm test');
     expect(workflow).toContain('--no-allow-unauthenticated');
+    expect(workflow).toContain('NOTIFICATIONS_API_SERVICE: notifications-api');
+    expect(workflow).toContain('NOTIFICATIONS_HTTP_MODE=processor');
     expect(workflow).toContain('--min-instances 0');
     expect(workflow).toContain('--max-instances 2');
     expect(workflow).toContain('--cpu-throttling');

@@ -24,6 +24,10 @@ name: Firebase Notifications
 # completed deploys. A Hosting release never updates this service.
 # Confirm GET /health for commit and revision. See docs/NOTIFICATIONS.md.
 # Do not run scripts/setup-notifications-wif.ps1 from CI.
+#
+# Endpoint isolation: scripts/notifications-image-isolation.mjs runs the built image before it is pushed, and
+# scripts/notifications-exposure-guard.mjs checks service names, revision modes, image digests and IAM. A new
+# member API revision gets no traffic, and no URL, until the guard accepts it.
 
 # Automatic runs on main happen only when notification service code, its container, its dependencies,
 # or this workflow change. Editorial and website-only merges do not start this workflow.
@@ -36,6 +40,8 @@ on:
       - 'services/notifications/**'
       - '.github/workflows/firebase-notifications.yml'
       - 'scripts/notifications-deploy-report.mjs'
+      - 'scripts/notifications-exposure-guard.mjs'
+      - 'scripts/notifications-image-isolation.mjs'
 
 # Deny all scopes by default; each job grants the minimum it needs.
 permissions: {}
@@ -44,6 +50,7 @@ env:
   FIREBASE_PROJECT_ID: fyi-7fa4a
   NOTIFICATIONS_REGION: us-central1
   NOTIFICATIONS_SERVICE: notifications
+  NOTIFICATIONS_API_SERVICE: notifications-api
   NOTIFICATIONS_REPOSITORY: notifications
   IMAGE_REPOSITORY: us-central1-docker.pkg.dev/fyi-7fa4a/notifications/processor
 
@@ -79,7 +86,7 @@ jobs:
         id: fresh
         if: github.ref == 'refs/heads/main'
         env:
-          RELEASE_PATHS: services/notifications .github/workflows/firebase-notifications.yml scripts/notifications-deploy-report.mjs
+          RELEASE_PATHS: services/notifications .github/workflows/firebase-notifications.yml scripts/notifications-deploy-report.mjs scripts/notifications-exposure-guard.mjs scripts/notifications-image-isolation.mjs
         run: node scripts/release-freshness.mjs
 
   # The separate build-without-push job was removed. The deploy job builds the same image once and pushes it.
@@ -119,7 +126,7 @@ jobs:
       - name: Re-check release freshness inside the deploy lock
         id: fresh
         env:
-          RELEASE_PATHS: services/notifications .github/workflows/firebase-notifications.yml scripts/notifications-deploy-report.mjs
+          RELEASE_PATHS: services/notifications .github/workflows/firebase-notifications.yml scripts/notifications-deploy-report.mjs scripts/notifications-exposure-guard.mjs scripts/notifications-image-isolation.mjs
         run: node scripts/release-freshness.mjs
 
       - name: Authenticate to Google Cloud
@@ -145,6 +152,8 @@ jobs:
           set -euo pipefail
           IMAGE="${IMAGE_REPOSITORY}:${GITHUB_SHA}"
           docker build -t "${IMAGE}" services/notifications
+          # Never push an image that starts without a mode or serves the wrong routes.
+          node scripts/notifications-image-isolation.mjs "${IMAGE}"
           gcloud auth configure-docker "${NOTIFICATIONS_REGION}-docker.pkg.dev" --quiet
           docker push "${IMAGE}"
           echo "image=${IMAGE}" >> "${GITHUB_OUTPUT}"
@@ -164,12 +173,14 @@ jobs:
             echo "NOTIFICATIONS_DRY_RUN must be true or false. Unset means true."
             exit 1
           fi
+          node scripts/notifications-exposure-guard.mjs targets --processor "${NOTIFICATIONS_SERVICE}" --api "${NOTIFICATIONS_API_SERVICE}"
           # Do not pass KILL_SWITCH=false. CI must not clear an emergency stop.
           ENV_VARS="REGION=${NOTIFICATIONS_REGION},NOTIFICATIONS_DRY_RUN=${DRY},NOTIFICATIONS_BUILD_SHA=${GITHUB_SHA}"
           if [ "${NOTIFICATIONS_KILL_SWITCH:-}" = "true" ]; then
             ENV_VARS="${ENV_VARS},NOTIFICATIONS_KILL_SWITCH=true"
           fi
           # Limits match services/notifications/cloudrun.yaml.
+          # Processor stays private. Do not pass --allow-unauthenticated.
           gcloud run deploy "${NOTIFICATIONS_SERVICE}" \
             --project "${FIREBASE_PROJECT_ID}" \
             --region "${NOTIFICATIONS_REGION}" \
@@ -185,7 +196,7 @@ jobs:
             --concurrency 4 \
             --port 8080 \
             --cpu-throttling \
-            --update-env-vars "${ENV_VARS}" \
+            --update-env-vars "${ENV_VARS},NOTIFICATIONS_HTTP_MODE=processor" \
             --quiet
           SERVICE_URL="$(gcloud run services describe "${NOTIFICATIONS_SERVICE}" \
             --project "${FIREBASE_PROJECT_ID}" \
@@ -208,15 +219,58 @@ jobs:
             echo "Cloud Run revision missing after deploy"
             exit 1
           fi
-          IAM_POLICY="$(gcloud run services get-iam-policy "${NOTIFICATIONS_SERVICE}" \
+          # Private IAM, processor mode on every serving revision, and this commit's image.
+          node scripts/notifications-exposure-guard.mjs processor --require-mode --commit "${GITHUB_SHA}"
+          # Member test-push service. Same image, no /v1/tick. CI never grants a
+          # public invoker. The first deploy creates the service private. Later
+          # deploys keep the existing policy, so the new revision must not take
+          # traffic until the guard accepts it. A failed list stops here: it must
+          # not be mistaken for a missing service.
+          API_EXISTS="$(gcloud run services list \
             --project "${FIREBASE_PROJECT_ID}" \
             --region "${NOTIFICATIONS_REGION}" \
-            --format json)"
-          if printf '%s' "${IAM_POLICY}" | grep -Eq '"allUsers"|"allAuthenticatedUsers"'; then
-            echo "Cloud Run must stay private. allUsers and allAuthenticatedUsers are not allowed."
+            --filter "metadata.name=${NOTIFICATIONS_API_SERVICE}" \
+            --format 'value(metadata.name)')"
+          if [ -n "${API_EXISTS}" ]; then
+            API_ROLLOUT=(--no-traffic)
+          else
+            API_ROLLOUT=(--no-allow-unauthenticated)
+          fi
+          gcloud run deploy "${NOTIFICATIONS_API_SERVICE}" \
+            --project "${FIREBASE_PROJECT_ID}" \
+            --region "${NOTIFICATIONS_REGION}" \
+            --image "${{ steps.image.outputs.image }}" \
+            --service-account "${NOTIFICATIONS_RUNTIME_SERVICE_ACCOUNT}" \
+            --ingress all \
+            --min-instances 0 \
+            --max-instances 2 \
+            --cpu 1 \
+            --memory 512Mi \
+            --timeout 60 \
+            --concurrency 4 \
+            --port 8080 \
+            --cpu-throttling \
+            --update-env-vars "${ENV_VARS},NOTIFICATIONS_HTTP_MODE=member" \
+            "${API_ROLLOUT[@]}" \
+            --quiet
+          API_REVISION="$(gcloud run services describe "${NOTIFICATIONS_API_SERVICE}" \
+            --project "${FIREBASE_PROJECT_ID}" \
+            --region "${NOTIFICATIONS_REGION}" \
+            --format 'value(status.latestCreatedRevisionName)')"
+          if [ -z "${API_REVISION}" ]; then
+            echo "Cloud Run member API revision missing after deploy"
             exit 1
           fi
-          echo "Deployed commit=${GITHUB_SHA} revision=${REVISION} url=${SERVICE_URL} dry_run=${DRY}"
+          node scripts/notifications-exposure-guard.mjs candidate --revision "${API_REVISION}" --commit "${GITHUB_SHA}"
+          # --to-latest, not a pinned revision, so a later emergency environment change still takes traffic.
+          gcloud run services update-traffic "${NOTIFICATIONS_API_SERVICE}" \
+            --project "${FIREBASE_PROJECT_ID}" \
+            --region "${NOTIFICATIONS_REGION}" \
+            --to-latest \
+            --quiet
+          # Final state of both services. Probes the live routes when the member API is public.
+          node scripts/notifications-exposure-guard.mjs member-api --commit "${GITHUB_SHA}" --probe public
+          echo "Deployed commit=${GITHUB_SHA} revision=${REVISION} api_revision=${API_REVISION} url=${SERVICE_URL} dry_run=${DRY}"
           echo "deployed=true" >> "${GITHUB_OUTPUT}"
           echo "revision=${REVISION}" >> "${GITHUB_OUTPUT}"
           echo "commit=${GITHUB_SHA}" >> "${GITHUB_OUTPUT}"

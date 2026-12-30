@@ -29,7 +29,7 @@ export async function sendCurrentDeviceTestNotification(deviceId: string): Promi
         'X-1907-Firebase-Authorization': `Bearer ${idToken}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ deviceId }),
+      body: JSON.stringify({ deviceId, requestId: crypto.randomUUID() }),
     });
   } catch {
     return {
