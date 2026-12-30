@@ -974,7 +974,10 @@ service cloud.firestore {
         'volunteerCancellations',
         'savedEventCancellations',
         'materialScheduleChanges',
-        'volunteerHoursReporting'
+        'volunteerHoursReporting',
+        'calendarDraftReviews',
+        'volunteerDraftReviews',
+        'deviceTest'
       ];
     }
 
@@ -1008,7 +1011,10 @@ service cloud.firestore {
         && validFlagCategoryPref(data.savedEventCancellations)
         && validFlagCategoryPref(data.materialScheduleChanges)
         // Added with attendance; preferences saved before it existed stay valid.
-        && (!data.keys().hasAny(['volunteerHoursReporting']) || validFlagCategoryPref(data.volunteerHoursReporting));
+        && (!data.keys().hasAny(['volunteerHoursReporting']) || validFlagCategoryPref(data.volunteerHoursReporting))
+        && (!data.keys().hasAny(['calendarDraftReviews']) || validFlagCategoryPref(data.calendarDraftReviews))
+        && (!data.keys().hasAny(['volunteerDraftReviews']) || validFlagCategoryPref(data.volunteerDraftReviews))
+        && (!data.keys().hasAny(['deviceTest']) || validFlagCategoryPref(data.deviceTest));
     }
 
     function validQuietHours(data) {
@@ -1097,6 +1103,10 @@ service cloud.firestore {
     }
 
     match /announcementDispatch/{announcementId} {
+      allow read, write: if false;
+    }
+
+    match /notificationTestLimits/{uid} {
       allow read, write: if false;
     }
 

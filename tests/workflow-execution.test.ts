@@ -753,7 +753,11 @@ describe('release freshness before production mutations', () => {
   });
 
   it('scopes notification freshness to the service paths and skips deploy for a superseded commit', () => {
-    expect(notifications.match(/RELEASE_PATHS: services\/notifications \.github\/workflows\/firebase-notifications\.yml/g)?.length).toBe(2);
+    expect(
+      notifications.match(
+        /RELEASE_PATHS: services\/notifications \.github\/workflows\/firebase-notifications\.yml scripts\/notifications-deploy-report\.mjs/g,
+      )?.length,
+    ).toBe(2);
     expect(jobSlice(notifications, 'deploy')).toContain("needs.test.outputs.fresh == 'true'");
     expect(notifications.match(/fetch-depth: 0/g)?.length).toBe(2);
   });

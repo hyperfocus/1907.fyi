@@ -14,7 +14,7 @@ Notification delivery is a separate worker. After Scott provisions the remaining
 - A hand-written service worker in `public/sw.js` provides the installable app shell and offline fallback.
 - Firebase JS SDK (client) for Google sign-in, Firestore profile reads/writes, optional web push, and leadership portrait uploads to Cloud Storage. Only the administrator screen loads the Storage module.
 - `public/sw.js` is the only service worker (`CACHE_VERSION` v5). Firebase Cloud Messaging is initialized inside that worker from a `1907:FCM_CONFIG` message. Document navigations stay network-first.
-- `services/notifications` is the Cloud Run processor for inbox rows and FCM. Browser clients cannot create `reminderWork`.
+- `services/notifications` is the Cloud Run processor for inbox rows and FCM. Browser clients cannot create `reminderWork`. Reviewers may receive draft-ready notices for calendar and volunteer drafts. Members may request a current-device test push after the processor is provisioned.
 - Version-controlled `firestore.rules` and `firestore.indexes.json`, exercised by the Firebase Emulator Suite.
 - Vitest covers rules that do not need a browser. `scripts/validate-links.mjs` checks the built HTML.
 - GitHub Actions runs those checks once per change: `firebase-hosting.yml` verifies each pull request into main and builds the deploy artifact, `ci.yml` covers develop pushes without an open pull request and non-main pull requests, and a merge into main promotes the verified artifact after provenance checks instead of rebuilding. See the workflow execution matrix and verified artifact promotion in [DEPLOYMENT.md](DEPLOYMENT.md). Classic Firebase Hosting is configured for project and site `fyi-7fa4a`. Deploys use Workload Identity Federation plus the Firebase CLI; setup stays documented in [DEPLOYMENT.md](DEPLOYMENT.md) until an owner runs `scripts/setup-firebase-hosting-wif.ps1`.
@@ -436,12 +436,14 @@ Cloud Scheduler calls `POST /v1/tick` with an OIDC token for `notifications-sche
 2. Pages volunteer registrations, volunteer attendance records and saved calendar items. The reconciler writes `reminderWork` with a deterministic id. Clients cannot create those jobs (`allow read, write: if false`).
 3. Fans out visible pinned announcements through `announcementDispatch`. That path does not change announcement `status`.
 4. Claims due work and writes an inbox row. When `pushOptIn` is true, it sends an FCM payload of title, body, and a same-origin href. A dry run does neither (see below).
+5. Reconciles calendar and volunteer drafts and, when the matching administrative category is on, notifies currently authorized reviewers with a link to the review page.
+6. Accepts `POST /v1/test-push` and Hosting `POST /notifications/v1/test-push` for the signed-in member’s current enrolled device only. The route never returns an FCM token and never targets another account. `GET /health` reports the deployed commit and Cloud Run revision.
 
 Quiet hours use `America/New_York`. A notice inside the window waits until the window ends. It is not dropped. Election-pattern title or body is suppressed and is never written to an inbox.
 
 Dry run (`NOTIFICATIONS_DRY_RUN` or `notificationOps/control.dryRun`) runs the same steps against an in-memory copy-on-write overlay of Firestore. It reads live preferences, sources, devices, and queue state. It writes only `notificationDryRuns/*`, which holds simulated deliveries, simulated `reminderWork` and `announcementDispatch` changes, and dry-run cursors. It does not reconcile into, claim, finish, or recover leases on live `reminderWork`. It does not touch `announcementDispatch`, `notificationDeliveries`, inbox rows, or the cursors on `notificationOps/control`. FCM is not called. Production deploys stay in dry run until Scott sets `NOTIFICATIONS_DRY_RUN` to `false`. Details are in `services/notifications/README.md`.
 
-Preview and pull-request workflows do not deploy this service and do not send real notifications. The deploy workflow is `workflow_dispatch` plus a main-branch push that changes `services/notifications/**` or the workflow file. Editorial-only merges do not run it. Cloud Run deploy runs only when `NOTIFICATIONS_PRODUCTION_DEPLOY` is `true` and the WIF variables are present. A main-branch push also requires `NOTIFICATIONS_DEPLOY_ENABLED=true`.
+Preview and pull-request workflows do not deploy this service and do not send real notifications. The deploy workflow is `workflow_dispatch` plus a main-branch push that changes `services/notifications/**`, the workflow file, or the deploy-report script. Editorial-only merges do not run it. Cloud Run deploy runs only when `NOTIFICATIONS_PRODUCTION_DEPLOY` is `true` and the WIF variables are present. A main-branch push also requires `NOTIFICATIONS_DEPLOY_ENABLED=true`. A successful Hosting release does not update this service. Confirm `deployed=true` and `GET /health`.
 
 ## ChatGPT connector (MCP)
 

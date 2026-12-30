@@ -4,13 +4,32 @@ import { authorizeTick, type TokenVerifier } from './auth.js';
 import { loadConfig, type NotificationsConfig } from './config.js';
 import { createAdminNotificationDb } from './firestore.js';
 import { createFcmAdapter } from './fcm.js';
+import { healthPayload } from './health.js';
+import { selectMemberAuthorization } from './member-auth.js';
 import { runTick, type TickSummary } from './processor.js';
+import { sendCurrentDeviceTest } from './test-push.js';
 
 export type AppOptions = {
   config: NotificationsConfig;
   runTick: () => Promise<TickSummary>;
   verifyOidc?: TokenVerifier;
+  sendTestPush?: (input: {
+    authorization: string | undefined;
+    origin: string | undefined;
+    deviceId: unknown;
+  }) => Promise<{ status: number; body: Record<string, unknown> }>;
 };
+
+const TEST_PUSH_PATHS = [
+  '/v1/test-push',
+  '/v1/test-push/',
+  '/notifications/v1/test-push',
+  '/notifications/v1/test-push/',
+];
+
+function sendHealth(_req: Request, res: Response): void {
+  res.status(200).json(healthPayload());
+}
 
 export function createApp(options: AppOptions): Express {
   const app = express();
@@ -24,9 +43,9 @@ export function createApp(options: AppOptions): Express {
     next(error);
   });
 
-  app.get('/healthz', (_req, res) => {
-    res.status(200).json({ ok: true });
-  });
+  // Cloud Run does not forward `/healthz` to the container. `/health` is the reachable diagnostic.
+  app.get('/health', sendHealth);
+  app.get('/healthz', sendHealth);
 
   app.post('/v1/tick', async (req, res) => {
     const allowed = await authorizeTick({
@@ -48,6 +67,30 @@ export function createApp(options: AppOptions): Express {
     }
   });
 
+  const handleTestPush = async (req: Request, res: Response) => {
+    if (!options.sendTestPush) {
+      res.status(503).json({ error: 'unavailable', message: 'Test delivery is not configured.' });
+      return;
+    }
+    try {
+      const result = await options.sendTestPush({
+        authorization: selectMemberAuthorization({
+          authorization: req.get('authorization') ?? undefined,
+          forwardedAuthorization: req.get('x-forwarded-authorization') ?? undefined,
+          firebaseAuthorization: req.get('x-1907-firebase-authorization') ?? undefined,
+        }),
+        origin: req.get('origin') ?? undefined,
+        deviceId: req.body?.deviceId,
+      });
+      res.status(result.status).json(result.body);
+    } catch {
+      res.status(500).json({ ok: false, accepted: false, error: 'delivery_failed', message: 'The test notification could not be sent.' });
+    }
+  };
+  for (const path of TEST_PUSH_PATHS) {
+    app.post(path, handleTestPush);
+  }
+
   app.use((_req, res) => {
     res.status(404).json({ error: 'not found' });
   });
@@ -61,6 +104,7 @@ export function start(): void {
   const app = createApp({
     config,
     runTick: () => runTick({ db, fcm, config }),
+    sendTestPush: (input) => sendCurrentDeviceTest({ db, fcm, config, ...input }),
   });
   app.listen(config.port, '0.0.0.0', () => {
     console.log(`notification processor listening on ${config.port}`);

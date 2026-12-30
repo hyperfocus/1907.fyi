@@ -6,6 +6,59 @@ Scott approved the Firebase **Blaze** plan for this stack on project `fyi-7fa4a`
 
 **Confirmed as of this increment:** Blaze is active, Firestore is in `nam5`, and the required Google Cloud APIs listed below have been enabled. Service accounts, WIF, Artifact Registry, Cloud Run, and Cloud Scheduler jobs are still not provisioned until Scott runs the setup script.
 
+## Readiness status
+
+**Completed in the repository (this pull request):**
+
+- Idempotent setup script covering APIs, three service accounts, least-privilege IAM, WIF, Artifact Registry cleanup, paused scheduler, GitHub identity variables, Hosting invoker binding after the service exists, and a private-service check.
+- Hosting rewrite validation that accepts both legitimate states: notification rewrites absent, or both approved test-push paths targeting `notifications` in `us-central1`. Partial, duplicate, unauthorized, and wrong-destination rewrites fail CI.
+- Non-destructive rewrite apply script that preserves unrelated Hosting rewrites and other `firebase.json` settings, reconciles only the approved test-push paths, stays idempotent, and refuses conflicting routes.
+- Processor acceptance of the forwarded path, Firebase ID token selection when Authorization is replaced, device isolation, and rate limiting.
+- Deploy reporting that distinguishes skipped, failed, and completed processor deploys, plus `GET /health` provenance.
+- Integration tests for routing, authentication headers, device isolation, and deploy configuration.
+
+**Pending Scott’s provisioning actions (not executed here):**
+
+- Run `scripts/setup-notifications-wif.ps1` after reviewing `-WhatIf`.
+- Set `NOTIFICATIONS_DRY_RUN=true` and `NOTIFICATIONS_PRODUCTION_DEPLOY=true`, then dispatch **Firebase Notifications** on `main` for the first dry-run deploy.
+- Re-run the setup script to bind invokers and create the paused scheduler job.
+- After Cloud Run service `notifications` exists and Hosting invoker is bound, apply the prepared rewrite with `node scripts/apply-notifications-hosting-rewrites.mjs`, commit the `firebase.json` change, and deploy Hosting. CI accepts that post-provisioning config. A rewrite to a missing service fails Hosting preview and production deploy.
+- Confirm the `$23` budget alert. This workstation could not list billing budgets.
+
+**Requires Scott’s approval:**
+
+- Enabling live delivery (`NOTIFICATIONS_DRY_RUN=false`).
+- Sending the genuine test push to Scott’s current Android device.
+- Setting `NOTIFICATIONS_DEPLOY_ENABLED=true` for automatic deploys after qualifying `main` merges.
+- Any production IAM change, including the first setup-script run.
+- Merging this pull request.
+
+## Production investigation (29 December 2026)
+
+Inspected live Google Cloud, GitHub, Hosting, and Firestore. A successful Hosting workflow is not evidence that a notification processor exists.
+
+| Check | Production result |
+| --- | --- |
+| Cloud Run services | `mcp` and `mcp-auth` only. Service `notifications` is absent. |
+| Cloud Scheduler | No jobs in `us-central1`. `notifications-tick` does not exist. |
+| Service accounts | No `notifications-runtime`, `notifications-deploy`, or `notifications-scheduler`. |
+| Workload Identity | Pools `github-actions`, `github-actions-mcp`, and `github-actions-firestore` only. `github-actions-notifications` is absent. |
+| Artifact Registry | Repository `mcp` only. Repository `notifications` is absent. |
+| GitHub notification gates | `NOTIFICATIONS_PRODUCTION_DEPLOY`, `NOTIFICATIONS_DEPLOY_ENABLED`, `GCP_NOTIFICATIONS_WORKLOAD_IDENTITY_PROVIDER`, and the notifications service-account variables are unset. |
+| `PUBLIC_FIREBASE_VAPID_KEY` | Set. Production `messaging` script includes the public key. |
+| `/firebase-sw-config.json` and `/sw.js` | Both served. The worker imports Firebase Messaging and listens for `1907:FCM_CONFIG`. |
+| `notificationOps/control` | Missing. |
+| `reminderWork`, `notificationDeliveries`, `notificationDryRuns`, `announcementDispatch` | Empty. |
+| Privileged account preferences | Master notifications on, push opt-in on, quiet hours off. Preferences last written 18 December 2026. |
+| Device enrollment | One enabled Windows device with a stored registration, last seen 18 December 2026. Token value was not recorded here. |
+| Inbox | Empty for that account. |
+
+Rechecked later on 29 December 2026: Cloud Run still has only `mcp` and `mcp-auth`; Scheduler has no jobs; no `notifications-*` service accounts; no `github-actions-notifications` pool; Artifact Registry has only `mcp`. Notification identity and gate variables remain unset except the already published `PUBLIC_FIREBASE_VAPID_KEY`. Live `firebase.json` still has no Cloud Run rewrite.
+
+**Root cause:** Scott has never received a 1907.fyi notification because the delivery worker was never provisioned. The website can save preferences and register a browser, but nothing writes inbox rows or calls Firebase Cloud Messaging. Hosting deploys, including the 28 December 2026 release after PR #67, do not create or update this missing Cloud Run service.
+
+Do not send a production acceptance push until Scott provisions the stack, completes a dry-run tick, and approves live delivery. The acceptance test below is limited to Scott’s enrolled device.
+
 Automated contributors must not run `scripts/setup-notifications-wif.ps1`, create service accounts, or deploy Cloud Run. Scott retains provisioning approval.
 
 ## Region
@@ -28,7 +81,9 @@ Firestore nam5
 Firebase Cloud Messaging --> the member's existing service worker
 ```
 
-- One HTTP service: `GET /healthz`, `POST /v1/tick`. Scheduler is the only production caller.
+- HTTP service: `GET /health` (and `/healthz` locally), scheduler-only `POST /v1/tick`, and member `POST /v1/test-push` plus the Hosting path `POST /notifications/v1/test-push`. `GET /health` returns `{ ok, commit, revision }` with no secrets. Cloud Run does not forward `/healthz` to the container. Scheduler remains the only caller of `/v1/tick`. The test route requires a Firebase ID token, sends only to the caller’s current enrolled device, and never returns an FCM token.
+- The prepared Hosting rewrite in `scripts/notifications-hosting-rewrites.json` targets only `/notifications/v1/test-push` and `/notifications/v1/test-push/` on Cloud Run service `notifications` in `us-central1`. The rewrite forwards the original path. `/v1/tick` and `/health` are not rewritten. Keep Cloud Run `--no-allow-unauthenticated`. After the service exists, the setup script grants `roles/run.invoker` to `notifications-scheduler` and to the Firebase Hosting service agent `service-314903008502@gcp-sa-firebasehosting.iam.gserviceaccount.com`. Do not grant `allUsers`.
+- The browser sends the Firebase ID token in `Authorization` and `X-1907-Firebase-Authorization`. The processor prefers the dedicated header, then `X-Forwarded-Authorization`, then `Authorization` unless that value is a Google identity token. Live `firebase.json` must not include the Cloud Run rewrite until the service exists, because Hosting preview and production deploy fail with `Cloud Run service notifications does not exist`. Apply the prepared rewrite only after the first dry-run deploy.
 - Production auth is a Google OIDC bearer token for a `*.gserviceaccount.com` identity. Set `NOTIFICATIONS_OIDC_AUDIENCE` to the Cloud Run service URL and `NOTIFICATIONS_OIDC_EMAIL` to `notifications-scheduler@fyi-7fa4a.iam.gserviceaccount.com`.
 - The runtime uses Application Default Credentials. Do not put a service-account JSON key in the image, the repository, or GitHub.
 - Each tick is capped (`MAX_DELIVERIES_PER_TICK` default 50, `MAX_RECONCILE_BATCH` default 40, `LEASE_SECONDS` default 90). A claimed row carries an expiring lease so a second worker cannot send it.
@@ -57,6 +112,7 @@ Browser security rules are in `firestore.rules`. The Cloud Run service uses the 
 | `notificationDryRuns/{id}` | **All client read/write denied.** | Simulation-only rows from dry-run ticks. Never blocks a later live send. |
 | `notificationOps/control` | **All client read/write denied.** | Kill switch, dry run, batch caps, reconcile cursors (`{ seconds, nanoseconds, path, child }` maps). |
 | `announcementDispatch/{announcementId}` | **All client read/write denied.** | Pinned-announcement fan-out cursor, dry-run cursor, and short-lived claim lease. |
+| `notificationTestLimits/{uid}` | **All client read/write denied.** | Per-account rate limit for current-device test pushes. |
 
 `reminderWork` document id (deterministic, from `reminderWorkDocumentId`):
 
@@ -64,9 +120,9 @@ Browser security rules are in `firestore.rules`. The Cloud Run service uses the 
 {uid}_{type}_{sourceId}[_{occurrenceId}][_{offset}]
 ```
 
-Types: `volunteer_reminder`, `event_reminder`, `important_announcement`, `volunteer_cancellation`, `event_cancellation`, `schedule_change`, `volunteer_hours_report`.
+Types: `volunteer_reminder`, `event_reminder`, `important_announcement`, `volunteer_cancellation`, `event_cancellation`, `schedule_change`, `volunteer_hours_report`, `calendar_draft_review`, `volunteer_draft_review`, `device_test`.
 
-Categories: `volunteerCommitments`, `savedCalendarEvents`, `importantAnnouncements`, `volunteerCancellations`, `savedEventCancellations`, `materialScheduleChanges`, `volunteerHoursReporting` (milestone 4B; off by default, and optional in stored preferences so documents saved before it remain valid and read as off).
+Categories: `volunteerCommitments`, `savedCalendarEvents`, `importantAnnouncements`, `volunteerCancellations`, `savedEventCancellations`, `materialScheduleChanges`, `volunteerHoursReporting` (milestone 4B; off by default, and optional in stored preferences so documents saved before it remain valid and read as off), `calendarDraftReviews` and `volunteerDraftReviews` (off by default, optional in older preference documents, and shown only to authorized reviewers), `deviceTest` (internal; used by the current-device test).
 
 Timed offsets, at most four per category: `15m`, `30m`, `1h`, `2h`, `1d`, `2d`, `1w`. Defaults are `1d` and `1h` for volunteer commitments, and `1d` and `2h` for saved calendar events.
 
@@ -75,6 +131,8 @@ Statuses: `pending`, `claimed`, `done`, `cancelled`.
 ## How `reminderWork` is created
 
 Clients cannot create jobs. `match /reminderWork/{workId}` is `allow read, write: if false`. Inbox creates are also `allow create: if false`.
+
+Administrative review notices use the same queue. A new calendar draft notifies `event-publisher` and `administrator` accounts that enabled `calendarDraftReviews`. A new volunteer draft notifies `volunteer-organizer` and `administrator` accounts that enabled `volunteerDraftReviews`. The work id is `{uid}_{type}_{sourceId}`, so a later tick does not send a second notice for the same draft. Delivery re-reads the reviewer’s current role and the draft status. Members never receive unpublished titles.
 
 The Cloud Run reconciler creates jobs:
 
@@ -150,7 +208,7 @@ Source of truth for the limits: `services/notifications/cloudrun.yaml`. The gate
 | Timeout | 60 seconds |
 | Concurrency | 4 |
 | Ingress | `all`, so Cloud Scheduler can reach the URL |
-| Invoker | `notifications-scheduler` only. `allUsers` is never granted. |
+| Invoker | `notifications-scheduler` and the Firebase Hosting service agent, each on this service only. `allUsers` is never granted. Tick authorization still requires the scheduler OIDC token. |
 | Port | 8080 |
 
 Min instances stay at 0. A minimum of 1 would bill an idle instance and can pass the monthly target by itself. The 60-second timeout is a cap. A healthy tick is a few seconds. A tick that runs for the full timeout on every schedule blows the budget (see below).
@@ -320,6 +378,7 @@ The setup script enables:
 - `iamcredentials.googleapis.com`
 - `cloudresourcemanager.googleapis.com`
 - `sts.googleapis.com`
+- `firebasehosting.googleapis.com`
 
 ## GitHub variables and secrets
 
@@ -350,7 +409,7 @@ The setup script can set the identity variables. It does **not** set the gate va
 
 `.github/workflows/firebase-notifications.yml`:
 
-- Triggers: `workflow_dispatch`, and `push` to `main` **only when** `services/notifications/**` or `.github/workflows/firebase-notifications.yml` changed. Editorial and website-only merges do not start it. **No `pull_request`.**
+- Triggers: `workflow_dispatch`, and `push` to `main` **only when** `services/notifications/**`, `.github/workflows/firebase-notifications.yml`, or `scripts/notifications-deploy-report.mjs` changed. Editorial and website-only merges do not start it. **No `pull_request`.**
 - Always (on those triggers): `npm ci` and `npm test` in `services/notifications`. This is the notification deploy's own gate, so it does not depend on the Hosting workflow.
 - The container is built once, in the deploy job, and pushed only when the deploy conditions below hold. The separate build-only job was removed because the deploy job builds the same image.
 - Push and Cloud Run deploy run only when all of the following are true:
@@ -359,11 +418,13 @@ The setup script can set the identity variables. It does **not** set the gate va
   - `NOTIFICATIONS_PRODUCTION_DEPLOY` is `true`
   - `GCP_NOTIFICATIONS_WORKLOAD_IDENTITY_PROVIDER`, `NOTIFICATIONS_DEPLOY_SERVICE_ACCOUNT`, `NOTIFICATIONS_RUNTIME_SERVICE_ACCOUNT`, and `NOTIFICATIONS_SCHEDULER_SERVICE_ACCOUNT` are set
   - the event is `workflow_dispatch`, **or** the event is `push` and `NOTIFICATIONS_DEPLOY_ENABLED` is `true`
-  - the release is still current: no newer `main` commit changes `services/notifications` or this workflow (`scripts/release-freshness.mjs`, path mode). The test job checks this after the tests. The deploy queue is first in, first out (`queue: max`), so a stale run never cancels a newer pending deploy. The deploy job checks again inside its lock, before authenticating, so an older run or rerun cannot replace a newer revision. A superseded run skips the deploy with a warning. If `main` cannot be resolved, the job fails and nothing deploys.
-- Deploy uses `google-github-actions/auth@v3` to impersonate the deploy service account, pushes `processor:$GITHUB_SHA`, and deploys the limits in `cloudrun.yaml`.
+  - the release is still current: no newer `main` commit changes `services/notifications`, this workflow, or the deploy-report script (`scripts/release-freshness.mjs`, path mode). The test job checks this after the tests. The deploy queue is first in, first out (`queue: max`), so a stale run never cancels a newer pending deploy. The deploy job checks again inside its lock, before authenticating, so an older run or rerun cannot replace a newer revision. A superseded run skips the deploy with a warning. If `main` cannot be resolved, the job fails and nothing deploys.
+- Deploy uses `google-github-actions/auth@v3` to impersonate the deploy service account, pushes `processor:$GITHUB_SHA`, deploys the limits in `cloudrun.yaml`, sets `NOTIFICATIONS_BUILD_SHA`, and refuses a service that grants `allUsers`.
+- The deploy job sets `deployed=true` only after Cloud Run reports a ready revision. The report job classifies the run as `completed`, `skipped`, or `failed-or-partial` from that output. A successful Hosting release, or a successful Firebase Notifications job that skipped Cloud Run, is **not** a processor deploy.
+- Confirm production with authenticated `GET /health` on the Cloud Run URL. The payload is `{ ok, commit, revision }`.
 - Concurrency group `firebase-notifications-live` with `cancel-in-progress: false`.
 
-**Scott must set `NOTIFICATIONS_PRODUCTION_DEPLOY` to `true` before a deploy can happen.** Until that variable is set, main pushes and manual runs only test. Build and push happen only in the deploy job.
+**Scott must set `NOTIFICATIONS_PRODUCTION_DEPLOY` to `true` before a deploy can happen.** Until that variable is set, main pushes and manual runs only test. Build and push happen only in the deploy job. A push to `main` deploys automatically only after `NOTIFICATIONS_DEPLOY_ENABLED` is also `true`.
 
 ## Firestore indexes (production readiness)
 
@@ -414,40 +475,53 @@ Hosting preview must not send real notifications and must not deploy this stack.
 - Clients do not call `/v1/tick`. A preview website cannot enqueue `reminderWork` (rules deny it) and has no scheduler pointed at production.
 - Leave `NOTIFICATIONS_PRODUCTION_DEPLOY` unset on any experiment. A manual dispatch from a branch other than `main` can test and build, and the deploy job still refuses it.
 
-## Provisioning steps for Scott
+## Provisioning runbook for Scott
 
-Do this from a machine where `gcloud` is authenticated as a project administrator and `gh` can set repository variables. Read the `-WhatIf` output before applying.
+Do this from a machine where `gcloud` is authenticated as a project administrator and `gh` can set repository variables. Keep `NOTIFICATIONS_DRY_RUN=true` and leave `notifications-tick` paused until the dry-run tick is reviewed. Do not send a membership-wide notification.
 
-1. Confirm Firebase / Google Cloud project `fyi-7fa4a`, number `314903008502`. Blaze is already active, Firestore is already in `nam5`, and the required APIs are already enabled. Do not create a new project.
-2. In Firebase console → Project settings → Cloud Messaging → Web configuration, generate a Web Push certificate if one does not exist. Copy only the **public** key. Leave the private key in Firebase.
-3. Dry run (default region `us-central1`):
+The first setup run cannot bind invokers or create the scheduler job, because Cloud Run service `notifications` does not exist yet. The first Cloud Run deploy cannot happen until setup has created the deploy identity. Hosting cannot rewrite to a missing Cloud Run service. That order is required; it is not a circular dependency.
 
-```powershell
-pwsh -File scripts/setup-notifications-wif.ps1 -WhatIf
-```
+| Step | Approval | Command or action | Expected result |
+| --- | --- | --- | --- |
+| 1 | None | Confirm project `fyi-7fa4a` / `314903008502`. Do not create a project. | Blaze is active. Firestore is `nam5`. Required APIs listed below are enabled. |
+| 2 | None | Confirm `PUBLIC_FIREBASE_VAPID_KEY` is the public Web Push key. Leave the private key in Firebase. | Production `messaging` already includes the public key. |
+| 3 | Scott reviews | `pwsh -File scripts/setup-notifications-wif.ps1 -WhatIf` | Prints the three service accounts, pool `github-actions-notifications`, WIF condition with no `pull_request`, API list, Hosting invoker, and GitHub identity variables. Makes no cloud or GitHub change. |
+| 4 | **Scott: production IAM** | `pwsh -File scripts/setup-notifications-wif.ps1` | Creates or reuses runtime, deploy, and scheduler accounts, WIF, Artifact Registry `notifications`, cleanup policy, and identity variables. Does not deploy Cloud Run, bind invokers, or create the scheduler job while the service is absent. |
+| 5 | Scott | Set `NOTIFICATIONS_DRY_RUN=true`. Leave `NOTIFICATIONS_PRODUCTION_DEPLOY` and `NOTIFICATIONS_DEPLOY_ENABLED` unset. | Later deploys stay in dry run. Push-to-main deploy stays off. |
+| 6 | **Scott: merge PR #68** | Merge only after CI is green. | Hosting can still deploy because live `firebase.json` has no Cloud Run rewrite yet. |
+| 7 | **Scott: first Cloud Run deploy** | Set `NOTIFICATIONS_PRODUCTION_DEPLOY=true`. GitHub → **Firebase Notifications** → **Run workflow** on `main`. | Report job `completed`. Log shows commit and revision. Service is private, min 0, max 2, dry run on. |
+| 8 | **Scott: production IAM** | Re-run `pwsh -File scripts/setup-notifications-wif.ps1` | Binds `roles/run.invoker` for `notifications-scheduler` and the Hosting service agent. Creates `notifications-tick` **paused**. Does not resume a paused job. Refuses `allUsers`. |
+| 9 | Scott inspects | `$url = gcloud run services describe notifications --region us-central1 --project fyi-7fa4a --format "value(status.url)"`<br>`$token = gcloud auth print-identity-token`<br>`curl.exe -H "Authorization: Bearer $token" "$url/health"` | `{ ok, commit, revision }` matches the deploy. Unauthenticated `GET $url/health` and `POST $url/v1/tick` are rejected. |
+| 10 | Scott inspects | `gcloud scheduler jobs run notifications-tick --location us-central1 --project fyi-7fa4a` | One dry-run tick. Logs show `dryRun: true`. FCM is not called. Job stays paused. |
+| 11 | Scott | `node scripts/apply-notifications-hosting-rewrites.mjs` then commit `firebase.json` and let Hosting deploy. | Both approved test-push paths rewrite to `notifications` in `us-central1`. Unrelated Hosting config is unchanged. CI accepts this post-provisioning state. `/v1/tick` is not rewritten. |
+| 12 | Scott | On the production site, confirm a signed-in test-push request keeps the Firebase ID token through Hosting. Preview origins remain blocked. | Processor accepts `X-1907-Firebase-Authorization` or a forwarded Firebase token. Dry run still refuses a real push. |
+| 13 | Scott | On Scott’s Android phone, open `https://1907.fyi/account/notifications/settings/`, enable push, and confirm the current device is registered. | Enrollment is ready. No test push is sent while dry run is on. |
+| 14 | **Scott: live delivery** | Set `NOTIFICATIONS_DRY_RUN=false` and deploy again only after approval. | Later ticks may write inbox rows and call FCM. |
+| 15 | **Scott: Android test** | Send the current-device test only to Scott’s enrolled Android device. | Inbox row and Android notification. No other member is targeted. |
+| 16 | Scott | Resume `notifications-tick` only after the dry-run tick looks right and live delivery is approved if real sends should start. | Scheduler stays the only `/v1/tick` caller. |
+| 17 | **Scott: automatic deploys** | Set `NOTIFICATIONS_DEPLOY_ENABLED=true` only if qualifying `main` pushes should deploy this service. | Later processor merges deploy automatically. Manual dispatch does not need this variable. |
 
-Confirm project `fyi-7fa4a`, number `314903008502`, region `us-central1`, the three service accounts, pool `github-actions-notifications`, the attribute condition (no `pull_request`), the API list, and the GitHub variable list.
+Re-running setup or the rewrite script is safe. Setup does not resume a paused job. The rewrite script preserves unrelated Hosting rewrites and refuses conflicting notification routes.
 
-4. Apply after that review (still Scott-only; automated contributors do not run this):
+Confirm the Cloud Billing budget alert at `$23`. Planning cost remains about `$0.15–$0.45` per month against the `$5` target.
 
-```powershell
-pwsh -File scripts/setup-notifications-wif.ps1
-```
+## Controlled production acceptance (Scott’s device only)
 
-The script is idempotent. It creates or reuses the three service accounts and the least-privilege bindings, creates or updates pool `github-actions-notifications` and provider `github-notifications`, creates the Artifact Registry repository in `us-central1` and the keep-10 cleanup policy, binds `roles/run.invoker` for the scheduler account when the Cloud Run service already exists, and creates the scheduler job **paused** when the service URL already exists. It does not deploy a container. It does not resume a paused job. It does not set the gate variables. APIs are already enabled; the script may still call enable as a no-op.
+Do not send test notifications or release queued notifications to the general membership. Keep dry run on until step 6.
 
-5. Set GitHub repository **variables** (the script prints the identity values; set the gates yourself):
-   - Identity variables, if you used `-SkipGitHubVariables`
-   - `PUBLIC_FIREBASE_VAPID_KEY` = the public Web Push key only (never the private key)
-   - `NOTIFICATIONS_DRY_RUN` = `true`
-   - Leave `NOTIFICATIONS_PRODUCTION_DEPLOY` unset or any value other than `true`
-   - Leave `NOTIFICATIONS_DEPLOY_ENABLED` unset
-6. Open a pull request and confirm the Hosting preview comment does not mention a notification deploy, and that `Firebase Notifications` did not run.
-7. When it is time to deploy a dry-run revision, set `NOTIFICATIONS_PRODUCTION_DEPLOY` to `true` and run **Firebase Notifications** → **Run workflow** on `main`. Confirm the revision has min instances 0, max 2, 1 CPU, 512Mi, timeout 60s, and `NOTIFICATIONS_DRY_RUN=true`.
-8. If the script could not create the scheduler job because the service did not exist yet, run the script once more (or the `gcloud scheduler` command it prints). The new job stays paused.
-9. Resume `notifications-tick` only after a dry-run tick in the Cloud Run logs shows `dryRun: true` and no FCM send.
-10. Set `NOTIFICATIONS_DRY_RUN` to `false` and deploy again only when that dry run looks right. Real inbox rows and pushes start on later ticks.
-11. Set `NOTIFICATIONS_DEPLOY_ENABLED` to `true` only if pushes to `main` should deploy this service. Manual `workflow_dispatch` does not need that variable.
+1. Provision the infrastructure with delivery disabled or in dry-run mode. Leave `NOTIFICATIONS_DRY_RUN=true` and leave the scheduler paused.
+2. Deploy the processor. Confirm the Firebase Notifications report is `completed` and not merely a Hosting success.
+3. With `notifications-tick` still paused, run `gcloud scheduler jobs run notifications-tick --location us-central1 --project fyi-7fa4a` and inspect that one dry-run tick. Confirm `dryRun: true` and that FCM was not called.
+4. Verify production health, configuration, and deployment provenance: `GET /health` commit and revision, private invoker IAM, dry-run env, and no `allUsers`.
+5. On Scott’s Android phone, open `https://1907.fyi/account/notifications/settings/`, enable push, and confirm the page says the current device is registered and eligible.
+6. Obtain Scott’s approval to enable live delivery. Then set `NOTIFICATIONS_DRY_RUN` to `false` and deploy again. Keep the scheduler paused until that dry-run review is complete.
+7. Send a genuine FCM test notification exclusively to Scott’s current device with **Send test notification**. Confirm the page reports that the delivery request was accepted, without claiming the phone displayed it.
+8. Confirm the inbox at `/account/notifications/` contains the test row, and confirm Android shows the system notification.
+9. Create one calendar draft awaiting approval. After the next scheduler tick, confirm only authorized reviewer accounts receive the review notice, and that the notice opens the matching admin page.
+
+If any step fails, leave dry run or the kill switch available. Do not broaden the test to the membership.
+
+A Hosting or GitHub Actions success after these steps still does not prove Cloud Run was updated. Confirm the `notifications` revision, `GET /health`, and a successful `notifications-tick` execution.
 
 `gcloud` details live in `scripts/setup-notifications-wif.ps1`. Prefer the script to a hand-typed binding so the WIF condition stays the string from `scripts/wif-attribute-condition.mjs`.
 

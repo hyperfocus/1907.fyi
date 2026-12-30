@@ -6,6 +6,7 @@ import { eventStartUtc, occurrenceDateForReminder } from './schedule.js';
 import { REMINDER_OFFSETS, reminderOffsetMinutes, reminderWorkDocumentId, type ReminderOffset } from './shared/types.js';
 import { toDate } from './time.js';
 import { allows, cancelOpen, cancelReminderOffsets, loadPrefs, upsertPending, type WorkDraft } from './work.js';
+import { reconcileCalendarDraft, reconcileDraftsForUser, reconcileVolunteerDraft } from './review.js';
 
 const START_MOVE_MS = 60_000;
 /**
@@ -150,6 +151,7 @@ export async function reconcile(
         ...(after ? { startAfter: after } : {}),
       }),
     visit: visitSaved,
+    onSource: (source) => reconcileCalendarDraft(db, source, now),
   });
   cursors.calendarEventsCursor = calendar.cursor;
 
@@ -166,6 +168,7 @@ export async function reconcile(
         ...(after ? { startAfter: idOf(after) } : {}),
       }),
     visit: visitRegistration,
+    onSource: (source) => reconcileVolunteerDraft(db, source, now),
   });
   cursors.volunteerOpportunitiesCursor = volunteer.cursor;
   stats.sourceChanges = calendar.count + volunteer.count;
@@ -177,6 +180,10 @@ export async function reconcile(
     budget,
     dependents: (source, after, limit) => preferenceDependents(db, source, after, limit),
     visit: (row) => (row.path.includes('/savedItems/') ? visitSaved(row) : visitRegistration(row)),
+    onSource: async (source) => {
+      const uid = source.path.split('/')[1] ?? '';
+      if (uid) await reconcileDraftsForUser(db, uid, now);
+    },
   });
   cursors.preferencesCursor = preferences.cursor;
   stats.preferenceChanges = preferences.count;
@@ -185,7 +192,19 @@ export async function reconcile(
   cursors.registrationsRepairCursor = repairRegistrations.cursor;
   const repairSaved = await repair(db, savedCalendarScan, 'savedAt', cursors.savedItemsRepairCursor, small, visitSaved);
   cursors.savedItemsRepairCursor = repairSaved.cursor;
-  stats.repaired = repairRegistrations.count + repairSaved.count;
+  const draftCalendar = await db.query({
+    collection: 'calendarEvents',
+    filters: [{ field: 'status', op: '==', value: 'draft' }],
+    limit: small,
+  });
+  for (const source of draftCalendar) await reconcileCalendarDraft(db, source, now);
+  const draftVolunteer = await db.query({
+    collection: 'volunteerOpportunities',
+    filters: [{ field: 'status', op: '==', value: 'draft' }],
+    limit: small,
+  });
+  for (const source of draftVolunteer) await reconcileVolunteerDraft(db, source, now);
+  stats.repaired = repairRegistrations.count + repairSaved.count + draftCalendar.length + draftVolunteer.length;
 
   const announcements = await enqueueAnnouncements(db, control, cursors.announcementEnqueueCursor, now);
   cursors.announcementEnqueueCursor = announcements.cursor;
@@ -280,6 +299,7 @@ async function changedSources(
     budget: Budget;
     dependents: Dependents;
     visit: Visit;
+    onSource?: (source: StoredDoc) => Promise<void>;
   },
 ): Promise<{ cursor: Cursor; count: number }> {
   let cursor = input.cursor;
@@ -291,6 +311,7 @@ async function changedSources(
       const result = await drain(source, cursor.child, input.budget, input.dependents, input.visit);
       count += result.visited;
       if (!result.done) return { cursor: { ...cursor, child: result.last }, count };
+      if (input.onSource) await input.onSource(source);
     }
     cursor = { ...cursor, child: null };
   }
@@ -303,6 +324,7 @@ async function changedSources(
     const result = await drain(source, null, input.budget, input.dependents, input.visit);
     count += result.visited;
     if (!result.done) return { cursor: { ...at, child: result.last }, count };
+    if (input.onSource) await input.onSource(source);
     cursor = at;
   }
   return { cursor, count };

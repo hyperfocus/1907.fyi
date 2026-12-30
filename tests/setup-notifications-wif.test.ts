@@ -25,4 +25,13 @@ describe('setup-notifications-wif.ps1 scheduler headers', () => {
     expect(source).toContain('without changing pause state');
     expect(source).toContain("scheduler', 'jobs', 'pause'");
   });
+
+  it('binds Hosting invoker only after Cloud Run exists and never grants public access', () => {
+    expect(source).toContain('gcp-sa-firebasehosting.iam.gserviceaccount.com');
+    expect(source).toContain('firebasehosting.googleapis.com');
+    expect(source).toContain('must stay private');
+    expect(source).toContain('Do not grant allUsers');
+    expect(source).toContain('budget alert');
+    expect(source).toContain('does not create or change budgets');
+  });
 });

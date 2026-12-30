@@ -16,7 +16,7 @@ npm run build
 NOTIFICATIONS_AUTH_MODE=test NOTIFICATIONS_TEST_SECRET=local-secret npm start
 ```
 
-`GET /healthz` returns 200. `POST /v1/tick` is the only processing route.
+`GET /health` returns `{ ok, commit, revision }`. Cloud Run does not forward `/healthz`. `POST /v1/tick` is the scheduler processing route. `POST /v1/test-push` and Hosting `POST /notifications/v1/test-push` send one genuine FCM message to the authenticated member’s current enrolled device.
 
 Set `PORT` when you need a port other than 8080. Point `FIRESTORE_EMULATOR_HOST` at the Firestore emulator if you do not want to touch the production project. Emulator mode initializes the Admin SDK without ADC.
 

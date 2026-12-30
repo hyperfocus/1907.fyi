@@ -33,6 +33,7 @@ export function defaultCategoryPreference(category: NotificationCategory): Categ
   }
   // Optional: off until the member turns it on, including preference documents saved before it existed.
   if (category === 'volunteerHoursReporting') return { enabled: false };
+  if (category === 'calendarDraftReviews' || category === 'volunteerDraftReviews') return { enabled: false };
   return { enabled: true };
 }
 

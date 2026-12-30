@@ -461,6 +461,17 @@ describe('firestore security rules', () => {
       }),
     );
     await assertSucceeds(
+      setDoc(doc(member, 'users/user-member/notificationPreferences/settings'), {
+        ...prefs,
+        categories: {
+          ...prefs.categories,
+          calendarDraftReviews: { enabled: true },
+          volunteerDraftReviews: { enabled: false },
+        },
+      }),
+    );
+    await assertFails(setDoc(doc(member, 'notificationTestLimits/user-member'), { dayCount: 1 }));
+    await assertSucceeds(
       setDoc(doc(member, `users/user-member/notificationDevices/${deviceId}`), {
         tokenFingerprint: fingerprint,
         token: 'fcm-token-example-value-0001',
@@ -504,6 +515,7 @@ describe('firestore security rules', () => {
     await assertFails(setDoc(doc(member, 'notificationDeliveries/d1'), { uid: 'user-member' }));
     await assertFails(setDoc(doc(member, 'notificationOps/control'), { killSwitch: true }));
     await assertFails(setDoc(doc(member, 'announcementDispatch/a1'), { status: 'pending' }));
+    await assertFails(getDoc(doc(member, 'notificationTestLimits/user-member')));
 
     const other = testEnv.authenticatedContext('user-other', { email: 'other@example.com' }).firestore();
     await assertFails(getDoc(doc(other, 'users/user-member/notificationPreferences/settings')));
