@@ -1,5 +1,8 @@
 export type AuthMode = 'oidc' | 'test';
-/** `combined` keeps local and test servers on one process. Production splits the two Cloud Run services. */
+/**
+ * `processor` serves the scheduler route and `member` serves test push. `combined` serves both on one
+ * process and is accepted only when the environment is explicitly a local or emulator run.
+ */
 export type HttpMode = 'combined' | 'processor' | 'member';
 
 export type NotificationsConfig = {
@@ -11,7 +14,7 @@ export type NotificationsConfig = {
   leaseSeconds: number;
   region: string;
   authMode: AuthMode;
-  httpMode?: HttpMode;
+  httpMode: HttpMode;
   testSecret: string | null;
   oidcAudience: string | null;
   oidcEmail: string | null;
@@ -19,9 +22,34 @@ export type NotificationsConfig = {
   leaseOwner: string;
 };
 
+/** The container image sets NODE_ENV=production, and Cloud Run sets K_SERVICE and K_REVISION. */
+function isProductionRuntime(env: NodeJS.ProcessEnv): boolean {
+  return env.NODE_ENV?.trim().toLowerCase() === 'production' || Boolean(env.K_SERVICE?.trim() || env.K_REVISION?.trim());
+}
+
+function resolveAuthMode(env: NodeJS.ProcessEnv): AuthMode {
+  const raw = (env.NOTIFICATIONS_AUTH_MODE ?? '').trim().toLowerCase();
+  if (raw !== 'test' && raw !== 'emulator') return 'oidc';
+  if (isProductionRuntime(env)) {
+    throw new Error('NOTIFICATIONS_AUTH_MODE test and emulator are not allowed in a production runtime.');
+  }
+  return 'test';
+}
+
+/** There is no default. A missing or unknown mode must stop startup instead of exposing both route sets. */
+function resolveHttpMode(env: NodeJS.ProcessEnv, authMode: AuthMode): HttpMode {
+  const raw = (env.NOTIFICATIONS_HTTP_MODE ?? '').trim();
+  if (raw === 'processor' || raw === 'member') return raw;
+  if (raw === 'combined') {
+    if (authMode === 'test') return raw;
+    throw new Error('NOTIFICATIONS_HTTP_MODE=combined requires NOTIFICATIONS_AUTH_MODE=test or EMULATOR outside production.');
+  }
+  throw new Error('NOTIFICATIONS_HTTP_MODE must be processor or member. Local and emulator runs may use combined.');
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): NotificationsConfig {
-  const mode = (env.NOTIFICATIONS_AUTH_MODE ?? '').trim().toLowerCase();
-  const httpModeRaw = (env.NOTIFICATIONS_HTTP_MODE ?? '').trim().toLowerCase();
+  const authMode = resolveAuthMode(env);
+  const httpMode = resolveHttpMode(env, authMode);
   const projectId = env.GOOGLE_CLOUD_PROJECT?.trim() || env.GCLOUD_PROJECT?.trim() || 'fyi-7fa4a';
   const portRaw = Number(env.PORT ?? 8080);
   const port = Number.isInteger(portRaw) && portRaw > 0 && portRaw < 65536 ? portRaw : 8080;
@@ -34,8 +62,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): NotificationsC
     maxReconcileBatch: boundedIntFrom(env, 'MAX_RECONCILE_BATCH', 40, 500),
     leaseSeconds: boundedIntFrom(env, 'LEASE_SECONDS', 90, 3600),
     region: env.REGION?.trim() || '',
-    authMode: mode === 'test' || mode === 'emulator' ? 'test' : 'oidc',
-    httpMode: httpModeRaw === 'processor' || httpModeRaw === 'member' ? httpModeRaw : 'combined',
+    authMode,
+    httpMode,
     testSecret: env.NOTIFICATIONS_TEST_SECRET?.trim() || null,
     oidcAudience: env.NOTIFICATIONS_OIDC_AUDIENCE?.trim() || null,
     oidcEmail: env.NOTIFICATIONS_OIDC_EMAIL?.trim() || null,

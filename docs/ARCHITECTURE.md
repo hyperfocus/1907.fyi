@@ -437,7 +437,7 @@ Cloud Scheduler calls `POST /v1/tick` with an OIDC token for `notifications-sche
 3. Fans out visible pinned announcements through `announcementDispatch`. That path does not change announcement `status`.
 4. Claims due work and writes an inbox row. When `pushOptIn` is true, it sends an FCM payload of title, body, and a same-origin href. A dry run does neither (see below).
 5. Reconciles calendar and volunteer drafts and, when the matching administrative category is on, notifies currently authorized reviewers with a link to the review page.
-6. On `notifications-api`, accepts `POST /v1/test-push` and Hosting `POST /notifications/v1/test-push` for the signed-in member’s current enrolled device only. The route never returns an FCM token and never targets another account. The private processor does not serve that route. `GET /health` reports the deployed commit and Cloud Run revision.
+6. On `notifications-api`, accepts `POST /v1/test-push` and Hosting `POST /notifications/v1/test-push` for the signed-in member’s current enrolled device only. The route never returns an FCM token and never targets another account. The private processor does not serve that route. `GET /health` reports the deployed commit, Cloud Run revision, and service mode. The service does not start without a valid mode.
 
 Quiet hours use `America/New_York`. A notice inside the window waits until the window ends. It is not dropped. Election-pattern title or body is suppressed and is never written to an inbox.
 

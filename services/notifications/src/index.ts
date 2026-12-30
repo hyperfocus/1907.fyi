@@ -28,11 +28,15 @@ const TEST_PUSH_PATHS = [
   '/notifications/v1/test-push/',
 ];
 
-function sendHealth(_req: Request, res: Response): void {
-  res.status(200).json(healthPayload());
-}
-
 export function createApp(options: AppOptions): Express {
+  const { httpMode, authMode } = options.config;
+  const combined = httpMode === 'combined' && authMode === 'test';
+  const serveProcessor = httpMode === 'processor' || combined;
+  const serveMember = httpMode === 'member' || combined;
+  if (!serveProcessor && !serveMember) {
+    throw new Error('Refusing to start without a valid NOTIFICATIONS_HTTP_MODE for this environment.');
+  }
+
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '16kb', strict: false }));
@@ -44,10 +48,9 @@ export function createApp(options: AppOptions): Express {
     next(error);
   });
 
-  const httpMode = options.config.httpMode ?? 'combined';
-  const serveProcessor = httpMode !== 'member';
-  const serveMember = httpMode !== 'processor';
-
+  const sendHealth = (_req: Request, res: Response) => {
+    res.status(200).json(healthPayload(httpMode));
+  };
   // Cloud Run does not forward `/healthz` to the container. `/health` is the reachable diagnostic.
   app.get('/health', sendHealth);
   app.get('/healthz', sendHealth);
@@ -107,8 +110,8 @@ export function createApp(options: AppOptions): Express {
   return app;
 }
 
-export function start(): void {
-  const config = loadConfig();
+export function start(env: NodeJS.ProcessEnv = process.env): void {
+  const config = loadConfig(env);
   const db = createAdminNotificationDb(config);
   const fcm = createFcmAdapter();
   const app = createApp({
@@ -117,8 +120,10 @@ export function start(): void {
     sendTestPush: (input) => sendCurrentDeviceTest({ db, fcm, config, ...input }),
   });
   app.listen(config.port, '0.0.0.0', () => {
-    const mode = config.httpMode ?? 'combined';
-    console.log(`notification ${mode} service listening on ${config.port}`);
+    console.log(`notification ${config.httpMode} service listening on ${config.port}`);
+    if (config.httpMode === 'processor' && (!config.oidcAudience || !config.oidcEmail)) {
+      console.error('scheduler OIDC audience or identity is not configured; every tick will be rejected');
+    }
   });
 }
 

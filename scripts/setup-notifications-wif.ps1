@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.0
+#Requires -Version 7.0
 <#
 .SYNOPSIS
   Idempotent Google Cloud + GitHub setup for the notification processor.
@@ -44,7 +44,12 @@
   When the Cloud Run processor already exists, it binds the scheduler invoker,
   refuses allUsers on notifications, and creates the scheduler job paused.
   When notifications-api exists, it grants allUsers invoker on that service
-  only if -AllowMemberApiPublicInvoker is set. It never resumes a paused job
+  only if -AllowMemberApiPublicInvoker is set. With that switch, every check in
+  scripts/notifications-exposure-guard.mjs must pass before this script changes
+  anything: approved service names, a private processor, member mode on every
+  serving revision, the reviewed image, and a live probe that finds no /v1/tick.
+  The checks run again just before the grant and after it. A failure after the
+  grant removes a binding this run added. It never resumes a paused job
   and never deploys a container. Hosting cannot rewrite to a missing Cloud Run
   service, so the member API deploy must happen before the Hosting rewrite can ship.
   `gcloud scheduler jobs run` requires the job to be ENABLED.
@@ -54,6 +59,11 @@
 
 .EXAMPLE
   pwsh -File scripts/setup-notifications-wif.ps1 -WhatIf
+
+.EXAMPLE
+  pwsh -File scripts/setup-notifications-wif.ps1 -AllowMemberApiPublicInvoker -WhatIf
+
+  Runs the read-only public invocation checks and changes nothing.
 
 .EXAMPLE
   pwsh -File scripts/setup-notifications-wif.ps1 -PrintAttributeCondition
@@ -105,6 +115,15 @@ function Test-GCloudResource {
   return ($LASTEXITCODE -eq 0)
 }
 
+# Read-only. Throws unless scripts/notifications-exposure-guard.mjs accepts the current state.
+function Invoke-ExposureGuard {
+  param([Parameter(Mandatory = $true)][string[]] $GuardArgs)
+  & node (Join-Path $PSScriptRoot 'notifications-exposure-guard.mjs') @GuardArgs
+  if ($LASTEXITCODE -ne 0) {
+    throw "Notification exposure check refused: $($GuardArgs -join ' ')"
+  }
+}
+
 function Get-NotificationsWifCondition {
   $builder = Join-Path $PSScriptRoot 'wif-attribute-condition.mjs'
   if (-not (Test-Path -LiteralPath $builder)) {
@@ -135,8 +154,16 @@ if ($PrintAttributeCondition) {
 }
 
 Assert-Command gcloud
+Assert-Command node
 if (-not $SkipGitHubVariables) {
   Assert-Command gh
+}
+Invoke-ExposureGuard @('targets', '--processor', $ServiceName, '--api', $ApiServiceName)
+if ($AllowMemberApiPublicInvoker) {
+  Assert-Command git
+  if ($ProjectId -cne 'fyi-7fa4a' -or $Region -cne 'us-central1') {
+    throw 'Public invocation is approved only for notifications-api in fyi-7fa4a, us-central1.'
+  }
 }
 
 $runtimeSaEmail = "$RuntimeServiceAccountId@$ProjectId.iam.gserviceaccount.com"
@@ -233,6 +260,11 @@ Write-Host ''
 Write-Host 'Artifact Registry cleanup policy:'
 Write-Host $cleanupPolicy
 Write-Host ''
+
+if ($AllowMemberApiPublicInvoker) {
+  Write-Host 'Checking that notifications-api is safe to make public. Nothing has been changed yet...'
+  Invoke-ExposureGuard @('member-api', '--probe', 'identity')
+}
 
 if (-not $PSCmdlet.ShouldProcess($ProjectId, 'Configure notification WIF, Artifact Registry, and paused scheduler')) {
   Write-Host 'Dry run only (-WhatIf / confirmation declined). Re-run without -WhatIf after approval.'
@@ -449,13 +481,8 @@ if (Test-GCloudResource @(
   else {
     Write-Host '  Skipped Hosting invoker bind because the Hosting service identity does not exist.'
   }
-  $iamPolicy = (& gcloud run services get-iam-policy $ServiceName --project $ProjectId --region $Region --format json)
-  if ($LASTEXITCODE -ne 0) {
-    throw "Unable to read IAM policy for Cloud Run service $ServiceName"
-  }
-  if ($iamPolicy -match 'allUsers|allAuthenticatedUsers') {
-    throw "Cloud Run service $ServiceName must stay private. Remove allUsers and allAuthenticatedUsers."
-  }
+  # The processor must stay private. This throws when it is not.
+  Invoke-ExposureGuard @('processor')
   $serviceUrl = (& gcloud run services describe $ServiceName --project $ProjectId --region $Region --format 'value(status.url)').Trim()
 }
 else {
@@ -478,22 +505,40 @@ if (Test-GCloudResource @(
   if ($apiIam -match 'allAuthenticatedUsers') {
     throw "Cloud Run service $ApiServiceName must not grant allAuthenticatedUsers."
   }
+  $apiIsPublic = [bool]($apiIam -match 'allUsers')
   if ($AllowMemberApiPublicInvoker) {
-    Invoke-GCloud @(
-      'run', 'services', 'add-iam-policy-binding', $ApiServiceName,
+    # Earlier steps take time, so check again immediately before the grant.
+    Invoke-ExposureGuard @('member-api', '--probe', 'identity')
+    $publicInvokerArgs = @(
+      $ApiServiceName,
       '--project', $ProjectId,
       '--region', $Region,
       '--member', 'allUsers',
       '--role', 'roles/run.invoker',
       '--quiet'
     )
-    Write-Host "  Granted allUsers invoker on $ApiServiceName only. Application auth still requires a Firebase ID token."
+    if (-not $apiIsPublic) {
+      Invoke-GCloud (@('run', 'services', 'add-iam-policy-binding') + $publicInvokerArgs)
+    }
+    try {
+      # Re-reads both IAM policies: the processor must still be private and only the member API public.
+      Invoke-ExposureGuard @('member-api', '--require-public', '--probe', 'identity')
+    }
+    catch {
+      if (-not $apiIsPublic) {
+        Write-Host "  Removing the allUsers binding this run added to $ApiServiceName..."
+        Invoke-GCloud (@('run', 'services', 'remove-iam-policy-binding') + $publicInvokerArgs)
+      }
+      throw
+    }
+    Write-Host "  $ApiServiceName is the only public notification service. Application auth still requires a Firebase ID token."
   }
-  elseif ($apiIam -notmatch 'allUsers') {
+  elseif (-not $apiIsPublic) {
     Write-Host "  $ApiServiceName is still private. Official Hosting rewrites need unauthenticated Cloud Run invocations."
     Write-Host '  After Scott approves that IAM change, re-run with -AllowMemberApiPublicInvoker.'
   }
   else {
+    Invoke-ExposureGuard @('member-api')
     Write-Host "  $ApiServiceName already allows unauthenticated Cloud Run invocations. Application auth remains required."
   }
 }

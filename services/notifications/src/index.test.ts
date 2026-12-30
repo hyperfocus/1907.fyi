@@ -34,6 +34,7 @@ function config(overrides: Partial<NotificationsConfig> = {}): NotificationsConf
     leaseSeconds: 90,
     region: '',
     authMode: 'test',
+    httpMode: 'combined',
     testSecret: 'test-secret',
     oidcAudience: null,
     oidcEmail: null,
@@ -74,14 +75,18 @@ describe('tick authentication', () => {
     expect(
       await authorizeTick({
         authorization: 'Bearer abc',
-        config: config({ authMode: 'oidc', oidcAudience: 'https://notifications.example.run.app' }),
+        config: config({
+          authMode: 'oidc',
+          oidcAudience: 'https://notifications.example.run.app',
+          oidcEmail: 'notifications-scheduler@fyi-7fa4a.iam.gserviceaccount.com',
+        }),
         verifyOidc: async (_token, audience) => audience === 'https://notifications.example.run.app',
       }),
     ).toBe(true);
   });
 
   it('maps emulator auth mode and the default project', () => {
-    const loaded = loadConfig({ NOTIFICATIONS_AUTH_MODE: 'EMULATOR' } as NodeJS.ProcessEnv);
+    const loaded = loadConfig({ NOTIFICATIONS_AUTH_MODE: 'EMULATOR', NOTIFICATIONS_HTTP_MODE: 'combined' } as NodeJS.ProcessEnv);
     expect(loaded.authMode).toBe('test');
     expect(loaded.projectId).toBe('fyi-7fa4a');
     expect(loaded.maxDeliveriesPerTick).toBe(50);
@@ -110,7 +115,7 @@ describe('tick authentication', () => {
 
     const health = await fetch(`${base}/health`);
     expect(health.status).toBe(200);
-    expect(await health.json()).toEqual({ ok: true, commit: null, revision: null });
+    expect(await health.json()).toEqual({ ok: true, commit: null, revision: null, mode: 'combined' });
     const reserved = await fetch(`${base}/healthz`);
     expect(reserved.status).toBe(200);
 

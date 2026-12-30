@@ -109,12 +109,13 @@ current enrolled device only
 
 - The private processor serves `GET /health` and scheduler-only `POST /v1/tick`. It returns 404 for member test-push paths. `NOTIFICATIONS_HTTP_MODE=processor`.
 - The member API serves `GET /health` and `POST /v1/test-push` plus the Hosting paths `POST /notifications/v1/test-push` and `POST /notifications/v1/test-push/`. It returns 404 for `/v1/tick`. `NOTIFICATIONS_HTTP_MODE=member`. The same container image runs both services.
-- `GET /health` returns `{ ok, commit, revision }` with no secrets. Cloud Run does not forward `/healthz` to the container. Scheduler remains the only caller of `/v1/tick`.
+- The service mode has no default. A missing, misspelled, or unknown `NOTIFICATIONS_HTTP_MODE` stops startup, so Cloud Run rejects the revision. `combined` serves both route sets and starts only with `NOTIFICATIONS_AUTH_MODE=test` or `EMULATOR` outside production. The container image (`NODE_ENV=production`) and Cloud Run (`K_SERVICE`, `K_REVISION`) count as production, where test authentication also stops startup.
+- `GET /health` returns `{ ok, commit, revision, mode }` with no secrets. Cloud Run does not forward `/healthz` to the container. Scheduler remains the only caller of `/v1/tick`.
 - Official Firebase Hosting Cloud Run rewrites require ingress `all` and unauthenticated invocations. Hosting does not mint a Google identity token for the rewrite. The expected Hosting service agent `service-314903008502@gcp-sa-firebasehosting.iam.gserviceaccount.com` does not exist in `fyi-7fa4a`, and `firebasehosting.googleapis.com` is not a service-identity producer. A load balancer, IAP, or API Gateway would add infrastructure and cost that this project has not approved. Making the processor itself public would expose `/v1/tick` at Cloud Run IAM.
 - The selected design keeps the processor private and puts Hosting in front of `notifications-api` only. Cloud Run IAM on that member service is public because Hosting requires it. Application security still requires a verified Firebase ID token, production origin, device ownership, a one-time request id, a 60-second interval, and a daily cap. Preview origins are refused. Dry run and the kill switch still refuse a real push. `/v1/tick` is not rewritten and is not served by the member API.
 - The prepared Hosting rewrite in `scripts/notifications-hosting-rewrites.json` targets only those two test-push paths on `notifications-api` in `us-central1`. Live `firebase.json` must not include the rewrite until that service exists, because Hosting preview and production deploy fail if the Cloud Run service is missing.
 - The browser sends the Firebase ID token in `Authorization` and `X-1907-Firebase-Authorization`, plus a `requestId`. The service prefers the dedicated header, then `X-Forwarded-Authorization`, then `Authorization` unless that value is a Google identity token.
-- Production auth is a Google OIDC bearer token for a `*.gserviceaccount.com` identity. Set `NOTIFICATIONS_OIDC_AUDIENCE` to the Cloud Run service URL and `NOTIFICATIONS_OIDC_EMAIL` to `notifications-scheduler@fyi-7fa4a.iam.gserviceaccount.com`.
+- Production auth is a Google OIDC bearer token for a `*.gserviceaccount.com` identity. Set `NOTIFICATIONS_OIDC_AUDIENCE` to the Cloud Run service URL and `NOTIFICATIONS_OIDC_EMAIL` to `notifications-scheduler@fyi-7fa4a.iam.gserviceaccount.com`. Both are required. If either is missing, every tick is rejected with 401.
 - The runtime uses Application Default Credentials. Do not put a service-account JSON key in the image, the repository, or GitHub.
 - Each tick is capped (`MAX_DELIVERIES_PER_TICK` default 50, `MAX_RECONCILE_BATCH` default 40, `LEASE_SECONDS` default 90). A claimed row carries an expiring lease so a second worker cannot send it.
 - Announcement `status` is not rewritten here. Publishing and expiry stay a read-time check. See [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -292,7 +293,7 @@ Dry run is not the kill switch. Use the kill switch to stop processing. Use dry 
 
 The deploy workflow defaults dry run to **true** when `NOTIFICATIONS_DRY_RUN` is unset. Scott sets that variable to the string `false` only after a reviewed dry-run tick.
 
-Local and emulator runs use `NOTIFICATIONS_AUTH_MODE=test` or `EMULATOR` and header `X-Notification-Test-Secret`. Production must leave `NOTIFICATIONS_AUTH_MODE` unset. A missing test secret fails closed. Do not set test mode on the production service.
+Local and emulator runs use `NOTIFICATIONS_AUTH_MODE=test` or `EMULATOR` and header `X-Notification-Test-Secret`. Set `NOTIFICATIONS_HTTP_MODE` as well; local runs normally use `combined`. Production must leave `NOTIFICATIONS_AUTH_MODE` unset, and the service refuses to start in production when it is `test` or `EMULATOR`. A missing test secret fails closed.
 
 ## Cost estimate
 
@@ -436,10 +437,11 @@ The setup script can set the identity variables. It does **not** set the gate va
 
 - `npm ci` and `npm test` in `services/notifications`
 - `docker build` of `services/notifications` with **no push**, **no Artifact Registry auth**, and **no deploy**
+- `scripts/notifications-image-isolation.mjs` against that image: invalid modes must not start, member mode has no `/v1/tick`, and processor mode has no test-push route. The containers have no credentials.
 
 `.github/workflows/firebase-notifications.yml`:
 
-- Triggers: `workflow_dispatch`, and `push` to `main` **only when** `services/notifications/**`, `.github/workflows/firebase-notifications.yml`, or `scripts/notifications-deploy-report.mjs` changed. Editorial and website-only merges do not start it. **No `pull_request`.**
+- Triggers: `workflow_dispatch`, and `push` to `main` **only when** `services/notifications/**`, `.github/workflows/firebase-notifications.yml`, `scripts/notifications-deploy-report.mjs`, `scripts/notifications-exposure-guard.mjs`, or `scripts/notifications-image-isolation.mjs` changed. Editorial and website-only merges do not start it. **No `pull_request`.**
 - Always (on those triggers): `npm ci` and `npm test` in `services/notifications`. This is the notification deploy's own gate, so it does not depend on the Hosting workflow.
 - The container is built once, in the deploy job, and pushed only when the deploy conditions below hold. The separate build-only job was removed because the deploy job builds the same image.
 - Push and Cloud Run deploy run only when all of the following are true:
@@ -448,13 +450,36 @@ The setup script can set the identity variables. It does **not** set the gate va
   - `NOTIFICATIONS_PRODUCTION_DEPLOY` is `true`
   - `GCP_NOTIFICATIONS_WORKLOAD_IDENTITY_PROVIDER`, `NOTIFICATIONS_DEPLOY_SERVICE_ACCOUNT`, `NOTIFICATIONS_RUNTIME_SERVICE_ACCOUNT`, and `NOTIFICATIONS_SCHEDULER_SERVICE_ACCOUNT` are set
   - the event is `workflow_dispatch`, **or** the event is `push` and `NOTIFICATIONS_DEPLOY_ENABLED` is `true`
-  - the release is still current: no newer `main` commit changes `services/notifications`, this workflow, or the deploy-report script (`scripts/release-freshness.mjs`, path mode). The test job checks this after the tests. The deploy queue is first in, first out (`queue: max`), so a stale run never cancels a newer pending deploy. The deploy job checks again inside its lock, before authenticating, so an older run or rerun cannot replace a newer revision. A superseded run skips the deploy with a warning. If `main` cannot be resolved, the job fails and nothing deploys.
-- Deploy uses `google-github-actions/auth@v3` to impersonate the deploy service account, pushes `processor:$GITHUB_SHA`, deploys the private processor and `notifications-api` from that image, sets `NOTIFICATIONS_BUILD_SHA` and `NOTIFICATIONS_HTTP_MODE`, refuses `allUsers` on the processor, and never changes member-API invoker IAM.
+  - the release is still current: no newer `main` commit changes `services/notifications`, this workflow, or its deploy-report, exposure-guard, and image-isolation scripts (`scripts/release-freshness.mjs`, path mode). The test job checks this after the tests. The deploy queue is first in, first out (`queue: max`), so a stale run never cancels a newer pending deploy. The deploy job checks again inside its lock, before authenticating, so an older run or rerun cannot replace a newer revision. A superseded run skips the deploy with a warning. If `main` cannot be resolved, the job fails and nothing deploys.
+- Deploy uses `google-github-actions/auth@v3` to impersonate the deploy service account, pushes `processor:$GITHUB_SHA`, deploys the private processor and `notifications-api` from that image, sets `NOTIFICATIONS_BUILD_SHA` and `NOTIFICATIONS_HTTP_MODE`, refuses `allUsers` on the processor, and never grants a public invoker. See [Public invocation safeguards](#public-invocation-safeguards).
 - The deploy job sets `deployed=true` only after Cloud Run reports a ready revision. The report job classifies the run as `completed`, `skipped`, or `failed-or-partial` from that output. A successful Hosting release, or a successful Firebase Notifications job that skipped Cloud Run, is **not** a processor deploy.
-- Confirm production with authenticated `GET /health` on the Cloud Run URL. The payload is `{ ok, commit, revision }`.
+- Confirm production with authenticated `GET /health` on the Cloud Run URL. The payload is `{ ok, commit, revision, mode }`.
 - Concurrency group `firebase-notifications-live` with `cancel-in-progress: false`.
 
 **Scott must set `NOTIFICATIONS_PRODUCTION_DEPLOY` to `true` before a deploy can happen.** Until that variable is set, main pushes and manual runs only test. Build and push happen only in the deploy job. A push to `main` deploys automatically only after `NOTIFICATIONS_DEPLOY_ENABLED` is also `true`.
+
+### Public invocation safeguards
+
+`scripts/notifications-exposure-guard.mjs` is read-only and refuses on any missing or unexpected value. The setup script and the deploy workflow both use it.
+
+Before `scripts/setup-notifications-wif.ps1 -AllowMemberApiPublicInvoker` changes anything, all of these must hold:
+
+- The names are exactly `notifications` and `notifications-api`, and they resolve to different Cloud Run services.
+- The processor has no public IAM member, and its invoker IAM check is not disabled.
+- No rollout is in progress. Every revision the member API can serve, including tagged revisions at 0% traffic, and its next-revision template use `NOTIFICATIONS_HTTP_MODE=member` with no test authentication, extra container, or entry-point override.
+- Each serving revision runs the image digest that CI pushed for its build commit, and that commit is on `origin/main`. Run `git fetch origin main` first.
+- An authenticated live probe of the one serving revision reports mode `member`, returns the application's 404 for `/v1/tick`, and returns 401 for unauthenticated test-push requests. An image from before endpoint isolation fails this probe.
+
+The script repeats the checks immediately before the grant. After it, the script reads both IAM policies again and probes again. If that fails, it removes the binding it added and stops. If the processor itself is reported public, remove that binding first. Add `-WhatIf` to run only the checks.
+
+Each deploy applies the same rules:
+
+1. The built image must pass `scripts/notifications-image-isolation.mjs` before it is pushed.
+2. The processor must be private and in processor mode, with the scheduler identity set, before the member API is touched.
+3. The first `notifications-api` deploy creates the service private. Later deploys create the new revision with no traffic and no URL. It takes traffic only after the guard accepts its mode and image.
+4. The final check covers both services. It probes the live routes when the member API is public.
+
+If a new member API revision is refused, the job fails and traffic stays pinned to the previous revision. While it is pinned, a new environment variable does not reach the serving revision. Use `notificationOps/control` for an emergency stop, or run `gcloud run services update-traffic notifications-api --to-latest` once the latest revision is known to be good. A successful deploy follows the latest revision again.
 
 ## Firestore indexes (production readiness)
 
@@ -520,8 +545,8 @@ The first setup run cannot bind invokers or create the scheduler job, because Cl
 | 5 | Scott | Set `NOTIFICATIONS_DRY_RUN=true`. Leave `NOTIFICATIONS_PRODUCTION_DEPLOY` and `NOTIFICATIONS_DEPLOY_ENABLED` unset. | Later deploys stay in dry run. Push-to-main deploy stays off. |
 | 6 | **Scott: merge PR #68** | Merge only after CI is green. | Hosting can still deploy because live `firebase.json` has no Cloud Run rewrite yet. |
 | 7 | **Scott: Cloud Run deploy** | After the split-service image is on `main`, set `NOTIFICATIONS_PRODUCTION_DEPLOY=true`. GitHub → **Firebase Notifications** → **Run workflow** on `main`. | Report job `completed`. Processor `notifications` is private. `notifications-api` is deployed from the same image and serves no `/v1/tick`. Dry run stays on. |
-| 8 | **Scott: production IAM** | Re-run `pwsh -File scripts/setup-notifications-wif.ps1`. After approving public invoker on the member API only, re-run with `-AllowMemberApiPublicInvoker`. | Binds scheduler invoker on `notifications`. Refuses `allUsers` on the processor. Grants `allUsers` invoker on `notifications-api` only with that switch. Creates or updates paused `notifications-tick`. Does not resume a paused job. |
-| 9 | Scott inspects | `$url = gcloud run services describe notifications --region us-central1 --project fyi-7fa4a --format "value(status.url)"`<br>`$token = gcloud auth print-identity-token`<br>`curl.exe -H "Authorization: Bearer $token" "$url/health"` | `{ ok, commit, revision }` matches the deploy. Unauthenticated `GET $url/health` and `POST $url/v1/tick` are rejected. `notifications-api` `/v1/tick` is 404. |
+| 8 | **Scott: production IAM** | Re-run `pwsh -File scripts/setup-notifications-wif.ps1`. After approving public invoker on the member API only, re-run with `-AllowMemberApiPublicInvoker`. | Binds scheduler invoker on `notifications`. Refuses `allUsers` on the processor. Grants `allUsers` invoker on `notifications-api` only with that switch and only after the [public invocation safeguards](#public-invocation-safeguards) pass. A refusal before the grant changes nothing. Creates or updates paused `notifications-tick`. Does not resume a paused job. |
+| 9 | Scott inspects | `$url = gcloud run services describe notifications --region us-central1 --project fyi-7fa4a --format "value(status.url)"`<br>`$token = gcloud auth print-identity-token`<br>`curl.exe -H "Authorization: Bearer $token" "$url/health"` | `{ ok, commit, revision, mode }` matches the deploy. Unauthenticated `GET $url/health` and `POST $url/v1/tick` are rejected. `notifications-api` `/v1/tick` is 404. |
 | 10 | Scott inspects | Resume `notifications-tick`, run it once, then pause it again. `gcloud scheduler jobs run` refuses a `PAUSED` job. | One dry-run tick. Cloud Run `POST /v1/tick` returns 200. `notificationDryRuns/control` shows `dryRun: true`. FCM is not called. Job is paused again. |
 | 11 | Scott | Apply the rewrite only after `notifications-api` exists and Hosting can invoke it. Then `node scripts/apply-notifications-hosting-rewrites.mjs`, commit `firebase.json`, and let Hosting deploy. | Both approved test-push paths rewrite to `notifications-api` in `us-central1`. `/v1/tick` is not rewritten. |
 | 12 | Scott | On the production site, confirm a signed-in test-push request keeps the Firebase ID token through Hosting. Preview origins remain blocked. | Member API accepts `X-1907-Firebase-Authorization` or a forwarded Firebase token. Dry run still refuses a real push. |
@@ -560,7 +585,7 @@ A Hosting or GitHub Actions success after these steps still does not prove Cloud
 Do these in order. The site and Hosting can stay up.
 
 1. Write `notificationOps/control` with `killSwitch: true` (merge; leave the cursors). The next tick returns immediately and does not send. Clients cannot do this; use the Firestore console or an Admin SDK session.
-2. Set Cloud Run environment variable `NOTIFICATIONS_KILL_SWITCH=true` on a new revision so a replaced control document cannot resume sending by itself. Optionally set repository variable `NOTIFICATIONS_KILL_SWITCH` to `true` before the next CI deploy.
+2. Set Cloud Run environment variable `NOTIFICATIONS_KILL_SWITCH=true` on a new revision so a replaced control document cannot resume sending by itself. Set it on both `notifications` and `notifications-api`, and confirm the new revision is serving. Optionally set repository variable `NOTIFICATIONS_KILL_SWITCH` to `true` before the next CI deploy.
 3. Pause Cloud Scheduler job `notifications-tick` in `us-central1` (`gcloud scheduler jobs pause notifications-tick --location=us-central1 --project=fyi-7fa4a`).
 4. Set `NOTIFICATIONS_PRODUCTION_DEPLOY` and `NOTIFICATIONS_DEPLOY_ENABLED` to something other than `true` (or delete them) so CI cannot roll a new serving revision over the stop.
 5. If the bad code is already serving, send all traffic to the previous Cloud Run revision on both `notifications` and `notifications-api`, or deploy the last known image. Remove the Hosting rewrite if test-push must stop. Do not delete the Artifact Registry repository as the first step.

@@ -155,8 +155,8 @@ describe('notification Hosting routing and private Cloud Run', () => {
     expect(processor).toContain("'/notifications/v1/test-push'");
     expect(processor).toContain("'/notifications/v1/test-push/'");
     expect(processor).toContain("app.post('/v1/tick'");
-    expect(processor).toContain("httpMode !== 'member'");
-    expect(processor).toContain("httpMode !== 'processor'");
+    expect(processor).toContain("httpMode === 'processor' || combined");
+    expect(processor).toContain("httpMode === 'member' || combined");
     expect(processor).not.toContain("'/notifications/v1/tick'");
     expect(client).toContain("fetch('/notifications/v1/test-push/'");
     expect(client).toContain('X-1907-Firebase-Authorization');
@@ -171,7 +171,7 @@ describe('notification Hosting routing and private Cloud Run', () => {
     expect(workflow).toContain('NOTIFICATIONS_HTTP_MODE=processor');
     expect(workflow).toContain('NOTIFICATIONS_HTTP_MODE=member');
     expect(workflow).toContain('NOTIFICATIONS_API_SERVICE: notifications-api');
-    expect(workflow).toContain('allUsers and allAuthenticatedUsers are not allowed');
+    expect(workflow).toContain('node scripts/notifications-exposure-guard.mjs processor --require-mode');
     const processorDeploy = workflow.slice(
       workflow.indexOf('gcloud run deploy "${NOTIFICATIONS_SERVICE}"'),
       workflow.indexOf('gcloud run deploy "${NOTIFICATIONS_API_SERVICE}"'),

@@ -13,18 +13,18 @@ cd services/notifications
 npm install
 npm test
 npm run build
-NOTIFICATIONS_AUTH_MODE=test NOTIFICATIONS_TEST_SECRET=local-secret npm start
+NOTIFICATIONS_HTTP_MODE=combined NOTIFICATIONS_AUTH_MODE=test NOTIFICATIONS_TEST_SECRET=local-secret npm start
 ```
 
-`GET /health` returns `{ ok, commit, revision }`. Cloud Run does not forward `/healthz`. `POST /v1/tick` is the scheduler processing route on the private processor. `POST /v1/test-push` and Hosting `POST /notifications/v1/test-push` send one genuine FCM message to the authenticated member’s current enrolled device. Production splits those routes with `NOTIFICATIONS_HTTP_MODE=processor` and `NOTIFICATIONS_HTTP_MODE=member`. Local runs default to `combined`.
+`GET /health` returns `{ ok, commit, revision, mode }`. Cloud Run does not forward `/healthz`. `POST /v1/tick` is the scheduler processing route on the private processor. `POST /v1/test-push` and Hosting `POST /notifications/v1/test-push` send one genuine FCM message to the authenticated member’s current enrolled device. Production splits those routes with `NOTIFICATIONS_HTTP_MODE=processor` and `NOTIFICATIONS_HTTP_MODE=member`. The mode is required and has no default: a missing or unknown value stops startup. `combined` serves both route sets and works only with `NOTIFICATIONS_AUTH_MODE=test` or `EMULATOR` outside production, so it does not start in the container image or on Cloud Run.
 
 Set `PORT` when you need a port other than 8080. Point `FIRESTORE_EMULATOR_HOST` at the Firestore emulator if you do not want to touch the production project. Emulator mode initializes the Admin SDK without ADC.
 
 ## Auth
 
-Production (`NOTIFICATIONS_AUTH_MODE` unset) requires `Authorization: Bearer` with a Google OIDC token for a `*.gserviceaccount.com` identity. Cloud Scheduler should mint that token. Set `NOTIFICATIONS_OIDC_AUDIENCE` to this service's URL and, optionally, `NOTIFICATIONS_OIDC_EMAIL` to the scheduler service account.
+Production (`NOTIFICATIONS_AUTH_MODE` unset) requires `Authorization: Bearer` with a Google OIDC token for a `*.gserviceaccount.com` identity. Cloud Scheduler should mint that token. Set `NOTIFICATIONS_OIDC_AUDIENCE` to this service's URL and `NOTIFICATIONS_OIDC_EMAIL` to the scheduler service account. If either is missing, every tick is rejected.
 
-`NOTIFICATIONS_AUTH_MODE=test` or `NOTIFICATIONS_AUTH_MODE=EMULATOR` accepts `X-Notification-Test-Secret` when it matches `NOTIFICATIONS_TEST_SECRET`. If the secret is unset, every tick is rejected.
+`NOTIFICATIONS_AUTH_MODE=test` or `NOTIFICATIONS_AUTH_MODE=EMULATOR` accepts `X-Notification-Test-Secret` when it matches `NOTIFICATIONS_TEST_SECRET`. If the secret is unset, every tick is rejected. The service refuses to start in production with either value.
 
 ## Dry run and kill switch
 

@@ -41,8 +41,11 @@ spec:
           env:
             - name: REGION
               value: us-central1
+            # Required. The container does not start when this is missing or is not processor or member.
             - name: NOTIFICATIONS_HTTP_MODE
               value: processor
+            # The deploy workflow also sets NOTIFICATIONS_OIDC_AUDIENCE and NOTIFICATIONS_OIDC_EMAIL.
+            # Every tick is rejected until both are present.
             # Safe default. Scott sets NOTIFICATIONS_DRY_RUN=false only after a reviewed tick.
             - name: NOTIFICATIONS_DRY_RUN
               value: "true"

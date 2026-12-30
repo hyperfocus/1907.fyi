@@ -30,6 +30,7 @@ function testConfig(overrides: Partial<NotificationsConfig> = {}): Notifications
     leaseSeconds: 90,
     region: '',
     authMode: 'test',
+    httpMode: 'combined',
     testSecret: 'test-secret',
     oidcAudience: null,
     oidcEmail: null,

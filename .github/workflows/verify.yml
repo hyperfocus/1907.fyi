@@ -191,6 +191,11 @@ jobs:
         if: needs.plan.outputs.notifications == 'true'
         run: docker build -t "notifications-pr-verify:${GITHUB_SHA}" services/notifications
 
+      - name: Prove notification endpoint isolation in the built container
+        # Runs the image locally with no credentials: invalid modes must not start, and each mode serves only its own routes.
+        if: needs.plan.outputs.notifications == 'true'
+        run: node scripts/notifications-image-isolation.mjs "notifications-pr-verify:${GITHUB_SHA}"
+
       - name: Type check and test MCP service
         # Unit tests only. No Google credentials, no Cloud Run deploy.
         if: needs.plan.outputs.mcp == 'true'
