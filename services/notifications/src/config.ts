@@ -1,4 +1,6 @@
 export type AuthMode = 'oidc' | 'test';
+/** `combined` keeps local and test servers on one process. Production splits the two Cloud Run services. */
+export type HttpMode = 'combined' | 'processor' | 'member';
 
 export type NotificationsConfig = {
   projectId: string;
@@ -9,6 +11,7 @@ export type NotificationsConfig = {
   leaseSeconds: number;
   region: string;
   authMode: AuthMode;
+  httpMode?: HttpMode;
   testSecret: string | null;
   oidcAudience: string | null;
   oidcEmail: string | null;
@@ -18,6 +21,7 @@ export type NotificationsConfig = {
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): NotificationsConfig {
   const mode = (env.NOTIFICATIONS_AUTH_MODE ?? '').trim().toLowerCase();
+  const httpModeRaw = (env.NOTIFICATIONS_HTTP_MODE ?? '').trim().toLowerCase();
   const projectId = env.GOOGLE_CLOUD_PROJECT?.trim() || env.GCLOUD_PROJECT?.trim() || 'fyi-7fa4a';
   const portRaw = Number(env.PORT ?? 8080);
   const port = Number.isInteger(portRaw) && portRaw > 0 && portRaw < 65536 ? portRaw : 8080;
@@ -31,6 +35,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): NotificationsC
     leaseSeconds: boundedIntFrom(env, 'LEASE_SECONDS', 90, 3600),
     region: env.REGION?.trim() || '',
     authMode: mode === 'test' || mode === 'emulator' ? 'test' : 'oidc',
+    httpMode: httpModeRaw === 'processor' || httpModeRaw === 'member' ? httpModeRaw : 'combined',
     testSecret: env.NOTIFICATIONS_TEST_SECRET?.trim() || null,
     oidcAudience: env.NOTIFICATIONS_OIDC_AUDIENCE?.trim() || null,
     oidcEmail: env.NOTIFICATIONS_OIDC_EMAIL?.trim() || null,

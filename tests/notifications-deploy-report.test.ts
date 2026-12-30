@@ -42,9 +42,12 @@ describe('notification production deploy reporting', () => {
     expect(deploy).toContain('id: deploy');
     expect(deploy).toContain('NOTIFICATIONS_BUILD_SHA=${GITHUB_SHA}');
     expect(deploy).toContain('--no-allow-unauthenticated');
+    expect(deploy).toContain('NOTIFICATIONS_API_SERVICE');
+    expect(deploy).toContain('NOTIFICATIONS_HTTP_MODE=member');
     expect(mutate).toBeGreaterThan(0);
     expect(revision).toBeGreaterThan(mutate);
     expect(marker).toBeGreaterThan(revision);
+    expect(deploy.indexOf('gcloud run deploy "${NOTIFICATIONS_API_SERVICE}"')).toBeGreaterThan(mutate);
     expect(report).toContain('NOTIFICATIONS_DEPLOYED: ${{ needs.deploy.outputs.deployed }}');
     expect(report).toContain('node scripts/notifications-deploy-report.mjs');
     expect(report).not.toContain('needs.deploy.result }}" = "success"');

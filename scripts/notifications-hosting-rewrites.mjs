@@ -4,10 +4,10 @@
  *
  * Live firebase.json may be in either legitimate state:
  * - pre-provisioning: notification rewrites are absent
- * - post-provisioning: both approved test-push paths target notifications in us-central1
+ * - post-provisioning: both approved test-push paths target notifications-api in us-central1
  *
- * Hosting deploy fails if Cloud Run service `notifications` does not exist, so
- * the rewrite stays absent until the first dry-run Cloud Run deploy.
+ * Hosting deploy fails if Cloud Run service `notifications-api` does not exist, so
+ * the rewrite stays absent until that public member endpoint is deployed.
  */
 
 import { readFileSync } from 'node:fs';
@@ -27,13 +27,14 @@ function rewriteSource(rewrite) {
 }
 
 function isApprovedDestination(rewrite) {
-  return rewrite?.run?.serviceId === 'notifications' && rewrite?.run?.region === 'us-central1' && !rewrite.run.pinTag;
+  return rewrite?.run?.serviceId === 'notifications-api' && rewrite?.run?.region === 'us-central1' && !rewrite.run.pinTag;
 }
 
 export function isNotificationRewrite(rewrite) {
   const source = rewriteSource(rewrite);
   return (
     rewrite?.run?.serviceId === 'notifications' ||
+    rewrite?.run?.serviceId === 'notifications-api' ||
     source.includes('/notifications') ||
     source.includes('test-push') ||
     source.includes('/v1/tick') ||
@@ -56,7 +57,7 @@ export function validateApprovedRewriteTemplate(rewrites = NOTIFICATION_TEST_PUS
   }
   for (const [index, expected] of NOTIFICATION_TEST_PUSH_REWRITES.entries()) {
     if (!sameApprovedRewrite(rewrites[index], expected)) {
-      throw new Error('Prepared notification Hosting rewrites must target notifications in us-central1');
+      throw new Error('Prepared notification Hosting rewrites must target notifications-api in us-central1');
     }
   }
   return rewrites;
@@ -88,7 +89,7 @@ export function validateNotificationHostingRewrites(rewrites = []) {
     }
     seen.add(source);
     if (!isApprovedDestination(rewrite) || rewrite.destination || rewrite.function) {
-      throw new Error(`Notification Hosting rewrite ${source} must target notifications in us-central1`);
+      throw new Error(`Notification Hosting rewrite ${source} must target notifications-api in us-central1`);
     }
   }
 

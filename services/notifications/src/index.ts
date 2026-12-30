@@ -17,6 +17,7 @@ export type AppOptions = {
     authorization: string | undefined;
     origin: string | undefined;
     deviceId: unknown;
+    requestId: unknown;
   }) => Promise<{ status: number; body: Record<string, unknown> }>;
 };
 
@@ -43,29 +44,35 @@ export function createApp(options: AppOptions): Express {
     next(error);
   });
 
+  const httpMode = options.config.httpMode ?? 'combined';
+  const serveProcessor = httpMode !== 'member';
+  const serveMember = httpMode !== 'processor';
+
   // Cloud Run does not forward `/healthz` to the container. `/health` is the reachable diagnostic.
   app.get('/health', sendHealth);
   app.get('/healthz', sendHealth);
 
-  app.post('/v1/tick', async (req, res) => {
-    const allowed = await authorizeTick({
-      authorization: req.get('authorization') ?? undefined,
-      testSecretHeader: req.get('x-notification-test-secret') ?? undefined,
-      config: options.config,
-      ...(options.verifyOidc ? { verifyOidc: options.verifyOidc } : {}),
+  if (serveProcessor) {
+    app.post('/v1/tick', async (req, res) => {
+      const allowed = await authorizeTick({
+        authorization: req.get('authorization') ?? undefined,
+        testSecretHeader: req.get('x-notification-test-secret') ?? undefined,
+        config: options.config,
+        ...(options.verifyOidc ? { verifyOidc: options.verifyOidc } : {}),
+      });
+      if (!allowed) {
+        res.status(401).json({ error: 'unauthorized' });
+        return;
+      }
+      try {
+        const summary = await options.runTick();
+        res.status(200).json(summary);
+      } catch (error) {
+        console.error('notification tick failed', error instanceof Error ? error.name : 'error');
+        res.status(500).json({ error: 'tick failed' });
+      }
     });
-    if (!allowed) {
-      res.status(401).json({ error: 'unauthorized' });
-      return;
-    }
-    try {
-      const summary = await options.runTick();
-      res.status(200).json(summary);
-    } catch (error) {
-      console.error('notification tick failed', error instanceof Error ? error.name : 'error');
-      res.status(500).json({ error: 'tick failed' });
-    }
-  });
+  }
 
   const handleTestPush = async (req: Request, res: Response) => {
     if (!options.sendTestPush) {
@@ -81,14 +88,17 @@ export function createApp(options: AppOptions): Express {
         }),
         origin: req.get('origin') ?? undefined,
         deviceId: req.body?.deviceId,
+        requestId: req.body?.requestId,
       });
       res.status(result.status).json(result.body);
     } catch {
       res.status(500).json({ ok: false, accepted: false, error: 'delivery_failed', message: 'The test notification could not be sent.' });
     }
   };
-  for (const path of TEST_PUSH_PATHS) {
-    app.post(path, handleTestPush);
+  if (serveMember) {
+    for (const path of TEST_PUSH_PATHS) {
+      app.post(path, handleTestPush);
+    }
   }
 
   app.use((_req, res) => {
@@ -107,7 +117,8 @@ export function start(): void {
     sendTestPush: (input) => sendCurrentDeviceTest({ db, fcm, config, ...input }),
   });
   app.listen(config.port, '0.0.0.0', () => {
-    console.log(`notification processor listening on ${config.port}`);
+    const mode = config.httpMode ?? 'combined';
+    console.log(`notification ${mode} service listening on ${config.port}`);
   });
 }
 

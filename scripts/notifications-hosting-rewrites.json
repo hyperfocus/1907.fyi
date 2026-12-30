@@ -2,14 +2,14 @@
   {
     "source": "/notifications/v1/test-push",
     "run": {
-      "serviceId": "notifications",
+      "serviceId": "notifications-api",
       "region": "us-central1"
     }
   },
   {
     "source": "/notifications/v1/test-push/",
     "run": {
-      "serviceId": "notifications",
+      "serviceId": "notifications-api",
       "region": "us-central1"
     }
   }

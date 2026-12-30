@@ -10,6 +10,8 @@ import { toDate } from './time.js';
 export const TEST_PUSH_MIN_INTERVAL_MS = 60_000;
 export const TEST_PUSH_DAILY_LIMIT = 10;
 const DEVICE_ID = /^[0-9a-f]{40}$/;
+const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const RECENT_REQUEST_LIMIT = 20;
 
 export type TestPushResult = {
   status: number;
@@ -50,6 +52,7 @@ export async function sendCurrentDeviceTest(input: {
   authorization: string | undefined;
   origin: string | undefined;
   deviceId: unknown;
+  requestId: unknown;
   now?: Date;
   verifyIdToken?: IdTokenVerifier;
 }): Promise<TestPushResult> {
@@ -81,6 +84,19 @@ export async function sendCurrentDeviceTest(input: {
       },
     };
   }
+
+  if (typeof input.requestId !== 'string' || !REQUEST_ID.test(input.requestId)) {
+    return {
+      status: 400,
+      body: {
+        ok: false,
+        accepted: false,
+        error: 'request_id_required',
+        message: 'Send the test again from this page so the request can be checked once.',
+      },
+    };
+  }
+  const requestId = input.requestId;
 
   const now = input.now ?? new Date();
   const control = await readOpsControl(input.db, input.config);
@@ -121,6 +137,10 @@ export async function sendCurrentDeviceTest(input: {
   const limitPath = `notificationTestLimits/${uid}`;
   const limited = await input.db.runTransaction(async (tx) => {
     const existing = await tx.get(limitPath);
+    const recent = Array.isArray(existing?.data.recentRequestIds)
+      ? existing.data.recentRequestIds.filter((value): value is string => typeof value === 'string')
+      : [];
+    if (recent.includes(requestId)) return 'replay';
     const lastSent = toDate(existing?.data.lastSentAt);
     if (lastSent && now.getTime() - lastSent.getTime() < TEST_PUSH_MIN_INTERVAL_MS) {
       return 'rate';
@@ -128,9 +148,18 @@ export async function sendCurrentDeviceTest(input: {
     const today = dayKey(now);
     const count = existing?.data.dayKey === today && typeof existing.data.dayCount === 'number' ? existing.data.dayCount : 0;
     if (count >= TEST_PUSH_DAILY_LIMIT) return 'daily';
-    tx.set(limitPath, { lastSentAt: now, dayKey: today, dayCount: count + 1, updatedAt: now });
+    tx.set(limitPath, {
+      lastSentAt: now,
+      dayKey: today,
+      dayCount: count + 1,
+      recentRequestIds: [...recent, requestId].slice(-RECENT_REQUEST_LIMIT),
+      updatedAt: now,
+    });
     return null;
   });
+  if (limited === 'replay') {
+    return { status: 409, body: { ok: false, accepted: false, error: 'replayed', message: 'This test request was already used. Send a new test from this page.' } };
+  }
   if (limited === 'rate') {
     return { status: 429, body: { ok: false, accepted: false, error: 'rate_limited', message: 'Wait a minute before sending another test notification.' } };
   }

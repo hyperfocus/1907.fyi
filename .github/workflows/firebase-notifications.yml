@@ -44,6 +44,7 @@ env:
   FIREBASE_PROJECT_ID: fyi-7fa4a
   NOTIFICATIONS_REGION: us-central1
   NOTIFICATIONS_SERVICE: notifications
+  NOTIFICATIONS_API_SERVICE: notifications-api
   NOTIFICATIONS_REPOSITORY: notifications
   IMAGE_REPOSITORY: us-central1-docker.pkg.dev/fyi-7fa4a/notifications/processor
 
@@ -170,6 +171,7 @@ jobs:
             ENV_VARS="${ENV_VARS},NOTIFICATIONS_KILL_SWITCH=true"
           fi
           # Limits match services/notifications/cloudrun.yaml.
+          # Processor stays private. Do not pass --allow-unauthenticated.
           gcloud run deploy "${NOTIFICATIONS_SERVICE}" \
             --project "${FIREBASE_PROJECT_ID}" \
             --region "${NOTIFICATIONS_REGION}" \
@@ -185,7 +187,7 @@ jobs:
             --concurrency 4 \
             --port 8080 \
             --cpu-throttling \
-            --update-env-vars "${ENV_VARS}" \
+            --update-env-vars "${ENV_VARS},NOTIFICATIONS_HTTP_MODE=processor" \
             --quiet
           SERVICE_URL="$(gcloud run services describe "${NOTIFICATIONS_SERVICE}" \
             --project "${FIREBASE_PROJECT_ID}" \
@@ -216,7 +218,43 @@ jobs:
             echo "Cloud Run must stay private. allUsers and allAuthenticatedUsers are not allowed."
             exit 1
           fi
-          echo "Deployed commit=${GITHUB_SHA} revision=${REVISION} url=${SERVICE_URL} dry_run=${DRY}"
+          # Member test-push service. Same image, no /v1/tick. CI never changes
+          # invoker IAM: the first deploy stays private until setup grants the
+          # Hosting-required public invoker after approval. Later deploys omit
+          # both public and private invoker flags so they keep the existing policy.
+          gcloud run deploy "${NOTIFICATIONS_API_SERVICE}" \
+            --project "${FIREBASE_PROJECT_ID}" \
+            --region "${NOTIFICATIONS_REGION}" \
+            --image "${{ steps.image.outputs.image }}" \
+            --service-account "${NOTIFICATIONS_RUNTIME_SERVICE_ACCOUNT}" \
+            --ingress all \
+            --min-instances 0 \
+            --max-instances 2 \
+            --cpu 1 \
+            --memory 512Mi \
+            --timeout 60 \
+            --concurrency 4 \
+            --port 8080 \
+            --cpu-throttling \
+            --update-env-vars "${ENV_VARS},NOTIFICATIONS_HTTP_MODE=member" \
+            --quiet
+          API_REVISION="$(gcloud run services describe "${NOTIFICATIONS_API_SERVICE}" \
+            --project "${FIREBASE_PROJECT_ID}" \
+            --region "${NOTIFICATIONS_REGION}" \
+            --format 'value(status.latestReadyRevisionName)')"
+          if [ -z "${API_REVISION}" ]; then
+            echo "Cloud Run member API revision missing after deploy"
+            exit 1
+          fi
+          API_IAM="$(gcloud run services get-iam-policy "${NOTIFICATIONS_API_SERVICE}" \
+            --project "${FIREBASE_PROJECT_ID}" \
+            --region "${NOTIFICATIONS_REGION}" \
+            --format json)"
+          if printf '%s' "${API_IAM}" | grep -Eq '"allAuthenticatedUsers"'; then
+            echo "Member API must not grant allAuthenticatedUsers."
+            exit 1
+          fi
+          echo "Deployed commit=${GITHUB_SHA} revision=${REVISION} api_revision=${API_REVISION} url=${SERVICE_URL} dry_run=${DRY}"
           echo "deployed=true" >> "${GITHUB_OUTPUT}"
           echo "revision=${REVISION}" >> "${GITHUB_OUTPUT}"
           echo "commit=${GITHUB_SHA}" >> "${GITHUB_OUTPUT}"

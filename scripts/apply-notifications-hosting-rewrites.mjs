@@ -6,8 +6,9 @@
  * conflicting notification routes instead of overwriting them. Safe to run
  * more than once. Do not rewrite /v1/tick or /health.
  *
- * Firebase Hosting deploy fails if Cloud Run service `notifications` does not
- * exist. Apply only after the first dry-run Cloud Run deploy.
+ * Firebase Hosting deploy fails if Cloud Run service `notifications-api` does not
+ * exist. Apply only after that member API is deployed and can accept Hosting
+ * invocations. Do not rewrite the private processor.
  *
  * Usage:
  *   node scripts/apply-notifications-hosting-rewrites.mjs
@@ -37,7 +38,7 @@ function main() {
   writeFileSync(firebasePath, `${JSON.stringify(firebaseJson, null, 2)}\n`);
   console.log('Reconciled notification test-push rewrites in firebase.json.');
   console.log('Unrelated Hosting rewrites and other firebase.json settings were preserved.');
-  console.log('Deploy Hosting only after Cloud Run service notifications exists in us-central1.');
+  console.log('Deploy Hosting only after Cloud Run service notifications-api exists in us-central1.');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
