@@ -12,9 +12,10 @@ describe('setup-notifications-wif.ps1 scheduler headers', () => {
     expect(source).toMatch(/jobs',\s*'create',\s*'http'/);
 
     // The shared base args must not hard-code --headers for both paths.
+    const baseStart = source.indexOf('$jobBaseArgs');
     const baseBlock = source.slice(
-      source.indexOf('$jobBaseArgs'),
-      source.indexOf('if (Test-GCloudResource'),
+      baseStart,
+      source.indexOf('if (Test-GCloudResource', baseStart),
     );
     expect(baseBlock).not.toContain('--headers');
     expect(baseBlock).not.toContain('--update-headers');
@@ -28,10 +29,16 @@ describe('setup-notifications-wif.ps1 scheduler headers', () => {
 
   it('binds Hosting invoker only after Cloud Run exists and never grants public access', () => {
     expect(source).toContain('gcp-sa-firebasehosting.iam.gserviceaccount.com');
-    expect(source).toContain('firebasehosting.googleapis.com');
     expect(source).toContain('must stay private');
     expect(source).toContain('Do not grant allUsers');
     expect(source).toContain('budget alert');
     expect(source).toContain('does not create or change budgets');
+  });
+
+  it('lets Cloud Scheduler mint OIDC tokens and continues when the Hosting identity is absent', () => {
+    expect(source).toContain('roles/iam.serviceAccountTokenCreator');
+    expect(source).toContain('gcp-sa-cloudscheduler.iam.gserviceaccount.com');
+    expect(source).toContain('Skipped Hosting invoker bind because the Hosting service identity does not exist');
+    expect(source).toContain('jobs run` requires the job to be ENABLED');
   });
 });

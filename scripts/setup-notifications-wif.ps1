@@ -23,10 +23,13 @@
         (so Cloud Run can run as the runtime identity)
   - notifications-scheduler — Cloud Scheduler OIDC invoker
       roles/run.invoker on the Cloud Run service only (not project-wide)
+      Cloud Scheduler service agent gets roles/iam.serviceAccountTokenCreator
+        on this account only, so Scheduler can mint the OIDC token.
       No Workload Identity binding.
-  - Firebase Hosting service agent — Hosting rewrite invoker for the test-push path
-      roles/run.invoker on the Cloud Run service only (not project-wide)
-      Bound only after the Cloud Run service exists. Never allUsers.
+  - Firebase Hosting rewrite caller — Hosting has no Google service agent in
+      this project (service-PROJECT_NUMBER@gcp-sa-firebasehosting does not exist,
+      and firebasehosting.googleapis.com is not a valid identity producer).
+      Bind invoker only if a real Hosting agent is later present. Never allUsers.
 
   WIF pool github-actions-notifications, provider github-notifications.
   Attribute condition: .github/workflows/firebase-notifications.yml on main
@@ -35,11 +38,13 @@
 
   The script also creates the Artifact Registry repository and a cleanup policy
   that keeps the 10 newest images and deletes versions older than 30 days.
-  When the Cloud Run service already exists, it binds the scheduler invoker and
-  the Firebase Hosting service agent, refuses allUsers, and creates the
-  scheduler job paused. It never resumes a paused job and never deploys a
+  When the Cloud Run service already exists, it binds the scheduler invoker,
+  attempts the Hosting invoker only when that identity exists, refuses
+  allUsers, and creates the scheduler job paused. A missing Hosting identity
+  does not abort scheduler creation. It never resumes a paused job and never deploys a
   container. Hosting cannot rewrite to a missing Cloud Run service, so the
   first gated dry-run deploy must happen before the Hosting rewrite can ship.
+  `gcloud scheduler jobs run` requires the job to be ENABLED.
 
   This script does NOT deploy Cloud Run, change DNS, create a Firebase project,
   or set NOTIFICATIONS_PRODUCTION_DEPLOY. Automated contributors must not execute it.
@@ -195,7 +200,8 @@ Write-Host "  Deploy project IAM:      $($deployProjectRoles -join ', ')"
 Write-Host "  Deploy repo IAM:         roles/artifactregistry.writer on ${RepositoryId} (${Region})"
 Write-Host "  Deploy act-as:           roles/iam.serviceAccountUser on $runtimeSaEmail"
 Write-Host "  Scheduler IAM:           roles/run.invoker on Cloud Run service $ServiceName only"
-Write-Host "  Hosting IAM:             roles/run.invoker for service-${ProjectNumber}@gcp-sa-firebasehosting.iam.gserviceaccount.com on $ServiceName only"
+Write-Host "  Scheduler token mint:    roles/iam.serviceAccountTokenCreator for service-${ProjectNumber}@gcp-sa-cloudscheduler.iam.gserviceaccount.com on $schedulerSaEmail only"
+Write-Host "  Hosting IAM:             roles/run.invoker for service-${ProjectNumber}@gcp-sa-firebasehosting.iam.gserviceaccount.com on $ServiceName only, if that identity exists"
 Write-Host "  Image cleanup:           keep last $KeepImageCount; delete versions older than 30 days"
 Write-Host "  Cost controls:           min instances 0, max 2, 5-minute ticks, target about `$5/month, `$23 budget alert"
 Write-Host ''
@@ -282,6 +288,16 @@ Invoke-GCloud @(
   '--project', $ProjectId,
   '--role', 'roles/iam.serviceAccountUser',
   '--member', "serviceAccount:$deploySaEmail",
+  '--quiet'
+)
+
+$schedulerAgentEmail = "service-$ProjectNumber@gcp-sa-cloudscheduler.iam.gserviceaccount.com"
+Write-Host 'Allowing the Cloud Scheduler service agent to mint OIDC tokens for the scheduler account...'
+Invoke-GCloud @(
+  'iam', 'service-accounts', 'add-iam-policy-binding', $schedulerSaEmail,
+  '--project', $ProjectId,
+  '--role', 'roles/iam.serviceAccountTokenCreator',
+  '--member', "serviceAccount:$schedulerAgentEmail",
   '--quiet'
 )
 
@@ -390,13 +406,18 @@ finally {
 
 $hostingSaEmail = "service-$ProjectNumber@gcp-sa-firebasehosting.iam.gserviceaccount.com"
 
-Write-Host 'Ensuring the Firebase Hosting service identity exists...'
-& gcloud services identity create --service firebasehosting.googleapis.com --project $ProjectId --quiet
-if ($LASTEXITCODE -ne 0) {
-  Write-Host "  Could not create the Hosting service identity automatically. Bind invoker after it exists: $hostingSaEmail"
+Write-Host 'Checking whether a Firebase Hosting service identity exists...'
+$hostingIdentityPresent = Test-GCloudResource @(
+  'iam', 'service-accounts', 'describe', $hostingSaEmail,
+  '--project', $ProjectId
+)
+if ($hostingIdentityPresent) {
+  Write-Host "  Hosting service identity ready: $hostingSaEmail"
 }
 else {
-  Write-Host "  Hosting service identity ready: $hostingSaEmail"
+  Write-Host "  Hosting service identity is absent: $hostingSaEmail"
+  Write-Host '  firebasehosting.googleapis.com is not a service-identity producer in this project.'
+  Write-Host '  Scheduler setup continues. Do not grant allUsers to work around the missing identity.'
 }
 
 Write-Host 'Binding scheduler and Hosting invokers when the Cloud Run service exists...'
@@ -414,14 +435,19 @@ if (Test-GCloudResource @(
     '--role', 'roles/run.invoker',
     '--quiet'
   )
-  Invoke-GCloud @(
-    'run', 'services', 'add-iam-policy-binding', $ServiceName,
-    '--project', $ProjectId,
-    '--region', $Region,
-    '--member', "serviceAccount:$hostingSaEmail",
-    '--role', 'roles/run.invoker',
-    '--quiet'
-  )
+  if ($hostingIdentityPresent) {
+    Invoke-GCloud @(
+      'run', 'services', 'add-iam-policy-binding', $ServiceName,
+      '--project', $ProjectId,
+      '--region', $Region,
+      '--member', "serviceAccount:$hostingSaEmail",
+      '--role', 'roles/run.invoker',
+      '--quiet'
+    )
+  }
+  else {
+    Write-Host '  Skipped Hosting invoker bind because the Hosting service identity does not exist.'
+  }
   $iamPolicy = (& gcloud run services get-iam-policy $ServiceName --project $ProjectId --region $Region --format json)
   if ($LASTEXITCODE -ne 0) {
     throw "Unable to read IAM policy for Cloud Run service $ServiceName"
@@ -433,9 +459,9 @@ if (Test-GCloudResource @(
 }
 else {
   Write-Host "  Cloud Run service $ServiceName is not deployed yet."
-  Write-Host '  After the first gated dry-run deploy, re-run this script to bind roles/run.invoker for the scheduler and Hosting service agent, then create the paused scheduler job.'
+  Write-Host '  After the first gated dry-run deploy, re-run this script to bind roles/run.invoker for the scheduler, then create the paused scheduler job.'
   Write-Host "  gcloud run services add-iam-policy-binding $ServiceName --project $ProjectId --region $Region --member serviceAccount:$schedulerSaEmail --role roles/run.invoker"
-  Write-Host "  gcloud run services add-iam-policy-binding $ServiceName --project $ProjectId --region $Region --member serviceAccount:$hostingSaEmail --role roles/run.invoker"
+  Write-Host "  Hosting invoker bind is attempted only if $hostingSaEmail exists."
   Write-Host '  Do not grant allUsers. Hosting rewrite deploy fails until this service exists.'
 }
 

@@ -166,6 +166,7 @@ describe('notification Hosting routing and private Cloud Run', () => {
     expect(workflow).toContain('allUsers and allAuthenticatedUsers are not allowed');
     expect(setup).toContain('gcp-sa-firebasehosting.iam.gserviceaccount.com');
     expect(setup).toContain('roles/run.invoker');
+    expect(setup).toContain('roles/iam.serviceAccountTokenCreator');
     expect(setup).toContain('must stay private');
     expect(setup).toContain('Do not grant allUsers');
     expect(setup).toContain('never deploys a');
