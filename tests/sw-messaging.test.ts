@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import vm from 'node:vm';
@@ -314,6 +314,20 @@ describe('service worker messaging behavior', () => {
     await dispatchPush(fcmPayload());
     expect(api.messagingInitialized).toBe(false);
     expect(notifications).toHaveLength(1);
+  });
+
+  it('shows the color icon once, with a separate badge silhouette', async () => {
+    const { notifications, dispatchPush, enrollDeliveryAuth } = loadWorkerHarness({ fetchConfig: VALID_CONFIG });
+    enrollDeliveryAuth();
+    await dispatchPush(fcmPayload());
+    const options = notifications[0]?.options;
+    expect(options?.icon).toBe('/icons/icon-192.png');
+    expect(options?.badge).toBe('/icons/notification-badge-96.png');
+    expect(options).not.toHaveProperty('image');
+    expect(options).toMatchObject({ body: 'Starts in 15 minutes', data: { href: '/account/notifications/' } });
+    for (const file of [options?.icon, options?.badge]) {
+      expect(existsSync(resolve(process.cwd(), `public${String(file)}`)), String(file)).toBe(true);
+    }
   });
 
   it('preserves same-origin click href sanitization and private path policy', () => {

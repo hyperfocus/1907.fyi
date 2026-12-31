@@ -41,6 +41,19 @@ export function outlinedCaption(font, lines, { width = 1040, lineHeight = 48, fo
   );
 }
 
+/**
+ * Android paints a notification badge solid white and keeps only its transparency, so an icon with a
+ * background becomes a blank tile. This keeps just the pines from the approved icon, on no background.
+ */
+export function notificationBadgeSvg(iconSvg) {
+  const pines = iconSvg.match(/<path d="([^"]+)" fill="#8DB39A"\/>/)?.[1];
+  if (!pines) throw new Error('icon.svg no longer contains the pine path used for the notification badge');
+  // The pines span x 4-78 and y 9-61. The square view box centers them with a small margin.
+  return Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -6 82 82"><path d="${pines}" fill="#FFFFFF"/></svg>`,
+  );
+}
+
 export async function generateIcons(outputPublicDir = sourcePublicDir) {
   const outputDir = path.resolve(outputPublicDir);
   const iconsDir = path.join(outputDir, 'icons');
@@ -54,6 +67,10 @@ export async function generateIcons(outputPublicDir = sourcePublicDir) {
   await sharp(iconSource).resize(192, 192).png().toFile(path.join(iconsDir, 'icon-192.png'));
   await sharp(iconSource).resize(512, 512).png().toFile(path.join(iconsDir, 'icon-512.png'));
   await sharp(maskableSource).resize(512, 512).png().toFile(path.join(iconsDir, 'icon-maskable-512.png'));
+  await sharp(notificationBadgeSvg(iconSource.toString('utf8')))
+    .resize(96, 96)
+    .png()
+    .toFile(path.join(iconsDir, 'notification-badge-96.png'));
   writeFileSync(path.join(outputDir, 'favicon-32x32.png'), pngFrame(faviconIco, 32));
 
   const staleApple = path.join(iconsDir, 'apple-touch-icon.png');
@@ -88,6 +105,7 @@ export async function generateIcons(outputPublicDir = sourcePublicDir) {
       'icons/icon-192.png',
       'icons/icon-512.png',
       'icons/icon-maskable-512.png',
+      'icons/notification-badge-96.png',
     ],
   };
 }

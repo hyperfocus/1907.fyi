@@ -364,8 +364,10 @@ async function showPushNotification(payload) {
   const href = sanitizeNotificationHref(data.href);
   await self.registration.showNotification(title, {
     body,
+    // The color icon is the one branded image. Without it, Chrome on Android draws a letter tile instead.
     icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
+    // Android paints the badge solid white, so it must be a transparent silhouette, never the color icon.
+    badge: '/icons/notification-badge-96.png',
     data: { href },
     tag: data.deliveryKey || title,
     renotify: false,
