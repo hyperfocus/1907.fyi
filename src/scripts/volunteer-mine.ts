@@ -123,7 +123,7 @@ function buildRow(entry: Entry, bucket: Bucket, onCancel: (entry: Entry) => void
     }
   }
   if (bucket === 'upcoming' && canCancel) {
-    const button = h('button', 'btn btn-secondary mt-3', 'Cancel my registration');
+    const button = h('button', 'btn btn-danger mt-3', 'Cancel my registration');
     button.type = 'button';
     button.setAttribute('data-mine-cancel', registration.opportunityId);
     button.addEventListener('click', () => onCancel(entry));

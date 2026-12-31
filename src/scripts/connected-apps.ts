@@ -41,7 +41,7 @@ function describeApp(app: ConnectedApp, showMember: boolean, onDisconnect: (app:
   if (app.active) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'btn btn-secondary mt-3';
+    button.className = 'btn btn-danger mt-3';
     button.textContent = 'Disconnect';
     button.addEventListener('click', () => onDisconnect(app, button));
     item.append(button);

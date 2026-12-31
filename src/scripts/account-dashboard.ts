@@ -399,7 +399,7 @@ if (root instanceof HTMLElement && isFirebaseConfigured()) {
         if (operationalMutationsAllowed()) {
           const cancel = document.createElement('button');
           cancel.type = 'button';
-          cancel.className = 'btn btn-secondary';
+          cancel.className = 'btn btn-danger';
           cancel.textContent = 'Cancel registration';
           cancel.addEventListener('click', () => {
             const owner = scope.uid;

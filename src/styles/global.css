@@ -22,6 +22,14 @@
   --focus: #16324f;
   --pine: #3f6b57;
   --river: #3d7ea6;
+  /* Button roles. Pairs are checked in tests/button-system.test.ts. */
+  --btn-primary: #245177;
+  --btn-primary-hover: #16324f;
+  --btn-on-primary: #ffffff;
+  --btn-danger: #9b1c1c;
+  --btn-on-danger: #ffffff;
+  --btn-success: #3f6b57;
+  --btn-on-success: #ffffff;
   color-scheme: light;
 }
 
@@ -38,6 +46,13 @@
   --focus: #f8f6f1;
   --pine: #92aa9c;
   --river: #91b4c8;
+  --btn-primary: #f8f6f1;
+  --btn-primary-hover: #d5d0c6;
+  --btn-on-primary: #102536;
+  --btn-danger: #f5a3a3;
+  --btn-on-danger: #1f2933;
+  --btn-success: #92aa9c;
+  --btn-on-success: #102536;
   color-scheme: dark;
 }
 
@@ -289,14 +304,15 @@
     font-size: 1.35rem;
   }
 
-  .prose a {
+  /* :where keeps specificity unchanged while leaving button links to the button rules. */
+  .prose a:where(:not(.btn)) {
     color: var(--color-navy-800);
     text-decoration: underline;
     text-decoration-thickness: 1px;
     text-underline-offset: 0.18em;
   }
 
-  .dark .prose a {
+  .dark .prose a:where(:not(.btn)) {
     color: var(--color-sand);
   }
 
@@ -676,79 +692,132 @@
     display: block;
   }
 
-  /* Application-wide interaction + form patterns (calendar admin first consumer). */
+  /*
+    Buttons. Every .btn takes one variant: btn-primary (filled), btn-secondary (outlined) or btn-danger.
+    Variants only set the --btn-* roles; .btn draws every state from them, so a theme or state rule cannot be
+    outranked by another variant. A bare .btn falls back to the outlined look, never to plain text.
+  */
   .btn {
+    --btn-bg: var(--surface);
+    --btn-fg: var(--heading);
+    --btn-line: var(--border);
+    --btn-bg-hover: var(--surface-muted);
+    --btn-fg-hover: var(--btn-fg);
+    --btn-line-hover: var(--heading);
     display: inline-flex;
     min-height: 3rem;
     min-width: 3rem;
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
+    border: 2px solid var(--btn-line);
     border-radius: 0.9rem;
-    border: 2px solid transparent;
+    background: var(--btn-bg);
     padding: 0.65rem 1.1rem;
+    color: var(--btn-fg);
     font-weight: 700;
     line-height: 1.2;
+    text-align: center;
     text-decoration: none;
     cursor: pointer;
     transition:
       background-color 120ms ease,
       border-color 120ms ease,
       color 120ms ease,
-      box-shadow 120ms ease,
       transform 80ms ease;
   }
 
-  .btn:hover:not(:disabled) {
-    filter: brightness(0.97);
+  .btn-primary {
+    --btn-bg: var(--btn-primary);
+    --btn-fg: var(--btn-on-primary);
+    --btn-line: var(--btn-primary);
+    --btn-bg-hover: var(--btn-primary-hover);
+    --btn-line-hover: var(--btn-primary-hover);
   }
 
-  .btn:active:not(:disabled) {
+  /* Outlined: the .btn defaults. Named so markup states its intent. */
+  .btn-secondary {
+    --btn-bg: var(--surface);
+  }
+
+  /* Cancels, withdraws, disconnects or deletes something. */
+  .btn-danger {
+    --btn-fg: var(--btn-danger);
+    --btn-line: var(--btn-danger);
+    --btn-bg-hover: var(--btn-danger);
+    --btn-fg-hover: var(--btn-on-danger);
+    --btn-line-hover: var(--btn-danger);
+  }
+
+  @media (hover: hover) {
+    .btn:hover {
+      border-color: var(--btn-line-hover);
+      background: var(--btn-bg-hover);
+      color: var(--btn-fg-hover);
+    }
+  }
+
+  .btn:active {
+    border-color: var(--btn-line-hover);
+    background: var(--btn-bg-hover);
+    color: var(--btn-fg-hover);
     transform: translateY(1px);
   }
 
-  .btn:disabled,
-  .btn[aria-disabled='true'] {
+  /* Dashed and flat, with readable text, so it differs from an enabled outlined button without relying on color. */
+  .btn:is(:disabled, [aria-disabled='true']):not(.is-loading) {
+    border-color: var(--border);
+    border-style: dashed;
+    background: var(--surface-muted);
+    color: var(--text-muted);
     cursor: not-allowed;
-    opacity: 0.55;
-    filter: grayscale(0.15);
+    transform: none;
   }
 
+  /* Keeps the variant colors while disabled. The label also changes ("Saving…"), so motion is not required. */
   .btn.is-loading {
+    border-color: var(--btn-line);
+    background: var(--btn-bg);
+    color: var(--btn-fg);
     cursor: progress;
+    transform: none;
   }
 
-  .btn-primary {
-    background: var(--color-navy-800);
-    color: #fff;
-    border-color: var(--color-navy-800);
+  .btn.is-loading::before {
+    content: '';
+    width: 1em;
+    height: 1em;
+    flex: none;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 999px;
+    animation: btn-spin 700ms linear infinite;
   }
 
-  .btn-primary:hover:not(:disabled) {
-    background: var(--color-navy-900);
-    border-color: var(--color-navy-900);
+  .btn.is-success:not(.is-loading) {
+    border-color: var(--btn-success);
+    border-style: solid;
+    background: var(--btn-success);
+    color: var(--btn-on-success);
   }
 
-  .dark .btn-primary {
-    background: var(--color-sand);
-    color: var(--color-navy-950);
-    border-color: var(--color-sand);
+  .btn.is-success:not(.is-loading)::before {
+    content: '\2713';
   }
 
-  .btn-secondary {
-    background: var(--color-cream);
-    color: var(--color-navy-900);
-    border-color: var(--color-line);
+  @keyframes btn-spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
 
-  .btn-secondary:hover:not(:disabled) {
-    background: var(--color-paper-2);
+  /* Push status on the notification settings page. The text carries the meaning; the edge color repeats it. */
+  .push-summary[data-tone='ready'] {
+    border-left-color: var(--btn-success);
   }
 
-  .dark .btn-secondary {
-    background: var(--color-night-2);
-    color: var(--color-fog);
-    border-color: var(--color-line-dark);
+  .push-summary[data-tone='action'] {
+    border-left-color: var(--accent-text);
   }
 
   .field {

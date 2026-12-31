@@ -81,7 +81,7 @@ const control = 'field-control';
           <div class="form-actions mt-4">
             <button type="button" class="btn btn-secondary" data-skills-pause>Pause</button>
             <button type="button" class="btn btn-secondary" data-skills-resume hidden>Resume</button>
-            <button type="button" class="btn btn-secondary" data-skills-withdraw>Withdraw</button>
+            <button type="button" class="btn btn-danger" data-skills-withdraw>Withdraw</button>
           </div>
           <div class="mt-4 rounded-xl border-2 border-red-800 p-4 dark:border-red-300" data-skills-withdraw-confirm hidden tabindex="-1">
             <p class="font-bold">Withdraw and delete your skills profile?</p>
@@ -90,7 +90,7 @@ const control = 'field-control';
               committee requests will not change. You can create a new profile later.
             </p>
             <div class="form-actions mt-3">
-              <button type="button" class="btn btn-primary" data-skills-withdraw-yes>Withdraw and delete</button>
+              <button type="button" class="btn btn-danger" data-skills-withdraw-yes>Withdraw and delete</button>
               <button type="button" class="btn btn-secondary" data-skills-withdraw-no>Keep my profile</button>
             </div>
           </div>

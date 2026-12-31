@@ -39,8 +39,8 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
           <input id="csv-import-file" type="file" accept=".csv,text/csv" class="sr-only" />
         </label>
         <button type="button" id="bulk-publish" class="btn btn-secondary" data-action="bulk-publish">Publish selected drafts</button>
-        <button type="button" id="bulk-cancel" class="btn btn-secondary" data-action="bulk-cancel">Cancel selected</button>
-        <button type="button" id="bulk-archive" class="btn btn-secondary" data-action="bulk-archive">Archive selected</button>
+        <button type="button" id="bulk-cancel" class="btn btn-danger" data-action="bulk-cancel">Cancel selected</button>
+        <button type="button" id="bulk-archive" class="btn btn-danger" data-action="bulk-archive">Archive selected</button>
       </div>
       <p id="bulk-status" class="mt-3 text-sm" role="status" data-bulk-status></p>
       <div id="csv-import-preview" class="mt-4 hidden" data-csv-preview>
@@ -264,8 +264,8 @@ const standingLabels = committees.map((item) => ({ id: item.id, name: item.data.
               <button type="button" id="ev-preview" class="btn btn-secondary">Preview</button>
               <button type="submit" id="ev-save" class="btn btn-primary" data-action="save">Save</button>
               <button type="button" id="ev-publish" class="btn btn-secondary" data-action="publish">Publish</button>
-              <button type="button" id="ev-cancel" class="btn btn-secondary" data-action="cancel">Cancel event</button>
-              <button type="button" id="ev-archive" class="btn btn-secondary" data-action="archive">Archive</button>
+              <button type="button" id="ev-cancel" class="btn btn-danger" data-action="cancel">Cancel event</button>
+              <button type="button" id="ev-archive" class="btn btn-danger" data-action="archive">Archive</button>
             </div>
           </form>
           <pre id="calendar-preview" class="mt-4 whitespace-pre-wrap rounded-xl border border-line bg-white p-3 text-sm dark:border-line-dark dark:bg-night"></pre>

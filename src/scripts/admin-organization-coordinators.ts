@@ -351,7 +351,7 @@ export function createCoordinatorAccessSection(copy: StandaloneAccessCopy = coor
     ) => {
       const node = document.createElement('button');
       node.type = 'button';
-      node.className = 'btn btn-secondary text-sm';
+      node.className = `btn ${key === 'coordinatorRemove' ? 'btn-danger' : 'btn-secondary'} text-sm`;
       node.textContent = label;
       node.dataset[key] = grant.uid;
       node.disabled = Boolean(writeBlocked);
