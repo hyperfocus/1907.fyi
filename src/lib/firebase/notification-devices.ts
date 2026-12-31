@@ -12,6 +12,7 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import { deviceDocumentId, detectPlatform, fingerprintToken } from '../notifications/devices';
+import { describeUserAgent } from '../notifications/device-state';
 import type { NotificationDeviceDoc } from '../notifications/types';
 import { assertOperationalMutationsAllowed } from './write-env';
 import { getFirestoreDb } from './client';
@@ -46,7 +47,7 @@ function parseDevice(id: string, data: Record<string, unknown>): NotificationDev
     token: data.token,
     deliveryAuth: data.deliveryAuth,
     enabled: data.enabled !== false,
-    label: typeof data.label === 'string' ? data.label : 'This browser',
+    label: typeof data.label === 'string' ? data.label : '',
     userAgent: typeof data.userAgent === 'string' ? data.userAgent : '',
     platform: typeof data.platform === 'string' ? data.platform : 'unknown',
     createdAt: data.createdAt ?? null,
@@ -98,7 +99,7 @@ export async function upsertNotificationDevice(input: {
     token: input.token,
     deliveryAuth,
     enabled: input.enabled !== false,
-    label: input.label?.trim() || 'This browser',
+    label: input.label?.trim() || describeUserAgent(userAgent, platform),
     userAgent: userAgent.slice(0, 400),
     platform,
     updatedAt: serverTimestamp(),

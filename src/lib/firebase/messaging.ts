@@ -9,6 +9,8 @@ import {
 import { getFirebaseApp } from './client';
 import { getFirebasePublicConfig } from './config';
 
+const WORKER_WAIT_MS = 5000;
+
 let messaging: Messaging | undefined;
 
 export function getVapidKey(): string | null {
@@ -45,13 +47,21 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
   return Notification.requestPermission();
 }
 
+/** The worker registers on page load, so a first visit can get here before it exists. */
+async function workerWhenReady(): Promise<ServiceWorkerRegistration | null> {
+  return Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise<null>((resolve) => window.setTimeout(() => resolve(null), WORKER_WAIT_MS)),
+  ]);
+}
+
 export async function getFcmRegistrationToken(): Promise<string | null> {
   const instance = await getFirebaseMessaging();
   const vapidKey = getVapidKey();
   if (!instance || !vapidKey) return null;
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return null;
 
-  const registration = await navigator.serviceWorker.getRegistration();
+  const registration = (await navigator.serviceWorker.getRegistration()) ?? (await workerWhenReady());
   if (!registration) return null;
 
   return getToken(instance, {

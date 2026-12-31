@@ -8,6 +8,19 @@ export interface AsyncActionHandle {
   reset: () => void;
 }
 
+const SUCCESS_MS = 2500;
+const successTimers = new WeakMap<HTMLElement, number>();
+
+/** Shows the success look on a button briefly. The outcome must also be stated in text near it. */
+export function flashButtonSuccess(button: HTMLElement): void {
+  window.clearTimeout(successTimers.get(button));
+  button.classList.add('is-success');
+  successTimers.set(
+    button,
+    window.setTimeout(() => button.classList.remove('is-success'), SUCCESS_MS),
+  );
+}
+
 /**
  * Prevents duplicate submissions and shows immediate loading feedback on a button.
  * When a shared OperationLock is provided, all locked actions compete for one gate.

@@ -117,7 +117,7 @@ export function initMyCommittees(root: HTMLElement): void {
     }) => {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'btn btn-secondary';
+      button.className = `btn ${input.pause === 'withdraw' ? 'btn-danger' : 'btn-secondary'}`;
       button.textContent = input.label;
       button.setAttribute('aria-label', input.ariaLabel);
       button.dataset[input.dataKey] = interest.groupId;

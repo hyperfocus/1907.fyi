@@ -98,6 +98,7 @@ describe('derived images', () => {
       'icons/icon-192.png': [192, 192],
       'icons/icon-512.png': [512, 512],
       'icons/icon-maskable-512.png': [512, 512],
+      'icons/notification-badge-96.png': [96, 96],
     };
     for (const [file, [width, height]] of Object.entries(sizes)) {
       const metadata = await sharp(path.join(publicDir, file)).metadata();
@@ -105,6 +106,26 @@ describe('derived images', () => {
       expect(metadata.height, file).toBe(height);
     }
     expect(existsSync(path.join(publicDir, 'icons', 'apple-touch-icon.png'))).toBe(false);
+  });
+
+  it('keeps the notification badge a white silhouette that survives Android’s white overlay', async () => {
+    const { data, info } = await sharp(path.join(publicDir, 'icons', 'notification-badge-96.png'))
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const alpha = (x: number, y: number) => data[(y * info.width + x) * 4 + 3];
+    let solid = 0;
+    for (let index = 0; index < data.length; index += 4) {
+      if (data[index + 3] === 0) continue;
+      expect([data[index], data[index + 1], data[index + 2]]).toEqual([255, 255, 255]);
+      if (data[index + 3] === 255) solid += 1;
+    }
+    for (const x of [0, info.width - 1]) {
+      for (let y = 0; y < info.height; y += 1) expect(alpha(x, y)).toBe(0);
+    }
+    const coverage = solid / (info.width * info.height);
+    expect(coverage).toBeGreaterThan(0.1);
+    expect(coverage).toBeLessThan(0.6);
   });
 
   it('regenerates derived assets identically in a temporary directory', async () => {
