@@ -11,12 +11,14 @@ describe('browser emulator env isolation', () => {
     const env = withBrowserEmulatorEnv({
       PUBLIC_FIREBASE_PROJECT_ID: 'fyi-7fa4a',
       PUBLIC_FIREBASE_API_KEY: 'prod-key',
+      PUBLIC_FIREBASE_VAPID_KEY: 'prod-vapid-key',
       PUBLIC_FIREBASE_USE_EMULATORS: 'false',
       PATH: '/usr/bin',
     } as NodeJS.ProcessEnv);
 
     expect(env.PUBLIC_FIREBASE_PROJECT_ID).toBe(BROWSER_EMULATOR_PROJECT_ID);
     expect(env.PUBLIC_FIREBASE_API_KEY).toBe(browserEmulatorFirebaseEnv.PUBLIC_FIREBASE_API_KEY);
+    expect(env.PUBLIC_FIREBASE_VAPID_KEY).toBe(browserEmulatorFirebaseEnv.PUBLIC_FIREBASE_VAPID_KEY);
     expect(env.PUBLIC_FIREBASE_USE_EMULATORS).toBe('true');
     expect(env.PATH).toBe('/usr/bin');
   });

@@ -12,6 +12,8 @@ export const browserEmulatorFirebaseEnv = Object.freeze({
   PUBLIC_FIREBASE_STORAGE_BUCKET: 'demo-1907-fyi.appspot.com',
   PUBLIC_FIREBASE_MESSAGING_SENDER_ID: '1234567890',
   PUBLIC_FIREBASE_APP_ID: '1:1234567890:web:browser-emulator',
+  // Not a usable key. Without it, CI builds took the production key and local builds had none.
+  PUBLIC_FIREBASE_VAPID_KEY: `B${'A'.repeat(86)}`,
   PUBLIC_FIREBASE_USE_EMULATORS: 'true',
   // B5a browser coverage exercises organization screens against emulators only.
   PUBLIC_ORGANIZATION_OPERATIONS: 'true',

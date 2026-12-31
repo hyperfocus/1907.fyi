@@ -89,6 +89,40 @@ async function seedDevice(uid: string, token: string, platform: string, userAgen
   return fingerprint;
 }
 
+async function setPermission(page: Page, permission: NotificationPermission) {
+  await page.addInitScript((value) => {
+    Object.defineProperty(Notification, 'permission', { configurable: true, get: () => value });
+  }, permission);
+}
+
+/** Answers the browser's push subscription and Google's registration calls, so the page's own code gets `token`. */
+async function answerRegistration(page: Page, token: string) {
+  await setPermission(page, 'granted');
+  await page.addInitScript(() => {
+    const subscription = {
+      endpoint: 'https://push.example.test/device',
+      options: {},
+      getKey: () => new Uint8Array(65).buffer,
+      unsubscribe: async () => true,
+    };
+    PushManager.prototype.getSubscription = async () => subscription as unknown as PushSubscription;
+    PushManager.prototype.subscribe = async () => subscription as unknown as PushSubscription;
+  });
+  const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' };
+  await page.route('https://firebaseinstallations.googleapis.com/**', (route) =>
+    route.fulfill({
+      headers,
+      json: {
+        name: 'demo',
+        fid: 'cdemoInstallation00000',
+        refreshToken: 'demo-refresh',
+        authToken: { token: 'demo-auth', expiresIn: '604800s' },
+      },
+    }),
+  );
+  await page.route('https://fcmregistrations.googleapis.com/**', (route) => route.fulfill({ headers, json: { token } }));
+}
+
 test.describe('Button appearance', () => {
   for (const view of views) {
     test(`shared buttons look like buttons: ${view.name}`, async ({ page }) => {
@@ -165,15 +199,57 @@ test.describe('Notification settings', () => {
       await expect(page.locator(`[data-notification-${action}-reason]`)).toHaveText('Sign in to change these settings.');
     }
 
-    // The emulator build has no Web Push key, so this browser counts as unsupported once signed in.
+    await setPermission(page, 'denied');
     await signIn(page, 'buttons-disabled@example.com');
     await page.goto(SETTINGS);
     const enable = page.locator('[data-notification-enable-push]');
-    await expect(page.locator('[data-notification-enable-reason]')).toContainText('does not support web push');
-    await expect(page.locator('[data-notification-test-reason]')).toContainText('does not support web push');
+    await expect(page.locator('[data-notification-enable-reason]')).toContainText('blocked in this browser');
+    await expect(page.locator('[data-notification-test-reason]')).toContainText('blocked in this browser');
     await expect(page.locator('[data-notification-device-headline]')).toContainText('cannot receive push notifications yet');
     await expect(enable).toBeDisabled();
     expect((await look(enable)).borderStyle).toBe('dashed');
+  });
+
+  test('a registered device becomes eligible, and a test result does not claim delivery', async ({ page }) => {
+    const uid = await signIn(page, 'buttons-registered@example.com');
+    await seedDevice(uid, 'registered-token-for-browser-test', 'android', ANDROID);
+    await answerRegistration(page, 'registered-token-for-browser-test');
+    await page.route('**/notifications/v1/test-push/', (route) =>
+      route.fulfill({ json: { ok: true, accepted: true, inboxWritten: true, message: 'accepted' } }),
+    );
+    await page.goto(SETTINGS);
+
+    const headline = page.locator('[data-notification-device-headline]');
+    const send = page.locator('[data-notification-test-push]');
+    await expect(headline).toContainText('account settings are stopping push');
+    await expect(page.locator('[data-notification-devices] li')).toContainText('This browser');
+    await expect(send).toBeDisabled();
+
+    await page.locator('[name="pushOptIn"]').check();
+    await page.locator('[data-notification-prefs-save]').click();
+    await expect(headline).toHaveText('This device is registered and eligible for push notifications.');
+    await expect(page.locator('[data-notification-enable-reason]')).toHaveText('This device is already registered.');
+
+    await send.click();
+    const result = page.locator('[data-notification-test-status]');
+    await expect(result).toContainText('Sent to the push service');
+    await expect(result).toContainText('does not confirm that it reached this device');
+
+    await page.getByRole('button', { name: 'Turn off Chrome on Android (this browser)' }).click();
+    await expect(headline).toHaveText('This device is registered but turned off.');
+    await expect(send).toBeDisabled();
+  });
+
+  test('a failed registration lookup is not reported as unregistered', async ({ page }) => {
+    await signIn(page, 'buttons-lookup@example.com');
+    await answerRegistration(page, 'unused');
+    await page.route('https://fcmregistrations.googleapis.com/**', (route) => route.abort());
+    await page.goto(SETTINGS);
+    await expect(page.locator('[data-notification-device-headline]')).toHaveText(
+      'This device’s registration could not be checked.',
+    );
+    await expect(page.locator('[data-notification-test-push]')).toBeDisabled();
+    await expect(page.locator('[data-notification-enable-push]')).toBeEnabled();
   });
 
   test('names each device and marks only the current one', async ({ page }) => {
